@@ -35,6 +35,10 @@ export interface TestContext {
   search: SearchContext;
   specialInstructions: SpecialInstructionsContext;
   upload: UploadContext;
+  /** Ids of the image copies a title and description scenario seeded, in the order seeded. */
+  metadataImageIds?: string[];
+  /** The name of the metadata template a `Given` chose, for a later step to select. */
+  metadataTemplateName?: string;
 }
 
 /** Index a disposable copy of `source`, with `overrides` applied, and return its id. */
