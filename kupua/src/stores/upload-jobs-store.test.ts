@@ -188,7 +188,38 @@ describe("route-independent upload jobs", () => {
     } finally { errors.mockRestore(); }
   });
 
-  it("retains older batches beyond five choices and keeps new work in memory when descriptor storage refuses writes", async () => {
+  it("drops finished batches older than a day, and the oldest finished ones when storage is full, never unfinished work", async () => {
+    vi.useFakeTimers();
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { if (!stored.has(key) && stored.size >= 3) throw new DOMException("Quota", "QuotaExceededError"); stored.set(key, value); },
+      removeItem: (key: string) => stored.delete(key),
+    });
+    vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId: "a".repeat(40) });
+    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
+    vi.mocked(observeUploadedImage).mockResolvedValue({ outcome: "visible" });
+    const finished = async (name: string) => {
+      const id = submitUploadFiles([file(name)])!;
+      await vi.advanceTimersByTimeAsync(10);
+      return id;
+    };
+    try {
+      const old = await finished("old.jpg");
+      vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+      const first = await finished("first.jpg");
+      expect(useUploadJobsStore.getState().batches.map(batch => batch.id)).toEqual([first]);
+      expect(uploadBatchMembership.getState().batches.has(old)).toBe(false);
+      const second = await finished("second.jpg");
+      const third = await finished("third.jpg");
+      const fourth = await finished("fourth.jpg");
+      expect(useUploadJobsStore.getState().batches.map(batch => batch.id)).toEqual([second, third, fourth]);
+      expect(useLocalPersistenceStore.getState().batchIssues[fourth]).toBeUndefined();
+    } finally { disposeUploadJobs(); vi.unstubAllGlobals(); }
+  });
+
+  it("keeps new work in memory when descriptor storage refuses writes", async () => {
     const stored = new Map<string, string>();
     let refuse = false;
     const listeners = new Map<string, EventListener>();
@@ -251,6 +282,7 @@ describe("route-independent upload jobs", () => {
     const revision = uploadBatchMembership.getState().batches.get(batchId)!.revision;
     disposeUploadJobs();
     vi.resetModules();
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "reload" } as PerformanceNavigationTiming]);
     const restored = await import("./upload-jobs-store");
     try {
       const batch = restored.useUploadJobsStore.getState().batches.find(item => item.id === batchId);
@@ -269,13 +301,53 @@ describe("route-independent upload jobs", () => {
       const membership = (await import("@/lib/browsing-context")).uploadBatchMembership.getState().batches.get(batchId);
       expect(membership?.ids).toEqual([readyId]);
       expect(membership?.revision).toBe(revision);
+      // An accepted upload resumes reading its status; nothing is resubmitted. Its unsent follow-ups still run.
+      vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: object, callback: (lock: object) => unknown) => Promise.resolve(callback({})) } });
+      vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
+      restored.configureUploadFollowups(followup);
+      await restored.resumeUploadWork();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(restored.useUploadJobsStore.getState().batches.find(item => item.id === batchId)?.attempts.map(attempt => attempt.phase))
+        .toEqual(["complete", "complete", "failed", "complete"]);
+      expect(followup).toHaveBeenCalledTimes(3);
+      expect(followup.mock.lastCall?.[1]).toBe("pending.jpg");
       await vi.advanceTimersByTimeAsync(10_000);
       expect(submitGridUpload).toHaveBeenCalledTimes(4);
     } finally {
       restored.disposeUploadJobs();
-      configureUploadFollowups(undefined);
+      restored.configureUploadFollowups(undefined);
       restored.useUploadJobsStore.setState({ batches: [] });
       vi.unstubAllGlobals();
+      vi.mocked(performance.getEntriesByType).mockRestore();
+    }
+  });
+
+  it("drops preset follow-ups from batches copied into a duplicated tab, in memory and in storage", async () => {
+    vi.useFakeTimers();
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key),
+    });
+    vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId: "a".repeat(40) });
+    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "QUEUED" });
+    useUploadPresets.setState({ labels: ["Preset"] });
+    submitUploadFiles([file("a.jpg")]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect([...stored.values()].join("")).toContain("Preset");
+    disposeUploadJobs();
+    vi.resetModules();
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "navigate" } as PerformanceNavigationTiming]);
+    const copy = await import("./upload-jobs-store");
+    try {
+      expect(copy.useUploadJobsStore.getState().batches[0].attempts[0].presets).toBeUndefined();
+      expect([...stored.values()].join("")).not.toContain("Preset");
+    } finally {
+      copy.disposeUploadJobs();
+      copy.useUploadJobsStore.setState({ batches: [] });
+      vi.unstubAllGlobals();
+      vi.mocked(performance.getEntriesByType).mockRestore();
     }
   });
 

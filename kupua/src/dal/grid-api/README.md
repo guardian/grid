@@ -199,9 +199,10 @@ attempt has no status target; the client does not guess one or replay the upload
 
 Search and Upload provide permission-aware multi-file picker/drop entry. Each
 submission owns a distinct short local batch reference; internal Grid and in-page
-image drags do not submit files. A small selector shows five recent batches plus
-outstanding work and the selected older record. Search return is separate from
-batch selection; Earlier batches reaches all retained descriptors and in-memory work.
+image drags do not submit files. A small selector lists every retained batch, newest
+first. Batches older than a day, and the oldest finished batches when descriptor
+storage is full, are dropped; unfinished work and batches with undismissed problems
+are never dropped. Search return is separate from batch selection.
 The Upload page composes one open batch above all other current-human uploads through
 one bounded buffer. `UploadPageReader` prefixes source cursors, translates offsets/ranks
 and keeps lower ordering independent of the batch sort. Existing CQL negated canonical

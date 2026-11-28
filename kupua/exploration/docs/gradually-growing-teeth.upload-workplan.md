@@ -142,9 +142,9 @@ The following defines the required behavior for the selected units, including
 [U4.5](#u45-unified-upload-page-and-navigation). Unit Status records what is actually
 implemented; the geometry proof alone is not Upload interaction acceptance.
 
-- Show five recent batches in the Upload chooser, plus outstanding work and the
-  selected older batch. Earlier batches expands access to every retained batch.
-  The selector limit is not automatic deletion of older membership records.
+- List every retained batch in one Upload chooser, newest first. Drop finished
+  batches older than a day, and the oldest finished batches when the descriptor
+  budget is full; unfinished work and undismissed problems are never dropped.
   Retain lightweight descriptors for the tab session subject to a documented
   storage budget; active jobs and unsaved work are never silently evicted.
 - Fresh entry through My recent uploads or plain `/upload` shows the top of the
@@ -855,7 +855,7 @@ That is a source fact, not a live mutation observation.
 | Choose rights or leases | Keep deliberate Save/Apply for multi-step rights and lease edits; category/lease side effects and partial completion remain visible. Do not autosave a half-completed rights choice or label a partially completed composite Saved. Preserve configured requirements and server authority. | U6a/U6b; P10. C3 still selects the representative configured category at implementation; no new general rights audit. Templates remain deferred. |
 | Open an image or crop | Inputs and their keyboard gestures edit without opening the image. Use an explicit image/detail entry and the existing permitted crop entry, with return to the same batch/place. Do not render a redundant single-image metadata panel beside a form that already contains those fields. Existing detail/crop surfaces remain available, with their own capability and disconnected-operation limits. | U1/U2/U7; P14. Detail/crop round trip and text-entry witnesses remain planned; no crop submission demonstrated. |
 | Select images | **Operator amendment:** omit Upload selection UI and its metadata panel initially. Selection becomes useful when an intentional apply-to-selection surface exists. A batch can be thought of as a selection and arrows as applicators, but that is a product analogy, not approval to unify stores or turn batch membership into the current search selection. Preserve existing search selection behaviour. | U1/U2/U4. No new Upload checkbox/selection-panel acceptance requirement. Future selection remains possible through explicit command targets, not advance UI or a general set framework. |
-| Switch contexts | Keep one open current/retained batch above all other uploads. Choosing another batch replaces only the upper group and changes the lower exclusion; it never combines edit targets. Five quick choices plus outstanding/selected work and Earlier batches reach all retained records. Switching may reset that batch's view, not drafts/jobs/outcomes. | U4.5; P05/P09/P15. No larger navigation panel, selection UI, batch merging or per-batch view-recall system. Missing/empty upper scope never becomes an unrestricted batch query. |
+| Switch contexts | Keep one open current/retained batch above all other uploads. Choosing another batch replaces only the upper group and changes the lower exclusion; it never combines edit targets. One chooser lists every retained batch; older finished batches are dropped by age or when storage is full, never unfinished work. Switching may reset that batch's view, not drafts/jobs/outcomes. | U4.5; P05/P09/P15. No larger navigation panel, selection UI, batch merging or per-batch view-recall system. Missing/empty upper scope never becomes an unrestricted batch query. |
 | Leave Upload, then return | Allow safe in-app navigation without a blanket leave warning. Back to search restores the departing search place. My recent uploads enters at the newest retained batch/top with no detail; browser history, inspection return and reload retain their addressed batch/section/place. Jobs, outcomes and in-memory drafts remain independent of the view. | U4.5 entry/return table; P04/P15. Distinguish fresh entry from return in fixtures while jobs settle. Do not require a completion-notification subsystem or promise durable drafts. |
 | Open a missing batch link or reload | A missing batch explains that its local record is unavailable and offers explicit recent-uploads/search/retained-batch alternatives; never substitute the newest batch. Reload/tab closure differs from in-app navigation: preserve known lightweight membership where storage permits, but do not promise durable drafts, retained file bytes or transfer resumption. Warn where work could be lost; interrupted/uncertain jobs remain recognizable. Storage failure is explicit; active work is not silently evicted to satisfy a selector limit. | U1/U3/U4; P15. No automatic re-upload or mutation replay after authentication/reload. Durable/server batches are deferred B7, not an implied first-version guarantee. |
 | Work on a compact/phone layout | Use one-column forms and the existing touch/input conventions. Status and arrow scope must be readable/tappable, not available only through hover. Avoid duplicate sheets/panels and keep inputs accessible with the keyboard open. Preserve natural heights and the settled placement contract. | U2/U4/U8. New Upload phone/keyboard/suggestion witnesses remain planned; U2's compact geometry witness is not real-form usability evidence. |
@@ -1423,8 +1423,8 @@ batch identity; invalid/duplicate files retain understandable outcomes.
 Search and Upload now admit multiple files through permission-aware picker/drop.
 Each submission creates a separate local batch; Grid MIME and in-page drag-origin
 guards exclude internal image drags. Short references and a small selector separate
-batch choice from Search return. Five recent choices are supplemented by outstanding
-work and the selected older record; older descriptors are not deleted by that limit.
+batch choice from Search return. The chooser lists every retained batch; older finished
+batches are dropped by age or when storage is full, never unfinished work.
 Persistent activity expands filename-ordered file outcomes, with distinct file and
 canonical-image counts, partial failures, duplicates and retained queued receipts.
 The existing Grid/Table/Justified/detail/crop engine and first-child synchronization
@@ -1481,7 +1481,7 @@ baselines remain intact.
 Existing suites gained representative recovery/storage, identity/privacy and
 ordered-read checks, plus composed browser journeys rather than a new test engine.
 They cover successive Search/Upload drops, internal-drag exclusion, older retained
-links beyond five choices, no replay after reload, explicit quota recovery,
+links, no replay after reload, explicit quota recovery,
 mixed/duplicate/rejected files, filename order, lifecycle-excluded members and the
 last live result, recent identity loss, Back/reload, deep-detail traversal and
 compact detail/crop return. The compiled-hosted journey uses direct service origins
@@ -1602,10 +1602,10 @@ batch must not discard drafts or stop independently owned jobs in earlier ones.
 
 #### Retained-Batch Chooser
 
-Show five recent batch choices plus outstanding work and the selected older batch.
-Provide an **Earlier batches** expansion within this chooser that reaches every
-batch still retained in this tab, including in-memory work whose persistence failed.
-Five is a quick-access limit, not a retention or editing limit. No separate history
+Show every retained batch in one chooser, newest first. Drop finished batches older
+than a day, and the oldest finished batches when descriptor storage is full. Unfinished
+work, batches with undismissed problems and in-memory work whose persistence failed stay
+listed. No separate history
 page, Places sidebar, new storage system or server batch object is required.
 
 Use submission date/time, file/image counts and a representative submitted filename

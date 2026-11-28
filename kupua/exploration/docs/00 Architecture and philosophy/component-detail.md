@@ -77,8 +77,7 @@ Upload visits admit empty membership and an explanation when refused, including
 batch/detail URLs; fullscreen presentation is cleared through its existing exit owner.
 Later submissions create separate batches. A minimum
 selector width keeps submission labels readable as compact toolbars wrap. The selector
-shows five recent choices plus outstanding/current older work; Earlier batches reaches
-every retained in-memory record without changing retention. `lib/local-batch-storage.ts` persists allowlisted tab-local descriptors,
+lists every retained batch, newest first; batches older than a day, and the oldest finished batches when descriptor storage is full, are dropped, never unfinished work or undismissed problems. `lib/local-batch-storage.ts` persists allowlisted tab-local descriptors,
 not files, grants or images. Reload restores known members and interrupted attempts;
 storage failure is visible and protects unretained work. Retrying local storage is
 not an upload retry. Recent uploads uses an identity-scoped library query, not batch
@@ -1419,8 +1418,20 @@ owns scheduling, outcomes and readback rather than these presentation components
 ### Metadata Field Owners
 
 Ordinary fields connect through [metadata-editor-store](../../../src/stores/metadata-editor-store.ts)
-and [metadata-operation](../../../src/lib/metadata-operation.ts), sharing the startup
-queue and existing observation/publication machinery with Labels. Form has revisioned
+and [metadata-operation](../../../src/lib/metadata-operation.ts), sharing the ordering
+gate, write pool and observation/publication machinery with Labels. The
+[scheduler](../../../src/lib/edit-scheduler.ts) admits saves in submission order per
+image, runs independent saves at once in interactive, automatic and bulk classes, and
+lets a Rights save release its permit while its new Rights become visible. The
+[work journal](../../../src/lib/work-journal.ts) records each action in `sessionStorage` so
+a reload continues unsent work and never resends a write that may have been sent;
+writes use keepalive so a sent write survives the reload. Full frame crops run on their
+own plane and neither wait for nor hold up this work. The
+[editing queue design](../editing-queue-design.md) owns the model and its measurements.
+While only this tab's own operation withholds an image's edit grant, a field stays
+editable unless a target has queued or running work on that field
+(`isEditGrantRetained`, `useRetainedFieldAccess`); each save still rereads the image and
+rechecks the grant when it is sent. Form has revisioned
 pause/blur autosave outside row lifetimes; panels retain explicit Commit. Upper-Form
 arrows receive explicit batch provenance and retain captured receipts by operation ID.
 Collections/Photoshoot and other excluded editors remain preparation-only. The

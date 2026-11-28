@@ -54,7 +54,9 @@ was subsequently implemented at its bounded label scope.
 
 Library and Photoshoot capture one action across groups. Each group requires fresh targets before dispatch. A failed group preflight leaves earlier results intact and the remainder unsent. Client fixture results establish neither backend capacity nor rights propagation.
 
-**Manual priority (26 November):** the metadata and native label editors share a queue and a [compatibility rule](../../src/lib/batch-execution.ts). At a settled, nonfinal group boundary either owner can give one turn to a user-initiated, single-image save outside its entire captured selection. This includes Details commits, Form drafts, one-recipient batch arrows, inline edits and collection membership controls. Automatic upload follow-ups, duplicates joining an existing automatic save, and multi-target candidates do not acquire that entitlement. The legacy ordinary Form/Details exceptions for already-observed recipients and witnessed Form dispatch retain their existing scope. Priority is not another queue slot: a later label can receive the existing busy refusal if older work already needs the available capacity.
+**Experimental rights readback (27 November):** one earlier read after an initial miss preserves the original later opportunities, deadline and authority and fingerprint checks. The [local comparison](editing-performance-evidence.md#rights-readback-timing-local-candidate-comparison-27-november) records faster completion alongside extra requests; shared-service capacity and deployment acceptance remain undecided. A session failure stops pending readbacks without replay.
+
+**Manual priority (26 November):** the metadata and native label editors share a queue and a [compatibility rule](../../src/lib/batch-execution.ts). At a settled, nonfinal group boundary either owner can give one turn to a user-initiated, single-image save outside its entire captured selection. This includes Details commits, Form drafts, one-recipient batch arrows, inline edits and collection membership controls. Duplicates joining an existing automatic save and multi-target candidates do not acquire that entitlement. An experimental local candidate also lends a rights boundary to a bounded group of independent automatic filename descriptions; other automatic follow-ups remain excluded. Its measured rights-tail trade-off is not yet an accepted deployment policy. The legacy ordinary Form/Details exceptions for already-observed recipients and witnessed Form dispatch retain their existing scope. Priority is not another queue slot: a later label can receive the existing busy refusal if older work already needs the available capacity.
 
 **Compatibility:** ordinary metadata (including lists and location), Library, Labels, Collections and Leases are image-scoped for disjoint-target scheduling. Usage rights includes its derived ordinary metadata step; a Photoshoot edit can affect syndication rights across images. Do not lend Photoshoot to Photoshoot or between Photoshoot and rights in either direction. Unknown effects wait. For a new handoff the borrower runs alone, through its readback, before the parent can start another group. A session halt stops the unsent suffix; a local rejection is not permission to replay. Execution, authority and receipts still belong to the respective command paths. See the [scalar comparison](editing-performance-evidence.md#manual-scalar-priority-matched-decision-26-november) and [cross-editor label comparison](editing-performance-evidence.md#manual-label-during-library-26-november).
 
@@ -84,7 +86,7 @@ own the Upload-specific evidence and remaining work.
 | Step 10 / U6a | **Done for Guardian:** save or clear Rights; confirm the override and report derived metadata separately. Uses the filtered catalogue and server notice wording. | Deployment acceptance. No category-triggered leases in Guardian scope. |
 | Step 9 / U6b | Manual add, individual removal, selection Add and upper-batch replace/clear; date-based badges and canonical readback. | Target-deployment acceptance. No removal from aggregate rows. |
 | Step 11 / U6c | No template execution. | Deferred for Upload, not passed or required for its acceptance. |
-| Step 13 | Saved-crop browsing, ratio controls and disconnected eligibility/notices, including KUP-047's selected UI boundary. | Crop/full-frame submission and returned-export lifecycle. |
+| Step 13 | Saved-crop browsing, connected rectangular and bounded full-frame saves, export readback and publication; see the [crop checkpoint](#step-13-save-crops-create-full-frame-exports-and-browse-their-results). | Composer delivery and target-deployment acceptance. |
 | Steps 12, 14, 16, 17, 20 | Collection add/remove, same-tab tree drops and hover controls; Photoshoot membership; original and saved-crop drag payloads; Share with URL. | Tree CRUD; file/ZIP delivery; syndication and Photo Sales; soft delete/restore; embedding and external consumer acceptance. |
 | Step 15 / Upload | Ingestion, local batches, Form, navigation, ordinary metadata, upload follow-ups, Guardian Rights, manual Leases, batch pill fields, Photoshoot, collection membership and per-image Library. | U7 crop creation and delete/restore; U8 integrated and target-deployment acceptance. |
 | Steps 18-19, 21 | Not done. | Privileged cleanup and takedown need separate destructive-operation decisions. Full replacement and rollout need deployment-owner acceptance. |
@@ -97,6 +99,45 @@ For bounded work in one tab, a save captures its target IDs; changing selection 
 These are client guarantees, not transactions. Two editors changing different fields on one image can still lose an edit ([GRID-020](bug-backlog.md#grid-020)). Syndication replacement checks the lease UUID the user approved, but cannot make the subsequent server replacement atomic ([GRID-027](bug-backlog.md#grid-027)). Label authorization remains a service-owner decision ([GRID-028](bug-backlog.md#grid-028)). Image deletion stays disconnected: a 202 can precede persistence, absence from search is not proof, and restore has a separate ordering risk ([GRID-012](bug-backlog.md#grid-012), [GRID-010](bug-backlog.md#grid-010)).
 
 For the dated review and its companion ledgers, see the [23 November editing audit](zz%20Archive/2026-11-23-editing-audit/editing-trust-assessment.md). The [changelog](changelog.md) records the client repairs.
+
+### Known recorded-work limits (28 November review)
+
+Cold reviews of the write, queue and reload paths produced these items. They are unverified reviewer claims, not reproduced failures. None is scheduled.
+
+**Resumed work and newer edits.** After a reload, an unsent item is dropped when the user has since edited the same field of the same image through the metadata editor, whatever the new value, whether the edit came from the metadata editor or the label panel.
+
+**Conservative: availability cost only, no lost write.**
+- A write that ends in HTTP 400, 404, 409 or 412 is reported unknown and locks the lane; only 401, 403, 419 and 422 count as rejected.
+- A keepalive quota `TypeError` from a bodyless write is reported unknown although nothing was sent, because the budget counts only string bodies.
+- `lockLane` does not affect entries already queued on that lane, so ordering relies on resume finishing before any user submit.
+- A `pagehide` that is not persisted does not stop a write starting; the item is already journalled as sending, so nothing is resent.
+- A journal storage failure silently stops that record resuming, with no note to the user.
+- Full-frame has no Stop; only a session halt stops its remaining items.
+- A restored sending item has its time reset on each reload, so a second reload extends its lock slightly.
+
+**Latent or unreachable today.**
+- `batch-execution.ts` never passes `ordering` to the scheduler, so its ordering barrier is dead; the gate's conflict check carries the Rights and photoshoot barrier.
+- A lane-uncertain settle reaches `runSave` as stopped with no reason, so a save counts it nowhere. Unreachable while admission conflicts fire first.
+- Rights readback waits are keyed by image; a second concurrent wait for one image would overwrite the first. The gate prevents it.
+- A throwing progress listener would leave `outcomes` uncleared and could hang a save's completion; no thrower is known.
+- A throw in `runSave` outside bounded progress leaves the operation in `running` while gates and journal are released.
+- A resume that throws aborts the remaining records until a later reload.
+- Label-list edits have no metadata witness; a stale read after an acknowledged write could miss a predecessor's addition. Labels are never released early, which makes this unlikely.
+- Any pre-write throw in a scheduler run is treated as uncertain and locks the lane for twice the timeout.
+- A predecessor's observation can end as deadline rather than superseded when the successor writes a different field and its read is rejected.
+
+**Display and UX only.**
+- The Rights-derived field lock applies to the single-image form, not the multi-image panel. A bulk Byline edit queues behind the Rights save and the final value is consistent.
+- The lock is set when the derived POST is dispatched, not when Rights is submitted, so Byline, Credit and Image type stay editable during the Rights write and readback.
+
+**Capacity and housekeeping.**
+- Image freshness facts are never evicted, so after 10,000 distinct touched images edits are refused until reload. This is a known capacity decision.
+- Saves, label receipts and scheduler lanes are never pruned within a tab session, and each progress publish copies the saves map.
+- A duplicated tab polls a copied manual-crop record and locks that image for up to 10 minutes. It sends nothing.
+- Upload batch descriptors that fill storage keep the leave-page prompt on after every upload completes. The age and space pruning of batches reduces this but does not remove it.
+- Each journal write re-serialises the whole record, which is quadratic over a 100-item save.
+- Upload `reportedProblems` and finished attempts grow for the session.
+- A second Rights readback wait for the same image would overwrite the first. Unreachable today.
 
 ### Cross-workflow performance evidence
 

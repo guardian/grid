@@ -40,7 +40,7 @@ import { ImageActions } from "./ImageActions";
 import { MetadataBatchArrow } from "./MetadataEditing";
 import { CostBadge } from "./CostBadge";
 import { attachedEnrichment, useEnrichmentStore, type EnrichmentFields } from "@/stores/enrichment-store";
-import { getImageReadSequence, hasNewerImageOperation, isPendingFormGrant, resolveImageOverlay } from "@/lib/image-read-freshness";
+import { getImageReadSequence, hasNewerImageOperation, isActionAuthorityPending, isEditGrantRetained, isPendingFormGrant, resolveImageOverlay } from "@/lib/image-read-freshness";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { DETAIL_PANEL_FIELDS, FIELDS_BY_ID } from "@/lib/field-registry";
 import {
@@ -236,11 +236,17 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
   const canEditMetadata = Boolean(enriched?.resource && findLink(enriched.resource, "edits"));
   const refreshing = labelEditing?.pending || labelEditing?.targets.get(image.id)?.pending;
   const editDataReady = canEditMetadata && !refreshing && !enriched?.metadataStale;
-  const leaseGrant = (name: string) => editDataReady && !!enriched?.actions?.some(action => action.name === name);
   const attached = !canEditMetadata && !enriched?.metadataStale ? attachedEnrichment(image) : undefined;
   const prior = overlay ?? useEnrichmentStore.getState().data.get(image.id) ?? attached;
+  // Only this tab's own operation withholds the grant: fields stay usable unless they have pending work of their own.
+  const retainedGrant = !canEditMetadata && !refreshing && !enriched?.metadataStale && !image.__availability && !isGridSessionInvalidated()
+    && isEditGrantRetained(image, enriched?.resource, prior);
+  const grantSource = editDataReady ? enriched : retainedGrant ? prior : undefined;
+  const leaseGrant = (name: string) => !!grantSource?.actions?.some(action => action.name === name);
   const fenced = !canEditMetadata && !enriched?.metadataStale && !isGridSessionInvalidated() && isPendingFormGrant(image, enriched?.resource, prior);
   const pendingForm = formFields && attached && !isGridSessionInvalidated() && isPendingFormGrant(image, enriched?.resource, attached) ? attached : undefined;
+  const pendingFormPresentation = !!formFields && !isGridSessionInvalidated() && isActionAuthorityPending(image,
+    resolveImageOverlay(image, overlay, useEnrichmentStore.getState().data.get(image.id), attachedEnrichment(image)));
   const collectionFenced = !formFields && !!prior && !enriched?.metadataStale && !isGridSessionInvalidated() && hasNewerImageOperation(image.id, getImageReadSequence(prior)) && enriched?.resource === resolveImageOverlay(image)?.resource;
   const [lastReady, setLastReady] = useState<{ id: string; add: boolean; remove: boolean }>();
   const holding = !formFields && lastReady?.id === image.id && (fenced || canEditMetadata && !!refreshing && !enriched?.metadataStale);
@@ -387,7 +393,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
           <dt className="text-xs font-bold text-grid-text-dim">Rights &amp; restrictions</dt>
           <dd className="text-xs text-grid-text mt-0.5">
             <UsageRightsEditor key={image.id} ids={labelEditing?.targetIds ?? [image.id]} rights={[usageRights ?? {}]} form={Boolean(formFields)} pendingGrant={!!pendingForm || holding}
-              allowed={editDataReady} inactive={editingPending}>{categoryLabel(category)}</UsageRightsEditor>
+              pendingPresentation={pendingFormPresentation} allowed={editDataReady} retainedGrant={retainedGrant} inactive={editingPending}>{categoryLabel(category)}</UsageRightsEditor>
           </dd>
         </div>
       </MetadataSection>
@@ -459,7 +465,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
             if (formFields && !formFields.has(field.id)) return null;
 
             const raw = field.accessor(image);
-            const collectionGrants = field.id === "collections" ? collectionEligibility([image], () => import.meta.env.VITE_USE_MEDIA_API === "true" ? enriched : undefined) : undefined;
+            const collectionGrants = field.id === "collections" ? collectionEligibility([image], () => import.meta.env.VITE_USE_MEDIA_API === "true" ? retainedGrant ? prior : enriched : undefined) : undefined;
             const pillEditable = collectionGrants ? collectionGrants.editable && !image.__availability && !enriched?.metadataStale : canEditMetadata;
             if (!formFields && field.id === "labels" && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <LabelEditor key={field.id} onSearch={onSearch} resolveContext={resolveLabelEditing} displayedImageId={image.id}
@@ -483,13 +489,13 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
                     const component = LOCATION_COMPONENTS.find(component => component.key === key)!;
                     return <MetadataFormField key={component.key} imageId={image.id} field={FIELDS_BY_ID.get(component.fieldId)!}
                       value={image.metadata?.[component.key] ?? ""}
-                      pendingGrant={!!pendingForm} editable={canEditMetadata && !enriched?.metadataStale && !image.__availability} />;
+                      pendingGrant={!!pendingForm} retainedGrant={retainedGrant} editable={canEditMetadata && !enriched?.metadataStale && !image.__availability} />;
                   })}
                 </div>
               </div>;
               if (field.isList) return <div key={field.id} data-measured-field={field.id} className="form-batch-list">
                 <MetadataPillEditor form field={field} targetIds={[image.id]} onSearch={onSearch}
-                  editable={pillEditable && !enriched?.metadataStale && !image.__availability} collectionGrants={collectionGrants} readOnly={readOnly}
+                  editable={pillEditable && !enriched?.metadataStale && !image.__availability} retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable)} retainPresentation={pendingFormPresentation} collectionGrants={collectionGrants} readOnly={readOnly}
                   values={Array.isArray(raw) ? raw.map(value => ({ value: String(value), count: 1 })) : []}
                   collectionPaths={field.id === "collections" ? new Map(image.collections?.flatMap(collection => collection.pathId ? [[collection.pathId, collection.path ?? collection.pathId.split("/")] as const] : [])) : undefined} />
                 <MetadataBatchArrow imageId={image.id} fieldId={field.id} label={field.label} value={Array.isArray(raw) ? raw.map(String) : []}
@@ -499,7 +505,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
               if (control && (field.id !== "metadata_copyright" || hasValue)) {
                 return <MetadataFormField key={field.id} imageId={image.id} field={field} value={typeof raw === "string" ? raw : ""}
                   editable={canEditMetadata && !enriched?.metadataStale && !image.__availability}
-                  pendingGrant={!!pendingForm} editorialGuidance
+                  pendingGrant={!!pendingForm} retainedGrant={retainedGrant} retainPresentation={pendingFormPresentation} editorialGuidance
                   required={field.id === "metadata_description" || field.id === "metadata_credit"} />;
               }
               return readOnly ? <div key={field.id} data-measured-field={field.id}>{readOnly}</div> : null;
@@ -507,7 +513,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
 
             if (field.id === "location" && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <MetadataLocationEditor key={`location:${image.id}`} targetIds={[image.id]}
-                editable={canEditMetadata || holding} retainReading={holding} readOnly={readOnly}
+                editable={canEditMetadata || holding} retainedGrant={retainedGrant} retainReading={holding} readOnly={readOnly}
                 available={editDataReady}
                 fields={LOCATION_COMPONENTS.map(component => ({ ...component, value: image.metadata?.[component.key] ?? "", mixed: false }))}>
                 {hasValue ? <FieldValue field={field} image={image} onSearch={onSearch} /> : <Dash />}
@@ -515,14 +521,14 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
             }
             if (PILL_EDIT_FIELDS.has(field.id) && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <MetadataPillEditor key={`${field.id}:${image.id}`} field={field} targetIds={[image.id]} onSearch={onSearch}
-                editable={pillEditable || !collectionGrants && holding} readOnly={readOnly} collectionGrants={collectionGrants} collectionPending={!!collectionGrants && collectionFenced} retainReading={!image.__availability}
+                editable={pillEditable || !collectionGrants && holding} retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable)} readOnly={readOnly} collectionGrants={collectionGrants} collectionPending={!!collectionGrants && collectionFenced} retainReading={!image.__availability}
                 available={collectionGrants ? pillEditable && !refreshing && !fenced : editDataReady}
                 values={Array.isArray(raw) ? raw.map(value => ({ value: String(value), count: 1 })) : []}
                 collectionPaths={field.id === "collections" ? new Map(image.collections?.flatMap(collection => collection.pathId ? [[collection.pathId, collection.path ?? collection.pathId.split("/")] as const] : [])) : undefined} />;
             }
             if (METADATA_EDIT_CONTROLS.has(field.id) && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <MetadataTextEditor key={`${field.id}:${image.id}`} field={field} targetIds={[image.id]} value={typeof raw === "string" ? raw : ""}
-                editable={canEditMetadata || holding} retainHint={holding} readOnly={readOnly}
+                editable={canEditMetadata || holding} retainedGrant={retainedGrant} retainHint={holding} readOnly={readOnly}
                 furtherInstructions={field.id === "metadata_specialInstructions" && Boolean(image.metadata?.usageInstructions)}
                 available={editDataReady}>
                 {hasValue ? <FieldValue field={field} image={image} onSearch={onSearch} /> : <Dash />}

@@ -64,6 +64,7 @@ describe("StatusBar AI totals", () => {
     vi.unstubAllGlobals();
     useToastStore.setState({ queue: [] });
     vi.mocked(useImageActionStore.getState().prepare).mockRestore();
+    useImageActionStore.setState({ fullFrameBatches: [] });
     useSearchStore.setState(initial, true);
     useUiPrefsStore.setState(initialPrefs, true);
     useSelectionStore.setState(initialSelection, true);

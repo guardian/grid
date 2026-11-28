@@ -103,6 +103,12 @@ interface ImageFact {
 
 const facts = new Map<string, ImageFact>();
 const queuedReservations = new Map<string, number>();
+
+/** Image fields the user has edited since this page loaded; recorded work from before a reload must not overwrite them. */
+const editedSinceLoad = new Set<string>();
+export const editKey = (imageId: string, fieldId: string) => JSON.stringify([imageId, fieldId]);
+export const noteEditedSinceLoad = (key: string) => { editedSinceLoad.add(key); };
+export const wasEditedSinceLoad = (key: string) => editedSinceLoad.has(key);
 const evidence = new WeakMap<object, ReadEvidence>();
 const unavailableAuthority: EnrichmentFields = { resource: { links: [] }, actions: [] };
 let sequence = 0;
@@ -255,10 +261,18 @@ export function hasImageCommandConflict(id: string): boolean {
   return fact?.command === "submitted" || fact?.command === "unknown";
 }
 
+/**
+ * True while only this tab's own operation withholds the image's edit grant and the last-known grant is retained.
+ * An uncertain earlier write keeps the fence. This is a presentation hint: every save re-reads and re-checks the grant when it is sent.
+ */
+export function isEditGrantRetained(image: Image, selected: EnrichmentFields["resource"], attached: EnrichmentFields | undefined): boolean {
+  return facts.get(image.id)?.command !== "unknown" && isPendingFormGrant(image, selected, attached);
+}
+
 export function admitLabelObservation(ids: readonly string[]): number | "busy" | "target-limit" | "freshness-capacity" | "conflict" {
   if (ids.length > BATCH_POLICY.maxObservationTargets) return "target-limit";
-  if (activeGroups.size >= BATCH_POLICY.maxQueued + 1
-    || [...activeGroups.values()].reduce((total, targets) => total + targets.length, ids.length) > BATCH_POLICY.maxObservationTargets) return "busy";
+  if (activeGroups.size >= BATCH_POLICY.maxActiveGroups
+    || [...activeGroups.values()].reduce((total, targets) => total + targets.length, ids.length) > BATCH_POLICY.maxActiveObservationTargets) return "busy";
   if (ids.some(hasImageCommandConflict)) return "conflict";
   if (facts.size + ids.filter(id => !facts.has(id)).length > BATCH_POLICY.maxTouchedImages) return "freshness-capacity";
   const operation = ++sequence;
@@ -421,6 +435,7 @@ export function resolveImageOverlay(image: Image, ...overlays: (EnrichmentFields
 
 export function resetImageFreshnessForTests(): void {
   facts.clear();
+  editedSinceLoad.clear();
   queuedReservations.clear();
   activeGroups.clear();
   orderingRevision = 0;

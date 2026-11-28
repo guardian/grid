@@ -14,7 +14,7 @@ import { isValidCropRect, originalCropSize } from "./crop/crop-request";
 import { allowsCropRatio, getCropSettings } from "./crop/crop-options";
 import { imageHasFullFrame } from "./crop/crop-policy";
 import { isHostedBuild } from "./hosted-config";
-import { CROP_SAVE_TIMEOUT_MS } from "@/constants/tuning";
+import { CROP_SAVE_TIMEOUT_MS, KEEPALIVE_BODY_BUDGET } from "@/constants/tuning";
 import type { Image } from "@/types/image";
 import type { EnrichmentFields } from "@/stores/enrichment-store";
 
@@ -46,9 +46,12 @@ export const rightsValueSchema = z.union([
   z.object({ category: z.literal("pr-and-third-party"), source: nonempty, restrictions: nonempty }).strict(),
   z.object({ category: z.enum(["publisher-photography", "publisher-illustration"]), creator: nonempty, publication: nonempty, ...restriction }).strict(),
 ]);
-const rightsCommandSchema = addLabelsSchema.omit({ operation: true, labels: true }).extend({ operation: z.literal("edit-rights"), value: rightsValueSchema }).strict();
+const rightsCommandSchema = addLabelsSchema.omit({ operation: true, labels: true }).extend({ operation: z.literal("edit-rights"), value: rightsValueSchema,
+  /** Set when a reload follows an acknowledged Rights write: the metadata fingerprint before it. Only the derived write may follow. */
+  derivedAfter: z.string().optional() }).strict();
 export type RightsCommand = z.infer<typeof rightsCommandSchema>;
-export type ObserveRights = (command: RightsCommand, metadataBefore: string, onMatch?: (metadata: import("@/types/image").Image["metadata"]) => void) => Promise<boolean>;
+/** Resolves true once the Rights write is indexed and a permit is held for the derived write; "halted" when the pool halted meanwhile. */
+export type ObserveRights = (command: RightsCommand, metadataBefore: string, onMatch?: (metadata: import("@/types/image").Image["metadata"]) => void) => Promise<boolean | "halted">;
 export type DerivedDispatch = (imageId: string, fields: readonly string[]) => void;
 const leaseCommandSchema = addLabelsSchema.omit({ operation: true, labels: true }).extend({ operation: z.literal("edit-leases"), value: leaseCommandValueSchema }).strict();
 export type LeaseCommand = z.infer<typeof leaseCommandSchema>;
@@ -100,8 +103,8 @@ export type MetadataExpected = Readonly<Record<string, string | string[]>>;
 
 type LabelSteps = Readonly<{ acknowledged: number; rejected: number; notSent: number; uncertain: number }>;
 export type GridCommandResult =
-  | { outcome: "blocked"; reason: "disabled" | "invalid-command" | "unavailable" | "reload-required" | "unaddressable-label"; labelSteps?: LabelSteps; status?: 429 }
-  | { outcome: "acknowledged"; expectedLeases?: string; expected?: MetadataExpected; metadataWitness?: string; metadataFromRights?: "acknowledged" | "rejected" | "unknown" | "not-sent"; status?: number; crop?: z.infer<typeof cropReceiptSchema> }
+  | { outcome: "blocked"; reason: "disabled" | "invalid-command" | "unavailable" | "reload-required" | "unaddressable-label" | "stopped"; labelSteps?: LabelSteps; status?: 429 }
+  | { outcome: "acknowledged"; expectedLeases?: string; expected?: MetadataExpected; metadataWitness?: string; metadataFromRights?: "acknowledged" | "rejected" | "unknown" | "not-sent"; reloadRequired?: true; status?: number; crop?: z.infer<typeof cropReceiptSchema> }
   | { outcome: "unchanged"; expectedLeases?: string; expected?: MetadataExpected; metadataWitness?: string }
   | { outcome: "partial"; expected: MetadataExpected; labelSteps: LabelSteps; status?: number; errorKey?: string; reason?: "reload-required" | "unavailable" }
   | { outcome: "rejected"; status: number; errorKey: string; labelSteps?: LabelSteps }
@@ -164,6 +167,16 @@ function metadataChange(command: MetadataCommand, original: Record<string, unkno
     else replacement[field] = value;
   }
   return { expected, replacement, unchanged: JSON.stringify(replacement) === JSON.stringify(overrides) };
+}
+
+let keepaliveBytes = 0;
+
+/** Sends a Grid write with keepalive, so a reload cannot cut off a write already sent; over budget it falls back to a plain fetch. */
+function sendWrite(url: string, init: RequestInit): Promise<Response> {
+  const size = typeof init.body === "string" ? new TextEncoder().encode(init.body).length : 0;
+  if (keepaliveBytes + size > KEEPALIVE_BODY_BUDGET) return fetch(url, init);
+  keepaliveBytes += size;
+  return fetch(url, { ...init, keepalive: true }).finally(() => { keepaliveBytes -= size; });
 }
 
 async function failure(response: Response, dispatched: boolean): Promise<Extract<GridCommandResult, { outcome: "unknown" | "rejected" }>> {
@@ -256,7 +269,7 @@ async function createCrop({ imageId, request }: z.infer<typeof cropCommandSchema
     if (signal.aborted) return blocked;
     dispatched = true;
     // Cropper replies only after generating every rendition; large sources can take minutes.
-    const response = fetch(url, { credentials: "include", redirect: "error", signal: AbortSignal.timeout(CROP_SAVE_TIMEOUT_MS), method: "POST",
+    const response = sendWrite(url, { credentials: "include", redirect: "error", signal: AbortSignal.timeout(CROP_SAVE_TIMEOUT_MS), method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
     dispatch?.onPost?.();
     const result = await response;
@@ -280,7 +293,7 @@ async function createCrop({ imageId, request }: z.infer<typeof cropCommandSchema
   }
 }
 
-async function executeLeaseChange(command: LeaseCommand): Promise<GridCommandResult> {
+async function executeLeaseChange(command: LeaseCommand, canSend?: () => boolean): Promise<GridCommandResult> {
   let dispatchedLeases: string | undefined;
   const blocked = { outcome: "blocked", reason: "unavailable" } as const;
   try {
@@ -330,16 +343,17 @@ async function executeLeaseChange(command: LeaseCommand): Promise<GridCommandRes
       if (value.leases.length) body = value.leases.map(forImage);
     }
     if (!target || isGridSessionInvalidated() || !retainsEditGrant(imageId, command.resource)) return blocked;
+    if (canSend?.() === false) return { outcome: "blocked", reason: "stopped" };
     const request = { ...options, method, ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) };
     dispatchedLeases = expectedLeases;
-    const write = await fetch(target, request);
+    const write = await sendWrite(target, request);
     if (write.ok) return { outcome: "acknowledged", expectedLeases };
     const failed = await failure(write, true);
     return failed.outcome === "unknown" ? { ...failed, expectedLeases } : failed;
   } catch { return dispatchedLeases !== undefined ? { outcome: "unknown", expectedLeases: dispatchedLeases } : blocked; }
 }
 
-async function executeCollectionChange(command: z.infer<typeof collectionSchema> | MembershipCommand): Promise<GridCommandResult> {
+async function executeCollectionChange(command: z.infer<typeof collectionSchema> | MembershipCommand, canSend?: () => boolean): Promise<GridCommandResult> {
   const blocked = { outcome: "blocked", reason: "unavailable" } as const;
   let dispatched = false;
   try {
@@ -394,10 +408,11 @@ async function executeCollectionChange(command: z.infer<typeof collectionSchema>
     for (const [index, step] of steps.entries()) {
       const labelSteps = { acknowledged: index, rejected: 0, uncertain: 0, notSent: steps.length - index };
       if (options.signal.aborted || isGridSessionInvalidated()) return index ? { outcome: "partial", expected: { collections: [...current] }, labelSteps, reason: isGridSessionInvalidated() ? "reload-required" : "unavailable" } : blocked;
+      if (!index && canSend?.() === false) return { outcome: "blocked", reason: "stopped" };
       dispatched = true;
       let failed: Awaited<ReturnType<typeof failure>> | undefined;
       try {
-        const response = await fetch(step.url, { ...options, method, ...(step.body && { headers: { "Content-Type": "application/json" }, body: step.body }) });
+        const response = await sendWrite(step.url, { ...options, method, ...(step.body && { headers: { "Content-Type": "application/json" }, body: step.body }) });
         if (!response.ok) failed = await failure(response, true);
         if (response.ok && add && members.has(step.key)) {
           const body = await response.json().catch(() => undefined);
@@ -416,10 +431,11 @@ async function executeCollectionChange(command: z.infer<typeof collectionSchema>
   } catch { return dispatched ? { outcome: "unknown" } : blocked; }
 }
 
-export async function executeGridCommand(input: unknown, observeRights?: ObserveRights, onDerivedDispatch?: DerivedDispatch, cropDispatch?: CropDispatch): Promise<GridCommandResult> {
+export async function executeGridCommand(input: unknown, observeRights?: ObserveRights, onDerivedDispatch?: DerivedDispatch, cropDispatch?: CropDispatch, canSend?: () => boolean): Promise<GridCommandResult> {
   const parsed = commandSchema.safeParse(input);
   if (!parsed.success) return { outcome: "blocked", reason: "invalid-command" };
   const command = parsed.data;
+  const stopped = { outcome: "blocked", reason: "stopped" } as const;
   if ("resource" in command) copyImageRead((input as { resource: object }).resource, command.resource);
   if (!gridLabelEditingEnabled()) return { outcome: "blocked", reason: "disabled" };
   if (command.operation === "edit-rights" && !observeRights) return { outcome: "blocked", reason: "unavailable" };
@@ -439,13 +455,15 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       const flag = result.data.data.userMetadata.data.archived;
       const url = gridServiceUrl("metadata", flag.uri, `/metadata/${command.imageId}/archived`, origin);
       if (!url) return blocked;
+      if (canSend?.() === false) return stopped;
       dispatched = true;
-      const write = await fetch(url, { ...options, method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: command.value }) });
+      const write = await sendWrite(url, { ...options, method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: command.value }) });
       return write.ok ? { outcome: "acknowledged" } : await failure(write, true);
     } catch { return dispatched ? { outcome: "unknown" } : blocked; }
   }
-  if (command.operation === "edit-leases") return executeLeaseChange(command);
-  if (command.operation === "edit-collection" || command.operation === "edit-memberships") return executeCollectionChange(command);
+  if (command.operation === "edit-leases" || command.operation === "edit-collection" || command.operation === "edit-memberships") {
+    return command.operation === "edit-leases" ? executeLeaseChange(command, canSend) : executeCollectionChange(command, canSend);
+  }
   const path = `/metadata/${command.imageId}`;
   const href = findLink(command.resource, "edits")?.href;
   const witness = command.operation === "edit-metadata" || command.operation === "edit-rights" ? getMetadataWriteWitness(command.imageId) : undefined;
@@ -491,6 +509,8 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       if (attempt + 1 === BATCH_POLICY.sourceReadAttempts) return { outcome: "blocked", reason: "unavailable" };
     }
     if (!retainsEditGrant(command.imageId, command.resource)) return { outcome: "blocked", reason: "unavailable" };
+    // Stop never withholds the derived write once its Rights write was sent.
+    if (!(command.operation === "edit-rights" && command.derivedAfter) && canSend?.() === false) return stopped;
     if (command.operation === "edit-photoshoot") {
       const resource = photoshootResource.safeParse(body);
       if (!resource.success) return { outcome: "blocked", reason: "unavailable" };
@@ -499,7 +519,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       if (!target) return { outcome: "blocked", reason: "unavailable" };
       if (command.projectionMatches && (command.value ? shoot.data?.title === command.value : !shoot.data)) return { outcome: "unchanged" };
       dispatched = true;
-      const response = await fetch(target, { credentials: "include", redirect: "error", signal: sourceSignal,
+      const response = await sendWrite(target, { credentials: "include", redirect: "error", signal: sourceSignal,
         ...(command.value ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: { title: command.value } }) } : { method: "DELETE" }) });
       return response.ok ? { outcome: "acknowledged" } : await failure(response, true);
     }
@@ -509,12 +529,15 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       const action = resource.data.data.metadata.actions.find(item => item.name === "set-from-usage-rights" && item.method === "POST");
       const target = gridServiceUrl("metadata", resource.data.data.usageRights.uri, `${path}/usage-rights`, origin);
       const derived = gridServiceUrl("metadata", action?.href, `${path}/metadata/set-from-usage-rights`, origin);
-      const before = metadataWriteFingerprint(resource.data.data.metadata.data);
+      const before = command.derivedAfter ?? metadataWriteFingerprint(resource.data.data.metadata.data);
       if (!target || !derived || !before || !observeRights) return { outcome: "blocked", reason: "unavailable" };
       dispatched = true;
-      const response = await fetch(target, { credentials: "include", redirect: "error", method: "PUT", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: command.value.category ? command.value : {} }) });
-      if (!response.ok) return failure(response, true);
+      if (!command.derivedAfter) {
+        const response = await sendWrite(target, { credentials: "include", redirect: "error", method: "PUT", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: command.value.category ? command.value : {} }) });
+        if (!response.ok) return failure(response, true);
+      }
+      if (isGridSessionInvalidated()) return { outcome: "acknowledged", metadataFromRights: "not-sent", reloadRequired: true };
       const fields: string[] = [];
       const visible = await observeRights(command, before, metadata => {
         if (!("creator" in command.value)) return;
@@ -522,11 +545,11 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
         if (metadata.credit !== command.value.publication) fields.push("metadata_credit");
         if (metadata.imageType !== (command.value.category === "publisher-photography" ? "Photograph" : "Illustration")) fields.push("metadata_imageType");
       }).catch(() => false);
-      if (!visible) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
-      if (isGridSessionInvalidated() || !retainsEditGrant(command.imageId, command.resource)) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      if (visible === "halted" || isGridSessionInvalidated()) return { outcome: "acknowledged", metadataFromRights: "not-sent", reloadRequired: true };
+      if (!visible || !retainsEditGrant(command.imageId, command.resource)) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
       try {
         if (fields.length) onDerivedDispatch?.(command.imageId, fields);
-        const metadata = await fetch(derived, { credentials: "include", redirect: "error", method: "POST", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs) });
+        const metadata = await sendWrite(derived, { credentials: "include", redirect: "error", method: "POST", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs) });
         if (!metadata.ok) {
           const failed = await failure(metadata, true);
           return { outcome: "acknowledged", metadataFromRights: failed.outcome === "rejected" ? "rejected" : "unknown", status: metadata.status };
@@ -544,7 +567,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       if (change.unchanged) return { outcome: "unchanged", expected,
         metadataWitness: metadataWriteFingerprint(resource.success ? resource.data.data.metadata.data : undefined) };
       dispatched = true;
-      const result = await fetch(target, { credentials: "include", redirect: "error", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
+      const result = await sendWrite(target, { credentials: "include", redirect: "error", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: change.replacement }) });
       if (result.ok) {
         const confirmed = await result.json().catch(() => undefined);
@@ -582,7 +605,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
         }
         let failed: Awaited<ReturnType<typeof failure>> | undefined;
         try {
-          const response = await fetch(step.url, { credentials: "include", redirect: "error", signal: sourceSignal, method: step.method,
+          const response = await sendWrite(step.url, { credentials: "include", redirect: "error", signal: sourceSignal, method: step.method,
             ...(step.body && { headers: { "Content-Type": "application/json" }, body: step.body }) });
           if (!response.ok) failed = await failure(response, true);
         } catch { failed = { outcome: "unknown" }; }
@@ -608,7 +631,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
     }
     if (!target) return { outcome: "blocked", reason: "invalid-command" };
     dispatched = true;
-    const result = await fetch(target, {
+    const result = await sendWrite(target, {
       credentials: "include", redirect: "error", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
       ...(command.operation === "remove-label" ? { method: "DELETE" }
         : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: command.labels }) }),

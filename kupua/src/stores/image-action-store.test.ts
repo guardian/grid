@@ -1,10 +1,11 @@
 import { expect, it, vi } from "vitest";
-import { createBatchQueue } from "@/lib/batch-execution";
+import { CROP_CONCURRENCY, CROP_UNCERTAIN_LOCK_MS } from "@/constants/tuning";
 import type { GridCommandResult } from "@/lib/grid-commands";
 import type { PreparedImageAction } from "@/lib/image-actions";
 import { attachEnrichment } from "./enrichment-store";
 import type { Image } from "@/types/image";
-import { createImageActionStore } from "./image-action-store";
+import { createImageActionStore, resumeFullFrameWork } from "./image-action-store";
+import { isCropBusy, resetCropSavesForTests } from "./crop-save-store";
 
 const receipt = (id: string) => ({ id: "0_0_1200_800", date: `2026-11-26T12:34:5${id.length}.000Z` });
 const intent = (ids: string[], skipped: PreparedImageAction["skipped"] = []): PreparedImageAction => ({
@@ -34,7 +35,7 @@ it("keeps dispatching while acknowledged full frames await one batched visibilit
     if (imageId === "ccc") await reading;
     return { outcome: "acknowledged", crop: receipt(imageId) };
   });
-  const store = createImageActionStore(createBatchQueue(), execute, read);
+  const store = createImageActionStore(execute, read);
 
   expect(store.getState().submitFullFrame(intent(ids, [{ id: "existing", reason: "Already has a full frame" }]))).toBe(true);
   await vi.waitFor(() => expect(store.getState().fullFrameBatches[0].receipts[2].status).toBe("acknowledged"));
@@ -46,17 +47,64 @@ it("keeps dispatching while acknowledged full frames await one batched visibilit
   expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["saved", "saved", "saved", "skipped"]);
 });
 
-it("records throttling before releasing the edit queue to the next batch", async () => {
+it("after a reload sends only unsent full frames, observes acknowledged ones and locks one sent without an answer", async () => {
+  let storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+    getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+    removeItem: (key: string) => { storage.delete(key); },
+  });
+  vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: object, callback: (lock: object) => unknown) => Promise.resolve(callback({})) } });
+  const never = new Promise<never>(() => {});
+  try {
+    // a: acknowledged; b: POST sent, no answer; c: still checking the image; d: not started.
+    const first = createImageActionStore(async (command, _rights, _derived, dispatch) => {
+      const { imageId } = command as { imageId: string };
+      if (imageId === "c" || imageId === "d") await never;
+      dispatch?.onPost?.();
+      if (imageId === "b") await never;
+      return { outcome: "acknowledged", crop: receipt(imageId) };
+    }, async () => []);
+    expect(first.getState().submitFullFrame(intent(["a", "b", "c", "d"]))).toBe(true);
+    await vi.waitFor(() => expect(first.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["acknowledged", "working", "preflight", "queued"]));
+    storage = new Map(storage);
+    resetCropSavesForTests();
+
+    const sent: string[] = [];
+    vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
+    const second = createImageActionStore(async command => {
+      const { imageId } = command as { imageId: string };
+      sent.push(imageId);
+      return { outcome: "acknowledged", crop: receipt(imageId) };
+    }, async requested => requested.filter(id => id !== "b").map(visible));
+    await resumeFullFrameWork(second);
+    await vi.waitFor(() => expect(second.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["saved", "uncertain", "saved", "saved"]));
+    expect(sent.sort()).toEqual(["c", "d"]);
+    expect(isCropBusy("b")).toBe(true);
+    // The unanswered POST is watched for its visibility window, then the batch ends.
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(second.getState().fullFrameBatches[0].active).toBe(false);
+    // The unanswered POST can run for the whole crop timeout, so the image stays locked beyond the shorter uncertainty window.
+    await vi.advanceTimersByTimeAsync(CROP_UNCERTAIN_LOCK_MS);
+    expect(isCropBusy("b")).toBe(true);
+    expect([...storage.keys()].filter(key => key.startsWith("kupua:workJournal:"))).toEqual([]);
+  } finally { resetCropSavesForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it("refuses a second batch while one is saving and backs off after throttling", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_000_000);
   try {
-    const queue = createBatchQueue();
-    const store = createImageActionStore(queue, async () => ({ outcome: "unknown", status: 429 }), vi.fn());
-    expect(store.getState().submitFullFrame(intent(["a"]))).toBe(true);
-    const later = queue.admit()!;
-    await later.wait;
-    expect(later.pacing.nextStart).toBe(1_001_000);
-    await vi.waitFor(() => expect(store.getState().fullFrameBatches[0].active).toBe(false));
-    expect(store.getState().fullFrameBatches[0].receipts).toEqual([{ id: "a", status: "uncertain" }]);
+    const starts: number[] = [];
+    const store = createImageActionStore(async () => { starts.push(Date.now()); return { outcome: "unknown", status: 429 }; }, vi.fn());
+    expect(store.getState().submitFullFrame(intent(["a", "b", "c"]))).toBe(true);
+    expect(store.getState().submitFullFrame(intent(["d"]))).toBe(false);
+    await vi.waitFor(() => expect(starts).toHaveLength(CROP_CONCURRENCY));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    expect(starts).toHaveLength(CROP_CONCURRENCY);
+    vi.setSystemTime(1_001_000);
+    await vi.waitFor(() => expect(store.getState().fullFrameBatches[0].active).toBe(false), { timeout: 3000 });
+    expect(starts.at(-1)).toBeGreaterThanOrEqual(1_001_000);
+    expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["uncertain", "uncertain", "uncertain"]);
   } finally { vi.useRealTimers(); }
 });

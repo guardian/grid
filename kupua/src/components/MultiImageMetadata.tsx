@@ -36,7 +36,7 @@ import { isLeaseActive } from "@/lib/syndication/calculate-syndication-status";
 import { deriveImage } from "@/lib/derive-enriched-image";
 import { useCategoryLabel } from "@/lib/category-labels";
 import { attachedEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
-import { getImageAvailability, getImageReadSequence, hasNewerImageOperation, isImageMetadataCurrent, isPendingFormGrant, resolveImageOverlay } from "@/lib/image-read-freshness";
+import { getImageAvailability, getImageReadSequence, hasNewerImageOperation, isEditGrantRetained, isImageMetadataCurrent, isPendingFormGrant, resolveImageOverlay } from "@/lib/image-read-freshness";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { collectionEligibility } from "@/lib/collection-eligibility";
 import type { Cost } from "@/dal/grid-api/types";
@@ -89,7 +89,7 @@ function renderLocationGroup(
   reconciledView: ReconciledView | null,
   onSearch: (cqlKey: string, v: string, e: React.MouseEvent) => void,
   total: number,
-  editing?: { targetIds: readonly string[]; available: boolean; editable: boolean; retainReading?: boolean },
+  editing?: { targetIds: readonly string[]; available: boolean; editable: boolean; retainedGrant?: boolean; retainReading?: boolean },
 ): React.ReactNode {
   if (!reconciledView && !(editing && import.meta.env.VITE_USE_MEDIA_API === "true")) return null;
 
@@ -146,7 +146,7 @@ function renderLocationGroup(
       return kind === "all-same" || kind === "mixed" || kind === "all-empty";
     });
     return <MetadataLocationEditor key={`location:${labelTargetKey(editing.targetIds)}`} fields={fields} targetIds={editing.targetIds}
-      available={editing.available && settled} retainReading={editing.retainReading && settled} editable={editing.editable} readOnly={readOnly}>
+      available={editing.available && settled} retainReading={editing.retainReading && settled} editable={editing.editable} retainedGrant={editing.retainedGrant && settled} readOnly={readOnly}>
       {((editing.available && settled) || editing.retainReading) && parts.length ? content : <Dash />}
     </MetadataLocationEditor>;
   }
@@ -456,7 +456,7 @@ function LeaseTypeRow({ label, count, total, isAllow }: { label: string; count: 
 import { UsageRightsEditor } from "./UsageRightsEditor";
 import { LeaseEditor } from "./LeaseEditor";
 
-function RightsAndLeasesSection({ images, reconciledView, total, ids, editable, holding, addLease, holdLease }: MultiImageMetadataProps & { ids: readonly string[]; editable: boolean; holding: boolean; addLease: boolean; holdLease: boolean }) {
+function RightsAndLeasesSection({ images, reconciledView, total, ids, editable, retainedGrant, holding, addLease, holdLease }: MultiImageMetadataProps & { ids: readonly string[]; editable: boolean; retainedGrant: boolean; holding: boolean; addLease: boolean; holdLease: boolean }) {
   const onSearch = useMetadataSearch();
   const categoryLabel = useCategoryLabel();
 
@@ -510,7 +510,7 @@ function RightsAndLeasesSection({ images, reconciledView, total, ids, editable, 
       <MetadataSection rights>
         {categoryField && categoryRec && (
           <MetadataBlock label="Rights & restrictions">
-            <UsageRightsEditor ids={ids} rights={images.map(image => image.usageRights ?? {})} allowed={editable} pendingGrant={holding}>
+            <UsageRightsEditor ids={ids} rights={images.map(image => image.usageRights ?? {})} allowed={editable} retainedGrant={retainedGrant} pendingGrant={holding}>
             {categoryRec.kind === "all-same" ? (() => {
               const raw = String((categoryRec as { value: unknown }).value);
               return (
@@ -593,6 +593,11 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
     const resource = resourceFor(image);
     return resource && findLink(resource, "edits");
   });
+  // Only this tab's own operation withholds grants, for every target: fields stay usable unless they have pending work of their own.
+  const retainedGrant = !canEditMetadata && !denied && fenced && sameImages && !retainedSnapshot && !isGridSessionInvalidated()
+    && !labelEditing?.pending && !ids.some(id => labelEditing?.targets.get(id)?.pending)
+    && images.every(image => (resourceFor(image) && findLink(resourceFor(image)!, "edits")) || isEditGrantRetained(image, overlays.get(image.id)?.resource, enrichment.get(image.id) ?? attachedEnrichment(image)));
+  const priorOverlay = (image: Image) => enrichment.get(image.id) ?? attachedEnrichment(image);
   const collectionPaths = new Map(images.flatMap(image => image.collections?.flatMap(collection => collection.pathId ? [[collection.pathId, collection.path ?? collection.pathId.split("/")] as const] : []) ?? []));
   const [editableKey, setEditableKey] = useState<string>();
   const holdingSelection = Boolean(sameImages && (refreshing || savingSelection || savingLabels) && editableKey === targetKey && !denied && !isGridSessionInvalidated());
@@ -603,7 +608,8 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
   const [leaseKey, setLeaseKey] = useState<string>();
   const showRetainedControls = Boolean(retainedSnapshot && canEditMetadata && !isGridSessionInvalidated());
   const hasLeaseGrant = (complete || showRetainedControls) && canEditMetadata && images.every(image => overlays.get(image.id)?.actions?.some(action => action.name === "add-lease"));
-  const canAddLease = complete && hasLeaseGrant;
+  const retainedLeaseGrant = retainedGrant && images.every(image => priorOverlay(image)?.actions?.some(action => action.name === "add-lease"));
+  const canAddLease = complete && hasLeaseGrant || retainedLeaseGrant;
   const holdLease = holdingSelection && leaseKey === targetKey && images.every(image => {
     const overlay = overlays.get(image.id);
     return !overlay || overlay === resolveImageOverlay(image) || overlay.actions?.some(action => action.name === "add-lease");
@@ -622,7 +628,7 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
     <>
       <CostSummarySection images={images} />
       <dl data-retained-pills={retainedSnapshot || undefined} data-retained-reading={sameImages && (refreshing || savingSelection || savingLabels || collectionFenced) || undefined}>
-        <RightsAndLeasesSection key={targetKey} images={images} reconciledView={reconciledView} total={total} ids={ids} editable={complete && canEditMetadata} holding={holdingSelection || showRetainedControls} addLease={canAddLease} holdLease={holdLease || showRetainedControls && hasLeaseGrant} />
+        <RightsAndLeasesSection key={targetKey} images={images} reconciledView={reconciledView} total={total} ids={ids} editable={complete && canEditMetadata} retainedGrant={retainedGrant} holding={holdingSelection || showRetainedControls} addLease={canAddLease} holdLease={holdLease || showRetainedControls && hasLeaseGrant} />
       {MULTI_SECTIONS.map((sectionFields, si) => (
         <MetadataSection key={si} additional={sectionFields[0]?.detailGroup === "extended"}>
           {sectionFields.map((field) => {
@@ -632,12 +638,12 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
               let unresolvedCollectionGrant = false;
               const collectionGrants = field.id === "collections" ? collectionEligibility(images, image => {
                 const stored = enrichment.get(image.id), attached = attachedEnrichment(image);
-                const overlay = isImageMetadataCurrent(image, stored, attached) ? resolveImageOverlay(image, stored, attached) : undefined;
+                const overlay = retainedGrant ? stored ?? attached : isImageMetadataCurrent(image, stored, attached) ? resolveImageOverlay(image, stored, attached) : undefined;
                 if (!overlay || overlay !== stored && overlay !== attached) unresolvedCollectionGrant = true;
                 return overlay;
               }) : undefined;
               return <MetadataPillEditor key={`${field.id}:${targetKey}`} field={field} targetIds={ids} onSearch={onSearch}
-                collectionGrants={collectionGrants} collectionPending={unresolvedCollectionGrant && sameImages && !images.some(image => image.__availability || getImageAvailability(image.id)) && (!complete || savingSelection || savingLabels || collectionFenced)} editable={collectionGrants ? collectionGrants.editable : canEditMetadata || holdingSelection}
+                retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable) && (rec?.kind === "chip-array" || rec?.kind === "all-empty")} collectionGrants={collectionGrants} collectionPending={unresolvedCollectionGrant && sameImages && !images.some(image => image.__availability || getImageAvailability(image.id)) && (!complete || savingSelection || savingLabels || collectionFenced)} editable={collectionGrants ? collectionGrants.editable : canEditMetadata || holdingSelection}
                 retainReading={sameImages && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
                 retainedTotal={retainedSnapshot ? total : undefined}
                 allowQueuedAdd={!collectionGrants && allowQueuedAdd && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
@@ -650,7 +656,7 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
               && images.some(image => Boolean(image.metadata?.usageInstructions));
             if (METADATA_EDIT_CONTROLS.has(field.id) && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <MetadataTextEditor key={`${field.id}:${targetKey}`} field={field} targetIds={ids} selectionKey={targetKey} retainHint={retainReading && (rec?.kind === "all-same" || rec?.kind === "all-empty" || rec?.kind === "mixed")} reconciling={labelEditing?.pending}
-                editable={canEditMetadata || holdingSelection} readOnly={hideExtraInstructions ? null : renderField(field, rec, onSearch, total)}
+                editable={canEditMetadata || holdingSelection} retainedGrant={retainedGrant && (rec?.kind === "all-same" || rec?.kind === "mixed" || rec?.kind === "all-empty")} readOnly={hideExtraInstructions ? null : renderField(field, rec, onSearch, total)}
                 furtherInstructions={field.id === "metadata_specialInstructions" && images.some(image => Boolean(image.metadata?.usageInstructions))}
                 available={canEditMetadata && complete && (rec?.kind === "all-same" || rec?.kind === "mixed" || rec?.kind === "all-empty")}
                 value={rec?.kind === "all-same" && typeof rec.value === "string" ? rec.value : ""} mixed={rec?.kind === "mixed"}>
@@ -667,7 +673,7 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
                   values={publishedView?.get(field.id)?.kind === "chip-array"
                     ? (publishedView.get(field.id) as Extract<FieldReconciliation, { kind: "chip-array" }>).chips : []} />
               : field.id === "__location__"
-              ? renderLocationGroup(reconciledView, onSearch, total, { targetIds: ids, available: complete && canEditMetadata, editable: canEditMetadata || holdingSelection, retainReading })
+              ? renderLocationGroup(reconciledView, onSearch, total, { targetIds: ids, available: complete && canEditMetadata, editable: canEditMetadata || holdingSelection, retainedGrant, retainReading })
               : field.multiSelectBehaviour === "chip-array"
                 ? renderChipField(field, reconciledView?.get(field.id), onSearch, expandedFields.has(field.id), (expanded) => toggleField(field.id, expanded))
                 : renderField(field, reconciledView?.get(field.id), onSearch, total));

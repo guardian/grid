@@ -1,17 +1,20 @@
 import { createStore } from "zustand/vanilla";
 import { pillCommandField, SUBJECTS } from "@/lib/metadata-pill-fields";
-import { BATCH_POLICY, canLendEdit, createBatchQueue, editEffect } from "@/lib/batch-execution";
+import { BATCH_POLICY } from "@/lib/batch-execution";
+import { createEditGate, createEditScheduler, type EditGate, type EditPriority, type EditReservation, type EditScheduler } from "@/lib/edit-scheduler";
 import { addressableLabel } from "@/lib/grid-mutation-policy";
 import { SELECTION_CAP } from "@/constants/tuning";
-import { createMetadataOperation, matchesPhotoshoot, type MetadataIntent, type MetadataReceipt } from "@/lib/metadata-operation";
-import { metadataEditTargetCounts, nextEditSequence, sessionStopReason, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
-import { rightsValueSchema, type GridCommandResult, type MetadataCommand } from "@/lib/grid-commands";
+import { createMetadataOperation, createRightsReadback, matchesPhotoshoot, type MetadataIntent, type MetadataReceipt } from "@/lib/metadata-operation";
+import { createItemJournal, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
+import { openJournal, readJournals, resumeJournal, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
+import { rightsValueSchema, type MetadataCommand } from "@/lib/grid-commands";
 import { leaseChangeSchema, type LeaseChange } from "@/lib/lease-change";
 import { attachedEnrichment } from "./enrichment-store";
 import { useCollectionStore } from "./collection-store";
-import { acceptImageRead, captureImageRead, ensureImageRead, getMetadataWriteWitness, hasImageCommandConflict, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { acceptImageRead, captureImageRead, editKey, ensureImageRead, getMetadataWriteWitness, noteEditedSinceLoad, wasEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
 import { useMetadataDrafts } from "./metadata-drafts-store";
-import { invalidateGridSession, isGridSessionInvalidated } from "@/lib/grid-api-instance";
+import { invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { labelTargetKey } from "./label-editor-store";
 
 const publisherFields = ["metadata_byline", "metadata_credit", "metadata_imageType"];
 const scalarFields = new Set(["metadata_title", "metadata_description", "metadata_specialInstructions", "metadata_byline", "metadata_credit",
@@ -106,17 +109,55 @@ export function metadataSaveStatus(save: MetadataSave): string {
     + (notSaved || notConfirmed ? `; Metadata from rights: ${[notSaved && `${notSaved} not saved`, notConfirmed && `${notConfirmed} not confirmed`].filter(Boolean).join(" · ")}` : "");
 }
 
+export interface EditingCoordination {
+  gate: EditGate; scheduler: EditScheduler; halt: () => void; resume: () => void;
+  /** Bounds the tab's concurrent editing reads (preflight and visibility). */
+  limitReads: (observation: MetadataEditObservation) => MetadataEditObservation;
+}
+
+function createReadBudget(limit: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const acquire = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    if (active < limit) { active++; resolve(); return; }
+    const start = () => { signal.removeEventListener("abort", abort); resolve(); };
+    const abort = () => { waiting.splice(waiting.indexOf(start), 1); reject(signal.reason); };
+    waiting.push(start);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  // A finished read hands its slot straight to the next waiter.
+  const release = () => { const next = waiting.shift(); if (next) next(); else active--; };
+  return async <T>(signal: AbortSignal, read: () => Promise<T>) => {
+    await acquire(signal);
+    try { return await read(); } finally { release(); }
+  };
+}
+
+export function createEditingCoordination(options?: Parameters<typeof createEditScheduler>[0]): EditingCoordination {
+  const scheduler = createEditScheduler(options);
+  const budget = createReadBudget(BATCH_POLICY.maxConcurrentReads);
+  return { gate: createEditGate(), scheduler, halt: () => scheduler.halt(), resume: () => scheduler.resume(),
+    limitReads: observation => ({ ...observation, readImages: (ids, signal) => budget(signal, () => observation.readImages(ids, signal)) }) };
+}
+
 export function createMetadataEditorStore(
-  execute?: (command: import("@/lib/metadata-operation").EditorCommand) => Promise<GridCommandResult>,
-  observation?: MetadataEditObservation,
-  sharedQueue?: ReturnType<typeof createBatchQueue>,
+  execute?: import("@/lib/metadata-operation").EditorCommandExecutor,
+  unlimitedObservation?: MetadataEditObservation,
+  shared?: EditingCoordination,
 ) {
-  const queue = sharedQueue ?? createBatchQueue();
+  const { gate, scheduler, limitReads } = shared ?? createEditingCoordination();
+  const observation = unlimitedObservation && limitReads(unlimitedObservation);
+  const sessionReadError = (error: unknown) => {
+    if (!sessionReadFailure(error)) return false;
+    invalidateGridSession();
+    return true;
+  };
+  const rightsReadback = observation && createRightsReadback(observation.readImages, sessionReadError);
   let disposed = false;
-  let pumping = false;
-  let waiting: { id: number; complete: () => void } | undefined;
   let nextId = 0;
   const pending: number[] = [];
+  const gates = new Map<number, EditReservation>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const capturedDrafts = new Map<number, { imageId: string; fieldId: string; revision: number }>();
   const detailsSingles = new WeakSet<MetadataIntent>();
@@ -129,16 +170,30 @@ export function createMetadataEditorStore(
   const reservations = new Map<number, () => void>();
   const pillSources = new Map<number, string>();
   const pillApplications = new Map<number, { key: string; captured: readonly string[] }>();
-  const keyFor = (imageId: string, fieldId: string) => JSON.stringify([imageId, fieldId]);
+  const keyFor = editKey;
   const latestSingle = new Map<string, number>();
   const pendingByField = new Map<string, Set<number>>();
   const keysFor = (intent: MetadataIntent) => intent.targetIds.flatMap(id => (intent.fieldId === "location" && typeof intent.value === "object"
     ? Object.keys(intent.value).map(component => `location_${component}`) : [intent.fieldId]).map(field => keyFor(id, field)));
+  const journals = new Map<number, ReturnType<typeof createItemJournal>>();
+  const resumes = new Map<number, { restored: ReadonlyMap<string, MetadataEditItem>; derivedAfter: ReadonlyMap<string, string> }>();
+  const closeJournal = (id: number) => { journals.get(id)?.close(); journals.delete(id); resumes.delete(id); };
+  let resuming: { journal: WorkJournal; restored: ReadonlyMap<string, MetadataEditItem>; derivedAfter: ReadonlyMap<string, string> } | undefined;
+  const settleUnsent = (id: number, ended: (imageId: string) => MetadataEditItem) => {
+    const earlier = resumes.get(id);
+    const ids = store.getState().saves.get(id)?.intent.targetIds.filter(imageId => !earlier?.restored.has(imageId) && !earlier?.derivedAfter.has(imageId));
+    if (ids?.length) journals.get(id)?.settleUnsent(ids.map(ended));
+  };
+  // Work a halted session had not sent must not resume after a reload.
+  const unsubscribeHalt = subscribeGridSessionInvalidation(() => {
+    for (const id of [...journals.keys()]) settleUnsent(id, imageId => ({ imageId, state: "not-started", result: { outcome: "blocked", reason: "reload-required" } }));
+  });
   const store = createStore<{
     connected: boolean;
     pendingArchiveIds: ReadonlySet<string>;
     latestSingle: (imageId: string, field: string) => MetadataSave | undefined;
     hasPendingField: (imageId: string, field: string) => boolean;
+    hasPendingFields: (imageIds: readonly string[], fields: readonly string[]) => boolean;
     pendingFieldIds: (imageId: string, field: string) => Iterable<number>;
     saves: ReadonlyMap<number, MetadataSave>;
     derivedOwners: ReadonlyMap<string, number>;
@@ -150,7 +205,9 @@ export function createMetadataEditorStore(
     arrowSaves: ReadonlyMap<string, number>;
     removedPills: ReadonlyMap<string, readonly string[]>;
     submitArrow: (intent: MetadataIntent, key: string) => void;
-    submit: (intent: MetadataIntent, newRevision?: boolean | number, pillSource?: string, origin?: "details-scalar" | "user") => number | undefined;
+    submit: (intent: MetadataIntent, newRevision?: boolean | number, pillSource?: string, origin?: "details-scalar" | "user" | "upload") => number | undefined;
+    /** Continues a save recorded before a reload; `journal` is undefined when another tab owns it. */
+    resumeWork: (record: JournalRecord, journal: WorkJournal | undefined) => void;
     schedule: (imageId: string, fieldId: string) => void;
     deferDraft: (imageId: string, fieldId: string) => void;
     settleDraftGrant: (imageId: string, fieldId: string, granted: boolean) => void;
@@ -170,21 +227,53 @@ export function createMetadataEditorStore(
       if (owners) for (const owner of owners) if (get().saves.get(owner)?.state !== "finished") return true;
       return false;
     },
+    hasPendingFields: (imageIds, fields) => {
+      if (!pendingByField.size) return false;
+      for (const field of fields) for (const imageId of imageIds) if (get().hasPendingField(imageId, field)) return true;
+      return false;
+    },
     submitArrow(intent, key) {
       const id = get().submit(intent, false, undefined, "user");
       const captured = get().removedPills.get(key);
       if (id !== undefined && captured && get().saves.get(id)?.state !== "finished") pillApplications.set(id, { key, captured });
       if (id !== undefined) set({ arrowSaves: new Map(get().arrowSaves).set(key, id) });
     },
+    resumeWork(record, journal) {
+      const payload = record.payload as { intent?: MetadataIntent; origin?: "details-scalar" | "user" | "upload" } | null;
+      const intent = payload?.intent;
+      if (!execute || !observation || disposed || !intent || !Array.isArray(intent.targetIds) || !intent.targetIds.length) { journal?.close(); return; }
+      if (!journal) {
+        const id = ++nextId;
+        set({ saves: new Map(get().saves).set(id, { id, intent, state: "finished", items: [], excluded: 0, message: "Not continued here: another tab is completing this save" }) });
+        return;
+      }
+      const { restored, derivedAfter, locks } = restoreJournalItems(record, intent.targetIds);
+      // An edit made since the reload beats older recorded work on the same field, even when the values differ.
+      for (const imageId of intent.targetIds) {
+        if (restored.has(imageId) || derivedAfter.has(imageId) || !keysFor({ ...intent, targetIds: [imageId] }).some(wasEditedSinceLoad)) continue;
+        const item = { imageId, state: "stopped" as const, observation: "unavailable" as const };
+        restored.set(imageId, item);
+        journal.set(imageId, { s: "done", final: item });
+      }
+      for (const [imageId, until] of locks) scheduler.lockLane(imageId, until);
+      resuming = { journal, restored, derivedAfter };
+      let id: number | undefined;
+      try { id = get().submit(intent, true, undefined, payload.origin); } finally { resuming = undefined; }
+      // A save refused at admission is finished; its record must not run on a later reload.
+      if (id === undefined || !journals.has(id)) { journal.close(); return; }
+      // The restored selection's panel shows the resumed save's progress, as before the reload.
+      if (id !== undefined && intent.targetIds.length > 1) set(state => ({ panelSaves: [{ id: id!, targetKey: labelTargetKey(intent.targetIds) }, ...state.panelSaves] }));
+    },
     submit(input, newRevision = false, pillSource, origin) {
       if (!execute || !observation || disposed || !input.targetIds.length) return;
+      const resumed = resuming;
       const targetIds = [...new Set(input.targetIds)];
       const intent: MetadataIntent = input.fieldId === "leases" ? { ...input, targetIds, value: structuredClone(input.value) } : input.fieldId === "usageRights_category" ? { ...input, targetIds, value: { ...input.value } } : input.fieldId === "labels" ? { ...input, targetIds, value: Array.isArray(input.value) ? [...input.value] : input.value }
         : input.fieldId === "archived" ? { ...input, targetIds } : input.fieldId === "collections" ? { ...input, targetIds, value: [...input.value] } : input.fieldId === "photoshoot" ? { ...input, targetIds, value: input.value.trim() }
         : { ...input, targetIds, value: typeof input.value === "string" ? input.value : Array.isArray(input.value) ? [...input.value] : { ...input.value } };
       if (!newRevision) {
         const targets = new Set(targetIds);
-        const latest = [...get().saves.values()].findLast(save => save.intent.fieldId === intent.fieldId
+        const latest = [...get().saves.values()].findLast(save => !stopped.has(save.id) && save.intent.fieldId === intent.fieldId
           && save.intent.targetIds.some(id => targets.has(id)));
         if (latest && latest.state !== "finished" && JSON.stringify(latest.intent) === JSON.stringify(intent)) return latest.id;
       }
@@ -210,6 +299,7 @@ export function createMetadataEditorStore(
       for (const key of keys) {
         const owners = pendingByField.get(key) ?? new Set<number>();
         owners.add(id); pendingByField.set(key, owners);
+        if (!resumed) noteEditedSinceLoad(key);
       }
       reservations.set(id, () => {
         pillSources.delete(id); pillApplications.delete(id);
@@ -231,12 +321,16 @@ export function createMetadataEditorStore(
         if (affected.length) { const owners = new Map(get().derivedOwners); affected.forEach(key => owners.delete(key)); set({ derivedOwners: owners }); }
       }
       pending.push(id);
-      if (origin && targetIds.length === 1) userSingles.add(intent);
+      journals.set(id, createItemJournal(resumed?.journal ?? openJournal("metadata", { intent, origin }, targetIds)));
+      if (resumed) resumes.set(id, resumed);
+      // Metadata saves preflight-read their targets after admission, so an early fresh release is safe for them.
+      gates.set(id, gate.reserve(resumed ? targetIds.filter(imageId => !resumed.restored.has(imageId)) : targetIds, intent.fieldId === "usageRights_category" ? "rights" : intent.fieldId === "photoshoot" ? "photoshoot" : undefined, true));
+      if (origin && origin !== "upload" && targetIds.length === 1) userSingles.add(intent);
       if (origin === "details-scalar" && targetIds.length === 1 && scalarFields.has(intent.fieldId)) detailsSingles.add(intent);
       set({ saves: new Map(get().saves).set(id, { id, intent, sequence, draftRevision, state: "queued", items: [], excluded: 0 }),
         ...(intent.fieldId === "archived" && { pendingArchiveIds: new Set([...get().pendingArchiveIds, ...targetIds]) }) });
-      if (userSingles.has(intent)) void pump();
-      else queueMicrotask(() => void pump());
+      if (userSingles.has(intent)) pump();
+      else queueMicrotask(pump);
       return id;
     },
     pause(imageId, fieldId) {
@@ -286,45 +380,59 @@ export function createMetadataEditorStore(
       if (detailsPreflight?.id === id) detailsPreflight.controller.abort();
       running.get(id)?.stopTargets(get().saves.get(id)!.intent.targetIds);
       if (get().saves.get(id)?.state === "queued") {
-        if (waiting?.id === id) waiting.complete();
+        gates.get(id)?.release();
         reservations.get(id)?.(); reservations.delete(id);
         capturedDrafts.delete(id);
+        closeJournal(id);
         const { intent } = get().saves.get(id)!;
         update(id, { state: "finished", message: "Stopped; changes not sent", ...(usesGroupedReceipt(intent) && { items: intent.targetIds.map(imageId => ({ imageId, state: "stopped" as const })) }) });
-      }
+      } else settleUnsent(id, imageId => ({ imageId, state: "stopped" }));
     },
     dispose() {
       disposed = true;
+      unsubscribeHalt();
       detailsPreflight?.controller.abort();
-      unsubscribe();
-      waiting?.complete();
       for (const timer of timers.values()) clearTimeout(timer);
       for (const operation of new Set(running.values())) { operation.stopRemaining(); operation.cancelObservation(); }
       for (const release of reservations.values()) release();
       reservations.clear();
-      if (!sharedQueue) queue.dispose();
+      for (const reservation of gates.values()) reservation.release();
+      for (const id of [...journals.keys()]) closeJournal(id);
     },
   }));
   function privateHead() {
     while (pending.length && stopped.has(pending[0])) pending.shift();
     return store.getState().saves.get(pending[0]);
   }
-  const unsubscribe = queue.subscribe(() => void pump(), () => privateHead()?.sequence);
+
+  function priorityOf(intent: MetadataIntent): EditPriority {
+    if (intent.targetIds.length > 1) return "bulk";
+    return userSingles.has(intent) ? "interactive" : "automatic";
+  }
 
   function update(id: number, patch: Partial<MetadataSave>) {
     store.setState(state => ({ saves: new Map(state.saves).set(id, { ...state.saves.get(id)!, ...patch }) }));
   }
 
-  async function pump() {
-    if (pumping || disposed || !execute || !observation) return;
-    const save = privateHead();
-    if (!save) return;
-    const imageId = save.intent.targetIds[0];
-    const slot = queue.admit(userSingles.has(save.intent) ? { imageId, effect: editEffect(save.intent.fieldId), sequence: save.sequence!, conflicted: () => hasImageCommandConflict(imageId) } : { sequence: save.sequence! });
-    if (!slot) return;
-    pumping = true;
-    pending.shift();
-    await runSave(save.id, slot, true);
+  function pump() {
+    if (disposed || !execute || !observation) return;
+    const groupable = (intent: MetadataIntent, id: number) => !resumes.has(id) && intent.targetIds.length === 1 && intent.fieldId !== "photoshoot" && intent.fieldId !== "archived";
+    for (let save = privateHead(); save; save = privateHead()) {
+      pending.shift();
+      const group = [save];
+      const images = new Set(save.intent.targetIds);
+      // Singles submitted together share one preflight read; only already-admitted ones, so a group never waits on itself.
+      if (groupable(save.intent, save.id) && gates.get(save.id)?.isOpen()) while (pending.length && group.length < BATCH_POLICY.maxTargets) {
+        const candidate = store.getState().saves.get(pending[0])!;
+        if (stopped.has(candidate.id)) { pending.shift(); continue; }
+        const imageId = candidate.intent.targetIds[0];
+        if (!groupable(candidate.intent, candidate.id) || images.has(imageId) || priorityOf(candidate.intent) !== priorityOf(save.intent) || !gates.get(candidate.id)?.isOpen()) break;
+        pending.shift();
+        group.push(candidate);
+        images.add(imageId);
+      }
+      void runSave(group);
+    }
   }
 
   function haltReason(items: MetadataReceipt["items"]) {
@@ -335,71 +443,54 @@ export function createMetadataEditorStore(
     }
   }
 
-  async function runSave(id: number, slot: NonNullable<ReturnType<typeof queue.admit>>, primary: boolean, turn?: "details" | "settled") {
+  async function runSave(members: MetadataSave[]) {
     if (!execute || !observation) return;
-    const save = store.getState().saves.get(id)!;
-    const group = [save];
+    let group = members;
+    const save = group[0];
+    const id = save.id;
+    const priority = priorityOf(save.intent);
     const groupedAction = usesGroupedReceipt(save.intent);
     const boundedProgress = groupedAction || scalarFields.has(save.intent.fieldId) && save.intent.targetIds.length > BATCH_POLICY.maxTargets;
     let settled = { confirmed: 0, observed: 0, unknown: 0, rejected: 0, superseded: 0, reload: false };
     const progress = new Map<number, { items: MetadataReceipt["items"][number][]; excluded: number }>();
     let releaseWindow: (() => void) | undefined;
-    let dispatchReleased = false;
-    const turnObservation = { ...observation, onReadError: (error: unknown) => {
-      if (!sessionReadFailure(error)) return false;
-      invalidateGridSession();
-      return true;
-    } };
-    const releaseDispatch = () => {
-      if (dispatchReleased) return;
-      dispatchReleased = true;
-      slot.dispatched();
-      if (primary) {
-        pumping = false;
-        queueMicrotask(() => void pump());
-      }
-    };
+    const releaseGates = () => { for (const member of group) { gates.get(member.id)?.release(); gates.delete(member.id); } };
+    const turnObservation = { ...observation, onReadError: sessionReadError };
     try {
-      waiting = { id, complete: () => slot.complete(isGridSessionInvalidated() ? "reload-required" : disposed ? "disabled" : undefined) };
-      await slot.wait;
-      waiting = undefined;
-      if (disposed || stopped.has(id)) return;
-      const detailsTurn = turn === "details" || slot.isLent && detailsSingles.has(save.intent);
-      const unique = new Set(save.intent.targetIds);
-      if (primary && !slot.isLent && unique.size === 1 && !hasImageCommandConflict(save.intent.targetIds[0])) {
-        while (pending.length && group.length < BATCH_POLICY.maxTargets) {
-          const candidate = store.getState().saves.get(pending[0])!;
-          if (stopped.has(candidate.id)) { pending.shift(); continue; }
-          if (queue.hasEarlierWaiter(candidate.sequence!)) break;
-          const targets = candidate.intent.targetIds;
-          if (candidate.intent.fieldId === "photoshoot" || save.intent.fieldId === "photoshoot") break;
-          if (candidate.intent.fieldId === "archived" || save.intent.fieldId === "archived") break;
-          if (targets.length !== 1 || unique.has(targets[0]) || hasImageCommandConflict(targets[0])) break;
-          pending.shift();
-          group.push(candidate);
-          unique.add(targets[0]);
-        }
-      }
+      await Promise.all(group.map(member => gates.get(member.id)?.ready));
+      group = group.filter(member => !stopped.has(member.id));
+      if (disposed || !group.length) return;
+      const detailsTurn = group.length === 1 && detailsSingles.has(save.intent);
       for (const member of group) progress.set(member.id, { items: [], excluded: 0 });
-      const owners = new Map(group.flatMap(member => member.intent.targetIds.map(imageId => [imageId, member] as const)));
+      const owners = new Map(group.flatMap(member => member.intent.targetIds.filter(imageId => !resumes.get(member.id)?.restored.has(imageId)).map(imageId => [imageId, member] as const)));
       const allIds = [...owners.keys()];
+      const ownerOf = (imageId: string) => owners.get(imageId) ?? save;
+      let carriedUsed = false;
+      const resumed = resumes.get(id);
       const notSent = (ids: readonly string[], reason: "unavailable" | "disabled" | "reload-required") => {
         for (const imageId of ids) {
           const owner = owners.get(imageId)!.id;
-          if (!stopped.has(owner)) progress.get(owner)!.items.push({ imageId, state: "not-started", result: { outcome: "blocked", reason } });
+          if (stopped.has(owner)) continue;
+          const item = { imageId, state: "not-started" as const, result: { outcome: "blocked" as const, reason } };
+          progress.get(owner)!.items.push(item);
+          journals.get(owner)?.record([item]);
         }
       };
       store.setState(state => ({ saves: new Map([...state.saves].map(([saveId, value]) => [saveId,
         progress.has(saveId) ? { ...value, state: "saving" as const } : value])) }));
-      for (let offset = 0; offset < allIds.length && !disposed; offset += BATCH_POLICY.maxTargets) {
+      for (let offset = 0; (offset < allIds.length || offset === 0 && resumed?.restored.size) && !disposed; offset += BATCH_POLICY.maxTargets) {
+        // Items from before a reload ride with the first chunk: shown and observed, never sent.
+        const carried = offset === 0 ? resumed?.restored : undefined;
         const ids = allIds.slice(offset, offset + BATCH_POLICY.maxTargets).filter(imageId => !stopped.has(owners.get(imageId)!.id));
-        if (!ids.length) continue;
+        if (!ids.length && !carried?.size) continue;
         if (isGridSessionInvalidated()) { notSent(allIds.slice(offset), "reload-required"); break; }
         const issued = captureImageRead();
         let images: Awaited<ReturnType<typeof observation.readImages>>;
         const timeout = AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs);
         if (detailsTurn) detailsPreflight = { id, controller: new AbortController() };
-        try { images = await observation.readImages([...ids], detailsTurn && detailsPreflight ? AbortSignal.any([timeout, detailsPreflight.controller.signal]) : timeout); }
+        // A user's own save reads outside the shared budget so background reads cannot delay it.
+        const preflightRead = priority === "interactive" ? unlimitedObservation!.readImages : observation.readImages;
+        try { images = ids.length ? await preflightRead([...ids], detailsTurn && detailsPreflight ? AbortSignal.any([timeout, detailsPreflight.controller.signal]) : timeout) : []; }
         catch (error) {
           if (!disposed && !(detailsTurn && stopped.has(id))) notSent(allIds.slice(offset), turnObservation.onReadError(error) ? "reload-required" : "unavailable");
           break;
@@ -426,9 +517,10 @@ export function createMetadataEditorStore(
         }
         const listAddition = save.intent.fieldId === "labels" && save.intent.targetIds.length > 1 && Array.isArray(save.intent.value) && save.intent.action === "add" && !save.intent.removed?.length;
         if ((save.intent.fieldId === "photoshoot" || save.intent.fieldId === "archived" || listAddition) && targets.size !== ids.length) { notSent([...targets.keys(), ...allIds.slice(offset + ids.length)], "unavailable"); break; }
-        if (!targets.size) continue;
+        if (!targets.size && !carried?.size) continue;
         const intents = new Map([...targets.keys()].map(imageId => [imageId, owners.get(imageId)!.intent]));
         const shoot = save.intent.fieldId === "photoshoot" ? save.intent.value : undefined;
+        if (carried) carriedUsed = true;
         const operation = createMetadataOperation(execute, turnObservation, {
           matchingPhotoshoots: shoot === undefined ? undefined : new Set(images.filter(image => matchesPhotoshoot(image, shoot)).map(image => image.id)),
           onDerivedDispatch: (imageId, fields) => {
@@ -439,19 +531,26 @@ export function createMetadataEditorStore(
               return { derivedOwners: changed };
             });
           },
-          pacing: slot.pacing, continueAfterLocalBlock: group.length > 1,
-          dispatchConcurrency: save.intent.fieldId === "photoshoot" ? 1 : group.length === 1 && save.intent.fieldId !== "labels" && save.intent.fieldId !== "archived" && allIds.length > 1 ? 5 : undefined,
+          pacing: { nextStart: 0 }, continueAfterLocalBlock: group.length > 1, pool: { scheduler, priority }, rightsReadback,
+          dispatchConcurrency: save.intent.fieldId === "photoshoot" ? 1 : undefined,
+          restored: carried, derivedAfter: resumed?.derivedAfter,
+          journal: {
+            sending: imageId => journals.get(owners.get(imageId)!.id)?.hooks.sending(imageId),
+            rights: (imageId, before) => journals.get(owners.get(imageId)!.id)?.hooks.rights?.(imageId, before),
+            derived: imageId => journals.get(owners.get(imageId)!.id)?.hooks.derived?.(imageId),
+          },
         }, intents);
         for (const member of group) running.set(member.id, operation);
         let finish!: () => void;
         const done = new Promise<void>(resolve => { finish = resolve; });
         releaseWindow = operation.subscribe(() => {
           const receipt = operation.getSnapshot()!;
+          for (const member of group) journals.get(member.id)?.record(receipt.items.filter(item => ownerOf(item.imageId) === member));
           store.setState(state => {
             const saves = new Map(state.saves);
             for (const member of group) {
               const own = progress.get(member.id)!;
-              const items = boundedProgress ? receipt.items : [...own.items, ...receipt.items.filter(item => owners.get(item.imageId)?.id === member.id)];
+              const items = boundedProgress ? receipt.items : [...own.items, ...receipt.items.filter(item => ownerOf(item.imageId).id === member.id)];
               saves.set(member.id, { ...saves.get(member.id)!, items, excluded: own.excluded,
                 ...(boundedProgress && { settled }), ...(receipt.blocked && !groupedAction ? { message: `Not sent: ${receipt.blocked}` } : {}) });
             }
@@ -459,12 +558,13 @@ export function createMetadataEditorStore(
           });
           if (!receipt.items.some(item => item.state === "queued" || item.state === "submitted" || item.observation === "pending")) finish();
         });
-        await operation.confirm({ ...save.intent, targetIds: [...targets.keys()] }, targets);
-        if (!turn && !slot.isLent && !disposed && offset + BATCH_POLICY.maxTargets >= allIds.length
+        await operation.confirm({ ...save.intent, targetIds: [...targets.keys(), ...carried?.keys() ?? []] }, targets);
+        // Witnessed metadata writes let a successor merge from source without waiting for indexing.
+        if (!disposed && offset + BATCH_POLICY.maxTargets >= allIds.length
           && operation.getSnapshot()!.items.every(item => { const field = intents.get(item.imageId)?.fieldId;
             return (field?.startsWith("metadata_") || field === "location" || field === "usageRights_category")
             && (item.result?.outcome === "acknowledged" || item.result?.outcome === "unchanged")
-            && typeof getMetadataWriteWitness(item.imageId) === "string"; })) releaseDispatch();
+            && typeof getMetadataWriteWitness(item.imageId) === "string"; })) for (const member of group) gates.get(member.id)?.releaseFresh();
         await done;
         releaseWindow();
         releaseWindow = undefined;
@@ -472,7 +572,7 @@ export function createMetadataEditorStore(
         const receipt = operation.getSnapshot()!;
         if (boundedProgress) settled = { ...settled };
         for (const item of receipt.items) {
-          const own = progress.get(owners.get(item.imageId)!.id)!;
+          const own = progress.get(ownerOf(item.imageId).id)!;
           if (groupedAction && (item.state === "not-started" || item.state === "stopped") && !stopped.has(id) && !item.result) {
             own.items.push({ ...item, result: { outcome: "blocked", reason: "unavailable" } });
           } else own.items.push(item);
@@ -484,50 +584,16 @@ export function createMetadataEditorStore(
             settled.reload ||= Boolean(item.reloadRequired || sessionStopReason(item.result) === "reload-required");
           }
         }
-        const halt = haltReason(receipt.items);
+        const halt = haltReason(receipt.items.filter(item => !carried?.has(item.imageId)));
         if (halt) { notSent(allIds.slice(offset + BATCH_POLICY.maxTargets), halt); break; }
-        if (receipt.blocked || receipt.items.some(item => item.result?.outcome === "blocked" || item.state === "stopped" && !stopped.has(owners.get(item.imageId)!.id))) {
+        if (receipt.blocked || receipt.items.some(item => !carried?.has(item.imageId) && (item.result?.outcome === "blocked" || item.state === "stopped" && !stopped.has(ownerOf(item.imageId).id)))) {
           if (groupedAction) notSent(allIds.slice(offset + BATCH_POLICY.maxTargets), "unavailable");
           break;
         }
-        if (primary && !slot.isLent && group.length === 1 && !stopped.has(id)
-          && offset + BATCH_POLICY.maxTargets < allIds.length) {
-          const head = privateHead();
-          const parent = { ids: unique, effect: editEffect(save.intent.fieldId) };
-          const known = !receipt.items.some(item => item.state === "unknown");
-          const transfer = known ? queue.lendWaiting(slot, parent, head?.sequence) : undefined;
-          if (transfer) {
-            const reason = await transfer;
-            if (reason) { notSent(allIds.slice(offset + BATCH_POLICY.maxTargets), reason); break; }
-            continue;
-          }
-          if (!head || !userSingles.has(head.intent)) continue;
-          const next = head.id;
-          const imageId = head.intent.targetIds[0];
-          if (hasImageCommandConflict(imageId)) continue;
-          const details = detailsSingles.has(head.intent);
-          const ordinary = (groupedAction || save.intent.fieldId.startsWith("metadata_")) &&
-            (details && (groupedAction || scalarFields.has(save.intent.fieldId)) || capturedDrafts.has(next)) &&
-            (!groupedAction || scalarFields.has(head.intent.fieldId)) && (!unique.has(imageId) || !groupedAction && progress.get(id)!.items.some(item =>
-              item.imageId === imageId && item.observation === "observed" && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")));
-          if (ordinary || known && canLendEdit(parent, { imageId, effect: editEffect(head.intent.fieldId) })) {
-            let resume!: (halt?: "disabled" | "reload-required") => void;
-            const turn = new Promise<Parameters<typeof resume>[0]>(resolve => { resume = resolve; });
-            const borrowed = queue.borrowTurn(slot, resume);
-            if (borrowed) {
-              pending.shift();
-              void runSave(next, borrowed, false, details ? "details" : ordinary && !groupedAction ? undefined : "settled");
-              const halt = await turn;
-              const single = store.getState().saves.get(next);
-              const reason = halt ?? haltReason(single?.items ?? []);
-              if (reason) {
-                notSent(allIds.slice(offset + BATCH_POLICY.maxTargets), reason);
-                break;
-              }
-            }
-          }
-        }
       }
+      // Items from before the reload keep their outcomes even if this life sent nothing.
+      if (resumed?.restored.size && !carriedUsed) progress.get(id)?.items.push(...[...resumed.restored.values()].map(item =>
+        item.observation === "pending" ? { ...item, observation: "unavailable" as const } : item));
       store.setState(state => {
         const saves = new Map(state.saves);
         for (const member of group) {
@@ -614,15 +680,19 @@ export function createMetadataEditorStore(
         update(member.id, { state: "finished", items, settled: undefined, ...(!groupedAction && { message: "Save unavailable; no automatic retry" }) });
       }
     } finally {
-      for (const member of group) { reservations.get(member.id)?.(); reservations.delete(member.id); }
-      slot.complete(slot.isLent ? haltReason(store.getState().saves.get(id)?.items ?? []) ?? (disposed ? "disabled" : undefined) : undefined);
-      releaseDispatch();
+      for (const member of group) { reservations.get(member.id)?.(); reservations.delete(member.id); closeJournal(member.id); }
+      releaseGates();
     }
   }
   return store;
 }
 
 export const metadataEditorStore = createMetadataEditorStore();
+
+/** After a reload, continues this tab's recorded saves in their original order. */
+export async function resumeMetadataWork(editor: typeof metadataEditorStore) {
+  for (const record of readJournals("metadata")) editor.getState().resumeWork(record, await resumeJournal(record));
+}
 
 export function reportUploadFollowups(editor: typeof metadataEditorStore, operations: readonly { label: string; id: number | undefined }[], report: (rows: readonly import("./upload-jobs-store").UploadFollowup[]) => void) {
   const publish = () => {

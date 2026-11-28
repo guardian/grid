@@ -5,6 +5,7 @@ import type { UploadBatch } from "@/stores/upload-jobs-store";
 export const BATCH_STORAGE_PREFIX = "kupua:uploadBatch:";
 export const BATCH_STORAGE_BUDGET = 2 * 1024 * 1024;
 export const HISTORY_STORAGE_BUDGET = 1024 * 1024;
+const OUT_OF_SPACE = "Local descriptor budget exhausted";
 
 export const useLocalPersistenceStore = create<{
   batchIssues: Readonly<Record<string, string>>;
@@ -24,6 +25,7 @@ const descriptorSchema = z.object({
     statusId: imageId.optional(), imageId: imageId.optional(), processingComplete: z.boolean().optional(),
     message: z.string().optional(),
     notificationDismissed: z.boolean().optional(),
+    presets: z.array(z.string()).optional(),
     metadataNeedsAttention: z.literal(true).optional(),
     serverError: z.string().optional(),
     submission: z.object({
@@ -64,7 +66,8 @@ export function loadUploadBatches(): Array<UploadBatch & { revision: number }> {
   return batches.sort((first, second) => first.createdAt - second.createdAt);
 }
 
-export function saveUploadBatch(batch: UploadBatch, revision: number): void {
+/** Returns true when the save failed only because storage is full. */
+export function saveUploadBatch(batch: UploadBatch, revision: number): boolean {
   try {
     const descriptor = descriptorSchema.parse({ version: 1, ...batch, revision,
       attempts: batch.attempts.map(attempt => ({ ...attempt,
@@ -81,14 +84,16 @@ export function saveUploadBatch(batch: UploadBatch, revision: number): void {
         bytes += 2 * (previous.length + (sessionStorage.getItem(previous)?.length ?? 0));
       }
     }
-    if (bytes > BATCH_STORAGE_BUDGET) throw new Error("Local descriptor budget exhausted");
+    if (bytes > BATCH_STORAGE_BUDGET) throw new Error(OUT_OF_SPACE);
     sessionStorage.setItem(key, raw);
     useLocalPersistenceStore.setState(state => ({ batchIssues: Object.fromEntries(
       Object.entries(state.batchIssues).filter(([id]) => id !== batch.id)),
     }));
-  } catch {
+    return false;
+  } catch (error) {
     useLocalPersistenceStore.setState(state => ({ batchIssues: { ...state.batchIssues,
       [batch.id]: "This batch has changes that could not be retained. Keep this page open; reload may lose those changes. Older records were not removed.",
     } }));
+    return error instanceof Error && error.message === OUT_OF_SPACE || error instanceof DOMException && error.name === "QuotaExceededError";
   }
 }

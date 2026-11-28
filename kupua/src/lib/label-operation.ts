@@ -16,10 +16,10 @@ export function validLabelIntent(input: LabelIntent): boolean {
 }
 
 export function createLabelOperation(
-  simulate?: (command: LabelCommand) => Promise<GridCommandResult>,
+  simulate?: (command: LabelCommand, observeRights?: undefined, onDerivedDispatch?: undefined, cropDispatch?: undefined, canSend?: () => boolean) => Promise<GridCommandResult>,
   observation?: MetadataEditObservation,
   mode: "simulated" | "connected" = "simulated",
-  execution?: { wait?: Promise<void>; pacing: { nextStart: number }; captured?: boolean },
+  execution?: { wait?: Promise<void>; pacing: { nextStart: number }; captured?: boolean; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority }; journal?: import("./metadata-edit-execution").ItemJournalHooks },
 ) {
   return createMetadataEditExecution<LabelIntent, LabelCommand>({
     valid: validLabelIntent,
@@ -35,5 +35,5 @@ export function createLabelOperation(
       return Array.isArray(labels) && (intent.action === "remove" ? !labels.includes(intent.label) : intent.additionalLabels?.length
         ? containsAllPillValues(labels, [intent.label, ...intent.additionalLabels]) : labels.includes(intent.label));
     },
-  }, simulate, observation, mode, execution);
+  }, simulate && ((command, item) => item ? simulate(command, undefined, undefined, undefined, () => !item.stopRequested()) : simulate(command)), observation, mode, execution);
 }

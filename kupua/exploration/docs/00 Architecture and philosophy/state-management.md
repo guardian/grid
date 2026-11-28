@@ -119,8 +119,10 @@ owner. Upper growth therefore uses the same surviving-image/interior-field conti
 while reading lower results; it does not redefine the lower query as a frozen snapshot.
 
 Descriptors use a 2 MiB tab-session budget; history uses 1 MiB and its existing
-50-entry LRU. Five quick choices do not delete descriptors; Earlier batches exposes
-every retained record, including in-memory work whose persistence failed. Persistence failure
+50-entry LRU. When a batch does not fit, the oldest finished batches are dropped (with
+their stored descriptors and Upload membership); batches older than a day are dropped when
+the next submission starts. Unfinished work and undismissed problems are never dropped, and
+in-memory work whose persistence failed stays listed. Persistence failure
 retains in-page state, reports the reload limit and protects unretained batch work
 even after transfer settles. Explicit local-storage retry never submits bytes or
 restarts observation. These are local recovery limits, not durable job storage.

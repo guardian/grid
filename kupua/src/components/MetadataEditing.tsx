@@ -230,6 +230,14 @@ export function useMetadataCommit(form = false, panelTargetKey?: string) {
   };
 }
 
+/**
+ * While this tab's own operation withholds an image's edit grant, a field is still editable if nothing
+ * is pending for that field on any target. The save re-reads and re-checks the grant before sending.
+ */
+export function useRetainedFieldAccess(retainedGrant: boolean | undefined, targetIds: readonly string[], fieldIds: readonly string[]): boolean {
+  return useStore(useContext(MetadataEditorContext), state => Boolean(retainedGrant) && !state.hasPendingFields(targetIds, fieldIds));
+}
+
 const finishedSuccess = new WeakMap<MetadataSave, boolean>();
 export function panelSaveSucceeded(save: MetadataSave) {
   if (save.state !== "finished") return false;
@@ -275,7 +283,7 @@ const inspectedPanelIssues = new WeakSet<MetadataSave | LabelReceipt>();
 function derivedIssue(item: MetadataSave["items"][number]): EditIssue | undefined {
   const result = item.result;
   if (result?.outcome !== "acknowledged" || !result.metadataFromRights || result.metadataFromRights === "acknowledged") return;
-  return { imageId: item.imageId, field: "Metadata from rights", notSaved: result.metadataFromRights !== "unknown", reload: result.status === 401 || result.status === 419 };
+  return { imageId: item.imageId, field: "Metadata from rights", notSaved: result.metadataFromRights !== "unknown", reload: result.reloadRequired || result.status === 401 || result.status === 419 };
 }
 const noLabels: readonly LabelReceipt[] = [];
 export interface ExtraEditStatus { label: string; total: number; confirmed: number; issues: readonly EditIssue[]; inspect: () => void }

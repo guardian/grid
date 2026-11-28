@@ -43,6 +43,9 @@ describe("image action preparation", () => {
         expect(describeImageAction(action, selectionImageActionContext(true)).pending).toBe(true);
         expect(prepareImageAction(action, selectionImageActionContext(true))).toBeUndefined();
       }
+      // Full frame acts on the last-known crop grant; the crop command rereads before sending.
+      expect(prepareImageAction("full-frame", selectionImageActionContext(true))?.commands)
+        .toEqual([expect.objectContaining({ imageId: id, body: { type: "full", source: `https://api.example.test/images/${id}` } })]);
       releaseLabelObservation(operation);
       const denied = target(id);
       denied.overlay!.actions = []; denied.overlay!.resource!.links = [];

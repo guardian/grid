@@ -1,9 +1,11 @@
 import { create } from "zustand";
+import { UPLOAD_BATCH_MAX_AGE_MS } from "@/constants/tuning";
 import { uploadBatchMembership } from "@/lib/browsing-context";
-import { loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
+import { BATCH_STORAGE_PREFIX, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { mintKupuaKey } from "@/lib/orchestration/history-key";
 import { observeGridUpload, observeUploadedImage, submitGridUpload, type UploadSubmission } from "@/lib/upload-commands";
 import { redactUploadError } from "@/lib/upload-error";
+import { claimWork, continuesRecordedWork, holdWork } from "@/lib/work-journal";
 
 export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "failed" | "blocked" | "uncertain" | "interrupted";
 export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean };
@@ -19,6 +21,8 @@ export type UploadAttempt = {
   submission?: UploadSubmission;
   message?: string;
   notificationDismissed?: boolean;
+  /** Preset labels captured at submission, kept until follow-ups are sent so a reload can still send them. */
+  presets?: readonly string[];
   serverError?: string;
   followups?: readonly UploadFollowup[];
 };
@@ -28,14 +32,30 @@ export const attentionUploadPhases = new Set<UploadPhase>(["failed", "blocked", 
 export const useUploadJobsStore = create<{ batches: readonly UploadBatch[]; activityAttemptIds: ReadonlySet<string> }>(() => ({ batches: [], activityAttemptIds: new Set() }));
 const reportedProblems = new Map<string, Set<string>>();
 export const useUploadPresets = create<{ labels: readonly string[] }>(() => ({ labels: [] }));
-const followupIntents = new Map<string, readonly string[]>();
 let runFollowups: ((imageId: string, filename: string | undefined, labels: readonly string[], report: (results: readonly UploadFollowup[]) => void) => void) | undefined;
 
 export function configureUploadFollowups(run: typeof runFollowups): void { runFollowups = run; }
 export const uploadPending = (attempt: UploadAttempt) => activeUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.pending) === true;
 export const unconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" && !!attempt.statusId && attempt.submission?.outcome !== "accepted";
 export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || unconfirmedTransfer(attempt) || attempt.followups?.some(result => result.attention) === true;
+/** Batches with unfinished or undismissed-problem work are never pruned. */
+export const outstandingBatch = (batch: UploadBatch) => batch.attempts.some(attempt => uploadPending(attempt)
+  || uploadAttention(attempt) && !attempt.notificationDismissed);
+const expiredBatch = (batch: UploadBatch) => Date.now() - batch.createdAt > UPLOAD_BATCH_MAX_AGE_MS && !outstandingBatch(batch);
+
+function dropBatches(drop: (batch: UploadBatch) => boolean): void {
+  const dropped = useUploadJobsStore.getState().batches.filter(drop);
+  if (!dropped.length) return;
+  const ids = new Set(dropped.map(batch => batch.id));
+  const attemptIds = new Set(dropped.flatMap(batch => batch.attempts.map(attempt => attempt.id)));
+  for (const id of ids) { try { sessionStorage.removeItem(BATCH_STORAGE_PREFIX + id); } catch { /* storage unavailable */ } }
+  for (const id of attemptIds) reportedProblems.delete(id);
+  uploadBatchMembership.setState(state => ({ batches: new Map([...state.batches].filter(([id]) => !ids.has(id))) }));
+  useUploadJobsStore.setState(state => ({ batches: state.batches.filter(batch => !ids.has(batch.id)),
+    activityAttemptIds: new Set([...state.activityAttemptIds].filter(id => !attemptIds.has(id))) }));
+}
 const files = new Map<string, File>();
+const ownedBatches = new Set<string>();
 const requests = new Map<string, AbortController>();
 const observation = new Map<string, { due: number; deadline: number }>();
 const OBSERVE_FOR = 5 * 60_000;
@@ -135,27 +155,34 @@ function refreshLifecycle(): void {
   if (hasActiveWork()) ownLifecycle();
   else if (lifecycleOwned) {
     window.removeEventListener("beforeunload", warnBeforeUnload);
-    window.removeEventListener("pagehide", disposeUploadJobs);
+    window.removeEventListener("pagehide", onPageHide);
     lifecycleOwned = false;
   }
+}
+
+// A back/forward-cache entry is not unloaded: its work continues when the page is shown again.
+function onPageHide(event: PageTransitionEvent): void {
+  if (!event.persisted) disposeUploadJobs();
 }
 
 function ownLifecycle(): void {
   if (lifecycleOwned || typeof window === "undefined") return;
   lifecycleOwned = true;
   window.addEventListener("beforeunload", warnBeforeUnload);
-  window.addEventListener("pagehide", disposeUploadJobs);
+  window.addEventListener("pagehide", onPageHide);
 }
 
 export function submitUploadFiles(submitted: readonly File[]): string | undefined {
   if (!submitted.length) return undefined;
+  dropBatches(expiredBatch);
   const id = `local-${mintKupuaKey()}`;
   const attempts = [...submitted].sort((first, second) => first.name.localeCompare(second.name)).map(file => {
     const attemptId = mintKupuaKey();
     files.set(attemptId, file);
-    followupIntents.set(attemptId, [...useUploadPresets.getState().labels]);
-    return { id: attemptId, name: file.name, size: file.size, phase: "waiting" as const };
+    return { id: attemptId, name: file.name, size: file.size, phase: "waiting" as const, presets: [...useUploadPresets.getState().labels] };
   });
+  holdWork(`upload:${id}`);
+  ownedBatches.add(id);
   useUploadJobsStore.setState(state => {
     const previous = state.batches.flatMap(batch => batch.attempts).filter(attempt => state.activityAttemptIds.has(attempt.id));
     const continuing = previous.some(uploadPending);
@@ -203,7 +230,7 @@ async function transferNext(): Promise<void> {
 
 export function stopUploadTransfer(id: string): void {
   if (attemptById(id)?.phase !== "transferring" || !files.has(id)) return;
-  followupIntents.delete(id);
+  update(id, { presets: undefined });
   requests.get(id)?.abort("stop-transfer");
 }
 
@@ -236,10 +263,10 @@ async function observeAttempt(id: string): Promise<void> {
     }
     if (controller.signal.aborted || !observation.has(id)) return;
     if (result.outcome === "visible") {
-      update(id, { phase: "complete", imageId: attempt.statusId, message: undefined });
+      // Only the tab that owns the batch sends follow-ups; another tab's recheck stays read-only.
+      const presets = ownedBatches.has(batch.id) ? attemptById(id)?.presets : undefined;
+      update(id, { phase: "complete", imageId: attempt.statusId, message: undefined, ...(presets && { presets: undefined }) });
       observation.delete(id);
-      const presets = followupIntents.get(id);
-      followupIntents.delete(id);
       if (presets) {
         if (runFollowups) {
           const { hasDescription } = result;
@@ -290,7 +317,6 @@ export function disposeUploadJobs(): void {
   for (const controller of requests.values()) controller.abort();
   observation.clear();
   files.clear();
-  followupIntents.clear();
   useUploadJobsStore.setState(state => ({ batches: state.batches.map(batch => ({ ...batch,
     attempts: batch.attempts.map(attempt => ["waiting", "preparing", "transferring", "processing", "visibility"].includes(attempt.phase)
       ? { ...attempt, phase: "uncertain", interrupted: true, message: "This page was interrupted. No upload will be replayed." } : attempt),
@@ -300,12 +326,33 @@ export function disposeUploadJobs(): void {
   }
   if (lifecycleOwned) {
     window.removeEventListener("beforeunload", warnBeforeUnload);
-    window.removeEventListener("pagehide", disposeUploadJobs);
+    window.removeEventListener("pagehide", onPageHide);
     lifecycleOwned = false;
   }
 }
 
-const retainedBatches = loadUploadBatches();
+/** After a reload, accepted uploads resume reading their status; nothing is resubmitted. Another tab's copies stay idle. */
+export async function resumeUploadWork(): Promise<void> {
+  for (const batch of useUploadJobsStore.getState().batches) {
+    const resumable = batch.attempts.filter(attempt => (attempt.phase === "interrupted" || attempt.phase === "uncertain")
+      && attempt.statusId && attempt.submission?.outcome === "accepted");
+    if (!resumable.length || !await claimWork(`upload:${batch.id}`)) continue;
+    ownedBatches.add(batch.id);
+    for (const attempt of resumable) checkUploadAttempt(attempt.id);
+  }
+}
+
+// A copied record may predate follow-ups the original tab already sent, so only a reload keeps presets.
+const retainedBatches = loadUploadBatches().filter(batch => {
+  if (!expiredBatch(batch)) return true;
+  try { sessionStorage.removeItem(BATCH_STORAGE_PREFIX + batch.id); } catch { /* storage unavailable */ }
+  return false;
+}).map(batch => {
+  if (continuesRecordedWork() || batch.attempts.every(attempt => !attempt.presets)) return batch;
+  const stripped = { ...batch, attempts: batch.attempts.map(({ presets: _presets, ...attempt }) => attempt) };
+  saveUploadBatch(stripped, batch.revision);
+  return stripped;
+});
 for (const batch of retainedBatches) {
   uploadBatchMembership.getState().set(batch.id, batch.attempts.flatMap(attempt => attempt.imageId ? [attempt.imageId] : []), batch.revision, true);
 }
@@ -318,6 +365,13 @@ useUploadJobsStore.subscribe((state, previous) => {
     if (presentationOnly.has(batch) && !useLocalPersistenceStore.getState().batchIssues[batch.id]) continue;
     const membership = uploadBatchMembership.getState();
     membership.set(batch.id, batch.attempts.flatMap(attempt => attempt.imageId ? [attempt.imageId] : []), undefined, true);
-    saveUploadBatch(batch, uploadBatchMembership.getState().batches.get(batch.id)!.revision);
+    let full = saveUploadBatch(batch, uploadBatchMembership.getState().batches.get(batch.id)!.revision);
+    // Out of space: drop the oldest finished batches until this one fits.
+    while (full) {
+      const oldest = useUploadJobsStore.getState().batches.find(other => other.id !== batch.id && !outstandingBatch(other));
+      if (!oldest) break;
+      dropBatches(other => other.id === oldest.id);
+      full = saveUploadBatch(batch, uploadBatchMembership.getState().batches.get(batch.id)!.revision);
+    }
   }
 });

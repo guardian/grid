@@ -7,7 +7,7 @@ import { FieldDisclosure } from "./FieldDisclosure";
 import { Dash, MetadataBlock } from "./metadata-primitives";
 import { MetadataSuggestionInput } from "./MetadataSuggestionInput";
 import type { MetadataEditIntent } from "./MetadataTextEditor";
-import { MetadataSaveFeedback, panelSaveAdmitted, useMetadataCommit, usePendingPillIntents, SubjectSaveStatus } from "./MetadataEditing";
+import { MetadataSaveFeedback, panelSaveAdmitted, useMetadataCommit, usePendingPillIntents, useRetainedFieldAccess, SubjectSaveStatus } from "./MetadataEditing";
 import { labelTargetKey } from "@/stores/label-editor-store";
 import { addressableLabel, parseLabelEntry } from "@/lib/grid-mutation-policy";
 
@@ -16,7 +16,7 @@ import type { collectionEligibility } from "@/lib/collection-eligibility";
 
 export const PILL_EDIT_FIELDS = new Set(["keywords", "collections", "people", "subjects"]);
 
-export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepare, collectionPaths, collectionGrants, collectionPending = false, available: dataAvailable = true, editable = true, retainReading = false, retainedTotal, allowQueuedAdd = false, readOnly, form = false }: {
+export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepare, collectionPaths, collectionGrants, collectionPending = false, available: dataAvailable = true, editable: granted = true, retainedGrant, retainReading = false, retainPresentation = false, retainedTotal, allowQueuedAdd = false, readOnly, form = false }: {
   form?: boolean;
   field: FieldDefinition;
   targetIds: readonly string[];
@@ -28,16 +28,21 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
   collectionPending?: boolean;
   available?: boolean;
   retainReading?: boolean;
+  retainPresentation?: boolean;
   retainedTotal?: number;
   allowQueuedAdd?: boolean;
   editable?: boolean;
+  /** Own-operation fence only: usable unless this field has pending work on a target. */
+  retainedGrant?: boolean;
   readOnly?: ReactNode;
 }) {
   const panelTargetKey = labelTargetKey(targetIds);
   const commit = useMetadataCommit(form, panelTargetKey);
   const pending = usePendingPillIntents(panelTargetKey, pillCommandField(field.id), form ? targetIds[0] : undefined);
   const bounded = field.id === "subjects";
-  const available = dataAvailable && editable;
+  const retained = useRetainedFieldAccess(retainedGrant, targetIds, [pillCommandField(field.id)]);
+  const editable = granted || retained;
+  const available = dataAvailable && granted || retained;
   const ordered = useOrderedEditorPills(values);
   const canAdd = (available || allowQueuedAdd) && (collectionGrants?.add ?? true);
   const { restored, update } = useDetailsDraft<string | Record<string, boolean>>(field.id);
@@ -56,10 +61,10 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
   useLayoutEffect(() => { if (bounded && adding) chooser.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus(); }, [bounded, adding]);
   useEffect(() => { if (adding) return () => { addRef.current?.focus(); }; }, [adding]);
   const collection = field.id === "collections";
-  const lastSettledVisible = useRef<boolean | undefined>(undefined);
+  const lastSettledVisible = useRef<{ target: string; visible: boolean } | undefined>(undefined);
   useLayoutEffect(() => {
-    if (collection && !collectionPending) lastSettledVisible.current = editable;
-  }, [collection, collectionPending, editable]);
+    if (!collectionPending && !retainPresentation) lastSettledVisible.current = { target: panelTargetKey, visible: editable };
+  }, [collectionPending, retainPresentation, editable, panelTargetKey]);
   const noun = collection ? "collection" : field.id === "people" ? "person"
     : field.id === "subjects" ? "subject" : field.id === "labels" ? "label" : "keyword";
   const hasAll = (value: string) => values.some(item => item.value === value.trim() && item.count === targetIds.length);
@@ -101,8 +106,10 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
     const admitted = form ? submitted?.state !== "finished" : panelSaveAdmitted(submitted, message) || !submitted;
     if (admitted && action === "add" && value === draft) { setAdding(false); setDraft(""); }
   };
-  if (!adding && collectionPending && lastSettledVisible.current === false) return readOnly ?? null;
-  if (!editable && !adding && !(collectionPending && lastSettledVisible.current)) return readOnly ?? null;
+  const previouslyVisible = lastSettledVisible.current?.target === panelTargetKey && lastSettledVisible.current.visible;
+  if (!adding && collectionPending && lastSettledVisible.current?.target === panelTargetKey && !previouslyVisible) return readOnly ?? null;
+  const showPending = retainPresentation && (lastSettledVisible.current?.target !== panelTargetKey || previouslyVisible);
+  if (!editable && !adding && !(collectionPending && previouslyVisible || showPending)) return readOnly ?? null;
   return <MetadataBlock ref={header} tabIndex={-1} label={field.label} action={
     <span className={adding && !bounded ? "invisible" : ""} aria-hidden={adding && !bounded || undefined}>
       <FieldAddButton ref={addRef} iconOnly label={bounded ? "Choose subjects" : `Add ${noun}`} expanded={bounded ? adding : undefined} controls={bounded && adding ? `${id}-subjects` : undefined} disabled={!canAdd || adding && !bounded} onClick={() => { if (adding) closeChooser(); else setAdding(true); setDraft(""); setNotice(""); }} />

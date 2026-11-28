@@ -4,14 +4,14 @@ import { type MetadataEditTarget } from "./metadata-edit-execution";
 import type { LabelCommand } from "./grid-commands";
 import { metadataWriteFingerprint, type GridCommandResult } from "./grid-commands";
 import type { Image } from "@/types/image";
-import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImageRead, hasImageCommandConflict, isLabelAuthorityCurrent, recordImageAvailability, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
+import { acceptImageOverlay, acceptImageRead, captureImageRead, hasImageCommandConflict, isLabelAuthorityCurrent, recordImageAvailability, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
 import { attachEnrichment } from "@/stores/enrichment-store";
 import { createMetadataOperation } from "./metadata-operation";
-import { createMetadataEditorStore, metadataSaveStatus } from "@/stores/metadata-editor-store";
+import { createEditingCoordination, createMetadataEditorStore, metadataSaveStatus, resumeMetadataWork } from "@/stores/metadata-editor-store";
 import { createLabelEditorStore } from "@/stores/label-editor-store";
-import * as gridSession from "./grid-api-instance";
 import { leaseSetKey } from "./lease-change";
-import { BATCH_POLICY, createBatchQueue } from "./batch-execution";
+import { BATCH_POLICY } from "./batch-execution";
+import { openJournal, readJournals } from "./work-journal";
 
 const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/first" }] };
 const intent = { action: "add" as const, label: "news", targetIds: ["first"] };
@@ -26,68 +26,403 @@ beforeEach(() => { resetImageFreshnessForTests(); vi.stubEnv("VITE_USE_MEDIA_API
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("metadata edit execution", () => {
-  it.each(["label behind metadata", "expired label behind metadata", "disposed label behind metadata", "stopped label behind metadata", "metadata behind label"])("lends one cross-editor turn: %s", async scenario => {
+  it("halts every editor's unsent work as reload-required when the session expires", async () => {
     vi.useFakeTimers();
-    let invalid = false;
-    const invalidate = vi.spyOn(gridSession, "invalidateGridSession").mockImplementation(() => { invalid = true; });
-    const invalidated = vi.spyOn(gridSession, "isGridSessionInvalidated").mockImplementation(() => invalid);
-    const queue = createBatchQueue();
-    const labelParent = scenario === "metadata behind label", expired = scenario.startsWith("expired");
-    const ids = Array.from({ length: BATCH_POLICY.maxTargets + 1 }, (_, index) => `bulk-${index}`);
-    const order: string[] = [], written = new Set<string>();
+    const editing = createEditingCoordination({ permits: 2, reserved: 0 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id);
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string }): Promise<GridCommandResult> => {
+      sent.push(command.imageId);
+      await held;
+      return { outcome: "acknowledged" };
+    };
+    const labels = createLabelEditorStore(execute, observation, "connected", editing);
+    const ids = ["a", "b", "c", "d"];
+    try {
+      expect(labels.getState().prepare("add", "news", { targetIds: ids, targets: new Map(ids.map(id => [id, { resource }])) })).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(["a", "b"]);
+      editing.halt();
+      release();
+      await vi.runAllTimersAsync();
+      expect(sent).toEqual(["a", "b"]);
+      expect(labels.getState().receipts[0].items.slice(2)).toMatchObject([
+        { state: "not-started", result: { outcome: "blocked", reason: "reload-required" } },
+        { state: "not-started", result: { outcome: "blocked", reason: "reload-required" } },
+      ]);
+    } finally { release(); labels.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("frees Rights permits during indexing and reads every action's Rights through one shared observer", async () => {
+    vi.useFakeTimers();
+    const editing = createEditingCoordination({ permits: 2, reserved: 0 });
+    const value = { category: "pay-to-use" } as const;
+    let indexed = false;
+    const reads: string[][] = [];
+    const observation = { readImages: async (requested: string[]) => { reads.push(requested); return requested.map(id => {
+      const image = observedImage(id);
+      image.userMetadata = { ...image.userMetadata, usageRights: indexed ? value : {}, metadata: {} };
+      attachEnrichment(image, { resource });
+      return image;
+    }); }, publishImages: vi.fn() };
+    const sent: string[] = [];
+    const execute = async (command: { imageId: string; operation: string }, observeRights?: import("./grid-commands").ObserveRights): Promise<GridCommandResult> => {
+      sent.push(`put:${command.imageId}`);
+      if (await observeRights!(command as import("./grid-commands").RightsCommand, metadataWriteFingerprint({})!) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      sent.push(`post:${command.imageId}`);
+      return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute, observation, editing);
+    try {
+      editor.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a", "b"] });
+      editor.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["c", "d"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(["put:a", "put:b", "put:c", "put:d"]);
+      indexed = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sent.slice(4).sort()).toEqual(["post:a", "post:b", "post:c", "post:d"]);
+      expect(reads.some(ids => ["a", "b", "c", "d"].every(id => ids.includes(id)))).toBe(true);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("after a reload continues only provably unsent work, never resending what was sent or acknowledged", async () => {
+    vi.useFakeTimers();
+    let storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    const locked = new Set<string>();
+    vi.stubGlobal("navigator", { locks: { request: (name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: object | null) => Promise<void> | void) => {
+      if (locked.has(name)) return options.ifAvailable ? Promise.resolve(callback(null))
+        : new Promise((_resolve, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+      locked.add(name);
+      return Promise.resolve(callback({})).finally(() => locked.delete(name));
+    } } });
+    const value = { category: "pay-to-use" } as const;
+    const indexed = new Set(["a"]);
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id);
+      image.userMetadata = { ...image.userMetadata, usageRights: indexed.has(id) ? value : {}, metadata: {} };
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
+    const before = metadataWriteFingerprint({})!;
+    type Execute = (command: import("./grid-commands").RightsCommand, observeRights?: import("./grid-commands").ObserveRights, derived?: unknown, crop?: unknown, canSend?: () => boolean) => Promise<GridCommandResult>;
+    const never = new Promise<never>(() => {});
+    // a: fully saved; b: Rights acknowledged, awaiting indexing; c: sent, no answer; d: still reading its source.
+    const firstLife: Execute = async (command, observeRights, _derived, _crop, canSend) => {
+      if (command.imageId === "d" || command.imageId === "e") await never;
+      canSend?.();
+      if (command.imageId === "c") await never;
+      if (await observeRights!(command, before) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
+    };
+    const firstEditing = createEditingCoordination({ permits: 4, reserved: 0 });
+    const first = createMetadataEditorStore(firstLife as never, observation, firstEditing);
+    const firstLabels = createLabelEditorStore(firstLife as never, observation, "connected", firstEditing);
+    first.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a", "b", "c", "d"] });
+    expect(firstLabels.getState().prepare("add", "news", { targetIds: ["e"], targets: new Map([["e", { resource }]]) })).toBe(true);
+    await vi.advanceTimersByTimeAsync(1500);
+    // Reload: the page dies with its work in flight; the tab keeps its sessionStorage.
+    const reloaded = new Map(storage);
+    first.getState().dispose();
+    firstLabels.getState().dispose();
+    storage = reloaded;
+    // The unloaded page's Web Locks and in-memory freshness facts go with it.
+    locked.clear();
+    resetImageFreshnessForTests();
+
+    const sent: string[] = [];
+    indexed.add("b");
+    const secondLife: Execute = async (command, observeRights) => {
+      if (command.operation !== "edit-rights") { sent.push(`${command.imageId}:${command.operation}`); return { outcome: "acknowledged" }; }
+      sent.push(`${command.imageId}${command.derivedAfter === before ? ":derived-only" : ""}`);
+      if (await observeRights!(command, command.derivedAfter ?? before) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
+    };
+    const editing = createEditingCoordination({ permits: 4, reserved: 0 });
+    const second = createMetadataEditorStore(secondLife as never, observation, editing);
+    try {
+      await resumeMetadataWork(second);
+      const [save] = second.getState().saves.values();
+      expect(save.intent.targetIds).toEqual(["a", "b", "c", "d"]);
+      indexed.add("d");
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sent.sort()).toEqual(["b:derived-only", "d", "e:add-labels"]);
+      const items = new Map(second.getState().saves.get(save.id)!.items.map(item => [item.imageId, item]));
+      expect(items.get("a")).toMatchObject({ observation: "observed" });
+      expect(items.get("c")).toMatchObject({ state: "unknown" });
+      expect(items.get("b")).toMatchObject({ result: { metadataFromRights: "acknowledged" } });
+      expect(editing.scheduler.isLaneLocked("c")).toBe(true);
+      expect(second.getState().saves.get(save.id)!.state).toBe("finished");
+      expect([...storage.keys()].filter(key => key.startsWith("kupua:workJournal:"))).toEqual([]);
+    } finally { second.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("does not send an item whose action is stopped after its permit was granted", async () => {
+    vi.useFakeTimers();
+    const editing = createEditingCoordination({ permits: 2, reserved: 0 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id);
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string }, ...[, , , canSend]: [unknown?, unknown?, unknown?, (() => boolean)?]): Promise<GridCommandResult> => {
+      await held;
+      if (canSend?.() === false) return { outcome: "blocked", reason: "stopped" };
+      sent.push(command.imageId);
+      return { outcome: "acknowledged", expected: { credit: "Desk" } };
+    };
+    const editor = createMetadataEditorStore(execute, observation, editing);
+    try {
+      const id = editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["a", "b", "c"] })!;
+      await vi.advanceTimersByTimeAsync(0);
+      editor.getState().stop(id);
+      release();
+      await vi.runAllTimersAsync();
+      expect(sent).toEqual([]);
+      expect(editor.getState().saves.get(id)!.items.map(item => item.state)).toEqual(["stopped", "stopped", "stopped"]);
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("records unsent targets as ended when a save is stopped or halted, so a reload cannot send them", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    const editing = createEditingCoordination({ permits: 1, reserved: 0 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let preflight!: () => void;
+    const preflightHeld = new Promise<void>(resolve => { preflight = resolve; });
+    let holdPreflight = true;
+    const observation = { readImages: async (requested: string[]) => {
+      if (holdPreflight) await preflightHeld;
+      return requested.map(id => { const image = observedImage(id); attachEnrichment(image, { resource }); return image; });
+    }, publishImages: vi.fn() };
+    const execute = async (_command: unknown, ...[, , , canSend]: [unknown?, unknown?, unknown?, (() => boolean)?]): Promise<GridCommandResult> => {
+      canSend?.();
+      await held;
+      return { outcome: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute, observation, editing);
+    const unsent = () => readJournals("metadata").flatMap(record => Object.values(record.items)).filter(item => item.s === "unsent");
+    const ids = Array.from({ length: BATCH_POLICY.maxTargets + 2 }, (_, index) => `image-${index}`);
+    try {
+      // Stop while the preflight read is still pending.
+      const first = editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ids })!;
+      await vi.advanceTimersByTimeAsync(0);
+      editor.getState().stop(first);
+      expect(unsent()).toEqual([]);
+      preflight(); holdPreflight = false;
+      await vi.advanceTimersByTimeAsync(0);
+      // Stop while a later chunk has not started.
+      const second = editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Desk", targetIds: ids })!;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(unsent().length).toBeGreaterThan(0);
+      editor.getState().stop(second);
+      expect(unsent()).toEqual([]);
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("queues an identical action submitted again after the first was stopped", async () => {
+    vi.useFakeTimers();
+    const editing = createEditingCoordination({ permits: 1, reserved: 0 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id); attachEnrichment(image, { resource }); return image;
+    }), publishImages: vi.fn() };
+    const editor = createMetadataEditorStore(async () => { await held; return { outcome: "acknowledged" }; }, observation, editing);
+    const intent = { fieldId: "metadata_credit" as const, action: "overwrite" as const, value: "Desk", targetIds: ["a", "b", "c"] };
+    try {
+      const first = editor.getState().submit(intent)!;
+      await vi.advanceTimersByTimeAsync(0);
+      editor.getState().stop(first);
+      expect(editor.getState().submit(intent)).not.toBe(first);
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("does not leave a restored item blocking later edits of its image", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    const locked = new Set<string>();
+    vi.stubGlobal("navigator", { locks: { request: (name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: object | null) => Promise<void> | void) => {
+      if (locked.has(name)) return options.ifAvailable ? Promise.resolve(callback(null))
+        : new Promise((_resolve, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+      locked.add(name);
+      return Promise.resolve(callback({})).finally(() => locked.delete(name));
+    } } });
+    // Life 1: a Description save was acknowledged and a Credit save for the same image never started.
+    const description = openJournal("metadata", { intent: { fieldId: "metadata_description", action: "overwrite", value: "Caption", targetIds: ["x"] } }, ["x"]);
+    description.set("x", { s: "acked", result: { outcome: "acknowledged" } });
+    vi.advanceTimersByTime(1);
+    openJournal("metadata", { intent: { fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["x"] } }, ["x"]);
+    locked.clear();
+    resetImageFreshnessForTests();
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id); attachEnrichment(image, { resource }); return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string; fieldId?: string }): Promise<GridCommandResult> => {
+      sent.push(`${command.imageId}:${command.fieldId}`);
+      return { outcome: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination());
+    try {
+      await resumeMetadataWork(editor);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sent).toHaveLength(1);
+      expect([...editor.getState().saves.values()].every(save => !save.message)).toBe(true);
+      expect(hasImageCommandConflict("x")).toBe(false);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("drops recorded unsent work for a field the user has edited since the reload, whatever its value", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    const locked = new Set<string>();
+    vi.stubGlobal("navigator", { locks: { request: (name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: object | null) => Promise<void> | void) => {
+      if (locked.has(name)) return options.ifAvailable ? Promise.resolve(callback(null))
+        : new Promise((_resolve, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+      locked.add(name);
+      return Promise.resolve(callback({})).finally(() => locked.delete(name));
+    } } });
+    openJournal("metadata", { intent: { fieldId: "metadata_credit", action: "overwrite", value: "Old", targetIds: ["x", "y"] } }, ["x", "y"]);
+    locked.clear();
+    resetImageFreshnessForTests();
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id); attachEnrichment(image, { resource }); return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: object): Promise<GridCommandResult> => { sent.push(JSON.stringify(command)); return { outcome: "acknowledged" }; };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination());
+    try {
+      editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Mine", targetIds: ["x"] }, false, undefined, "user");
+      await resumeMetadataWork(editor);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sent.filter(command => command.includes("Mine"))).toHaveLength(1);
+      expect(sent.filter(command => command.includes("Old")).map(command => command.includes("\"x\"") || command.includes("/x\""))).toEqual([false]);
+      expect([...editor.getState().saves.values()].find(save => save.intent.value === "Old")!.items.find(item => item.imageId === "x")?.state).toBe("stopped");
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("drops recorded label work for an image whose labels were edited in the label panel since the reload", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    const locked = new Set<string>();
+    vi.stubGlobal("navigator", { locks: { request: (name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: object | null) => Promise<void> | void) => {
+      if (locked.has(name)) return options.ifAvailable ? Promise.resolve(callback(null))
+        : new Promise((_resolve, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+      locked.add(name);
+      return Promise.resolve(callback({})).finally(() => locked.delete(name));
+    } } });
+    openJournal("metadata", { intent: { fieldId: "labels", action: "add", value: ["old-label"], targetIds: ["x"] } }, ["x"]);
+    locked.clear();
+    resetImageFreshnessForTests();
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id); attachEnrichment(image, { resource }); return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: object): Promise<GridCommandResult> => { sent.push(JSON.stringify(command)); return { outcome: "acknowledged" }; };
+    const editing = createEditingCoordination();
+    const editor = createMetadataEditorStore(execute as never, observation, editing);
+    const labels = createLabelEditorStore(execute as never, observation, "connected", editing);
+    try {
+      expect(labels.getState().prepare("add", "mine", { targetIds: ["x"], targets: new Map([["x", { resource }]]) })).toBe(true);
+      await resumeMetadataWork(editor);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sent.some(command => command.includes("mine"))).toBe(true);
+      expect(sent.some(command => command.includes("old-label"))).toBe(false);
+    } finally { labels.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("lets only freshly-read successors past a witnessed metadata write before it is observed", async () => {
+    vi.useFakeTimers();
+    const editing = createEditingCoordination();
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id, "old");
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string; operation: string; fieldId?: string }): Promise<GridCommandResult> => {
+      sent.push(command.fieldId ?? command.operation);
+      return command.operation === "edit-metadata"
+        ? { outcome: "acknowledged", expected: { credit: "Manual" }, metadataWitness: metadataWriteFingerprint({ credit: "Manual" }) }
+        : { outcome: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute, observation, editing);
+    const labels = createLabelEditorStore(execute, observation, "connected", editing);
+    try {
+      editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: ["first"] }, false, undefined, "user");
+      // Label saves reuse their captured grant, which the pending metadata observation has not refreshed.
+      expect(labels.getState().prepare("add", "news", { targetIds: ["first"], targets })).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(["metadata_credit"]);
+      expect(labels.getState().receipts[0]).toMatchObject({ blocked: undefined, items: [{ state: "queued" }] });
+    } finally { labels.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("orders cross-editor work on the same image while independent images proceed", async () => {
+    vi.useFakeTimers();
+    const editing = createEditingCoordination();
+    const order: string[] = [];
     let resume!: () => void;
     const held = new Promise<void>(resolve => { resume = resolve; });
-    const observation = { readImages: async (requested: string[]) => {
-      if (requested.includes("manual") && written.has("manual")) {
-        await held;
-        if (expired) throw Object.assign(new Error("Expired"), { status: 419 });
-      }
-      return requested.map(id => {
-        const image = observedImage(id);
-        image.metadata.credit = written.has(id) ? "Manual" : "Original";
-        if (written.has(id)) image.userMetadata!.lastModified = "2026-11-26T10:01:00Z";
-        if (written.has(id)) image.userMetadata!.photoshoot = { title: "Desk" };
-        attachEnrichment(image, { resource });
-        return image;
-      });
-    }, publishImages: vi.fn() };
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id);
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
     const execute = async (command: { imageId: string; operation: string }): Promise<GridCommandResult> => {
-      order.push(command.imageId); written.add(command.imageId);
+      order.push(`${command.operation}:${command.imageId}`);
+      if (command.operation === "add-labels") await held;
       return command.operation === "edit-metadata" ? { outcome: "acknowledged", expected: { credit: "Manual" } } : { outcome: "acknowledged" };
     };
-    const labels = createLabelEditorStore(execute, observation, "connected", queue);
-    const editor = createMetadataEditorStore(execute, observation, queue);
-    const prepare = (targetIds: string[]) => labels.getState().prepare("add", "news", { targetIds, targets: new Map(targetIds.map(id => [id, { resource }])) });
-    const manual = (id: string) => editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: [id] }, false, undefined, "details-scalar");
+    const labels = createLabelEditorStore(execute, observation, "connected", editing);
+    const editor = createMetadataEditorStore(execute, observation, editing);
+    const manual = (id: string) => editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: [id] }, false, undefined, "user");
     try {
-      if (labelParent) expect(prepare(ids)).toBe(true);
-      else editor.getState().submit({ fieldId: "photoshoot", action: "overwrite", value: "Desk", targetIds: ids });
-      await Promise.resolve();
-      if (labelParent) { manual("manual"); manual("later"); }
-      else { expect(prepare(["manual", "manual"])).toBe(true); expect(prepare(["manual"])).toBe(true); }
-      await vi.advanceTimersByTimeAsync(3000);
-      expect(order).toEqual([...ids.slice(0, -1), "manual"]);
-      const disposed = scenario.startsWith("disposed");
-      if (disposed || scenario.startsWith("stopped")) {
-        expect(labels.getState().receipts[0].items[0]).toMatchObject({ state: "accepted-awaiting-visibility", observation: "pending" });
-        if (disposed) labels.getState().dispose();
-        else {
-          labels.getState().stopRemaining(0);
-          await vi.advanceTimersByTimeAsync(100);
-          expect(order.at(-1)).toBe("manual");
-          expect(labels.getState().receipts[0].items[0].observation).toBe("pending");
-        }
-      }
+      const ids = ["shared", "bulk-1"];
+      expect(labels.getState().prepare("add", "news", { targetIds: ids, targets: new Map(ids.map(id => [id, { resource }])) })).toBe(true);
+      manual("outside");
+      manual("shared");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(order).toContain("edit-metadata:outside");
+      expect(order).not.toContain("edit-metadata:shared");
       resume(); await vi.runAllTimersAsync();
-      expect(order).toEqual([...ids.slice(0, -1), "manual", ...(expired || disposed ? [] : ids.slice(-1)), ...(labelParent ? ["later"] : [])]);
-      expect(labels.getState().receipts).toHaveLength(1);
-      if (disposed) expect([...editor.getState().saves.values()][0].items.at(-1)).toMatchObject({ state: "not-started", result: { outcome: "blocked", reason: "disabled" } });
-      if (expired) {
-        expect(invalidate).toHaveBeenCalled();
-        expect(labels.getState().receipts[0].items[0]).toMatchObject({ state: "accepted-awaiting-visibility", observation: "unavailable", reloadRequired: true });
-        expect([...editor.getState().saves.values()][0].items.at(-1)).toMatchObject({ state: "not-started", result: { reason: "reload-required" } });
-      }
-    } finally { resume(); labels.getState().dispose(); editor.getState().dispose(); queue.dispose(); invalidate.mockRestore(); invalidated.mockRestore(); vi.useRealTimers(); }
+      expect(order.at(-1)).toBe("edit-metadata:shared");
+    } finally { resume(); labels.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
   });
   it.each(["label", "metadata"])("%s queue waits for all literal labels but permits unrelated observed labels", async route => {
     vi.useFakeTimers();
@@ -742,14 +1077,7 @@ describe("metadata edit execution", () => {
       ...targets, ["held", { resource }],
     ]));
     try {
-      const reservation = admitLabelObservation(["reserved-peer"]);
-      if (typeof reservation !== "number") throw new Error("Expected second observation slot");
       const busyExecutor = vi.fn();
-      const busy = createLabelOperation(busyExecutor, { readImages, publishImages });
-      await busy.confirm({ ...intent, targetIds: ["busy-peer"] }, new Map([["busy-peer", { resource }]]));
-      expect(busy.getSnapshot()?.blocked).toBe("busy");
-      expect(busyExecutor).not.toHaveBeenCalled();
-      releaseLabelObservation(reservation);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(readImages).toHaveBeenCalledTimes(1);
       expect(readImages.mock.calls[0][0]).toEqual(["first"]);

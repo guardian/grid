@@ -1,13 +1,19 @@
-import { createMetadataEditExecution, type MetadataEditReceipt, type MetadataEditObservation } from "./metadata-edit-execution";
+import { createMetadataEditExecution, type ItemJournalHooks, type MetadataEditItem, type MetadataEditReceipt, type MetadataEditObservation } from "./metadata-edit-execution";
 import { containsAllPillValues } from "./metadata-pill-fields";
 import { metadataWriteFingerprint, type AddLabelsCommand, type GridCommandResult, type MetadataCommand, type RightsCommand, type LeaseCommand, type ObserveRights } from "./grid-commands";
 import { leaseChangeForImage, leaseSetKey, type LeaseChange } from "./lease-change";
 import type { LabelListCommand, PhotoshootCommand, MembershipCommand, ArchiveCommand } from "./grid-commands";
 import { BATCH_POLICY, type BatchPacing } from "./batch-execution";
 import { attachedEnrichment } from "@/stores/enrichment-store";
+import { isGridSessionInvalidated } from "./grid-api-instance";
+import { MGET_CHUNK_SIZE } from "@/constants/tuning";
+import type { EditItemContext } from "./edit-scheduler";
 
-export function createRightsReadback(readImages: MetadataEditObservation["readImages"]): ObserveRights {
-  type Waiting = { rights: string | undefined; metadata: string; grant: string | undefined; resolve: (seen: boolean) => void; attempts: number; deadline: number; due: number; onMatch?: Parameters<ObserveRights>[2] };
+const RIGHTS_EARLY_READ_MS = 1000;
+
+/** One instance per tab batches every action's Rights visibility reads. */
+export function createRightsReadback(readImages: MetadataEditObservation["readImages"], onReadError?: MetadataEditObservation["onReadError"]): ObserveRights {
+  type Waiting = { rights: string | undefined; metadata: string; grant: string | undefined; resolve: (seen: boolean) => void; attempts: number; deadline: number; due: number; laterDue?: number; onMatch?: Parameters<ObserveRights>[2] };
   const waiting = new Map<string, Waiting>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
@@ -18,9 +24,11 @@ export function createRightsReadback(readImages: MetadataEditObservation["readIm
   }
   async function check() {
     running = true;
-    const entries = [...waiting].filter(([, item]) => item.due <= Date.now());
+    // One request per poll; later-due items wait for the next poll.
+    const entries = [...waiting].filter(([, item]) => item.due <= Date.now()).sort(([, a], [, b]) => a.due - b.due).slice(0, MGET_CHUNK_SIZE);
     if (!entries.length) { running = false; schedule(); return; }
-    const remaining = Math.max(1, Math.min(...entries.map(([, item]) => item.deadline - Date.now())));
+    // Each item checks its own deadline, so the poll may wait for the latest one.
+    const remaining = Math.max(1, Math.max(...entries.map(([, item]) => (item.laterDue ?? item.deadline) - Date.now())));
     try {
       const images = await readImages(entries.map(([id]) => id), AbortSignal.timeout(remaining));
       const byId = new Map(images.map(image => [image.id, image]));
@@ -32,15 +40,35 @@ export function createRightsReadback(readImages: MetadataEditObservation["readIm
           item.onMatch?.(image.metadata); waiting.delete(id); item.resolve(true);
         }
       }
-    } catch { /* A failed read cannot admit a write. */ }
+    } catch (error) {
+      if (onReadError?.(error)) {
+        for (const item of waiting.values()) item.resolve(false);
+        waiting.clear();
+        running = false;
+        return;
+      }
+    }
     for (const [id, item] of entries) if (waiting.has(id)) {
+      if (item.laterDue !== undefined && Date.now() < item.deadline) {
+        item.due = Math.max(Date.now(), item.laterDue);
+        item.laterDue = undefined;
+        continue;
+      }
       if (++item.attempts >= BATCH_POLICY.observationAttempts || Date.now() >= item.deadline) {
         waiting.delete(id); item.resolve(false);
-      } else item.due = Date.now() + Math.max(BATCH_POLICY.observationIntervalMs, Math.floor((item.deadline - Date.now()) / (BATCH_POLICY.observationAttempts - item.attempts + 1)));
+      } else {
+        const now = Date.now();
+        const due = now + Math.max(BATCH_POLICY.observationIntervalMs, Math.floor((item.deadline - now) / (BATCH_POLICY.observationAttempts - item.attempts + 1)));
+        if (item.attempts === 1 && due > now + RIGHTS_EARLY_READ_MS) {
+          item.laterDue = due;
+          item.due = now + RIGHTS_EARLY_READ_MS;
+        } else item.due = due;
+      }
     }
     running = false; schedule();
   }
   return (command, metadata, onMatch) => new Promise(resolve => {
+    if (isGridSessionInvalidated()) { resolve(false); return; }
     waiting.set(command.imageId, { metadata, onMatch, rights: metadataWriteFingerprint(command.value.category ? command.value : {}),
       grant: command.resource.links.find(link => link.rel === "edits")?.href, resolve, attempts: 0, due: Date.now(), deadline: Date.now() + BATCH_POLICY.observationWindowMs });
     schedule();
@@ -61,13 +89,27 @@ export function matchesPhotoshoot(image: import("@/types/image").Image, title: s
   return !!image.userMetadata && (title ? image.userMetadata.photoshoot?.title === title : !image.userMetadata.photoshoot);
 }
 
+export type EditorCommandExecutor = (command: EditorCommand, observeRights?: ObserveRights, onDerivedDispatch?: import("./grid-commands").DerivedDispatch,
+  cropDispatch?: undefined, canSend?: () => boolean) => Promise<GridCommandResult>;
+
+/** Gives the item's permit back while Rights is indexed and takes a continuation permit for the derived write. */
+function pooledRightsWait(observe: ObserveRights, item: EditItemContext): ObserveRights {
+  return async (command, before, onMatch) => {
+    item.release();
+    const seen = await observe(command, before, onMatch).catch(() => false);
+    if (seen !== true) return seen;
+    return await item.reacquire() ? true : "halted";
+  };
+}
+
 export function createMetadataOperation(
-  execute: (command: EditorCommand, observeRights?: ObserveRights, onDerivedDispatch?: import("./grid-commands").DerivedDispatch) => Promise<GridCommandResult>,
+  execute: EditorCommandExecutor,
   observation: MetadataEditObservation,
-  execution?: { wait?: Promise<void>; pacing: BatchPacing; continueAfterLocalBlock?: boolean; dispatchConcurrency?: number; matchingPhotoshoots?: ReadonlySet<string>; onDerivedDispatch?: import("./grid-commands").DerivedDispatch },
+  execution?: { wait?: Promise<void>; pacing: BatchPacing; continueAfterLocalBlock?: boolean; dispatchConcurrency?: number; matchingPhotoshoots?: ReadonlySet<string>; onDerivedDispatch?: import("./grid-commands").DerivedDispatch; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority }; rightsReadback?: ObserveRights;
+    journal?: ItemJournalHooks; restored?: ReadonlyMap<string, MetadataEditItem>; derivedAfter?: ReadonlyMap<string, string> },
   perImageIntents?: ReadonlyMap<string, MetadataIntent>,
 ) {
-  const observeRights = createRightsReadback(observation.readImages);
+  const observeRights = execution?.rightsReadback ?? createRightsReadback(observation.readImages, observation.onReadError);
   return createMetadataEditExecution<MetadataIntent, EditorCommand>({
     dispatchConcurrency: execution?.dispatchConcurrency,
     valid: intent => intent.targetIds.length > 0 && intent.targetIds.every(id => /^[a-zA-Z0-9_-]+$/.test(id)),
@@ -82,7 +124,10 @@ export function createMetadataOperation(
       if (intent.fieldId === "collections") return { operation: "edit-memberships", action: intent.action, pathIds: intent.value, imageId, ...(intent.fillMissing && { fillMissing: true }) };
       if (intent.fieldId === "photoshoot") return { operation: "edit-photoshoot", imageId, resource, value: intent.value, projectionMatches: execution?.matchingPhotoshoots?.has(imageId) === true };
       if (intent.fieldId === "leases") return { operation: "edit-leases", imageId, resource, value: leaseChangeForImage(intent.value, imageId) };
-      if (intent.fieldId === "usageRights_category") return { operation: "edit-rights", imageId, resource, value: intent.value };
+      if (intent.fieldId === "usageRights_category") {
+        const derivedAfter = execution?.derivedAfter?.get(imageId);
+        return { operation: "edit-rights", imageId, resource, value: intent.value, ...(derivedAfter && { derivedAfter }) };
+      }
       if (intent.fieldId === "labels" && (intent.action !== "add" || intent.removed?.length)) {
         const values = Array.isArray(intent.value) ? intent.value : [intent.value];
         return { operation: "edit-label-list", imageId, resource, clear: intent.action === "overwrite" && !values.length,
@@ -135,5 +180,17 @@ export function createMetadataOperation(
         return (actual ?? "") === expected;
       });
     },
-  }, command => command.operation === "edit-rights" ? execute(command, observeRights, execution?.onDerivedDispatch) : execute(command), observation, "connected", execution);
+  }, (command, item) => {
+    const canSend = item && (() => !item.stopRequested());
+    if (command.operation !== "edit-rights") return canSend ? execute(command, undefined, undefined, undefined, canSend) : execute(command);
+    const pooled = item ? pooledRightsWait(observeRights, item) : observeRights;
+    const journal = execution?.journal;
+    const observe: ObserveRights = journal ? async (rights, before, onMatch) => {
+      journal.rights?.(rights.imageId, before);
+      const seen = await pooled(rights, before, onMatch);
+      if (seen === true) journal.derived?.(rights.imageId);
+      return seen;
+    } : pooled;
+    return execute(command, observe, execution?.onDerivedDispatch, undefined, canSend);
+  }, observation, "connected", execution);
 }

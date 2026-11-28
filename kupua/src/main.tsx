@@ -11,19 +11,19 @@ import { useCollectionStore } from "./stores/collection-store";
 import { loadUsageRightsCatalogue } from "./lib/usage-rights-catalogue";
 import { useSearchStore } from "./stores/search-store";
 import { createLabelEditorStore, labelEditorStore } from "./stores/label-editor-store";
-import { createMetadataEditorStore, reportUploadFollowups } from "./stores/metadata-editor-store";
+import { createEditingCoordination, createMetadataEditorStore, reportUploadFollowups, resumeMetadataWork } from "./stores/metadata-editor-store";
 import { MetadataEditorContext } from "./components/MetadataEditing";
-import { configureUploadFollowups } from "./stores/upload-jobs-store";
+import { configureUploadFollowups, resumeUploadWork } from "./stores/upload-jobs-store";
+import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-store";
+import { continuesRecordedWork, forgetRecordedWork } from "./lib/work-journal";
 import { LabelEditorContext } from "./components/LabelEditor";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
 import { createLabelReadback } from "./lib/image-publication";
-import { createBatchQueue } from "./lib/batch-execution";
-import { configureImageActionQueue } from "./stores/image-action-store";
 import { resumeCropSaves } from "./stores/crop-save-store";
 import { checkBedrockHealth } from "./lib/bedrock-proxy-client";
 import { setAiSearchAvailable } from "./lib/grid-config";
-import { apiAiSearchAvailable } from "./lib/grid-api-instance";
+import { apiAiSearchAvailable, subscribeGridSessionInvalidation } from "./lib/grid-api-instance";
 import "./index.css";
 
 // Populate quota map once at startup. Fire-and-forget — if the API is
@@ -81,12 +81,11 @@ if (import.meta.env.DEV && typeof window !== "undefined") {
   (window as unknown as Record<string, unknown>).__kupua_inspectSnapshot__ = (key: string) => snapshotStore.get(key);
 }
 
-const editingQueue = createBatchQueue();
-// Crops go to cropper and never wait behind, or hold up, metadata and label edits.
-configureImageActionQueue(createBatchQueue());
+const editing = createEditingCoordination();
+subscribeGridSessionInvalidation(editing.halt);
 if (gridLabelEditingEnabled()) resumeCropSaves();
 const metadataEditor = gridLabelEditingEnabled()
-  ? createMetadataEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), editingQueue)
+  ? createMetadataEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), editing)
   : createMetadataEditorStore();
 if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labels, report) => {
   const state = metadataEditor.getState();
@@ -94,17 +93,26 @@ if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labe
   if (filename !== undefined) {
     const extension = filename.lastIndexOf(".");
     const description = (extension > 0 ? filename.slice(0, extension) : filename).replaceAll("_", " ");
-    operations.push({ label: "Filename description", id: state.submit({ fieldId: "metadata_description", action: "if-empty", value: description, targetIds: [imageId] }) });
+    operations.push({ label: "Filename description", id: state.submit({ fieldId: "metadata_description", action: "if-empty", value: description, targetIds: [imageId] }, false, undefined, "upload") });
   }
-  operations.push(...labels.map(label => ({ label: `Preset label: ${label}`, id: state.submit({ fieldId: "labels", action: "add", value: label, targetIds: [imageId] }) })));
+  operations.push(...labels.map(label => ({ label: `Preset label: ${label}`, id: state.submit({ fieldId: "labels", action: "add", value: label, targetIds: [imageId] }, false, undefined, "upload") })));
   reportUploadFollowups(metadataEditor, operations, report);
 });
+// A reload continues this tab's recorded work; back/forward navigation never restores or restarts it.
+// With editing disabled nothing resumes, so the records are dropped rather than replayed by a later reload.
+const reloaded = continuesRecordedWork();
+if (!reloaded || !gridLabelEditingEnabled()) forgetRecordedWork();
+else {
+  void resumeMetadataWork(metadataEditor);
+  void resumeFullFrameWork(useImageActionStore);
+}
+if (reloaded) void resumeUploadWork();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <HiJoshuaProvider>
     <LabelEditorContext value={gridLabelEditingEnabled()
-      ? createLabelEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), "connected", editingQueue)
+      ? createLabelEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), "connected", editing)
       : labelEditorStore}>
       <MetadataEditorContext value={metadataEditor}><RouterProvider router={router} /></MetadataEditorContext>
     </LabelEditorContext>

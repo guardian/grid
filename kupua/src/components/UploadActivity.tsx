@@ -8,7 +8,7 @@ import { pushNavigate } from "@/lib/orchestration/search";
 import { setPrevParamsSerialized } from "@/lib/orchestration/search";
 import { useUiPrefsStore } from "@/stores/ui-prefs-store";
 import { withFreshKupuaKey } from "@/lib/orchestration/history-key";
-import { uploadPending, uploadAttention, stopUploadTransfer, submitUploadFiles, useUploadJobsStore, useUploadPresets, type UploadBatch } from "@/stores/upload-jobs-store";
+import { stopUploadTransfer, submitUploadFiles, useUploadJobsStore, useUploadPresets } from "@/stores/upload-jobs-store";
 import { MetadataEditorContext } from "./MetadataEditing";
 import { UploadProgress } from "./UploadProgress";
 import { formatRecentGridDate } from "@/lib/format-grid-date";
@@ -214,20 +214,17 @@ export function UploadFilePrompt() {
   </section>;
 }
 
-const outstanding = (batch: UploadBatch) => batch.attempts.some(attempt => uploadPending(attempt)
-  || uploadAttention(attempt) && !attempt.notificationDismissed);
 const batchReference = (id: string) => `Batch ${id.replace(/^local-/, "").slice(0, 8)}`;
 
 export function UploadBatchSelector({ batch }: { batch?: string }) {
   const batches = useUploadJobsStore(state => state.batches);
   const navigate = useNavigate();
-  const [earlier, setEarlier] = useState(false);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const choices = [...batches].reverse().filter((item, index) => earlier || index < 5 || item.id === batch || outstanding(item));
+  const choices = [...batches].reverse();
   const selected = batches.find(item => item.id === batch);
   return <div className="upload-batch-selector flex items-center min-w-0 gap-1 shrink-0">
     <select aria-label="Upload batch" title={selected ? new Date(selected.createdAt).toLocaleString("en-GB") : undefined} value={batch ?? ""} className="min-w-48 w-48 wide:w-64 max-w-72 h-8 rounded border border-grid-border bg-grid-bg px-2 text-sm text-grid-text"
@@ -240,7 +237,6 @@ export function UploadBatchSelector({ batch }: { batch?: string }) {
       return <option key={item.id} value={item.id} title={new Date(item.createdAt).toLocaleString("en-GB")}>{date.charAt(0).toUpperCase() + date.slice(1)} / {count} {count === 1 ? "image" : "images"}</option>;
     })}
     </select>
-    {batches.length > 5 && <button type="button" aria-expanded={earlier} className="text-xs px-2 h-9 cursor-pointer underline" onClick={() => setEarlier(value => !value)}>{earlier ? "Recent batches" : "Earlier batches"}</button>}
   </div>;
 }
 

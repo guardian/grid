@@ -858,7 +858,9 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
     targets: [{ id: imageId, image: displayImage?.id === imageId ? displayImage : undefined,
       overlay: displayImage?.id === imageId && actionImage ? { resource: actionImage.resource,
         actions: actionImage.actions, persisted: actionImage.persisted, valid: actionImage.valid } : undefined,
-      pending: displayImage?.id !== imageId || actionImage?.metadataStale }],
+      pending: displayImage?.id !== imageId || actionImage?.metadataStale,
+      loading: displayImage?.id !== imageId,
+      lastKnown: displayImage?.id === imageId ? standaloneEnrichment ?? attachedEnrichment(displayImage) : undefined }],
   };
   const goHome = () => {
     if (path === "/upload") captureBrowsingDeparture(router.state.location);

@@ -2,8 +2,8 @@ import type { Image } from "@/types/image";
 import { attachedEnrichment, useEnrichmentStore, type EnrichmentFields } from "@/stores/enrichment-store";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
-import { getImageReadSequence, isActionAuthorityPending, isImageMetadataCurrent, resolveImageOverlay } from "./image-read-freshness";
-import { SELECTION_CAP } from "@/constants/tuning";
+import { getImageAvailability, getImageReadSequence, isActionAuthorityPending, isImageMetadataCurrent, resolveImageOverlay } from "./image-read-freshness";
+import { FULL_FRAME_TARGET_LIMIT, SELECTION_CAP } from "@/constants/tuning";
 import { humanisePersistedReasons } from "./image-persistence";
 import { isGridSessionInvalidated } from "./grid-api-instance";
 import { getCropSettings, type CropSettings } from "./crop/crop-options";
@@ -12,13 +12,18 @@ import { cropEditingEnabled, imageHasFullFrame } from "./crop/crop-policy";
 export type ImageAction = "share" | "full-frame" | "download" | "delete" | "library";
 export const IMAGE_ACTIONS: readonly ImageAction[] = ["share", "full-frame", "download", "delete", "library"];
 export const SHARE_IMAGE_LIMIT = 44;
-export const FULL_FRAME_TARGET_LIMIT = 50;
+
+export { FULL_FRAME_TARGET_LIMIT };
 
 export interface ImageActionTarget {
   id: string;
   image?: Image;
   overlay?: EnrichmentFields;
   pending?: boolean;
+  /** Newest overlay read, even while an edit withholds `overlay`; Full frame acts on it as if the edit succeeded. */
+  lastKnown?: EnrichmentFields;
+  /** The image itself is still loading; only this blocks Full frame when `lastKnown` is set. */
+  loading?: boolean;
 }
 
 export interface ImageActionContext {
@@ -59,6 +64,7 @@ export interface PreparedImageAction {
 
 export function prepareImageAction(action: ImageAction, context: ImageActionContext): PreparedImageAction | undefined {
   if (action === "share") return undefined;
+  if (action === "full-frame") context = cropContext(context);
   const description = describeImageAction(action, action === "full-frame" ? { ...context, cropSettings: getCropSettings() } : context);
   if (description.reason) return undefined;
   const commands: PreparedImageAction["commands"][number][] = [];
@@ -81,6 +87,12 @@ export function prepareImageAction(action: ImageAction, context: ImageActionCont
     commands: Object.freeze(commands) });
 }
 
+/** A pending edit can't change crop facts the crop command doesn't reread and cropper doesn't validate itself. */
+function cropContext(context: ImageActionContext): ImageActionContext {
+  return { ...context, targets: context.targets.map(target => target.lastKnown && !target.image?.__availability
+    ? { ...target, overlay: target.lastKnown, pending: target.loading } : target) };
+}
+
 export function selectionImageActionContext(archive: boolean | null): ImageActionContext {
   const selection = useSelectionStore.getState();
   const search = useSearchStore.getState();
@@ -98,13 +110,16 @@ export function selectionImageActionContext(archive: boolean | null): ImageActio
       const stored = overlays.get(id);
       const candidates = getImageReadSequence(stored) > getImageReadSequence(attached) ? [stored, attached] : [attached, stored];
       const overlay = image ? resolveImageOverlay(image, ...candidates) : stored;
-      return { id, image, overlay, pending: selection.pendingFetchIds.has(id)
+      const loading = selection.pendingFetchIds.has(id);
+      const lastKnown = getImageAvailability(id) ? undefined : candidates.find(candidate => candidate !== undefined);
+      return { id, image, overlay, loading, ...(lastKnown && { lastKnown }), pending: loading
         || Boolean(image && (!isImageMetadataCurrent(image, overlay) || isActionAuthorityPending(image, overlay))) };
     }),
   };
 }
 
 export function describeImageAction(action: ImageAction, context: ImageActionContext): ImageActionDescription {
+  if (action === "full-frame") context = cropContext(context);
   const targets = context.targets;
   const labels = {
     share: ["Share with URL", "Share"], "full-frame": ["Crop full frame", "Full frame"],

@@ -1,5 +1,1806 @@
 # Editing Performance: Evidence Ledger
 
+## Phase 3 Scheduler: Matched Rights Bracket, 28 November
+
+The built Phase 3 scheduler (Rights permit released during indexing, shared
+readback, pool of 24 with 4 reserved) was compared with Kahuna on the same
+100-image cohort as the bracket below (sorted-ID SHA-256 prefix `6a19ec9c`).
+Each arm alternated the Rights creator, was submitted through the actual
+Rights editor and was timed from Save to the application's completion signal:
+Kahuna's batch-complete event, and Kupua's save reaching finished with all 100
+items observed. Independent grouped reads after each arm verified every Rights
+and derived value; all other metadata fields were unchanged on all 100 images.
+
+| Arm | Completion | Verified | Peak combined writes | Last Rights PUT | Reads |
+| --- | ---: | --- | ---: | ---: | --- |
+| Kahuna | 6.469s | 100/100 | 52 | — | 500 image GETs |
+| Kupua | 9.255s | 100/100 | 20 | 4.921s | 29 mgets, 417 ID occurrences |
+| Kupua | 7.919s | 100/100 | 20 | 5.538s | 27 mgets, 419 ID occurrences |
+| Kahuna | 6.498s | 100/100 | 54 | — | 518 image GETs |
+
+Every arm made 100 successful Rights PUTs and 100 derived POSTs, with no
+request errors or blocked non-local requests. Kupua also made 100 source GETs.
+Another Kupua arm was discarded as invalid because a probe bug switched the
+request-log phase during the run; its final values were checked and were
+correct. These are single local instrumented observations, not shared-capacity
+results.
+
+**Interpretation.** Phase 3 lands within the earlier cap-50 range (8.44–9.52s)
+while peaking at 20 concurrent writes rather than 50, but it is not at Kahuna
+parity. Two limits are visible in the first Kupua arm's timeline:
+
+- **Write permits.** Bulk can use at most 20 permits (24 minus 4 reserved), and
+  each permit covers the source read and the Rights PUT, so the last PUT began
+  about 5s after Save. Kahuna peaked at 52–54 combined writes.
+- **Readback cadence.** The median wait from Rights acknowledgement to derived
+  POST was 1.58s, and the 90th percentile 3.16s. Items whose Rights were not yet
+  visible at the 1s early read waited for the next scheduled read.
+
+Raising the pool size is a shared-service capacity decision for the operator.
+Tightening the cadence after the early read would add reads. Neither was
+changed here.
+
+**Manual Description during the batch.** A Description edit for an image
+outside the cohort was submitted through the mounted editor store, as an
+interactive single-image save, 600ms after the fifth Rights acknowledgement
+(the form's typing delay). Its PUT started 0.858s after that fifth
+acknowledgement, or 0.257s after submission, and the PUT was acknowledged at
+0.903s. The earlier shared-queue controls took 6.652–8.093s from input to PUT.
+The edit was observed, verified by an independent read with other fields
+unchanged, then restored and re-verified. The concurrent Rights arm completed
+in 8.175s with all 100 values verified. It made 101 source GETs and
+33 mgets.
+
+## Decision Summary: Matched Rights Bracket, 28 November
+
+The local 100-image Rights comparison shows a repeatable completion gap. All
+arms independently verified every Rights and derived value and the checked
+unrelated effective metadata. Kupua's receipts also reported every Rights and
+derived operation acknowledged and observed. This does not establish shared
+service capacity or cross-client guarantees.
+
+| Candidate | Completion | Correctness | Peak combined writes | Decision |
+| --- | ---: | --- | ---: | --- |
+| Kahuna | 5.936 / 6.104 / 6.416s | 100/100 per arm | 44 / 60 / 56 | Local comparison |
+| Kupua cap 30 | 12.111 / 10.853s | 100/100 per arm | 30 / 30 | Slower |
+| Kupua cap 50 | 8.436 / 9.517s | 100/100 per arm | 50 / 50 | Faster than 30, still slower |
+
+Order was Kahuna / 30 / 50 / Kahuna / 50 / 30 / Kahuna on the same
+verified cohort, with synthetic input, local guards and instrumented browser
+timings. Each arm issued 100 successful Rights PUTs and derived POSTs. Kahuna
+issued 554 / 500 / 512 selected-image GETs before completion. Kupua issued
+33 / 34 mget calls at cap 30 and 17 / 17 at cap 50; these include UI work,
+and their 400 / 414 and 415 / 449 submitted ID occurrences are not unique
+images. One cap-30 mget hit a bounded timeout; later observation succeeded.
+
+Kupua's last command starts were 7.481 / 8.017s at cap 30 and 5.445 / 4.918s
+at cap 50. Last derived responses were 11.030 / 9.755s and 7.295 / 8.349s;
+the last observed receipts followed about 1.0-1.1s later. At cap 50 that last
+observation tail is smaller than the 2.0-3.6s difference between its runs and
+the Kahuna range. This does not rule out an observation improvement, but does
+not support treating tail tuning alone as the parity solution. Compare a staged
+Rights/derived counterfactual at a similar observed combined-write peak before
+selecting an architecture.
+
+The instrumentation was positively controlled with a real one-image edit and
+restore: cap, command start, matching Rights read, per-item receipt subscription
+and final completion all fired. An initial source-mapped receipt logpoint did
+not fire correctly and was replaced before the bracket. Kahuna completion events
+were backed by independent final reads rather than treated as proof of success.
+Local media-api logs in the interval contained nine ERROR markers and recurring
+CloudWatch exceptions; metadata-editor logs had no ERROR markers. Log keywords
+alone do not establish a causal relationship to this workload.
+
+**Staged counterfactual.** A browser-memory scheduler called the actual Kupua
+Grid command and Rights-readback functions, but did not use the application
+queue or its receipts. Each arm independently read all 100 final Rights,
+derived and checked unrelated fields; all 100 commands acknowledged both stages.
+The staged candidate released its Rights-stage slot only after a matching read
+and admitted derived work through a separate 20-slot bound, with 30 Rights-stage
+slots. A one-image edit and restore proved both schedulers and the staged
+admission hook before the batch comparisons.
+
+| Control / candidate / candidate / control | Final read matches | Peak combined writes | Result |
+| --- | --- | --- | --- |
+| 50-slot control: 8.003s | 100/100 | 50 | Baseline |
+| Staged: 10.883s | 100/100 | 34 | +2.880s |
+| Staged: 9.032s | 100/100 | 35 | -1.305s |
+| 50-slot control: 10.337s | 100/100 | 50 | Baseline |
+| 35-slot control: 8.867s | 100/100 | 35 | Near-equal-peak baseline |
+| Staged: 10.106s | 100/100 | 30 | +1.239s |
+| Staged: 11.062s | 100/100 | 35 | +0.554s |
+| 35-slot control: 10.507s | 100/100 | 35 | Equal-peak baseline |
+
+Times run from synthetic dispatch to the first post-completion grouped read
+where all 100 values match; they are not application receipt times. Each arm
+made 100 successful Rights PUTs and derived POSTs with no captured request error.
+An earlier 50-slot pilot's commands completed in 8.287s but its observer was
+attached late, so its observation time is invalid. Another exploratory staged
+arm matched all values in 8.309s with peak 34 writes; it is not a bracket.
+
+**Decision:** this particular 30/20 pipeline does not earn an application queue
+redesign: at near-equal or equal observed write peaks it was slower in both
+adjacent pairs, and at cap 50 the adjacent comparisons disagreed. The synthetic
+workloads do not test same-image queue ordering, Stop, partial/session outcomes,
+concurrent editing or application receipt behavior, so they cannot certify a
+redesign or rule out a different staged architecture.
+
+**Independent manual edit at cap 50.** The actual Description field first
+passed an edit-and-restore driver control with independent reads. In a real
+navigation trial, the field became ready after 32 Rights acknowledgements;
+the unrelated Description PUT started 6.729s after input. Rights were observed
+at 9.880s after batch submission. All 100 Rights/derived values and the manual
+Description matched independent reads, with checked other fields preserved.
+
+For a closer five-acknowledgement control, the unrelated field was already
+open and editable while the captured, mounted application editor store
+synthetically submitted the 100-image Rights action. The input was dispatched
+on exactly the fifth successful Rights acknowledgement. Its PUT began 8.093s
+after input and acknowledged at 8.134s; Rights observation was 12.037s after
+submission. All 101 final values and checked other fields matched. One bounded
+read timed out and subsequent observation succeeded. This measures the actual
+queue and field with synthetic batch submission; it is not a single-tab
+navigation timing. The earlier Kahuna two-tab PUT start was 0.764s after input,
+but that does not establish equivalent single-tab flexibility.
+
+Both Kupua manual receipts were acknowledged and observed. The five-ACK field
+remained focused and connected across 2,938 sampled frames; p95 frame interval
+was 9.3ms and maximum 192.3ms. This is instrumented synthetic input, not a
+physical-input or paint measurement. The result leaves a material manual wait
+even at cap 50; faster bulk dispatch alone does not resolve independent-work
+latency.
+
+**Kahuna single-tab comparison.** The same outside-image field passed an
+edit-and-restore control in Kahuna. A same-cohort Rights action was followed by
+navigation to recent uploads after its first acknowledgement. The field became
+editable 1.840s after batch submission, with 30 Rights acknowledgements; its
+Description PUT started 1.019s after input and acknowledged at 1.516s. The
+batch-complete event was at 8.495s. All 100 Rights/derived values, the manual
+Description and checked unrelated effective fields matched independent reads.
+There were 100 successful Rights PUTs and derived POSTs and no captured request
+errors. Selection had to be reconstructed after the driver control: all 130
+search results were loaded and exact 100-image membership checked before save.
+
+In the Kupua navigation trial above, input came 1.655s after batch submission
+with 32 acknowledgements and the PUT began 6.729s later. These are single
+instrumented synthetic-input observations with similar, not identical, timing
+and app contracts; they support a material local manual-latency gap, not a
+general physical-input or service-capacity claim.
+
+**Independent-lane counterfactual.** A second, separately queued instance of the
+real metadata editor submitted an unrelated Description while the mounted editor
+ran the 100-image Rights action at cap 50. This intentionally bypassed shared
+queue ownership and is a performance probe, not a proposed implementation.
+The control used the mounted queue for both operations. Both used synthetic
+submission after exactly five Rights acknowledgements and the existing 600ms
+typing-delay interval; no actual form input or navigation was measured.
+
+| Control / candidate / candidate / control | Manual PUT after synthetic input | Rights observed | Peak combined writes |
+| --- | ---: | ---: | ---: |
+| Shared-queue control | 6.652s | 7.883s | 50 |
+| Isolated lane | 0.658s | 9.072s | 50 |
+| Isolated lane | 0.656s | 8.369s | 50 |
+| Shared-queue control | 7.601s | 9.314s | 50 |
+
+All four arms had 100 successful Rights PUTs and derived POSTs, one successful
+manual PUT, observed receipts and independently matched final values for all
+101 images, preserving checked unrelated fields. Page mgets were 24 / 20 / 20 /
+18, with 418 / 484 / 476 / 444 submitted ID occurrences; these include UI work.
+There were no captured request errors. The lane improved manual PUT start by
+5.994s and 6.945s against adjacent controls; Rights observation changed by
++1.189s and -0.945s. The two individual samples do not settle the tail cost.
+
+**Decision:** an early independent turn is worth designing and testing, unlike
+the staged prototype above. This probe does not preserve or test shared-queue
+ordering, same-image conflicts, earlier waiting operations, Stop, session halt,
+uncertain writes or upload fairness. It cannot be shipped as-is or establish
+the safety of an implementation. A real design must retain those contracts and
+measure their cost, including under overlapping upload and navigation.
+
+**Bounded read-wait release counterfactual.** A second browser-memory scheduler
+called the actual Grid command and Rights-readback functions. Unlike the staged
+prototype above, it released the Rights-stage slot when the acknowledged write
+entered readback, before the matching read; readback plus derived work was held
+to ten slots. Rights had at most 25 slots. The original Rights fingerprint,
+metadata fingerprint and grant checks still preceded each derived POST. A
+one-image edit and restore positively controlled both synthetic schedulers.
+
+| Control / candidate / candidate / control | Final matching read | Peak combined writes | Grouped reads |
+| --- | ---: | ---: | ---: |
+| 25-slot control | 9.751s | 25 | 29 |
+| Read-wait candidate | 6.574s | 25 | 32 |
+| Read-wait candidate | 6.315s | 25 | 31 |
+| 25-slot control | 10.977s | 25 | 38 |
+
+Each arm acknowledged 100 Rights PUTs and derived POSTs, independently matched
+all 100 final Rights/derived values and preserved checked unrelated metadata;
+no request errors were captured. Against adjacent controls the candidate's
+final matching reads were 3.177s and 4.662s earlier. A separate 35-slot control
+bracket observed 9.419 / 7.034 / 7.256 / 9.222s, with write peaks 35 / 25 /
+25 / 35, also with all outcomes verified. Timings include the synthetic
+post-command grouped observer, not Kupua's application receipt; grouped reads
+include that observer and other UI activity. These comparisons are local and
+instrumented, not a matched Kahuna parity or shared-capacity result.
+
+**Decision:** investigate read-wait release alongside the independent manual
+turn. This probe retains matching before derived writes but bypasses the shared
+application queue: it does not preserve or test same-image ordering, Stop,
+earlier waiters, session halt, partial/unknown outcomes or application receipt
+ownership. Releasing a write slot must not become the previously rejected blind
+acknowledgement release of same-image work. A real candidate requires explicit
+ownership through observation and focused failure and ordering controls before
+performance comparison or adoption.
+
+**Filename turn at cap 50.** A local control/candidate pair used the same 130
+Rights targets and two fresh 30-file in-memory upload batches. The mounted
+editor submitted Rights, and the actual file input began each upload after one
+Rights acknowledgement. The control suppressed the existing filename loan at
+the nonfinal group boundary; the candidate retained it. Both verified all 130
+Rights/derived values and preserved checked unrelated fields, all 30 filename
+Descriptions, all 30 upload completions and no follow-up attention.
+
+| | Control | Candidate |
+| --- | ---: | ---: |
+| Upload submitted after Rights submission | 1.040s | 1.153s |
+| First filename enqueued | 9.654s | 5.675s |
+| First filename started | 15.972s | 11.117s |
+| All filename follow-ups observed | 28.851s | 24.325s |
+| First / final Rights group observed | 11.212 / 16.573s | 11.116 / 19.363s |
+
+The candidate started filenames at the first group boundary and completed them
+4.527s earlier, while the final Rights group completed 2.790s later. Enqueue
+timing differed by 3.979s, so the total follow-up difference is not solely the
+loan effect. Each arm is one instrumented observation, not an adoption or
+capacity decision. Both emitted 30 HTTP 400s in an initially unclassified
+bucket; a candidate-side observer identified its 30 as upload-status POSTs.
+The candidate also had 19 browser-aborted image POSTs, three image GET 404s and
+one bounded mget timeout. Uploads and follow-ups nevertheless completed and
+verified; browser abort does not prove server cancellation. Control response
+routes were not captured and cannot be attributed by count alone.
+
+**Crop while Rights reconcile.** On an eligible image outside the 100 Rights
+targets, the actual crop editor submitted two distinct rectangles. The idle crop
+was acknowledged in 2.262s and the crop save finished in 2.561s. During a
+cap-50 Rights action, a second crop was submitted after one Rights
+acknowledgement; its acknowledgement took 2.372s and its save finished in
+2.794s. Independent image reads found both exports with dated, usable assets;
+the busy Rights action also verified all 100 final values and checked unrelated
+fields. A bounded mget timed out during the batch, then all items were observed.
+These are single local observations with different crop rectangles, not crop
+parity against Kahuna or a physical-input performance measurement.
+
+**Validation and remaining limits.** The temporary source-level debugging
+variable was removed. All 4,188 unit tests passed. Two full retry-free browser
+runs each passed 601/602: the first timed out on the grid explicit early-clear
+detail-restoration case; the second timed out on the table explicit
+early-traversed restoration case. Each failed case passed independently with one
+worker and no retries. Neither full run is a clean gate, and the causes are not
+established. The manual-navigation and crop checks do not establish arbitrary-
+position browsing or physical-input performance under load; shared-service
+capacity and a correct shared-queue lane remain separate questions.
+
+## Rights Throughput, Manual Priority and Kahuna, 28 November
+
+**Question:** why is a correct single Rights batch slower than Kahuna, and can
+an unrelated manual edit progress without sacrificing bulk throughput? The
+operator requires at least parity with correct Kahuna behavior at supported
+scales, while preserving Kupua's broader navigation and editing flexibility.
+These are bounded, instrumented local observations on the same index and exact
+100-image cohort, not shared-service capacity or deployment approval.
+
+**Kahuna controls.** A normal descending search returned 130 images containing
+the exact 100 targets as the contiguous range 31-130. All 130 were loaded by
+scrolling before a synthetic first-checkbox/Shift-preview range selection; the
+selected-image stream contained exactly the 100 expected resources. A 100-ID
+search attempt failed; the operator confirmed the URL selection limit is 44.
+The normal selection batch produced 100 Rights PUTs and 100 derived-metadata
+POSTs with 200 responses and reached its batch-complete event in 6.176s. There
+were 532 selected-image GET completions before that event. Independent reads in
+four groups of 25 matched all 100 Rights, creator, credit and image type and
+preserved their other effective metadata. The batch event alone is not proof of
+success; raw metadata and cross-client behavior were not exhaustively checked.
+
+A separate two-tab Kahuna run used the same selected cohort and a different,
+already-uploaded image. An edit/restore control first verified the actual outside
+Form field and independent readback. After a real Rights acknowledgement, a
+cross-tab signal triggered one synthetic Description input in the second tab:
+its PUT started 0.764s and returned 200 at 2.019s after input, before the Rights
+batch-complete event at 6.613s. Independent reads matched all 100 Rights/derived
+values and the manual Description while preserving the checked other effective
+metadata. Browser clocks differed by about 34ms, so sub-100ms cross-tab timing
+is not reliable. This does not establish equivalent single-tab flexibility:
+the operator notes Kahuna's fresh-upload batch arrows disappear on navigation.
+
+**Smaller Rights groups.** A temporary local candidate used groups of 25 rather
+than 100, reusing the existing settled-boundary loan. The same 100-image Rights
+action and an unrelated manual Description ran in control/candidate/candidate/
+control order. Source-mapped controls held control groups at 100; observed group
+sizes confirmed the intended arms. All four independently verified every Rights,
+derived and manual value and the checked other effective metadata.
+
+| Arm | Manual PUT after input | Manual observed after input | Rights observed after submission | Successful page mgets |
+| --- | ---: | ---: | ---: | ---: |
+| Control 1 | 36.386s | 38.170s | 40.461s | 168 |
+| Candidate 1 | 12.144s | 12.913s | 48.227s | 180 |
+| Candidate 2 | 8.425s | 9.722s | 49.387s | 167 |
+| Control 2 | 40.684s | 42.447s | 44.326s | 184 |
+
+Manual PUT started 24.242s and 32.259s sooner in the adjacent candidate pairs;
+Rights observation was 7.766s and 5.061s later. A separate batch-only ABBA on
+the same targets observed control/candidate/candidate/control at
+39.874/49.544/43.684/44.177s; its adjacent Rights-tail differences were +9.670s
+and -0.493s. Each arm had 100 successful Rights PUTs and derived POSTs and
+independently verified final values. Mget totals include UI and preflight work;
+their variation does not isolate the group-size cost. The unconditional 25-image
+prototype and its experimental-only tests were withdrawn; these observations do
+not justify adopting it as a parity solution.
+
+**Dispatch attribution.** For another batch-only comparison, source-mapped
+logpoints held groups at 100 and varied only the Rights command concurrency cap;
+the existing authority, fingerprint, deadline and observation rules remained.
+Control/candidate/candidate/control used 5/20/20/5; two further cap-30 runs were
+bracketed by the preceding and following cap-5 controls. All seven arms had 100
+successful Rights PUTs and derived POSTs, 100 observed outcomes and independently
+verified final values/preservation. No 401/419, captured HTTP failure, fetch
+failure or non-local guard block occurred.
+
+| Cap | Observed completion | Last command start | Rights HTTP median / p95 | ACK to matching Rights read median / p95 | Page mgets / submitted ID occurrences |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 43.014s | 38.337s | 48 / 111ms | 1,080 / 3,415ms | 183 / 426 |
+| 20 | 15.585s | 12.322s | 131 / 600ms | 1,439 / 3,577ms | 85 / 458 |
+| 20 | 14.030s | 9.167s | 125 / 387ms | 1,238 / 3,468ms | 80 / 423 |
+| 5 | 41.207s | 38.018s | 44 / 88ms | 1,083 / 3,407ms | 207 / 427 |
+| 30 | 11.337s | 7.088s | 426 / 1,750ms | 1,342 / 2,064ms | 35 / 403 |
+| 30 | 11.500s | 8.701s | 346 / 1,815ms | 1,498 / 3,509ms | 31 / 420 |
+| 5 | 43.545s | 38.905s | 53 / 226ms | 1,083 / 3,400ms | 183 / 422 |
+
+Each cap was confirmed by the logpoint and peak active command starts. HTTP
+intervals are browser fetch intervals, not backend CPU; the command slot extends
+through matching readback and derived response. The configured fixed start
+interval is zero, apart from throttle backoff; the five-slot bound still paces
+the batch because each slot is held through that work. Page mgets include UI work and
+ID occurrences are not unique images. One preliminary run's command-finish
+logpoint threw and its timing was excluded; a replacement did not fire, so
+command-finish timing is unavailable. The table uses independently observed
+group completion, command starts, matching reads and mapped fetch responses.
+The extra concurrency substantially improved local completion but increased
+individual request latency; it remains slower than the single Kahuna result and
+does not establish an acceptable shared-service rate.
+
+Kahuna's [batch implementation](../../../kahuna/public/js/util/batch-tracking.js)
+uses up to 30 independent tasks; its [edit service](../../../kahuna/public/js/edits/service.js)
+also waits for a matching indexed Rights read before derived metadata and polls
+again afterward. Its [poller](../../../kahuna/public/js/util/async.js) shares a
+10-wide queue and starts retries at roughly 510ms. Kupua's grouped Rights read
+also checks the original metadata fingerprint and edit grant, with an added 1s
+opportunity after the first miss. The client comparison does not establish that
+either app skipped readback, that their protection contracts are identical, or
+that increasing concurrency is the only useful change.
+
+An additional Kahuna stage trace on the same selected 100 images completed its
+batch event in 8.296s and independently matched all final values. Across 100
+images, actual Rights PUT acknowledgement to derived POST start was median/p95
+652/1,228ms. A creator-only matching singleton-read proxy was 584/1,222ms after
+Rights acknowledgement; a derived metadata-match proxy was 568/2,195ms after
+derived acknowledgement. These proxies do not reproduce the complete app
+fingerprint checks. The capture observed 100 Rights PUTs, 100 derived POSTs and
+533 selected-image GETs, with peak 30 Rights PUTs, 22 derived POSTs and 44
+combined writes. Browser HTTP median/p95 was 597/2,137ms for Rights and
+571/778ms for derived metadata. The application uses the same Rights PUT and
+derived POST operations, but Kupua also makes an owning metadata read per target
+and uses grouped reads with additional fingerprint and grant safeguards.
+
+**Higher bounds and cadence.** With the existing 1s early read and the group held
+at 100, two cap-50 batch-only runs observed all 100 values in 7.735/8.564s,
+versus adjacent cap-30 controls at 10.821/10.447s. A further cap-75 point took
+11.333s, followed by a cap-50 control at 8.979s. All final values and checked
+preservation matched. Network intervals witnessed peak 50 versus 75 simultaneous
+Rights PUTs; cap-75 Rights HTTP median/p95 was 1,163/3,233ms versus
+392/688ms and 508/1,223ms in the first two cap-50 runs. This bounded local curve
+does not establish a general capacity threshold or authorize those production
+limits. A separate cap-50 manual overlap verified the manual PUT 4.738s after
+input and Rights observation at 8.699s after submission. Input occurred after
+60 Rights ACKs, unlike the earlier five-ACK controls, so it is not a matched
+fairness comparison.
+
+An experimental extra 500ms read preserved the 1s and original later retries,
+but control/candidate/candidate/control at cap 30 observed completion at
+10.821/10.924/12.988/10.089s. Rights-read calls and ID occurrences were
+27/201, 73/282, 66/259 and 32/200. Candidate arms had two and three bounded
+mget timeouts; all writes and independently checked final values succeeded.
+This extra polling did not improve the local batch and was removed, along with
+its experimental-only test; the earlier 1s opportunity remains. Browser abort
+or timeout does not establish server cancellation.
+
+**Visibility shadows and logs.** A cap-30 diagnostic scheduled 40 read-only
+checks for ten acknowledged targets at 250/500/750/1,000ms; combined predicates
+matched 3/3/3/10, but responses completed 554-642/768-905/1,125-1,176/
+1,433-2,169ms after ACK. It did not record separate predicates, and an already
+completed derived write can change the metadata fingerprint. A second diagnostic
+recorded separate Rights, metadata and grant checks for five targets at the same
+offsets: all matched, but reads only completed 2,197-2,409ms after ACK despite
+starting on schedule. These additional checks perturb load and cannot establish
+that an earlier production poll will help; all final values were verified.
+
+In the local service-log interval for throughput trials, media-api recorded 22
+ERROR markers with CloudWatch SDK HTTP 500 exceptions; metadata-editor and
+image-loader recorded no ERROR markers. No throttle, timeout or connection-refused
+markers matched. The CloudWatch exception class also occurred in the previous
+day's local archive. These counts do not attribute telemetry failures to edits or
+prove shared-service capacity. In the later cadence, cap-50/cap-75 and Kahuna
+stage interval, media-api recorded 27 ERROR markers with CloudWatch HTTP 500
+exceptions; metadata-editor and image-loader again recorded no ERROR markers,
+and no throttle, timeout or connection-refused markers matched. Local browser
+captures had no failed writes or 401/419. All owned guards, listeners, frame
+samplers and temporary browser storage were restored or removed. The 25-image
+grouping and extra 500ms read were withdrawn; the pre-existing 1s read and
+filename-turn candidates remain uncommitted and are not rollout decisions.
+
+Sanitized local logs from the broader attribution interval contained 1,510
+successful image-mget Elasticsearch elapsed spans, median/p95/max 3/16/104ms,
+and 1,510 corresponding-class media-api mget HTTP durations, 13/153/1,239ms.
+They also contained 2,734 successful singleton image Elasticsearch spans,
+2/9/131ms; 2,100 Rights PUT HTTP durations, 64/313/2,156ms; and 2,100 derived
+POST HTTP durations, 89/864/2,186ms. These are mixed-workload aggregates, not
+per-arm matches, exclusive CPU or a basis for subtracting percentiles. They show
+that local backend spans are available for investigation, not which stage caused
+any individual browser wait.
+
+Prior evidence also found Kupua faster on a settled 300-image Credit/Byline
+arrow comparison, with both final states verified; confirmation mechanisms
+and source inclusion differ. See [R036](#r036-result-kupua-300-image-arrow-contention-19-november).
+That is not evidence of parity for Rights or for every overlapping workflow.
+
+## Manual Description During 100-Image Rights Save, 27 November
+
+**Question:** with the earlier Rights read enabled, can one user edit an unrelated
+image while a single 100-target Rights action is running? This is one instrumented
+local observation, not a matched performance campaign or native-input measurement.
+The Rights targets were 100 of the earlier verified local images; the manual image
+was a different completed upload. All 101 were read and had edit grants.
+
+Before the overlap, the actual Form field was checked editable and focused. A
+programmatic input event changed its Description, produced one successful PUT and
+an observed receipt, and independent readback matched. A second save restored the
+original value and was also independently verified. This established that the
+driver was not a guarded no-op. A first 100-image Rights action completed before
+the coordinator reached the manual field; no manual edit was submitted. All its
+Rights and derived values and other effective metadata were independently checked.
+It is not an overlap witness. The second action used a different creator, not a
+replay of an uncertain mutation.
+
+In the valid trial an in-page driver waited for an actual Rights acknowledgement,
+navigated to the unrelated upload, and changed its editable Description only while
+the Rights group was still active. At input, five of the 100 Rights PUTs had been
+acknowledged. Times below are relative to the changed input event:
+
+| Event | Time |
+| --- | ---: |
+| Manual save enqueued | 0.603s |
+| Manual save started / PUT started | 35.782 / 35.855s |
+| Manual PUT acknowledged | 35.898s |
+| Rights group observed | 36.310s |
+| Manual Description observed | 36.638s |
+
+Rights observation was 38.141s after its submission. The manual save started
+before final Rights observation, consistent with the existing witnessed
+final-group dispatch release; do not describe it as necessarily waiting for
+full Rights observation. The measured enqueue-to-start delay was 35.179s.
+Source-mapped events recorded one manual PUT and one 200 acknowledgement; all
+100 Rights PUTs and derived-metadata POSTs returned 200. Independent reads matched
+all 100 Rights and derived values, preserved their other effective metadata,
+and matched the manual Description while preserving its other effective metadata.
+Raw fields and cross-client writes were not exhaustively checked. No 401/419,
+fetch error or local-only guard block occurred.
+
+The programmatic field stayed focused and connected for all 4,376 sampled animation
+frames through manual observation. The first callback followed input by 6ms;
+sampled frame gaps had p95 10.2ms, maximum 20.2ms and none over 33.3ms. This is
+not physical-keyboard, paint or presentation evidence, and the sampler itself
+adds work. The apparent long delay is a dispatch wait, not proof of visual jank.
+All logpoints, sampler frames and the guard were removed; native fetch was restored.
+
+**Decision:** the early Rights read does not remove this material manual wait in
+the observed 100-target case. Investigate a bounded way to give independent
+manual work an earlier turn, but do not change scheduling based on this one run:
+preserve same-image ordering, fresh preflight and no-replay guarantees, and measure
+the cost to Rights completion and read traffic. This result does not establish a
+universal delay or justify a shared-service capacity claim.
+
+The current [metadata scheduler](../../src/stores/metadata-editor-store.ts) makes
+groups of at most 100 and considers boundary loans only when another group remains.
+Making Rights groups smaller could reuse a boundary but would alter preflight,
+read traffic and bulk completion. Lending inside an active group could instead
+change concurrent work and ordering. Neither approach is selected or authorized;
+a local counterfactual must distinguish its actual effect before product changes.
+
+## Combined Filename Turn and Early Rights Read, 27 November
+
+**Question:** does the automatic filename turn still earn its complexity with
+the earlier Rights read enabled? Four serial local Vite arms used control,
+candidate, candidate, control. Each edited the same 130 completed local images
+and uploaded 30 distinct captionless JPEGs after the first Rights acknowledgement.
+The control suppressed only the automatic boundary loan with a source-mapped
+logpoint; the early Rights read remained enabled in every arm. These are two
+instrumented local pairs, not a shared-service capacity test or rollout approval.
+
+The 130 targets were reconstructed from the original 50- and 80-image cohorts;
+all were returned and had edit grants. Four sets of in-memory JPEGs were made
+distinct by comments, and all 120 identities were absent from the local index
+before submission. A local-only fetch guard, source-mapped logpoints, a subscription
+to the mounted upload store and a per-frame Form sampler were active. Files were
+delivered to the real input, not through a native picker. Instrumentation and
+local load affect the numbers. One initial grant check used a duplicate Vite
+module and was discarded; the adapter's actual dependency established all 130
+grants. No write was made by that failed preflight.
+
+| Arm | Upload after Rights submission | First filename enqueue / group start | First / final Rights group observed | All filenames observed |
+| --- | ---: | ---: | ---: | ---: |
+| Control 1 | 0.757s | 3.252 / 57.118s | 43.050 / 58.180s | 59.047s |
+| Candidate 1 | 0.495s | 2.830 / 38.241s | 38.233 / 58.266s | 42.227s |
+| Candidate 2 | 0.651s | 3.099 / 37.682s | 37.675 / 52.751s | 40.662s |
+| Control 2 | 0.562s | 2.920 / 48.235s | 34.697 / 49.287s | 51.427s |
+
+All times are from Rights submission. In the adjacent pairs the candidate's
+filenames were observed 16.820s and 10.765s earlier; the Rights tail was 0.086s
+and 3.464s later. Boundary records showed a filename Description at the head in
+all arms; the control suppressed the loan and the candidate used it. These
+differences include scheduling and local variation, and the early-read frequency
+was not independently counted in this comparison. They establish a remaining
+local benefit, not that the trade-off or service capacity is universally acceptable.
+
+Every arm recorded 130 successful Rights PUTs, 130 successful derived-metadata
+POSTs, 30 successful filename metadata PUTs and 30 completed uploads. Independent
+reads matched all 130 intended Rights, creator, credit and image type, preserved
+the other effective metadata against the initial baseline, and matched all 30
+filename Descriptions. Other raw fields and cross-client races were not checked.
+No follow-up needed attention, no 401/419 was captured, and the guard blocked no
+request. The usual queued-status POST returned 400 for all 30 files in each arm;
+that known response is not itself evidence of failed uploads. Browser fetches
+reported 20, 22, 20 and 18 AbortErrors; browser abort does not prove server
+cancellation. The page made 244, 238, 234 and 214 successful grouped image-read
+requests respectively; those include other upload, preflight and UI work and
+do not isolate the loan's cost. Final verification reads are excluded.
+
+The Form sampler recorded one pending-authority state in candidate 2 and three
+in control 2: Rights and keyword controls remained present and disabled at a
+1,163px card height. No sampled card reverted from a nonempty Description to
+empty. This is a bounded programmatic overlap witness, not proof of all timing,
+focus, native-input or permission-withdrawal paths. Logpoints, sampler frames,
+subscription and guard were removed and native fetch restored.
+
+## Upload Form Pending Authority and Arrivals, 27 November
+
+The operator reported a top Form card collapsing around automatic filename
+Description confirmation, with Rights controls disappearing. Screenshots do
+not establish a precise state sequence. Local in-memory JPEG uploads reproduced
+the collapse without a preceding bulk Rights action, so this is related visual
+evidence, not a recreation of the complete original overlap. A per-image DOM
+observer found the same mounted cards becoming read-only, losing the Rights
+form and empty metadata controls, and shrinking from about 1,170 to 837 pixels
+while the save was pending. In these samples Description was empty before the
+filename was observed; they do not show a previously saved value being lost.
+
+The Form now keeps the automatic Rights form and metadata sections visible but
+disabled while an active operation temporarily withholds authority, including
+when the card first mounts in that state. A focused test failed first and covers
+the pending state, disabled controls and a subsequent fresh denial. In a fresh
+eight-file local run after reloading and verifying the actual mounted component,
+Rights and keyword controls remained present and disabled; observed pending
+cards measured 1,163 rather than 1,170 pixels. Confirmed filenames then appeared.
+This is an instrumented local observation, not native input or proof for every
+Rights/upload overlap. A trial against the stale pre-reload Vite component was
+excluded; the browser's HMR connection had failed. All temporary observers and
+timers were removed.
+
+Separately, a ten-file run showed the first displayed batch image replaced by an
+earlier submitted filename as arrivals became visible; a later image moved down
+in the page. The untouched viewport was at the top, where the existing follow
+policy tracks the start of the ordered batch. This is not the same-card collapse,
+and its relationship to the operator's original Rights overlap is unknown. The
+operator confirmed that following the ordered batch start as earlier files arrive
+is correct. Do not change that behavior to conceal the movement.
+
+After these source changes, full units passed 4,188 tests; production build and
+browser typecheck passed; the full retry-free browser suite passed 602 tests in
+11.5 minutes. The build emitted WASM-resolution and large-chunk warnings. The
+earlier 600/602 and 599/602 browser runs remain historical failures, not evidence
+that their timeout causes were identified.
+
+## Overlapping Upload Batches and Rights, 27 November
+
+### Question and Limits
+
+Can a user upload a second 500-file batch while edits to the first are still
+running, understand what remains outstanding, and trust the final result? This
+is one instrumented local observation, not a matched benchmark, a physical-input
+measurement, or evidence of production capacity. The operator confirmed that the
+local Grid and Kupua do not contact non-local infrastructure. No remote system
+was intentionally contacted. No credentials, signed URLs or image identities
+are retained in this record.
+
+The existing [manual group-boundary measurements](#manual-scalar-priority-matched-decision-26-november)
+cover user-initiated edits, not automatic filename follow-ups behind a rights
+edit. Earlier [R012](#r012-concurrent-upload-and-metadata-19-november) covers
+different upload/edit overlap, not this two-batch workload. Neither is a matched
+control for the new observation; do not repeat an unchanged upload-only or
+Kahuna baseline merely to obtain another number.
+
+### Experiment Steps
+
+1. The operator restarted local Grid after an earlier blocked attempt described
+  below. The agent reloaded the existing local Upload page, installed an
+  in-memory fetch observer and a two-second state sampler, and cleared the old
+  interrupted Activity notices without deleting their batch history.
+2. Prepare the two 500-file fixture folders
+  `kupua/node_modules/.cache/form-retest-500-cCbOVm/` and
+  `kupua/node_modules/.cache/form-retest-500-V8kTyE/`. Fixture bytes were
+  preloaded into browser `File` objects, 259 MiB in total, and delivered through
+  the page's file input. This is not a native file-picker or cold-I/O timing.
+3. Submit the first 500. During transfer, change the first image's Description
+  and use its batch arrow. The input driver appended the test text to the
+  existing value; this was a real change, not an exact-value typing test. The
+  arrow captured 87 *other* images, plus the separate source-image save.
+4. While the first batch was still processing, set the first image's rights to
+  GNM Photography, The Guardian, Alicia Canter, save it, and apply rights to
+  316 other images. At batch-rights submission, 174 uploads were still
+  processing; transfers had finished.
+5. When all 500 first-batch images were available, start the second 500 while
+  the 316-target rights save was still running. The second batch had 100
+  filename descriptions to create and 400 images whose existing descriptions
+  were preserved. Open Activity briefly during progress and once for the
+  error; the 500-row popup and instrumentation themselves add work.
+6. Observe queue and UI states to completion. One second-batch status GET
+  returned 502. Use the UI's **Check again**, a read-only status check, rather
+  than replaying an upload. It returned COMPLETED and the image became visible.
+  Inspect the first batch's Description warning after the run.
+
+### User-Visible and Editor Evidence
+
+| Observation | Evidence and boundary |
+| --- | --- |
+| Description coverage | The source and 87 peers were targeted out of the eventual 500. The app observed the source plus 86 peer saves; one peer was excluded. The other 412 were not targets because they arrived later. |
+| Rights coverage | The source and 316 peers were targeted and the app reported all 317 observed. The other 183 eventual arrivals were not targets. These are captured membership snapshots, not future-arrival subscriptions. |
+| Excluded Description | The disclosure said `Finished: 86/87 visible; 1 excluded`, but did not identify the excluded image or explain the reason. The missing peer had a completed earlier filename save; that sequence is a clue, not proof of causation. |
+| Pending filenames | In the second batch, 100 filename saves queued behind rights. The first queued state appeared about 3 seconds after submission; saving first appeared about 199 seconds after submission and all 100 finished by about 211 seconds. State sampling was every two seconds. |
+| Misleading progress | The Form presented a queued Description as `Saving Description`; the field could still appear empty with required-field guidance. Activity showed spinners and filenames without saying which work was queued. |
+| Masked work | After one status check failed, the badge showed `1 need attention` while many other uploads were still processing. The affected row offered `Check again` but no visible reason. |
+| Completion | Both batches reached 500 complete after that manual status recheck. Each batch had 100 filename descriptions saved and 400 existing descriptions preserved. The rights batch save reported 316/316 peers observed. |
+
+The observed rights operation took approximately 261 seconds from its batch
+apply to app-observed completion. The roughly 196-second gap between the first
+queued sample and first saving sample is evidence of a long wait in this run,
+not a guaranteed per-item latency. Counts above are from the running app's
+receipts and readback; there was no independent full-cohort verification of
+every final value, unrelated field, or cross-client write. The excluded peer's
+exact preflight failure was not recorded.
+
+### Browser, Console and LocalStack Evidence
+
+Before the manual recheck, the observer recorded 14,745 events without overflow
+or sampler errors. The observer held image IDs in memory for correlation alongside
+route classes, methods, statuses, timings and selected processing states. It did
+not retain headers or signed URLs; image IDs are not included in this record.
+
+| Browser route class | Results |
+| --- | --- |
+| Prepare POST / storage PUT | 1,000 successful of each |
+| Queued-status POST | 1,000 HTTP 400 responses |
+| Upload-status GET | 5,027 requests: 5,026 successful, one 502 |
+| Image-count POST | 2,580 requests: 1,870 successful, 710 browser `AbortError` |
+| Image-read GET | 1,341 successful, 22 HTTP 404 responses |
+| Metadata GET / PUT | 604 successful of each |
+| Metadata POST | 317 successful |
+
+The 1,000 queued-status 400s are consistent with known GRID-024 behavior; they
+do **not** establish 1,000 failed ingestions. No loader FAILED status was
+observed, and both batches completed after the one explicit recheck. Browser
+abort counts do not establish whether the proxy or server stopped work. The 22
+image-read 404s were observed but not independently attributed. Request counts
+include the instrumented workflow and UI inspection, not a controlled server
+load measurement.
+
+The console recorded `Queued status update rejected` at stage `queued` with
+HTTP 400 for the queued-status failure. For the 502 it recorded `Status could
+not be checked. No upload was replayed`, but the structured diagnostic still
+labelled the stage `queued` and omitted the HTTP status. The browser separately
+reported a 502. The cause of that 502 is unknown. A Vite WebSocket failure and
+a metadata-service CORS error were also logged on reload before the run; no
+causal connection to the observed save or status outcomes was established.
+
+LocalStack logs were **not monitored live**. Retrospective, aggregate inspection
+of 16:56-17:08 GMT found 1,000 DynamoDB `UpdateItem` 400 responses and 1,000
+`ConditionalCheckFailedException` lines, matching the queued-status failures by
+count and approximately by minute. The [status-table condition](../../../image-loader/app/lib/UploadStatusTable.scala)
+requires an existing PREPARED record for QUEUED; aggregate logs do not reveal
+each record's prior state. LocalStack also logged 1,000 S3 `HeadObject` 404s,
+whose purpose was not correlated, and 176 CloudWatch Missing Action/protocol
+error lines. Similar CloudWatch errors were already recurring before and after
+the trial. None of these observations establishes the cause of the status 502.
+
+### Earlier Blocked Attempt
+
+Before the successful run, the local loader listened but did not respond: four
+prepare requests timed out after 15 seconds and a fifth was aborted when the
+agent stopped the queue. No storage PUT or image submission was observed. The
+agent dispatched `pagehide` to stop the remaining 495 waiting files, and the UI
+then showed 500 needing attention; this was an interruption state, not 500
+confirmed failures. No mutation was automatically replayed.
+
+The local loader log recorded coordinated shutdown at 16:31:47 GMT. Two JVM
+thread snapshots showed nine requests blocked on the same Play development
+application-provider lock, held by a thread waiting in `Play.stop` during
+reload. A loader stream was in a synchronous SQS long poll; it is a possible
+shutdown contributor, not a proven cause. The reload trigger and unfinished
+shutdown task were not established. The operator restarted local Grid; a later
+thread snapshot no longer showed that lock stall.
+
+### Follow-Up Checks, In Priority Order
+
+These are proposals, not permission to change scheduling, contact shared
+systems, change backend safeguards or run a performance campaign. Use the
+existing local fixtures, tests and evidence where possible; do not replay an
+uncertain mutation automatically. Preserve immutable target sets, fresh
+same-image merges, session/stop behavior and accurate acknowledgement versus
+observed outcomes. Do not save credentials, raw request bodies, signed URLs or
+private traces in the repository.
+
+#### 1. Reliability: Identify the Excluded Peer
+
+Reproduce a smaller active-upload Description arrow with a preceding filename
+follow-up. Capture, per target in memory, whether grouped hydration returned the
+image, whether freshness accepted it, and whether edit authority was present;
+report only aggregate categories and relative times. If the missing peer can be
+reproduced, add a deterministic held-response control at the responsible gate and
+independently read the intended and unrelated final fields. This decides whether
+the exclusion is a real eligibility failure, stale-read race, or missing result;
+the existing receipt cannot distinguish them. Do not invent a cause or weaken
+the warning if it does not reproduce.
+
+#### 2. Speed: Automatic Follow-Up Fairness
+
+On equivalent fresh local cohorts, compare the current queue with a bounded
+candidate that lends a group-boundary turn to independent automatic filename
+saves behind a 316-target rights edit. Keep ordering, concurrency limits and
+other conditions unchanged; alternate arm order in matched runs. Measure enqueue
+to dispatch and observed completion for the first and last filenames, the
+rights bulk tail, concurrent writes, request counts and exact final values.
+Include same-image conflict, stopping, session failure and uncertain outcomes in
+focused controls. The existing manual-edit lending evidence does not establish
+this automatic-follow-up trade-off. Reject a candidate that loses values,
+violates conflict ordering or buys responsiveness with an unacceptable bulk
+tail or added server pressure. An operator runs formal performance measurements.
+
+#### 3. Speed: Count and Status Request Work
+
+In one bounded local overlap reproduction, classify image-count requests by
+purpose and captured scope without retaining image IDs or bodies. Correlate
+browser cancellation with proxy/server request start and completion to determine
+whether the 710 aborts in this run saved backend work. Separately attribute the
+5,027 status GETs to actual polling and readiness. Compare any proposed
+coalescing or polling change with the same arrival pattern and correctness
+checks; do not infer a backend bottleneck from browser aborts or request counts
+alone. The earlier upload evidence already measured other polling and count
+optimizations, so this check must answer this overlap-specific question.
+
+#### 4. Messaging: Truthful Scope and State
+
+After reliability and speed are understood, exercise the same local workflow
+with queued, actively saving, confirmed, excluded and uncertain examples. Show
+separately what is uploading/processing, waiting to save and needing attention;
+ensure an error does not conceal concurrent work. A controlled single status
+GET failure should display its reason, preserve outstanding counts and allow a
+read-only recheck without resubmission. Verify the excluded target and reason
+can be located. Make the batch arrow's **currently available targets** clear;
+do not silently extend an edit to future arrivals without an explicit product
+decision. The misleading existing states were directly observed and do not
+need another broad usability experiment before a focused repair.
+
+## Upload Exclusion and Rights Queue Diagnostics, 27 November
+
+These are instrumented local functional checks, not production-capacity or
+matched performance measurements. The operator confirmed that the local index
+is disposable and that the investigation must not contact remote AWS. A
+browser request guard allowed only local hosts; it blocked no requests. Image
+IDs and credential-bearing URLs are not retained here.
+
+### Description Exclusion
+
+An initial 50-file upload finished before the arrow was clicked because the
+driver expected an exact replacement while the input operation appended text.
+It is a settled control, not an upload-overlap result. Its 49 peers were all
+returned by preflight, accepted as fresh and eligible. Independent readback
+matched the resulting Description on all 50 images. The corrected input driver
+was separately checked with a one-image save and fresh readback.
+
+A fresh 80-file upload then exercised two Description arrows. The first captured
+three peers while 76 uploads were active, all three after their filename saves
+had finished. The second captured 70 peers while nine uploads were active; 64
+peers had completed filename saves at the click. All 70 were returned, passed
+the freshness gate and were eligible. Independent readback matched the second
+Description on the source and all 70 targets; the nine remaining images had
+their filename descriptions. All 80 uploads and their follow-ups completed.
+The original one-peer exclusion did **not** reproduce, so its cause remains
+unknown; this is not proof that it cannot recur. No full baseline comparison of
+unrelated fields was made for this overlap check.
+
+### Rights Batch and Upload Follow-Ups
+
+Selected 130 images from those two settled local cohorts and submitted GNM
+Photography rights with The Guardian and Alicia Canter through Search Details.
+After the first rights acknowledgement, submitted 30 fresh captionless files
+through the upload input. Browser logpoints recorded queue and rights stages;
+the files were in-memory `File` objects. Instrumentation and local service load
+affect timing. No policy or concurrency setting was changed.
+
+| Event | Time from rights submission |
+| --- | ---: |
+| First rights acknowledgement / upload submission | 0.7s / 0.7s |
+| First / last filename follow-up enqueued | 3.2s / 14.0s |
+| First 100 rights targets observed | 77.5s |
+| First filename follow-up group started | 100.0s |
+| All 130 rights targets observed | 100.7s |
+| All 30 filename follow-ups observed | 102.6s |
+
+The first filename group started approximately 96.8 seconds after the first
+filename enqueue, near the final rights group's dispatch release and before
+its final observation. It did not start at the first settled group boundary.
+The existing focused `library/automatic head` test independently confirms the
+ordering rule for an automatic single-image save behind a multi-group action;
+it passed unchanged. The test's parent is Library, not rights.
+
+For all 130 rights targets, the rights PUT was acknowledged, its rights state
+became visible, and the derived metadata POST returned 200. The instrumented
+acknowledgement-to-rights-readback intervals were median 3.403s, p90 3.487s,
+range 3.372-3.785s. The rights command waits for that readback before its
+derived metadata POST; the measurement does not establish why its earlier
+read did not match or isolate service latency from polling cadence. Independent
+readback returned all 160 images: all 130 had the intended rights, byline,
+credit and image type, and retained their earlier Descriptions; all 30 new
+images had their filename Descriptions. Other fields were not compared.
+
+No 401 or 419 was recorded during these trials, and no uncertain mutation was
+replayed. Before the trials, the operator reported that visiting Kahuna in TEST
+and local restored access without signing in again; the cause of the initial
+unauthorized responses is unestablished. Vite WebSocket and local metadata CORS
+errors also appeared on reload, with no established link to these results.
+
+**Decision:** the long wait has two distinct contributors in this local
+workload: repeated rights readback before derived metadata, and automatic
+follow-ups waiting behind the rights batch. Neither this smaller run nor the
+previous instrumented 316-peer run establishes a safe faster policy. Compare
+the bounded automatic-follow-up turn and rights bulk tail before changing
+scheduling; investigate rights readback cadence separately with preservation
+and traffic controls. Do not repeat an unchanged Kahuna baseline.
+
+## Automatic Filename Turn: Local Candidate, 27 November
+
+On the same 130-image rights selection, four serial local Vite runs used the
+order control, candidate, candidate, control. Each changed the photographer
+and submitted 30 fresh captionless uploads after the first rights acknowledgement.
+Source-mapped logpoints recorded submission, group boundaries and readback.
+The control changed the temporary rights-boundary compatibility value in the
+debugger to suppress the automatic loan; no other user edit or shared waiter
+was present. The candidate retained the normal guarded implementation. Local
+load and file contents varied, and instrumentation affects timing: this is a
+bounded diagnostic, not a formal performance campaign or production capacity.
+
+| Pair | First filename enqueue to group start, control / candidate | All filename saves observed, control / candidate | All rights observed, control / candidate |
+| --- | ---: | ---: | ---: |
+| Control then candidate | 98.78 / 77.96s | 104.78 / 86.06s | 103.83 / 110.09s |
+| Candidate then control | 96.78 / 73.66s | 102.27 / 79.70s | 101.01 / 104.05s |
+
+**Per-run detail.** The same 130 IDs were selected in every arm. Each arm
+alternated the photographer between two values; the 120 upload files were
+distinct comment-only JPEG copies checked absent from the local index before
+submission. Upload bytes were preloaded into browser `File` objects, not read
+through a native picker during timing. The local-only browser fetch guard was
+installed, and source-mapped logpoints captured the actual editor and command
+execution. The control's one-boundary debugger change was applied at each
+eligible rights boundary; the boundary records confirmed the expected control
+or candidate arm and a Description at the private queue head. There were no
+additional user edits or shared queue waiters during these trials.
+
+| Arm | Upload submission | Rights ACKs at upload | First / last filename enqueue | First / last rights group observed | Filename group observed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 0.83s | 3 | 3.40 / 15.30s | 79.19 / 103.83s | 104.78s |
+| Candidate 1 | 2.76s | 5 | 5.20 / 15.73s | 83.16 / 110.09s | 86.06s |
+| Candidate 2 | 0.72s | 5 | 3.13 / 13.46s | 76.78 / 104.05s | 79.70s |
+| Control 2 | 0.61s | 2 | 2.96 / 14.68s | 76.76 / 101.01s | 102.27s |
+
+All times are from rights submission. Rights ACK-to-visible medians across the
+four arms were 3.405, 3.426, 3.407 and 3.405 seconds, respectively; the maximum
+was 3.892 seconds. Per arm, captured successful requests included 130 rights
+PUTs, 130 derived-metadata POSTs, 30 filename metadata PUTs and 30 storage PUTs.
+All 30 queued-status POSTs returned the known 400 in each arm; no loader failure
+was inferred. The grouped-read counts in arm order were 220, 187, 205 and 230;
+the observer included upload, preflight and readback requests and cannot split
+out the loan's incremental traffic. Browser-aborted API POSTs were 20, 20, 18
+and 19; server cancellation was not established. Captures excluded the final
+independent verification requests and had no 401/419 or guard blocks.
+
+The last two columns start at rights submission. Candidate filename work began
+after the first 100 rights targets were observed; control waited until the final
+group's dispatch release. The rights batch waited for the borrowed filename
+group's readback. Each arm sent 130 rights PUTs, 130 derived metadata POSTs and
+30 filename PUTs. Mget counts ranged 187-230 across arms and included other
+upload/readback work; they do not isolate the loan's incremental traffic.
+Independent reads checked the exact 130 rights/derived values and preservation
+of other effective metadata, plus all 30 filename descriptions, in every arm.
+Other stored fields and cross-client races were not independently assessed.
+No 401/419 or non-local request was recorded. One control's per-file completion
+observer subscribed to a duplicate Vite store; its group readback and final
+values were still checked, but first individual completion is unavailable.
+
+The experimental implementation limits the loan to automatic filename
+descriptions on images outside a rights batch and groups consecutive eligible
+work within existing limits. The first ordering witness failed before the
+candidate. Focused controls cover same-image ordering, session failure and
+stopping the parent while readback is held. The latter leaves a stop message
+and no dispatch for the remaining rights image; the existing rights receipt
+does not synthesize an individual stopped row. Full units passed with four
+workers, build and E2E typecheck passed, and retry-free E2E passed 602 tests.
+The initial default-worker unit run failed on a startup timeout; the startup
+file passed separately. The candidate remains uncommitted and its 3-6 second
+rights-tail trade-off is not a general deployment or performance decision.
+
+## Rights Readback Timing: Local Shadow Checks, 27 November
+
+**Question:** did the roughly 3.4-second rights acknowledgement-to-readback
+interval reflect data being unavailable for that whole time, or Kupua's next
+scheduled check? The existing 130-image diagnostic recorded only the
+acknowledgement and successful readback; it could not answer when an earlier
+matching read became possible.
+
+Used 20 of the previously verified local images, all initially bearing the
+same GNM Photography rights, and changed the creator through Search Details.
+The running app used the experimental filename-turn candidate, but no upload
+or competing edit was submitted. Source-mapped logpoints observed the actual
+rights acknowledgement and each check's image, edit grant, rights fingerprint,
+metadata fingerprint and deadline. The browser loaded the exact Vite module
+instances used by the app for those comparisons. Five of the 20 images also
+received read-only shadow mget checks scheduled at 250, 500, 1,000 and 2,000ms
+after their rights acknowledgement. These used the same matching rights,
+unchanged pre-derived metadata and edit-grant predicates, without admitting or
+publishing their results to application state. At most 20 extra reads were
+scheduled; all 20 completed. Their additional local traffic and logpoints can
+affect timings, so this is a diagnostic observation, not a matched benchmark.
+
+| Read | Images | Result | Completion after each image's rights ACK |
+| --- | ---: | --- | ---: |
+| App's first read | 20 | All returned with matching grant and unchanged metadata; all 20 still had nonmatching rights | 21-54ms |
+| Shadow at 250ms | 5 | All five still had nonmatching rights | 277-314ms |
+| Shadow at 500ms | 5 | All five still had nonmatching rights | 522-533ms |
+| Shadow at 1,000ms | 5 | All five matched rights, prior metadata and grant | 1,033-1,050ms |
+| Shadow at 2,000ms | 5 | All five still matched the three predicates | 2,031-2,050ms |
+| App's second read | 20 | All 20 matched rights, prior metadata and grant | 3,388-3,437ms |
+
+The shadow results show that matching reads were available before the app's
+second check for those five images. They do not establish the exact instant of
+index change, the earliest visibility of the other 15 images, or production
+latency. After an unsuccessful first read, `createRightsReadback` schedules the
+next check using a portion of the remaining ten-second window; in this run that
+schedule is consistent with the roughly 3.3-second gap. Do not infer that a
+500ms interval would be safe merely from this sample: it returned stale rights
+for all five, and increasing read frequency adds request pressure.
+
+All 20 rights PUTs and derived metadata POSTs returned 200. An independent
+final read returned all 20 exact targets and verified the intended rights,
+creator, credit and image type, plus preservation of their other effective
+metadata and other raw metadata overrides. There was no cross-client writer.
+The observer recorded 54 mget requests during its lifetime, including the 20
+shadow checks and final verification; it also covered normal application and
+selection work, so it is not an isolated policy traffic count. No request
+failed, no 401/419 was observed, and the local-only guard blocked no request.
+Logpoints and shadow timers were removed and the original fetch restored.
+
+**Next discriminating comparison:** preserve the existing deadline, exact
+grant/rights/metadata checks and no-replay behavior while testing a bounded
+earlier read opportunity. Compare both rights completion and total read work
+on equivalent local cohorts, including delayed visibility, permission loss,
+read failure and session expiry. Keep the filename-loan decision separate:
+this check did not measure a changed readback policy or prove its safety.
+
+## Rights Readback Timing: Local Candidate Comparison, 27 November
+
+**Question:** does one bounded earlier read improve completion enough to justify
+the extra read work? This is a local, instrumented comparison, not a shared-service
+capacity test or rollout approval. The candidate remains uncommitted and experimental.
+
+Using local media-api mode and Vite, four serial ABBA arms edited the same 100
+previously verified images, alternating the creator between Sarah Lee and Alicia
+Canter. There were no uploads or competing user edits. Each arm captured the exact
+same selection and submitted one rights action. The existing experimental filename
+turn was present but had no upload work to lend. Source-mapped logpoints recorded
+rights ACK, each matching check, group completion and actual read invocations. The
+control logpoint suppressed the candidate's added 1s opportunity by restoring its
+saved original next due time before scheduling; it did so for all 100 images in
+each control. Candidate arms did not suppress it. Thus the controls retain the
+original later cadence within the same running source, but the logpoint and Vite
+instrumentation can affect timing. Completion is submission-to-observed group,
+not paint or production latency. The checked source was HEAD `949959605`, with
+`metadata-operation.ts` SHA-256 `b59f3f7a368ea6ca9281c3d826607b6f7e24af58281e85e1c7eafd5de08bd219`;
+the session-error handling described below was added after these measurements.
+
+| Arm | Creator | Group observed | ACK-to-visible median / p90 | Rights read calls / image IDs | Early matches / checks | All page mget requests |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Control | Sarah Lee | 74.844s | 3,397 / 3,425ms | 163 / 200 | 0 / 0 | 167 |
+| Early read | Alicia Canter | 36.004s | 1,073 / 3,396ms | 197 / 216 | 84 / 100 | 202 |
+| Early read | Sarah Lee | 35.621s | 1,071 / 3,380ms | 187 / 215 | 85 / 100 | 193 |
+| Control | Alicia Canter | 74.956s | 3,399 / 3,430ms | 162 / 200 | 0 / 0 | 167 |
+
+Every initial app read found stale rights. In the early arms, the added check
+matched 84 and 85 images; the other 16 and 15 still had stale rights and matched
+at the original later check. Each control matched all 100 at its original later
+check. Compared with the adjacent controls, the candidate took about 39 seconds
+less for the group and made 34 or 25 more grouped rights-read calls, respectively.
+It read 16 or 15 more image IDs in total: the 100 extra early checks replaced
+later checks for the 84 or 85 early matches. Calls and image IDs are distinct
+measures. Total page mgets also include unrelated selection, preflight and UI
+work and do not isolate policy traffic. No production load or concurrency limit
+can be inferred from this local measurement.
+
+Each arm recorded 100 successful rights PUTs, 100 successful derived-metadata
+POSTs and 100 metadata GETs. Independent final reads returned all exact targets
+and verified intended rights, creator, credit and image type, as well as all
+other effective metadata and raw metadata overrides. There was no cross-client
+writer. No 401/419 occurred; the local-only guard blocked zero requests. The
+logpoints were removed and native fetch restored.
+
+The timing witness failed against the original cadence and passed with the
+candidate. Focused tests also cover later or absent visibility, withdrawn edit
+grant, changed metadata, read failure and preserved original check times and
+deadline. Investigating session handling then exposed a pre-existing gap: a 419
+from rights readback was swallowed instead of invalidating the session. A
+failing-first test and boundary change now send that failure through the existing
+session handler and resolve pending readbacks without replay; the command-boundary
+test separately checks that an expired session prevents derived metadata POST.
+This safety repair postdates the local timing comparison; it was not exercised
+by those four successful arms. Full units passed 4,181 tests; build and browser
+typecheck passed. The retry-free browser suite completed with 599 passes and
+three timeouts: settings reload, density navigation and detail restoration.
+The two navigation cases passed in a single-worker diagnostic run, but Vite
+watched that run's output directory and repeatedly reloaded. The settings case
+failed during those reloads and passed when rerun with output under the ignored
+test-results directory. These diagnostics do not make the full suite a pass or
+establish why the original timeouts occurred.
+
+## Upload Overlap: Count and Status Work, 27 November
+
+**Question:** in a Rights/upload overlap, which work generates count and status
+requests, and do browser-aborted counts finish at media-api? The earlier
+500-file observation counted these requests but did not classify or correlate
+them. This bounded local diagnostic is not a 500-file benchmark, production
+capacity measurement, or a comparison of changed polling policies.
+
+In local media-api mode and Vite, submitted a GNM Photography creator change on
+the same 100 existing selected images, then 60 fresh, in-memory JPEG copies on
+Upload 15.96s later, after 39 Rights PUTs had returned 200. The copies had
+distinct SHA-1 identities and were confirmed absent from the local index before
+submission. The browser file input received 14,513,732 bytes; this is not a
+native-picker or cold-I/O measurement. There was no other intentional user edit.
+The experimental early Rights read and filename turn were present; this 100-image
+Rights action had no nonfinal group boundary at which to lend an upload turn.
+
+An in-memory fetch wrapper classified actual count call stacks as per-upload
+visibility or Upload section bounds and recorded browser fetch outcomes. It added
+an anonymous unique query parameter to each local count request; a separate
+unmodified single-request control confirmed that the parameter was accepted and
+appeared in the local media-api access log. Server logs were read locally and only
+aggregate results retained. These tagged URLs and observation have overhead and
+could affect timing; no response body, credential, user identity or raw image ID
+is included here. The request tags changed the URLs, not the count bodies or
+application scheduling. Fetch's original receiver was preserved.
+
+| Count purpose | Requests | Browser HTTP 200 | Browser fetch aborted |
+| --- | ---: | ---: | ---: |
+| Current batch bounds, after upload submission | 48 | 30 | 18 |
+| Other uploads bounds, after upload submission | 50 | 32 | 18 |
+| Per-image upload visibility | 70 | 70 | 0 |
+| Bounds before upload submission | 4 | 4 | 0 |
+| **Total** | **172** | **136** | **36** |
+
+Of the 172 individually tagged requests, the media-api completion log contained
+171 distinct HTTP 200 completions: all 136 browser successes and **35 of the 36
+browser-aborted requests**. The remaining aborted request had no matching
+completion record; it may have been cancelled before reaching the server, or the
+record may be absent. Do not infer its fate. For the 35 matched requests the
+server's count handler completed despite the browser fetch abort. This does not
+measure Elasticsearch's internal work or prove cancellation behavior in every
+topology. Browser fetch completion is the measured boundary; a later abort while
+reading a response body would not appear as a fetch rejection in this tally.
+
+The 60 submitted images generated 247 successful loader status GETs: 187
+reported PREPARED and 60 COMPLETED. Each image received two to seven status GETs;
+there were 70 subsequent visibility count requests across the cohort. Those
+counts establish repeated checks, not the exact index visibility instant or a
+reason to weaken per-image readiness. No polling or pacing change was tested.
+
+All 100 Rights PUTs and 100 derived metadata POSTs returned 200. Independent
+reads returned the exact 100 Rights targets and verified their requested rights,
+creator, credit and image type plus preservation of other effective and raw
+metadata overrides. The exact 60 upload identities completed; all 60 automatic
+filename descriptions independently matched their expected extension-stripped
+names, and their follow-up receipts were observed. Other upload fields and
+cross-client changes were not independently compared. No 401/419 appeared on
+the captured count, status and mutation routes; the local-only fetch guard blocked
+no request. All captured fetches settled and native fetch was restored.
+
+The checkout was HEAD `949959605`; source SHA-256 fingerprints at capture were
+`metadata-operation.ts` `c6d3f575f68064059000a95a3071f1c6556d654d0b2a7d68c14cef871582b1fb`,
+`metadata-editor-store.ts` `970524b5188e3bb227baec908a6ff47a545a0cebb74ffc40dc2ac39c146f13f8`,
+`upload-jobs-store.ts` `a24856c60939cc3f4b09d64e1bddd0d51dd8dcf08c048915c093ab390edf3ced`,
+`upload-commands.ts` `735f0cc4d97328dab8db27a6c162e1f7b90e3602f0d04441050158c9dcf780ee`,
+and `upload-page-reader.ts` `3da3db4b65bd000d788342b6c3bb7f4c8a2d395cd3febb9a53fd6dbfb2739cd0`.
+The runtime used Vite; the hashes identify the checkout, not independently
+verified browser module instances. No source change or test suite followed.
+
+**Interpretation:** the observed browser aborts are not evidence of saved
+media-api count work. The section-bound counts are a concrete optimization
+lead, but the earlier membership-continuity work already removed other redundant
+counts. Before proposing coalescing, identify which remaining bound reads can
+share a result without hiding arrivals, changing section membership or delaying
+explicit navigation; compare an equivalent overlap with the same correctness
+checks. Status polling is a separate lead and its required readiness semantics
+must remain intact.
+
+## Upload Bounds: Call Origins and Freshness, 27 November
+
+**Question:** are the aborted section counts redundant seeks, overlapping
+identical reads, or another workflow? Can an earlier count be reused without
+missing new section members? This is an instrumented local diagnostic, not
+a matched performance comparison or a policy change.
+
+Repeated the preceding 100-Rights/60-upload overlap with a new creator value
+and 60 fresh, distinct in-memory JPEG copies, verified absent before submission.
+Upload began 12.456s after Rights submission, with 28 Rights PUTs acknowledged.
+The local-only fetch wrapper recorded sanitized call-site names and interned
+identical request bodies to private numeric keys in page memory. It did not
+change request URLs, bodies, scheduling or responses. Unlike the preceding
+experiment, server completion of aborted requests was not separately measured.
+
+| Origin and section, after upload submission | Count requests | Browser HTTP 200 | Browser fetch aborted |
+| --- | ---: | ---: | ---: |
+| Page, current batch | 23 | 23 | 0 |
+| Page, other uploads | 24 | 24 | 0 |
+| Background position map, current batch | 23 | 6 | 17 |
+| Background position map, other uploads | 24 | 7 | 17 |
+| Per-image upload visibility | 70 | 70 | 0 |
+| **Total** | **164** | **130** | **34** |
+
+There were another five count requests before submission. No count in the
+post-submission capture had the Upload seek call site. Each of the 47 position-map
+counts had an earlier completed page count with a byte-identical request body;
+the map count started 445-1,264ms after the matching page fetch completed,
+median 622ms. This establishes identical request parameters, not identical
+server data or a one-to-one logical operation identity. No repeated exact-body
+request started while its predecessor's fetch was still in flight. The 34
+aborted fetches were all position-map section counts. The previous experiment,
+not this one, showed that most sampled browser-aborted counts still completed
+at media-api.
+
+An isolated control invoked the real `UploadPageReader` with a deterministic
+in-memory source. The first page saw one batch image and zero other uploads;
+an other-upload image appeared before the position-map call. The existing fresh
+count included it in a two-image map. Blindly reusing the page's zero bound
+would instead skip the other section and omit that image. This shows a concrete
+freshness difference, not an observed user-facing failure of the current app.
+Reusing the old counts across that interval is therefore not established as
+safe. Simply sharing concurrent identical requests would not have reduced the
+counts observed here.
+
+All 100 Rights PUTs and derived metadata POSTs returned 200; independent reads
+verified the exact target set, intended rights and derived fields, and other
+effective/raw metadata preservation. All 60 exact upload identities completed,
+their filename descriptions matched independent reads, and their follow-up
+receipts were observed. Other upload fields and cross-client outcomes were not
+independently checked. No 401/419 appeared on the captured routes, the fetch
+guard blocked no requests, captured requests settled, and native fetch was
+restored. The local Vite checkout and existing experimental candidates were
+unchanged from the preceding overlap; runtime module identity was not separately
+fingerprinted. No product change or test suite was made for this diagnostic.
+
+**Decision:** do not cache or reuse section bounds across page and position-map
+reads on this evidence. Investigate a narrower way to avoid redundant counts
+only if it preserves fresh membership, empty/error distinction and explicit
+navigation; compare actual request work and the same arrival behavior before
+adopting it. The existing measurements do not justify trading away the map's
+ability to discover a newly nonempty section.
+
+## Upload Position Maps: Fresh Keys Prototype, 27 November
+
+**Question:** can a position map read fresh keys directly instead of counting
+each section first, and what work does that trade? The prototype was installed
+only in browser memory; no product source or polling policy was changed.
+
+The ordinary API key-map reader returns `null` both for an empty result and a
+failed read, so calling it for both sections without the counts cannot safely
+distinguish an empty section from failure. The prototype instead walks the
+existing API key-page method separately for each section, retains submitted
+filename order and qualified section cursors, returns an empty map for a
+successful empty read, and returns `null` on failure or cancellation. It does
+not reuse the earlier page's counts. Deterministic in-memory controls passed for
+an empty section, an other-upload arrival after an earlier empty view, failed
+read, pre-aborted signal, missing identity and batch order. These are controls,
+not a full failure or cross-client correctness proof.
+
+**Settled ABBA.** Four serial local Vite reads used the same 5,755-image scope.
+All four maps had exactly the same IDs and sort values in the same order.
+
+| Arm | Elapsed | Count requests | Key requests |
+| --- | ---: | ---: | ---: |
+| Control | 214ms | 2 | 2 |
+| Fresh keys | 165ms | 0 | 2 |
+| Fresh keys | 142ms | 0 | 2 |
+| Control | 213ms | 2 | 2 |
+
+The isolated reader used a separate Vite module instance. These are instrumented
+local request-to-result timings on a settled scope, not paint, production latency
+or shared-service capacity.
+
+**Upload overlap.** A source-mapped logpoint captured the actual mounted
+`UploadPageReader`; the logpoint was then removed. A temporary per-instance
+wrapper ran the original method for a control, then the prototype for a
+candidate. Each arm submitted Rights for the same 100 existing images, then
+60 new in-memory JPEG copies through Upload. All 120 copies had distinct SHA-1
+identities and were confirmed absent from the local index before submission.
+Both cohorts were 14,514,032 bytes. Upload began at 13.529/12.839s after Rights
+submission, with 36/45 Rights PUTs acknowledged, control/candidate. The first
+cohort became other uploads for the second arm, so the maps and backend state
+were not identical; these are two local observations, not a balanced benchmark.
+The previous experimental Rights and filename-turn candidates remained enabled.
+
+The table covers calls started after each upload submission; request counts are
+browser fetch starts attributed to each map call by its abort signal. Fetch
+aborts do not prove upstream cancellation.
+
+| Measure | Control | Fresh keys |
+| --- | ---: | ---: |
+| Map calls / completed / aborted | 30 / 7 / 23 | 27 / 8 / 19 |
+| Map count requests: started / 200 / aborted | 59 / 17 / 42 | 0 / 0 / 0 |
+| Map key requests: started / 200 / aborted | 17 / 15 / 2 | 53 / 15 / 38 |
+| Completed map duration, median | 345ms | 231ms |
+| Other count requests / loader status GETs | 135 / 265 | 123 / 295 |
+
+No completed map call failed and no captured request remained pending at
+closeout. The prototype started 23 fewer map requests overall in this pair,
+but started 36 more key reads; the browser aborted 38 of its 53 key reads. The earlier
+count experiment showed most sampled aborted *counts* still completed on
+media-api; it did not establish what happened to these key reads or their
+Elasticsearch work. Key reads and counts have different payloads and costs,
+so fewer fetches alone do not establish less backend load. Completed-map
+medians cover only seven/eight non-aborted calls with different arrival timing;
+they do not establish a user-visible speedup.
+
+In each arm all 100 Rights and derived metadata writes returned 200. Independent
+reads verified all intended Rights/derived values, preserved other effective and
+raw metadata overrides, and all 60 exact uploads' filename descriptions. Each
+final map contained the full batch in filename order and exactly matched an
+independent original-reader map, including sort values: 5,815 distinct IDs in
+the control and 5,875 in the candidate. Other upload fields and cross-client
+changes were not compared. After the candidate settled, one scripted scrubber
+click reached a middle position with a visible result and the batch-start control
+returned to zero; this is not physical-input or comprehensive navigation proof.
+No 401/419 appeared on captured routes, and the local-only fetch guard blocked no
+request. The mounted method and native fetch were restored, with no captured
+request pending. A preliminary React-hook scan accidentally invoked an unrelated
+callback and logged a TypeError before the measured arms; that scan was stopped.
+
+**Decision:** the prototype is promising for a settled map, but do not adopt
+it on request counts alone. Determine whether the additional aborted key reads
+reach and complete at media-api, and compare their backend work with the removed
+counts under an equivalent overlap. Preserve empty versus failed reads, arrivals,
+ordering and navigation. No new product code or test suite resulted from this
+experiment.
+
+## Upload Position Maps: Server Work Comparison, 27 November
+
+**Question:** did the prototype's browser-aborted key reads still execute, and
+what did the local Elasticsearch client log for them compared with the removed
+counts? The preceding overlap identified 38 aborted prototype key fetches but
+could not observe their server outcomes.
+
+Repeated the local, instrumented control then fresh-keys prototype overlap:
+each arm edited the same 100 Rights targets and submitted 60 fresh, distinct
+in-memory JPEG copies, 14,513,672 bytes per cohort. Upload started 13.485s /
+11.997s after Rights submission, with 42 / 36 Rights PUTs acknowledged. As in
+the earlier comparison, the first cohort became other uploads for the second;
+backend state, load and arrival timing were not controlled. This is one local
+pair, not a production-capacity test or a balanced performance campaign.
+
+The same in-memory prototype and mounted-reader intervention were used, with
+independent empty, arrival, failed-read and pre-aborted controls. Only map
+count/key requests received anonymous query tags, classified by their map's
+abort signal and section. The unchanged local request logger records an access
+completion and request ID; `executeAndLog` records a correlated Elasticsearch
+client query completion and elapsed span. A separate successful tagged key read
+validated the join before the trial. The log parser retained aggregate counts
+and durations only, not request IDs, image IDs, bodies, identities or credentials.
+Tags and instrumentation can perturb timings; their requests remain local reads.
+
+| Arm and section | Browser requests | Browser aborted | Server HTTP 200 | Elasticsearch completions | Sum of logged ES elapsed spans |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control, batch count | 27 | 21 | 27 | 27 | 117ms |
+| Control, other count | 28 | 21 | 28 | 28 | 119ms |
+| Control, batch keys | 6 | 0 | 6 | 6 | 22ms |
+| Control, other keys | 7 | 1 | 7 | 7 | 421ms |
+| Fresh keys, batch | 24 | 17 | 24 | 24 | 89ms |
+| Fresh keys, other | 25 | 17 | 25 | 25 | 1,617ms |
+
+These counts cover map reads started after upload submission. Every one of the
+117 tagged requests had a distinct HTTP 200 completion and matching successful
+Elasticsearch query log, including all 43 control and 34 candidate browser
+aborts. The candidate made 49 map requests versus 68, but its summed logged
+Elasticsearch client elapsed spans were 1,706ms versus 679ms, about 2.5 times
+the control in this pair. Other-section key reads accounted for 1,617ms versus
+421ms; the candidate's 17 browser-aborted other-section keys alone accounted for
+1,122ms of logged spans. These are elapsed query-execution spans, not exclusive
+CPU time: they may overlap and include client/scheduling delay. They demonstrate
+completed local server work and a material trade-off, not a universal cost ratio.
+
+After upload submission the control/candidate had 28/25 map calls, of which
+6/8 completed and 22/17 were aborted. Median completed-map duration was
+307/224ms, based only on the completed calls; this does not establish a
+user-visible improvement. Other count requests were 126/119 and status GETs
+237/226. No additional polling or pacing policy was introduced.
+
+All 100 Rights PUTs and derived metadata POSTs returned 200 in each arm.
+Independent reads verified each target's intended Rights/derived values and
+preserved other effective/raw metadata. All 60 exact upload identities and
+filename descriptions were verified in each arm. Each final map contained its
+60 batch images in order and matched an independent original-reader map including
+sort values: 5,935 / 5,995 distinct IDs. Other upload fields and cross-client
+changes were not independently compared. No 401/419 appeared on captured routes;
+the local-only fetch guard blocked zero requests. Native fetch and the mounted
+reader were restored, and no captured fetch remained pending. No product code
+or test suite was changed or run.
+
+**Decision:** withdraw the fresh-keys prototype as a candidate for this workload.
+The observed reduction in HTTP requests and completed-map time came with substantially
+more completed other-section key work, much of it from maps already abandoned by
+the browser. No equivalent user-facing benefit has been established. Do not
+generalize the exact ratio to production. Move to the already-observed Upload
+status and scope messaging issues rather than repeatedly tuning this prototype;
+the independent Rights-readback and filename-turn candidates remain undecided.
+
+## Single-User Reconciliation: Evidence Assessment, 27 November
+
+Independent desk assessment of whether one user can browse, type, edit and
+upload while background work reconciles. No test, service or live system was
+run. Read: this ledger's 27 November sections, Executive Summary, Current
+Decisions, R012/R014/R017/R029/R036/R040/R041, the worklog, and the queue,
+lending and rights-readback source cited below. **Not read:** the API contract,
+upload-jobs/page-reader source, Form/virtualizer source and E2E specs; claims
+about them rest on ledger records only.
+
+**What the evidence supports.**
+
+- *Data integrity under single-user overlap.* Representative Kupua runs
+  independently verified intended values and the stated preservation checks
+  ([R012](#r012-concurrent-upload-and-metadata-19-november),
+  [R036](#r036-result-kupua-300-image-arrow-contention-19-november)), while
+  Kahuna lost five descriptions under a similar workload
+  ([R014](#r014-kahuna-concurrent-retry-and-r012-comparison-19-november)).
+  These checks did not cover every field or every overlap. The observation
+  barrier mitigates the same-image stale-override replacement risk identified
+  in the [rejected probe](#rejected-acknowledgement-release-probe-19-november);
+  it is not proof of the cause of every successful run or a cross-client guarantee.
+- *Honest outcomes.* Unknown outcomes are not replayed, browser abort is not
+  treated as server cancellation, and the 419 swallowed by rights readback is
+  now routed to the session handler
+  ([candidate comparison](#rights-readback-timing-local-candidate-comparison-27-november);
+  [metadata-operation.ts](../../src/lib/metadata-operation.ts#L34-L41)).
+- *Narrow manual priority.* Group-boundary loans made unrelated manual edits
+  observable 0.5-5 seconds sooner with small bulk-tail costs
+  ([matched decision](#manual-scalar-priority-matched-decision-26-november),
+  [label](#manual-label-during-library-26-november)), and R029 showed an
+  identical repeat reusing one receipt.
+
+**What the evidence does not yet support.**
+
+1. *Manual responsiveness inside a 100-target Rights save can be poor.* The
+  [local overlap](#manual-description-during-100-image-rights-save-27-november)
+  found a 35.179s enqueue-to-start wait for an independent Description, with
+  correct observed results. This is one synthetic-input observation. The new
+  automatic filename turn requires a nonfinal group boundary
+  ([metadata-editor-store.ts](../../src/stores/metadata-editor-store.ts#L494-L528);
+  groups are [100 targets](../../src/lib/batch-execution.ts#L3-L21)), so it
+  cannot lend within a 100-target Rights action. Existing manual paths have
+  separate rules, and a final group can release dispatch before observation
+  when all required write witnesses exist
+  ([metadata-editor-store.ts](../../src/stores/metadata-editor-store.ts#L460)).
+  Earlier 36s versus 75s Rights-only comparisons did not measure manual wait;
+  choose an intervention only after assessing its ordering and throughput costs.
+2. *Speed is dominated by rights readback, not dispatch.* The 3.4-second
+   ACK-to-visible interval is mostly Kupua's schedule: shadows matched at 1s
+   ([shadow checks](#rights-readback-timing-local-shadow-checks-27-november)).
+  The early read halved group completion at 15-16 extra IDs per 100 in that
+  local comparison, retaining the matching predicates and configured deadline.
+  A later cold review found that a stalled early read could consume original
+  retry opportunities; a focused repair and regression now address that path
+  ([source](../../src/lib/metadata-operation.ts#L21)). Its local read cost
+  cannot be extrapolated to production capacity.
+3. *The filename turn is real but bounded.* The original comparison measured it
+  without the early read. The [combined comparison](#combined-filename-turn-and-early-rights-read-27-november)
+  also found earlier filename confirmation, with a variable Rights tail cost.
+  It only helps when a Rights action has an eligible nonfinal group boundary;
+  local measurements do not establish shared-service capacity or universal benefit.
+4. *Browsing during reconciliation is barely measured.* Matched browsing
+   evidence had editing enabled but no active work, and showed a 13.5% Table
+   renderer-work increase still unattributed
+   ([browsing](#client-batch-progress-and-browsing-26-november)). During
+   overlap there is one scripted scrubber click and repeated aborted Upload
+   map rebuilds whose server work still completes
+   ([server work](#upload-position-maps-server-work-comparison-27-november)).
+   Typing during ingestion has input-to-frame evidence after several repairs,
+   but the last human 500-file retest failed with focus loss and no matched
+   human rerun followed (22 November in
+   [Current Decisions](#current-decisions-and-open-questions)). These are
+   unmeasured, not proven failures.
+5. *Visible failures already observed.* Queued work shown as
+   `Saving Description`, an unnamed excluded peer, a 502 hiding concurrent
+   work and mislabelled as stage `queued`, and silent future-arrival exclusion
+   ([user evidence](#user-visible-and-editor-evidence)). These do not need more
+   experiments to justify a focused repair.
+6. *Unexplained and historical gates.* The original excluded peer did not
+  reproduce and remains unexplained. The E2E runs before and after cold-review
+  repairs were 599/602 and 600/602, respectively; a subsequent run after the
+  Form repair passed 602/602. The causes of the earlier failures remain unknown.
+  The fresh-keys map was a browser-only prototype, withdrawn, and is not product code.
+
+**Recommendations on retained candidates.**
+
+| Candidate | Recommendation |
+| --- | --- |
+| Shared queue + observation barrier | Keep. Do not trade it for ACK release. |
+| Early rights read (1s) | Local benefit and combined overlap are measured; shared-service capacity and deployment acceptance remain separate decisions. |
+| Automatic filename turn | Local benefit persists with the early read; the Rights-tail trade-off and deployment acceptance remain explicit decisions. |
+| Section-bound reuse / fresh-keys map | Do not pursue; freshness risk and more completed server work. |
+| Status/scope messaging | Deferred by the operator until broader evidence clarifies what can be stated truthfully. |
+
+**Prioritized next actions** (only where existing evidence cannot decide):
+
+1. *Manual edit during a 100-target Rights save:* investigate the measured
+  35-second queue wait and compare bounded intervention options against their
+  Rights-tail, read-traffic and ordering costs. The local observation establishes
+  a problem, not permission to change the scheduler or shared-service policy.
+2. *Navigation during reconciliation:* extend evidence-led work beyond Upload
+  to ordinary browsing, arbitrary positions, focus, manual edits and other
+  connected actions. Choose representative overlap checks only where existing
+  results cannot answer a named decision. Compare with the relevant existing
+  baseline and distinguish programmatic from native-input evidence.
+3. *Adoption and communication:* reassess the two experimental candidates,
+  including combined benefit, failure controls and shared-service capacity;
+  then select truthful messaging. A clean 602-test E2E run now exists on the
+  current source, but passing it is not a rollout or commit decision.
+
+Do not repeat unchanged Kahuna or upload-only baselines, reopen the rejected
+map prototype, add durable sessions or change the backend without a distinct
+question and authorization.
+
+### Cold Review and Repairs
+
+A separate GPT-6.2 Sol review of the uncommitted code identified three
+reachable issues after the local measurements: a stalled early read could
+consume original retry opportunities; a late Rights acknowledgement could
+restart readback after session expiry; and the acknowledged Rights result
+could omit the reload reason when derived metadata was not sent. Focused
+regressions failed first and passed after bounding the early read by the next
+original retry, latching the readback halt, and carrying the reload reason
+without fabricating an HTTP status. A real readback-419 command control checks
+that the derived write is not sent; an existing UI suite now checks the reload
+disclosure. The existing queue test was extended for a later same-image conflict
+and an intervening manual save. It still mocks command execution and injects
+the upload origin; production callback wiring is not independently exercised
+by that test. These repairs postdate the timing comparisons and do not turn
+those measurements into production-capacity evidence. Full units passed 4,187
+tests, and build and E2E typecheck passed. The full retry-free browser run passed
+600/602 in 11.5 minutes: the B19 seek-table reload and the guarded-proxy settings
+reload timed out waiting for page load. The latter also timed out in the earlier
+599/602 run; it passed independently before these repairs. Causes are unestablished,
+and neither run is a clean browser gate.
+
+## Tuning or Redesign: Experiment Program, 28 November
+
+Independent Claude Opus 5.5 desk assessment following the
+[27 November assessment](#single-user-reconciliation-evidence-assessment-27-november),
+revised in place after coordinator review. Read-only: no test, experiment, service,
+live system or source change; only this section was edited. The first draft
+inspected only the `main.tsx` diff and mis-described Kahuna's queues; this
+revision replaces it.
+
+### 1. Decision served and premise
+
+Decision: can bounded tuning of the existing Rights command model reach correct
+Kahuna parity for the measured single-batch workload and give independent work
+an acceptable turn, or does a structural change earn its cost? The operator's
+target is parity or better where Kahuna is correct and supports the workload,
+with exceptions where Kahuna loses data or cannot work. This section does not
+add a numeric margin; branches below compare against measured run-to-run spread.
+
+No universal scheduler is justified. The large measured gaps (100-image Rights
+completion, the 35s manual wait) trace to one code path, below. That does not
+mean every other family meets its baseline: R036/R034 is one 300-image two-arrow
+workload in which Kupua was faster, R026 left Kahuna labels slightly faster, R042
+beat Kahuna on 100-file completion while R032/R035 storage transfer was far slower
+at 300, and crop and general navigation during work have no comparative evidence.
+
+### 2. Code-grounded operation and queue map
+
+**Kupua metadata (shared `editingQueue`).** [main.tsx](../../src/main.tsx#L84-L107)
+creates one queue for the metadata and label editors; upload follow-ups submit into
+the metadata editor ([main.tsx](../../src/main.tsx#L91-L100)). The queue retains one
+active and at most one waiting admission ([batch-execution.ts](../../src/lib/batch-execution.ts#L8-L10),
+[admit](../../src/lib/batch-execution.ts#L106-L160)); others stay in the store's
+pending list. Groups are at most 100 targets. A single-intent multi-target
+metadata or Rights group dispatches with concurrency five; labels/Library use the
+default three; Photoshoot one ([metadata-editor-store.ts](../../src/stores/metadata-editor-store.ts#L446)).
+The start interval is zero except throttle backoff ([batch-execution.ts](../../src/lib/batch-execution.ts#L4-L7),
+[pump](../../src/lib/batch-execution.ts#L196-L212)).
+
+One `edit-rights` command occupies its slot through the owning read used for
+preflight, the Rights PUT, a grouped Rights readback and the derived POST
+([grid-commands.ts](../../src/lib/grid-commands.ts#L506-L536)). Readback requires
+the Rights fingerprint, unchanged pre-derived metadata fingerprint and the same
+edit grant. Each waiter is first due at ACK ([metadata-operation.ts](../../src/lib/metadata-operation.ts#L65-L71)).
+From the code, after a miss the original next opportunity is about a third of
+the 10s window away; the uncommitted candidate inserts one read at 1s and keeps
+the later dues, with at most three counted attempts ([metadata-operation.ts](../../src/lib/metadata-operation.ts#L47-L63);
+[policy](../../src/lib/batch-execution.ts#L16-L18)). The measured ACK-to-match
+median near 1.08s and p95 near 3.4s are consistent with that schedule; this is
+an inference, not a traced attribution.
+
+After all commands return, a separate receipt observation reads the group. During
+dispatch it reads only once ([metadata-edit-execution.ts](../../src/lib/metadata-edit-execution.ts#L244-L247));
+afterward it polls every 500ms within its window ([finishDispatch](../../src/lib/metadata-edit-execution.ts#L195-L202),
+[dispatch](../../src/lib/metadata-edit-execution.ts#L399-L424)). For a final group,
+dispatch is released before receipt observation only when every item is
+acknowledged or unchanged with a metadata witness ([metadata-editor-store.ts](../../src/stores/metadata-editor-store.ts#L460-L464));
+an acknowledged derived Rights result supplies that witness ([grid-commands.ts](../../src/lib/grid-commands.ts#L536)).
+Nonfinal groups can lend one boundary turn to an eligible independent single
+([metadata-editor-store.ts](../../src/stores/metadata-editor-store.ts#L494-L530)).
+Hence a 100-target Rights action has no boundary: an independent manual save
+waits for the group's dispatch to finish, not necessarily observation. The
+27 November manual PUT started 0.45s before Rights observation, consistent with
+this. If any item lacks a witness, the wait extends through observation.
+
+**Uncommitted diff (experimental, not policy).** The requested six-file diff
+contains: the automatic filename submission marked `"upload"` ([main.tsx](../../src/main.tsx#L97));
+upload-only lending of a bounded group of independent `if-empty` Descriptions at a
+settled nonfinal Rights boundary, with the borrowed group's halt returned to the
+parent ([metadata-editor-store.ts](../../src/stores/metadata-editor-store.ts#L371-L377),
+[completion](../../src/stores/metadata-editor-store.ts#L621)); the 1s early read,
+bounded by the next original due and latching a session halt ([metadata-operation.ts](../../src/lib/metadata-operation.ts#L9-L71));
+and `reloadRequired` on an acknowledged Rights result when the session ends,
+which stops the unsent suffix ([grid-commands.ts](../../src/lib/grid-commands.ts#L518-L527),
+[metadata-edit-execution.ts](../../src/lib/metadata-edit-execution.ts#L26)).
+The plan, teeth and deviations diffs label both candidates experimental with
+shared-service capacity and rollout undecided. The temporary mutable cap
+variable recorded in the worklog is not present in this diff.
+
+**Server contract.** Rights PUT and derived POST both go through `jsonAdd`, which
+issues `setExpr(key, lastModified)`: it replaces the whole attribute at that key
+(the Rights subdocument or the metadata-override map) and the last-modified value,
+not the entire edits record, and carries no version or condition expression
+([DynamoDB.scala](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/DynamoDB.scala#L151-L159)).
+The derived endpoint reads the stored edits and the image's current metadata,
+then writes the merged user metadata ([EditsController.scala](../../../metadata-editor/app/controllers/EditsController.scala#L177-L206)).
+A concurrent same-image metadata write can therefore be replaced. Kupua's
+same-image ordering and pre-derived fingerprint mitigate this for one client;
+nothing here establishes cross-client correctness.
+
+**Kahuna Rights.** `save` runs four chained tasks per image: Rights update,
+lease broadcast, derived metadata, final image read ([usage-rights-editor.js](../../../kahuna/public/js/usage-rights/usage-rights-editor.js#L213-L225)).
+`trackAll` gives each task its own 30-wide queue and chains them per item
+([batch-tracking.js](../../../kahuna/public/js/util/batch-tracking.js#L5),
+[withQueues/process](../../../kahuna/public/js/util/batch-tracking.js#L24-L45)).
+`update` is PUT then `getSynced`, which polls the image until `matches` finds equal
+edit data ([service.js](../../../kahuna/public/js/edits/service.js#L46-L64),
+[update](../../../kahuna/public/js/edits/service.js#L157-L167)). The derived step
+likewise posts then polls ([service.js](../../../kahuna/public/js/edits/service.js#L174-L184)).
+Each poll attempt occupies the shared 10-wide queue, then waits 500+10n ms outside
+it, up to 100 tries ([async.js](../../../kahuna/public/js/util/async.js#L55-L77)).
+
+So a Kahuna Rights queue slot **is held through Rights polling**; the 10-wide poll
+queue bounds simultaneous GETs, not slot release. The first draft's statement
+that Kahuna decouples writes and observation was wrong. What differs is
+**pipelining**: once an image's Rights match, its Rights slot passes to another
+image while the derived POST and its polling run in a separate 30-wide queue.
+That is consistent with the observed 44 combined writes against 30 Rights
+PUTs. Kahuna's batch event follows `Promise.allSettled`, so rejected items only
+reach the console ([batch-tracking.js](../../../kahuna/public/js/util/batch-tracking.js#L47-L57));
+its matching lacks Kupua's pre-derived fingerprint and grant checks. In the
+two-tab overlap, the manual edit ran in another JS context with its own queues,
+so it shared no client-side capacity with the batch.
+
+**Crop.** A manual crop does not enter either queue: `saveCrop` claims a per-image
+crop lock, posts and polls its own readback ([crop-save-store.ts](../../src/stores/crop-save-store.ts#L66-L71),
+[saveCrop](../../src/stores/crop-save-store.ts#L94-L125)). Full-frame batches use
+a separate queue instance ([main.tsx](../../src/main.tsx#L86)), concurrency two, no
+dispatch deadline and batch-level crop polling ([image-action-store.ts](../../src/stores/image-action-store.ts#L45),
+[execution](../../src/stores/image-action-store.ts#L96-L150), [concurrency](../../src/stores/image-action-store.ts#L142)). Kahuna posts a crop
+and polls until created ([crop/controller.js](../../../kahuna/public/js/crop/controller.js#L189-L203)).
+By code, Rights dispatch should not delay crop admission; shared server or read
+load is unmeasured. No Kahuna full-frame analogue was inspected.
+
+**Upload.** Kupua transfers one file at a time and observes processing with one
+serial observer and 2s retries for up to five minutes ([upload-jobs-store.ts](../../src/stores/upload-jobs-store.ts#L150-L208),
+[observer](../../src/stores/upload-jobs-store.ts#L210-L275)); visible images start
+follow-ups ([upload-jobs-store.ts](../../src/stores/upload-jobs-store.ts#L238-L251)).
+Kahuna starts all transfers concurrently and polls status through `apiPoll`
+([manager.js](../../../kahuna/public/js/upload/manager.js#L16-L55),
+[fileUploader](../../../kahuna/public/js/upload/manager.js#L106-L127)). This matches
+R032/R035: Kupua storage acknowledgement was far slower at 300 files although
+overall completion was faster in that run.
+
+Kupua's signed transfer per file hashes the whole file, prepares, PUTs to storage
+and posts `QUEUED`, with 15s bounds on non-storage requests and no automatic
+retry ([upload-commands.ts](../../src/lib/upload-commands.ts#L92-L158)). Kahuna
+polls each job's status and then its image concurrently, and only then sends the
+filename description if the read copy lacks one, with no server-side if-empty
+condition ([upload-jobs.js](../../../kahuna/public/js/upload/jobs/upload-jobs.js#L63-L115)).
+That client-side check-then-replace is the mechanism behind R014's five lost
+descriptions; Kupua's `if-empty` intent kept 100/100 in R012.
+
+Filename follow-ups are not user singles. The store classifies an `"upload"`
+single-target `if-empty` Description separately from user singles
+([metadata-editor-store.ts](../../src/stores/metadata-editor-store.ts#L235-L240)):
+only user singles wake the pump and are admitted with an image/effect descriptor
+([admit](../../src/stores/metadata-editor-store.ts#L325)); upload singles are
+eligible only for the experimental Rights-boundary loan after a settled nonfinal
+group ([L507](../../src/stores/metadata-editor-store.ts#L507),
+[L377](../../src/stores/metadata-editor-store.ts#L377)). A 100-target Rights group
+has no nonfinal boundary, so both kinds wait for its dispatch, but with different
+admission and priority semantics thereafter.
+
+**Crop request.** [crop-request.ts](../../src/lib/crop/crop-request.ts#L90-L102)
+only builds the geometry body; transport, lock and polling are in
+`crop-save-store.ts` as cited above.
+
+**Coverage.** Read: the files and lines cited here; ledger records named in this
+section, including R012, R013, R014 and R029 bodies; the requested diffs; plan,
+teeth and deviations diffs; worklog entries for the 28 November series; AGENTS
+crop row. **Not read:** Kahuna leases and full-frame paths, `lib/crop/*` beyond
+the request builder, upload store internals beyond cited lines, all E2E specs and
+Form/virtualizer source. AGENTS'
+crop row still says crop does not send; `crop-save-store.ts` does. That is a
+coordinator note, not changed here.
+
+### 3. What existing evidence already answers
+
+The 28 November series already captured, per arm, 100 per-image command starts,
+Rights ACKs, ACK-to-matching-read distributions, command-start-to-derived-response
+distributions and peak active starts (recorded per arm in the session worklog,
+not yet in the table above). Median/p95 command start
+to derived response was 1,271/3,981 and 1,260/3,561ms at cap 5;
+2,217/3,991 and 1,764/3,914ms at cap 20; 2,305/3,904 and 2,520/5,555ms at cap 30.
+The command-finish logpoint threw once and its execute-return replacement never
+fired, so slot release was **not** traced; derived response is the closest
+captured proxy. Do not retry the same logpoint without a positive control.
+
+Upload records already answer: R012 (Kupua, concurrency three, before later caps)
+was correct but manual acknowledgements took 2.3-4.8s versus R014 Kahuna's
+0.3-0.5s, which lost five descriptions; R013 says not to run more upload-only
+baselines; R029 shows an identical repeated arrow reuses its receipt at the
+five-command cap. Those questions are not reopened here. Whether current code
+changes R012's manual wait is unmeasured.
+
+From the recorded last command start to observed completion, the residual was
+4.7/3.2/4.6s at cap 5, 3.3/4.9s at cap 20 and 4.2/2.8s at cap 30 (arithmetic on
+recorded values). That residual contains the last commands' own work plus
+post-dispatch receipt observation; the split between them was not captured.
+Cap-50 last start is unavailable because its start logpoint did not fire.
+
+Supported: raising the command cap from 5 to 30 moved the last start from about
+38s to 7-9s and completion from 41-44s to 11.3-11.5s; cap 50 reached
+7.7-9.0s and cap 75 regressed locally. Kahuna completed in 6.18/8.30s batch-only
+and 6.61s with a second-tab edit. **Hypotheses, not attributions:** (H1) the
+remaining gap at cap 30-50 is mainly the post-dispatch residual, including
+receipt-observation cadence; (H2) Kahuna's per-stage pipelining keeps more
+images progressing at equal per-stage bounds. Medians from different runs are
+not combined into a causal slot-occupancy calculation.
+
+### 4. Strategies
+
+| | A. Cap tuning | T. Tail tuning | P. Stage pipeline | B. Read-wait release | C. In-group manual lane |
+| --- | --- | --- | --- | --- | --- |
+| Change | Raise Rights single-intent cap; model unchanged | Let receipt observation read acknowledged items during dispatch, same predicates | Release the Rights command slot after its Rights match; derived POST in its own bounded stage, as Kahuna does | Release the write slot during Rights readback | Admit an independent single inside an active final group |
+| Contracts retained | All current ones | Same matching and witness rules | Derived only after that image's Rights match, fingerprint and grant; same-image ordering | Same, but readback and derived become uncoupled from the slot | Same-image exclusion and halt propagation |
+| Changes | Peak concurrent commands and reads | More reads while dispatching | Command result and final-group witness contract; combined peak up to both bounds | Stop, session halt, unknown and `not-sent` handling per image; stronger departure than Kahuna | Cross-intent ordering |
+| Capacity | Peak writes = cap | More read requests, unmeasured | Up to two stage bounds of writes | Writes bounded; observers less bounded | Adds the manual's owning read, write and readback during the batch; peak increase unmeasured |
+| Rejected when | Repeated matched runs show it slower than Kahuna, or its measured request counts, rates, errors or responsiveness are an unacceptable trade-off (a local peak above Kahuna's is examined, not disqualifying) | Tail does not shrink by most of its measured size | Not faster than A at equal observed combined-write peak | P suffices or any control fails | The measured input-to-manual-PUT interval already meets the relevant supported-workflow comparison |
+
+The first draft's "split write and observation" is **B**: it is stronger than
+Kahuna, not an analogue. Current code can already release a final group before
+observation when witnesses exist; a full per-image observed barrier would be a
+stronger proposal with its own trade-off, not an unchanged invariant.
+
+Not reopened without new evidence: ACK release without observation
+([rejected probe](#rejected-acknowledgement-release-probe-19-november)), 25-image
+groups, the extra 500ms read, the fresh-keys map, backend changes and durable
+sessions.
+
+### 5. Ordered program
+
+Common controls: local stack and the exact verified 100-image cohort; local-only
+fetch guard; independent final reads of every Rights, derived and checked
+unrelated effective field; record 401/419, unknown outcomes and no replay; report
+synthetic timing, browser request intervals and server-log spans separately. No
+raw IDs, cookies, tokens, signed URLs or emails retained. Routine local arms
+continue without per-arm approval once live local work is authorized; formal perf
+campaigns remain operator-run. Escalate only an observed trade-off.
+
+1. **Same-session parity bracket with tail decomposition.** Remaining questions
+   only: is Kupua at cap 30 or 50 at least as fast as Kahuna on the same
+   100-image Rights workload with equivalent completion semantics (all Rights and
+   derived values verified, Kahuna's acknowledged-only items counted as such), and
+   is any gap dispatch span or post-dispatch tail? Cap-5/20 arms are not rerun.
+   Order K/A30/A50/K/A50/A30/K, same guard on both apps. Cap witness: overlapping
+   Rights PUT intervals from the network record, independent of logpoints. Any
+   in-page timing point must fire in a pre-run positive control or is replaced by
+   a network or store-snapshot timestamp. Per image: PUT, ACK, matching read,
+   derived response and receipt-observed time; Kahuna stages as in its trace.
+   *Uncertainty:* enough repeats per arm to show whether the difference exceeds
+   within-arm spread; overlapping ranges alone do not show parity. If spread
+   cannot separate them, report unresolved rather than adopting. *Branches:*
+   supported parity at A30 or A50 makes A the tuning candidate, with its counts,
+   rates, spans, errors and responsiveness compared against Kahuna's; a higher
+   local peak is a recorded trade-off, escalated only if judged unacceptable.
+   Otherwise step 2 tests T when the last-derived-to-observed residual is at
+   least the gap, else P. Local results are not production capacity.
+2. **One discriminating counterfactual** (temporary uncommitted prototype,
+   ABBA against A at the same cap). T predicts a shorter residual without a
+   longer dispatch span; P predicts faster completion at equal observed combined
+   peak. Each fails if its prediction fails. Consider B only if P is limited by
+   Rights-read occupancy. In the same session: Stop mid-batch, a local read
+   failure, session halt after ACK (derived not sent, `reloadRequired`, no
+   replay) and a same-image edit waiting for its command.
+3. **Manual and upload turn.** Same outside-image Description driver, input
+   after five ACKs as before. By code, manual start should follow dispatch end;
+  if so and the input-to-PUT interval meets the relevant supported-workflow
+  comparison, reject C. If it starts
+   later, inspect the witness path before considering C. Repeat the combined
+   130-target filename workload once to confirm the nonfinal lend still helps.
+   A single-tab Kahuna manual run is justified only if Kupua remains slower than
+   the two-tab witness; the two-tab run does not prove equal single-tab UX.
+   Filename singles are checked separately from user singles, since their
+   admission differs.
+4. **Cross-family regression where code changes.** Cap affects every
+   single-intent multi-target metadata field ([store](../../src/stores/metadata-editor-store.ts#L446)).
+   If the candidate is not Rights-only, repeat the Kupua side of the R036
+   two-arrow workload once and reuse Kahuna R034. Labels/Library only if shared
+   code changes.
+5. **Crop and navigation.** One manual crop during the candidate batch versus
+   idle, because crop shares server/read load but not the queue. Navigation uses
+   the [26 November protocol](#client-batch-progress-and-browsing-26-november)
+   with active work; physical input and the 500-file human retest are
+   operator-run.
+6. **Capacity record.** Report command, HTTP write and read counts, rates,
+   peaks, spans, errors and responsiveness beside the local Kahuna capture. A
+   single local peak is not a capacity limit; being above or below it does not
+   show production equivalence, since request types, stage overlap and timing
+   differ. Escalate an observed unacceptable trade-off, not a number comparison. Shared-service acceptance is a
+   separate decision and does not automatically require shared-system tests.
+
+### 6. First step, exclusions and tests
+
+First: step 1. It extends existing results instead of repeating cap-5/20
+baselines or the captured start-to-derived and ACK-to-match distributions. It
+adds only the matched Kahuna comparison, the post-dispatch residual and the
+cap-50 start-to-tail span that the 28 November series lacked.
+
+Excluded: direct-ES/media-api navigation comparisons, cross-client correctness,
+production capacity, physical input. Remaining gaps: Kahuna single-tab manual
+overlap; crop latency in either app; Kahuna full-frame and leases paths;
+current-code manual wait during upload versus R012; Kupua 300-file transfer
+remains a separate upload question.
+
+Likely affected tests: [batch-execution.test.ts](../../src/lib/batch-execution.test.ts),
+[metadata-edit-execution.test.ts](../../src/lib/metadata-edit-execution.test.ts),
+[grid-commands.test.ts](../../src/lib/grid-commands.test.ts), metadata-editor-store
+queue/loan tests and [MultiImageMetadata.test.tsx](../../src/components/MultiImageMetadata.test.tsx).
+Any product change requires full units and E2E.
+
 ## Client batch progress and browsing, 26 November
 
 **Receipt work, not database traffic.** The same store fixture submitted 5,000 eligible IDs to each of Library, Photoshoot and Byline. Before the scalar fix, 6,250 Byline progress publications exposed 15,312,500 completed-prefix item slots cumulatively; the largest active snapshot contained 5,000 rows. Afterward, all three actions exposed zero completed-prefix slots, at most 100 active rows and 4,900 prior confirmations at the last group. Each finished with all 5,000 observed outcomes in order. This counts consumer-visible rows in these executions, not retained heap, wall time or distinct images. The expensive-size control is opt-in (`KUPUA_RECEIPT_SCALE=1` with the `accounts for every grouped target` unit filter); routine coverage uses 201 IDs. Scalar presentation changed, not whole-group admission or the ordering of writes. List and rights editors that need per-image pending or derived outcomes do not use this scalar shortcut.

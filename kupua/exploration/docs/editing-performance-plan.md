@@ -1,6 +1,58 @@
 # Editing Performance: Evidence and Policy Plan
 
-## Executive Summary (20 November)
+## Current Direction (27 November)
+
+The goal extends beyond Upload: one user should be able to browse smoothly from
+arbitrary positions, preserve position and focus, edit, and continue working
+while earlier actions reconcile. Preserve captured targets, same-image ordering,
+fresh metadata merges, honest acknowledgement versus observation, and no automatic
+replay of uncertain writes. These are not cross-client transaction guarantees.
+
+The filename-turn and early Rights-read changes are present in the working tree
+but remain experimental, not accepted rollout or shared-capacity policy. The
+fresh-keys position-map prototype was withdrawn. Independent review repairs and
+the Upload Form pending-authority presentation fix are also in the working tree.
+Full units, build, E2E typecheck and a retry-free 602-test browser run passed on
+the retained source. Two later retry-free browser runs each passed 601/602;
+their distinct detail-restoration failures passed individually but the latest
+full browser gate is not clean. Details are recorded in the ledger.
+The worklog is retained and must not be committed. No commit is selected yet.
+
+Next, use the existing [evidence assessment and ordered questions](editing-performance-evidence.md#single-user-reconciliation-evidence-assessment-27-november):
+the [combined comparison](editing-performance-evidence.md#combined-filename-turn-and-early-rights-read-27-november)
+found the filename turn still helps locally with the early read present, including
+a bounded Form overlap witness. A [manual Description during a 100-image Rights action](editing-performance-evidence.md#manual-description-during-100-image-rights-save-27-november)
+waited 35.179s from enqueue to start in one verified local observation. The
+[same-cohort Rights study](editing-performance-evidence.md#rights-throughput-manual-priority-and-kahuna-28-november)
+found Kupua's limited in-flight commands and indexed-read waits contribute to a
+substantial local gap to Kahuna. More concurrency helped but did not establish
+shared capacity; unconditional 25-image groups and an extra 500ms read were
+withdrawn after their local trade-offs. Next investigate an efficient, bounded
+approach that improves both single-batch completion and independent manual work
+without weakening freshness, ordering or failure handling. The operator confirmed that following the ordered batch start as
+earlier files arrive is correct. Broaden evidence-led checks to browsing and editing beyond
+Upload when a concrete decision requires them. Defer messaging changes until
+the wider evidence clarifies what can be truthfully communicated; don't rerun
+unchanged baselines merely to expand coverage. Live work, policy adoption and
+commit still require the appropriate operator authorization.
+
+The independent [tuning-or-redesign experiment program](editing-performance-evidence.md#tuning-or-redesign-experiment-program-28-november)
+compares bounded tuning, staged dispatch and manual admission against the actual
+Kupua and Kahuna contracts. Its recommendations are research, not implementation approval.
+
+The [matched decision summary](editing-performance-evidence.md#decision-summary-matched-rights-bracket-28-november)
+now shows a local Rights gap even at cap 50, rejects the measured 30/20 staged
+counterfactual, and demonstrates a material manual delay in both a comparable
+single-tab workflow and a five-acknowledgement control. Separate synthetic probes
+found substantial gains from releasing a Rights dispatch slot during readback and
+from admitting an independent manual edit. Both bypass shared ordering and are
+not shippable implementations. The next design should investigate these two
+ownership changes while preserving same-image ordering, earlier waiters, Stop,
+session and uncertain outcomes, and measure batch and upload trade-offs. Neither
+the higher cap nor either synthetic model is accepted shared-service policy. Crop
+and filename-overlap checks are recorded with their single-observation limitations.
+
+## Executive Summary (20 November, historical)
 
 **Metadata editing is implemented for the agreed scope.** Keep the current
 local candidate; do not resume general tuning or change the backend. Read the
@@ -92,7 +144,7 @@ confirm the acceptance/commit point with the operator, never push, and do not co
 Retain results in the existing ledger and current work in the worklog. A new agent
 continues from the next unresolved behavioral gap; it does not restart policy design.
 
-**Current checkpoint, 20 November:** R042 is the latest 100-file U0 result.
+**Historical checkpoint, 20 November:** R042 was the latest 100-file U0 result.
 One run beat the existing valid Kahuna baseline; no further upload tuning is
 selected. Keep first-slot behavior, messaging, and cross-user robustness as
 separate questions. See the executive summary above for the pre-commit gates.

@@ -1,4 +1,4 @@
-import { expect, type Dialog, type JSHandle, type Locator, type Page } from "@playwright/test";
+import { expect, type Dialog, type JSHandle, type Locator, type Page, type Route } from "@playwright/test";
 import { createServer as createHttpServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
@@ -181,6 +181,38 @@ test.describe("U3 isolated uploads", () => {
     await expect.poll(async () => (await (await page.request.get(`${origin}/api/images/local-0`)).json()).data.leases.data.leases.length).toBe(1);
   });
 
+  test("reload during a batch shows the same progress and sends only the images not yet written", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
+    await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 10 } });
+    const writes = async () => ((await (await page.request.get(`${origin}/__upload-control`)).json()).metadataWrites as { id: string }[]).map(write => write.id).sort();
+    // local-2 is still reading its source when the page reloads, so it was provably never sent.
+    const held: Route[] = [];
+    let holding = true;
+    await page.route("**/grid-metadata/metadata/local-2", route => {
+      if (holding && route.request().method() === "GET") held.push(route); else return route.continue();
+    });
+    page.on("dialog", dialog => dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss());
+    await page.goto(`${origin}/__readback?density=grid`);
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1", "local-2"]));
+    await page.getByRole("button", { name: "Edit Description", exact: true }).click();
+    await page.getByRole("textbox", { name: "Description", exact: true }).fill("Reloaded batch");
+    await page.getByRole("button", { name: "Commit Description", exact: true }).click();
+    await expect.poll(writes).toEqual(["local-0", "local-1"]);
+    await expect.poll(() => held.length).toBe(1);
+    const progress = page.getByText(/^Updating Description/);
+    await expect(progress).toBeVisible();
+    await page.reload();
+    await expect.poll(() => held.length).toBe(2);
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1", "local-2"]));
+    await expect(progress).toBeVisible();
+    holding = false;
+    await held[1].continue();
+    await expect.poll(writes).toEqual(["local-0", "local-1", "local-2"]);
+    await expect(progress).toHaveCount(0);
+    expect(await writes()).toEqual(["local-0", "local-1", "local-2"]);
+  });
+
   test("U5 saves Form and Details metadata and captures only the open upper batch", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
@@ -308,6 +340,7 @@ test.describe("U3 isolated uploads", () => {
     await collectionField.getByRole("button", { name: /^Remove news/i }).click();
     await expect.poll(batchCollections).toEqual([[], ["news", "sport"], ["news"]]);
     const beforeClear = (await results()).collectionWrites.length;
+    await expect(fieldArrow("collections")).not.toHaveAttribute("aria-label", /^Applying|^Saving|needs attention/);
     await fieldArrow("collections").click();
     const confirmCollections = collectionField.getByRole("button", { name: "Remove ALL collections from the 2 other images?", exact: true });
     await expect(confirmCollections).toBeVisible();
@@ -535,8 +568,8 @@ test.describe("U3 isolated uploads", () => {
       expect(await rightsGeometry()).toEqual(before);
       for (const field of ["Byline", "Credit"]) await expect(first.getByRole("button", { name: `Saving ${field}`, exact: true })).toBeVisible();
       await expect(first.getByRole("button", { name: "Saving Description", exact: true })).toHaveCount(0);
-      await creditInput.fill("Temporary credit");
-      await creditInput.fill("Shared batch credit");
+      await expect(creditInput).toHaveAttribute("readonly", "");
+      await expect(first.getByLabel("Byline", { exact: true })).toHaveAttribute("readonly", "");
       await (await getDensityChangeButton(page, "grid"))?.click();
       await expect(form).toHaveCount(0);
       await (await getDensityChangeButton(page, "form"))?.click();
@@ -555,7 +588,8 @@ test.describe("U3 isolated uploads", () => {
     }, ids[0])).toBe(false);
     await (await getDensityChangeButton(page, "form"))?.click();
     await expect(first.getByLabel("Byline", { exact: true })).toHaveValue("Unlisted illustrator");
-    await expect.poll(async () => (await results()).metadata[ids[0]].credit).toBe("Shared batch credit");
+    await expect(first.getByLabel("Credit", { exact: true })).not.toHaveAttribute("readonly");
+    await expect.poll(async () => (await results()).metadata[ids[0]].credit).toBe("Weekly");
     await page.route(derivedPath, route => route.fulfill({ status: 403, json: {} }));
     try {
       await editRights("publisher-photography", "Unlisted photographer");
@@ -1066,7 +1100,7 @@ test.describe("U3 isolated uploads", () => {
     } finally { releaseProcessing(); await page.unroute(statusPattern); await drop.dispose(); }
   });
 
-  test("U4 retained batch URLs survive reload beyond five choices without resuming jobs", async ({ page }) => {
+  test("U4 retained batch URLs survive reload and all retained batches are selectable without resuming jobs", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => { localStorage.setItem("kupua-allow-uploads", "true"); localStorage.removeItem("kupua-allow-editing"); });
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, status: "COMPLETED", visible: true, searchable: true } });
@@ -1085,8 +1119,6 @@ test.describe("U3 isolated uploads", () => {
       const jobsPath = "/src/stores/upload-jobs-store.ts";
       return (await import(jobsPath)).useUploadJobsStore.getState().batches.every((batch: any) => batch.attempts[0].phase === "complete");
     })).toBe(true);
-    await expect(page.getByRole("combobox", { name: "Upload batch", exact: true }).locator('option:not([value=""])')).toHaveCount(5);
-    await page.getByRole("button", { name: "Earlier batches", exact: true }).click();
     await expect(page.getByRole("combobox", { name: "Upload batch", exact: true }).locator('option:not([value=""])')).toHaveCount(7);
     await page.getByRole("combobox", { name: "Upload batch", exact: true }).selectOption(ids[0]!);
     expect(new URL(page.url()).searchParams.get("batch")).toBe(ids[0]);
@@ -1364,27 +1396,24 @@ test.describe("U3 isolated uploads", () => {
     expect(escaped).toEqual([]);
   });
 
-  test("U4 interrupted jobs stay idle after reload and quota recovery only retries local storage", async ({ page }) => {
+  test("U4 accepted jobs resume status reads after reload without resubmitting, and quota recovery only retries local storage", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => { localStorage.setItem("kupua-allow-uploads", "true"); localStorage.removeItem("kupua-allow-editing"); });
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true } });
     await page.goto(`${origin}/__continuation?density=table`);
     await new KupuaHelpers(page).waitForResults();
     await page.locator('input[type="file"]').setInputFiles({ name: "pending.jpg", mimeType: "image/jpeg", buffer: Buffer.from("pending") });
-    await expect.poll(async () => (await (await page.request.get(`${origin}/__upload-control`)).json()).writes).toBe(1);
+    const control = async () => (await (await page.request.get(`${origin}/__upload-control`)).json());
+    await expect.poll(async () => (await control()).statusReads).toBeGreaterThan(0);
     const acceptUnload = (dialog: Dialog) => dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss();
     page.on("dialog", acceptUnload);
     try { await page.reload(); } finally { page.off("dialog", acceptUnload); }
-    await page.getByRole("button", { name: /^Upload activity:/ }).click();
-    await expect(page.getByRole("button", { name: "Check again", exact: true })).toBeVisible();
-    const afterReload = (await (await page.request.get(`${origin}/__upload-control`)).json()).statusReads;
-    await page.waitForTimeout(2_200);
-    const idle = await (await page.request.get(`${origin}/__upload-control`)).json();
-    expect(idle.statusReads).toBe(afterReload);
-    expect(idle.writes).toBe(1);
+    const afterReload = (await control()).statusReads;
+    await expect.poll(async () => (await control()).statusReads).toBeGreaterThan(afterReload);
     await page.request.post(`${origin}/__upload-control`, { data: { status: "COMPLETED", visible: true, searchable: true } });
-    await page.getByRole("button", { name: "Check again", exact: true }).click();
+    await page.getByRole("button", { name: /^Upload activity:/ }).click();
     await expect(page.getByRole("button", { name: "pending.jpg", exact: true })).toBeVisible();
+    expect((await control()).writes).toBe(1);
     const restore = await page.evaluateHandle(() => {
       const original = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
@@ -4434,15 +4463,9 @@ async function exerciseBulkEditor(page: Page, setReadbackHold: (hold: (() => Pro
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["queued"]));
     await expect(page.getByRole("button", { name: "Add label", exact: true })).toBeEnabled();
     await add("queued fixture label");
-    await expect.poll(() => receipt("queued fixture label")).toMatchObject({ items: [{ state: "queued" }] });
-    await expect(page.getByRole("button", { name: "Stop remaining" })).toHaveCount(0);
-    await page.evaluate(() => {
-      const fixture = (window as CommandWindow).editorFixture;
-      fixture.stopQueued(fixture.appReceipts().findIndex(entry => entry.intent.label === "queued fixture label"));
-    });
-    await expect.poll(() => receipt("queued fixture label")).toMatchObject({ items: [{ state: "stopped" }] });
-    await add("queued fixture label");
-    await expect.poll(() => receipt("queued fixture label")).toMatchObject({ items: [{ state: "queued" }] });
+    // An unrelated image no longer waits for the batch, whose readback is still held.
+    await expect.poll(() => receipt("queued fixture label")).toMatchObject({ items: [{ observation: "observed" }] });
+    expect((await receipt("batch fixture label"))?.items.some(item => item.observation === "pending")).toBe(true);
     await page.evaluate(() => (window as CommandWindow).editorFixture.navigate("fixture"));
     await expect(page.locator("[data-detail-image-id]")).toHaveAttribute("data-detail-image-id", "fixture");
     await expect.poll(() => page.evaluate(() => (window as CommandWindow).editorFixture

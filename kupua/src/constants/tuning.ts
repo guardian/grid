@@ -402,3 +402,57 @@ export const CROP_SAVE_TIMEOUT_MS = 10 * 60_000;
  * that image are refused for this long. Survives reload in the same tab.
  */
 export const CROP_UNCERTAIN_LOCK_MS = 2 * 60_000;
+
+/** Concurrent crop POSTs in a Full frame batch; cropper renders every size per POST. */
+export const CROP_CONCURRENCY = 2;
+
+/** Images per Full frame batch; one batch saves at a time. */
+export const FULL_FRAME_TARGET_LIMIT = 50;
+
+/** How long an acknowledged full frame is polled for before it is left unconfirmed. */
+export const CROP_VISIBILITY_MS = 65_000;
+
+/** Keepalive request bodies in flight per page; browsers cap them near 64 KB, and an over-cap write falls back to plain fetch. */
+export const KEEPALIVE_BODY_BUDGET = 48_000;
+
+// ---------------------------------------------------------------------------
+// Upload batches
+// ---------------------------------------------------------------------------
+
+/** Finished upload batches older than this are dropped from the batch list and tab storage. */
+export const UPLOAD_BATCH_MAX_AGE_MS = 24 * 60 * 60_000;
+
+// ---------------------------------------------------------------------------
+// Editing queue
+// ---------------------------------------------------------------------------
+
+/**
+ * Tab-wide concurrent write phases (source read + PUT/POST) across all metadata and
+ * label editing. Starting value, not a shared-service capacity claim.
+ */
+export const EDIT_WRITE_PERMITS = 24;
+
+/** Write permits only interactive and automatic saves may use, so a manual save never waits for bulk. */
+export const EDIT_RESERVED_PERMITS = 4;
+
+export const BATCH_POLICY = Object.freeze({
+  speed: Object.freeze({
+    concurrency: 3,
+    startIntervalMs: 0,
+  }),
+  maxTargets: 100,
+  maxObservationTargets: 200,
+  maxActiveGroups: 32,
+  maxActiveObservationTargets: 3_200,
+  /** Concurrent editing preflight/visibility reads shared by both editors (a user's own preflight is exempt). */
+  maxConcurrentReads: 6,
+  maxTouchedImages: 10_000,
+  commandTimeoutMs: 15_000,
+  sourceReadAttempts: 3,
+  sourceReadIntervalMs: 100,
+  dispatchDeadlineMs: 120_000,
+  observationWindowMs: 10_000,
+  observationAttempts: 3,
+  observationIntervalMs: 500,
+  throttleDelayMs: 1_000,
+});

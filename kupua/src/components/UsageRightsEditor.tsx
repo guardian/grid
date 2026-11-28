@@ -10,7 +10,7 @@ import { useDetailsDraft } from "./DetailsDrafts";
 import { MetadataEditButton } from "./MetadataTextEditor";
 import { RightsCreatorInput } from "./RightsCreatorInput";
 import { MetadataFormActions } from "./MetadataFormActions";
-import { MetadataBatchArrow, MetadataEditorContext, MetadataSaveFeedback, useMetadataCommit, usePendingPanelIntent, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
+import { MetadataBatchArrow, MetadataEditorContext, MetadataSaveFeedback, useMetadataCommit, usePendingPanelIntent, useRetainedFieldAccess, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
 import { labelTargetKey } from "@/stores/label-editor-store";
 
 const fieldId = "usageRights_category";
@@ -33,14 +33,16 @@ function initialDraft(category: RightsEditorCategory | undefined, rights: readon
   return { values, restricted: Boolean(values.restrictions || category?.properties.some(prop => prop.name === "restrictions" && prop.required)) };
 }
 
-export function UsageRightsEditor({ ids, rights, allowed, form = false, pendingGrant = false, inactive = false, children }: {
-  ids: readonly string[]; rights: readonly UsageRights[]; allowed: boolean; form?: boolean; pendingGrant?: boolean; inactive?: boolean; children: ReactNode;
+export function UsageRightsEditor({ ids, rights, allowed: granted, retainedGrant, form = false, pendingGrant = false, pendingPresentation = false, inactive = false, children }: {
+  ids: readonly string[]; rights: readonly UsageRights[]; allowed: boolean; retainedGrant?: boolean; form?: boolean; pendingGrant?: boolean; pendingPresentation?: boolean; inactive?: boolean; children: ReactNode;
 }) {
   const editor = useContext(MetadataEditorContext);
   const uploadForm = useBrowsingContext().path === "/upload" && form;
   const connected = useStore(editor, state => state.connected);
   const tracking = useStore(editor, state => form ? state.formRightsSaves.get(ids[0]) : undefined);
   const retained = useMetadataDrafts(state => form ? state.drafts.get(ids[0])?.get(fieldId) : undefined);
+  const retainedAccess = useRetainedFieldAccess(retainedGrant, ids, [fieldId]);
+  const allowed = granted || retainedAccess;
   const enabled = connected && allowed && import.meta.env.VITE_USE_MEDIA_API === "true";
   const [categories, setCategories] = useState<RightsEditorCategory[] | undefined>(() => loadedCatalogue);
   useEffect(() => {
@@ -61,7 +63,7 @@ export function UsageRightsEditor({ ids, rights, allowed, form = false, pendingG
   const common = rights.every(item => item.category === rights[0]?.category) ? rights[0]?.category ?? "" : "mixed";
   const initial = initialDraft(choices.find(category => category.value === common), rights);
   const draft = localDraft ?? (retained ? JSON.parse(retained.value) as Draft : undefined)
-    ?? (uploadForm && enabled && !dismissed && common === "" && initial.values.category === "" ? initial : undefined);
+    ?? (uploadForm && (enabled || pendingPresentation) && !dismissed && common === "" && initial.values.category === "" ? initial : undefined);
   const change = (next: Draft) => {
     submitted.track(undefined);
     setDraft(next);
@@ -92,7 +94,7 @@ export function UsageRightsEditor({ ids, rights, allowed, form = false, pendingG
     if (value) next[name] = value; else delete next[name];
     change({ ...draft, values: next });
   };
-  return <><fieldset className="min-w-0" disabled={submitted.locked}><form aria-label="Image usage rights" className="usage-rights-form text-xs" data-field-state={submitted.state} data-unknown={selected?.value === "" || undefined} onKeyDown={event => {
+  return <><fieldset className="min-w-0" disabled={submitted.locked || pendingPresentation && !enabled}><form aria-label="Image usage rights" className="usage-rights-form text-xs" data-field-state={submitted.state} data-unknown={selected?.value === "" || undefined} onKeyDown={event => {
     if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); close(); }
   }} onSubmit={event => {
     event.preventDefault();

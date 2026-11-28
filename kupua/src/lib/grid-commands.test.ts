@@ -133,13 +133,13 @@ describe("Grid command admission", () => {
     const origin = "https://media-collections.local.dev-gutools.co.uk", image = "/images/fixture";
     const member = { path: ["Desk A"], pathId: "desk a" };
     const memberUri = `${origin}${image}/Desk%20A`;
-    let stored = false, emptyRecord = false, removeHref = memberUri;
+    let stored = false, emptyRecord = false, removeHref = memberUri, imageReads = 0;
     const writes: unknown[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url === "/api") return Response.json({ links: [{ rel: "collections", href: origin }, { rel: "session", href: `${authOrigin}/session` }] });
       if (url === "/grid-auth/session") return session();
       if (url === "/grid-local-collections/collections") return Response.json({ data: { children: [{ data: { fullPath: member.path, data: member, children: [] } }] } });
-      if (url === "/api" + image) return Response.json({ data: { id: "fixture", collections: stored ? [{ data: member, actions: [{ name: "remove", method: "DELETE", href: removeHref }] }] : [] }, actions: [{ name: "add-collection", method: "POST", href: origin + image }] });
+      if (url === "/api" + image && ++imageReads) return Response.json({ data: { id: "fixture", collections: stored ? [{ data: member, actions: [{ name: "remove", method: "DELETE", href: removeHref }] }] : [] }, actions: [{ name: "add-collection", method: "POST", href: origin + image }] });
       if (url === "/grid-local-collections" + image && !init?.method) return stored ? Response.json({ data: [member] }) : Response.json({ errorKey: "not-found", errorMessage: emptyRecord ? "No collections found" : "Unknown route" }, { status: 404 });
       writes.push([init?.method, url, init?.body]); stored = init?.method === "POST";
       return stored ? Response.json({ data: { ...member, actionData: { date: "2026-11-24T12:01:00Z" } } }) : new Response(null, { status: 200 });
@@ -157,6 +157,10 @@ describe("Grid command admission", () => {
     removeHref = `${origin}/images/other/Desk%20A`;
     expect((await change("remove")).outcome).toBe("blocked");
     removeHref = memberUri;
+    const readsBefore = imageReads;
+    const stopped = await executeGridCommand({ operation: "edit-collection", imageId: "fixture", action: "remove", path: member.path },
+      undefined, undefined, undefined, () => imageReads === readsBefore);
+    expect(stopped).toEqual({ outcome: "blocked", reason: "stopped" });
     expect((await change("remove")).outcome).toBe("acknowledged");
     const post = ["POST", "/grid-local-collections/images/fixture", JSON.stringify({ data: member.path })];
     expect(writes).toEqual([post, post, ["DELETE", "/grid-local-collections/images/fixture/Desk%20A", undefined]]);
@@ -182,6 +186,9 @@ describe("Grid command admission", () => {
     expect((await save("")).outcome).toBe("acknowledged");
     uri = metadataOrigin + "/metadata/another/photoshoot";
     expect((await save("Desk")).outcome).toBe("blocked");
+    uri = metadataOrigin + path;
+    expect(await executeGridCommand({ operation: "edit-photoshoot", imageId: command.imageId, resource: command.resource, value: "Late", projectionMatches: false },
+      undefined, undefined, undefined, () => false)).toEqual({ outcome: "blocked", reason: "stopped" });
     expect(writes).toEqual([["/grid-metadata" + path, "PUT", JSON.stringify({ data: { title: "Desk" } })], ["/grid-metadata" + path, "DELETE", undefined]]);
   });
   it("sets the explicit Library flag only with matching root and fresh image resources", async () => {
@@ -274,6 +281,14 @@ describe("Grid command admission", () => {
     expect(await edit(approvedId)).toEqual({ outcome: "blocked", reason: "unavailable" });
     expect(writes).toBe(0);
     currentId = approvedId;
+    let stopped = false;
+    const stopDuringRead = () => !stopped;
+    const held = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => { if (url === origin + path) stopped = true; return held(url as string, init); });
+    expect(await executeGridCommand({ imageId: "fixture", resource: command.resource, operation: "edit-leases", value: { kind: "add", lease: { access: "deny-syndication" }, approvedLeaseId: approvedId } },
+      undefined, undefined, undefined, stopDuringRead)).toEqual({ outcome: "blocked", reason: "stopped" });
+    vi.mocked(fetch).mockImplementation(held);
+    expect(writes).toBe(0);
     expect(await edit(approvedId)).toEqual({ outcome: "unknown", expectedLeases: leaseSetKey([{ access: "deny-syndication" }]), ...(failure === "429" && { status: 429 }) });
     expect(writes).toBe(1);
   });
@@ -294,13 +309,109 @@ describe("Grid command admission", () => {
       const second = observe(make("late"), "[]").then(later);
       await vi.advanceTimersByTimeAsync(0);
       expect(await first).toBe(true); expect(later).not.toHaveBeenCalled();
-      await vi.runAllTimersAsync(); await second;
-      expect(later).toHaveBeenCalledWith(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(later).toHaveBeenCalledWith(true); await second;
       expect(read.mock.calls.map(([ids]) => ids)).toEqual([["ready", "late"], ["late"]]);
     } finally { vi.useRealTimers(); }
   });
 
-  it.each([200, 403, "not visible"])("keeps rights acknowledgement separate from derived metadata (%s)", async status => {
+  it.each(["late visibility", "permission withdrawal", "changed metadata", "read failure", "never visible"])("preserves rights readback safeguards: %s", async scenario => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const value = { category: "pay-to-use" } as const;
+    const command = { imageId: "rights-check", resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/rights-check` }] }, operation: "edit-rights" as const, value };
+    vi.useFakeTimers();
+    const start = Date.now();
+    const reads: number[] = [];
+    const read = vi.fn(async () => {
+      const elapsed = Date.now() - start;
+      reads.push(elapsed);
+      if (scenario === "read failure" && elapsed === 1000) throw new Error("Read unavailable");
+      const visible = elapsed >= (scenario === "late visibility" ? 6666 : 1000) && scenario !== "never visible";
+      const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+        usageRights: value, userMetadata: { usageRights: visible ? value : {}, metadata: scenario === "changed metadata" && elapsed === 1000 ? { credit: "Different" } : {} } };
+      attachEnrichment(image, { resource: scenario === "permission withdrawal" && elapsed === 1000 ? { links: [] } : command.resource });
+      return [image];
+    });
+    const matched = vi.fn(), result = vi.fn();
+    try {
+      const done = createRightsReadback(read)(command, "[]", matched).then(result);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(reads).toEqual([0, 1000]);
+      expect(result).not.toHaveBeenCalled();
+      expect(matched).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2333);
+      if (scenario === "late visibility" || scenario === "never visible") {
+        expect(result).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(3333);
+      }
+      await done;
+      expect(result).toHaveBeenCalledWith(scenario !== "never visible");
+      expect(matched).toHaveBeenCalledTimes(Number(scenario !== "never visible"));
+      expect(reads).toEqual(scenario === "late visibility" || scenario === "never visible" ? [0, 1000, 3333, 6666] : [0, 1000, 3333]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("preserves the original retry when an early rights read stalls", async () => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const value = { category: "pay-to-use" } as const;
+    const command = { imageId: "rights-stalled", resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/rights-stalled` }] },
+      operation: "edit-rights" as const, value };
+    const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+      usageRights: value, userMetadata: { usageRights: value, metadata: {} } };
+    attachEnrichment(image, { resource: command.resource });
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(milliseconds => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), milliseconds);
+      return controller.signal;
+    });
+    const read = vi.fn(async (_ids: string[], signal: AbortSignal) => {
+      if (read.mock.calls.length === 1) return [{ ...image, userMetadata: { ...image.userMetadata, usageRights: {} } }];
+      if (read.mock.calls.length === 2) return await new Promise<typeof image[]>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      return [image];
+    });
+    const result = vi.fn();
+    try {
+      const pending = createRightsReadback(read)(command, "[]").then(result);
+      await vi.advanceTimersByTimeAsync(3334);
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(result).toHaveBeenCalledWith(true);
+      await pending;
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("halts rights readback on an authentication failure", async () => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const command = { imageId: "rights-session", resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/rights-session` }] },
+      operation: "edit-rights" as const, value: { category: "pay-to-use" as const } };
+    const error = Object.assign(new Error("Session expired"), { status: 419 });
+    const read = vi.fn().mockRejectedValue(error);
+    const { invalidateGridSession } = await import("./grid-api-instance");
+    // The shared readback outlives one action, so it follows the session latch rather than its own.
+    const onReadError = vi.fn(() => { invalidateGridSession(); return true; });
+    vi.useFakeTimers();
+    try {
+      const observe = createRightsReadback(read, onReadError);
+      const result = observe(command, "[]");
+      const other = observe({ ...command, imageId: "rights-other" }, "[]");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onReadError).toHaveBeenCalledWith(error);
+      expect(await result).toBe(false);
+      expect(await other).toBe(false);
+      expect(read).toHaveBeenCalledOnce();
+      const late = observe({ ...command, imageId: "rights-late" }, "[]");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await late).toBe(false);
+      expect(read).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each([200, 403, "not visible", "session expired", "readback 419", "expired before read", "halted", "continued after reload"])("keeps rights acknowledgement separate from derived metadata (%s)", async status => {
+    // A reload after the Rights PUT was acknowledged continues only the derived write, from the recorded pre-write metadata.
+    const continued = status === "continued after reload";
+    const rightsWrite = continued ? [] : [`PUT /grid-metadata/metadata/fixture/usage-rights`];
     const path = "/metadata/fixture";
     const value = { category: "publisher-illustration", publication: "Daily", creator: "New contributor" };
     const writes: string[] = [];
@@ -312,19 +423,35 @@ describe("Grid command admission", () => {
       writes.push(`${init.method} ${url}`);
       if (init.method === "PUT") {
         expect(JSON.parse(String(init.body))).toEqual({ data: value });
+        if (status === "expired before read") (await import("./grid-api-instance")).invalidateGridSession();
         return Response.json({ data: value });
       }
-      return Response.json({ data: { imageType: "Illustration", credit: "Daily", byline: "New contributor" } }, { status: Number(status) });
+      return Response.json({ data: { imageType: "Illustration", credit: "Daily", byline: "New contributor" } }, { status: continued ? 200 : Number(status) });
     }));
     const { executeGridCommand } = await import("./grid-commands");
-    const observed = vi.fn(async () => {
-      expect(writes).toEqual([`PUT /grid-metadata${path}/usage-rights`]);
+    const { createRightsReadback } = await import("./metadata-operation");
+    const gridSession = await import("./grid-api-instance");
+    const sessionExpired = status === "session expired" || status === "readback 419" || status === "expired before read" || status === "halted";
+    const readback = createRightsReadback(async () => { throw Object.assign(new Error("Session expired"), { status: 419 }); }, error => {
+      expect(error).toMatchObject({ status: 419 });
+      gridSession.invalidateGridSession();
+      return true;
+    });
+    const observed = vi.fn(async (rights: Parameters<typeof readback>[0], before: string) => {
+      expect(writes).toEqual(rightsWrite);
+      if (continued) expect(before).toBe("recorded-before");
+      if (status === "session expired") (await import("./grid-api-instance")).invalidateGridSession();
+      if (status === "readback 419") return readback(rights, before);
+      // The pool halted while the item waited for its continuation permit.
+      if (status === "halted") return "halted" as const;
       return status !== "not visible";
     });
-    const result = await executeGridCommand({ imageId: command.imageId, resource: command.resource, operation: "edit-rights", value }, observed);
-    expect(observed).toHaveBeenCalledOnce();
-    expect(writes).toEqual([`PUT /grid-metadata${path}/usage-rights`, ...(status === "not visible" ? [] : [`POST /grid-metadata${path}/metadata/set-from-usage-rights`])]);
-    expect(result).toMatchObject({ outcome: "acknowledged", metadataFromRights: status === "not visible" ? "not-sent" : status === 200 ? "acknowledged" : "rejected" });
+    const result = await executeGridCommand({ imageId: command.imageId, resource: command.resource, operation: "edit-rights", value,
+      ...(continued && { derivedAfter: "recorded-before" }) }, observed, undefined, undefined, () => !continued);
+    expect(observed).toHaveBeenCalledTimes(status === "expired before read" ? 0 : 1);
+    expect(writes).toEqual([...rightsWrite, ...(status === "not visible" || sessionExpired ? [] : [`POST /grid-metadata${path}/metadata/set-from-usage-rights`])]);
+    expect(result).toMatchObject({ outcome: "acknowledged", metadataFromRights: status === "not visible" || sessionExpired ? "not-sent" : status === 200 || continued ? "acknowledged" : "rejected",
+      ...(sessionExpired && { reloadRequired: true }) });
   });
 
   it.each(["withdrawn", "changed", "same"] as const)("checks %s edit authority after a held source GET", async authority => {
@@ -579,7 +706,7 @@ describe("Grid command admission", () => {
     await expect(executeGridCommand({ operation: "edit-metadata", imageId: "fixture", resource: command.resource,
       fieldId: "metadata_byline", action: "overwrite", value: "Original author" })).resolves.toMatchObject({ outcome: "acknowledged" });
     expect(transport).toHaveBeenLastCalledWith("/grid-metadata/metadata/fixture/metadata", expect.objectContaining({
-      method: "PUT", credentials: "include", redirect: "error",
+      method: "PUT", credentials: "include", redirect: "error", keepalive: true,
       body: JSON.stringify({ data: { credit: "Fresh credit", domainMetadata: { desk: { reference: "keep" } } } }),
     }));
   });

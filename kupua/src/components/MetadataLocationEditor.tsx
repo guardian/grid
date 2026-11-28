@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { MetadataBlock, MetadataRow } from "./metadata-primitives";
 import { MetadataEditButton, MetadataEditHint, type MetadataEditIntent, type MetadataLocationChange } from "./MetadataTextEditor";
 import { PillActionButton } from "./SearchPill";
-import { panelSaveAdmitted, useMetadataCommit, usePendingPanelIntent, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
+import { panelSaveAdmitted, useMetadataCommit, usePendingPanelIntent, useRetainedFieldAccess, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
 import { labelTargetKey } from "@/stores/label-editor-store";
 import { DetailsTargetCount, useDetailsDraft } from "./DetailsDrafts";
 
@@ -13,25 +13,31 @@ export const LOCATION_COMPONENTS = [
   { key: "country", fieldId: "location_country", label: "Country" },
 ] as const;
 
+const locationFieldIds = ["location", ...LOCATION_COMPONENTS.map(component => component.fieldId)];
+
 type LocationKey = keyof MetadataLocationChange;
 const LOCATION_PLURALS: Record<LocationKey, string> = {
   subLocation: "sublocations", city: "cities", state: "states", country: "countries",
 };
 const emptyLocation = () => ({ subLocation: "", city: "", state: "", country: "" });
 
-export function MetadataLocationEditor({ fields, targetIds, available: dataAvailable, children, onPrepare, editable = true, retainReading = false, readOnly }: {
+export function MetadataLocationEditor({ fields, targetIds, available: dataAvailable, children, onPrepare, editable: granted = true, retainedGrant, retainReading = false, readOnly }: {
   fields: readonly { key: LocationKey; label: string; value: string; mixed: boolean }[];
   targetIds: readonly string[];
   available: boolean;
   children: ReactNode;
   onPrepare?: (intent: MetadataEditIntent) => void;
   editable?: boolean;
+  /** Own-operation fence only: usable unless a Location component has pending work on a target. */
+  retainedGrant?: boolean;
   retainReading?: boolean;
   readOnly?: ReactNode;
 }) {
   const commit = useMetadataCommit();
   const pending = usePendingPanelIntent(labelTargetKey(targetIds), "location");
-  const available = dataAvailable && editable;
+  const retained = useRetainedFieldAccess(retainedGrant, targetIds, locationFieldIds);
+  const editable = granted || retained;
+  const available = dataAvailable && granted || retained;
   const { restored, update } = useDetailsDraft<{ initial: ReturnType<typeof emptyLocation>; changes: MetadataLocationChange;
     mixed: ReadonlySet<LocationKey> }>("location");
   const [editing, setEditing] = useState(Boolean(restored));
