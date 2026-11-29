@@ -94,7 +94,6 @@ interface ImageFact {
   command: "submitted" | GridCommandResult["outcome"];
   /** Operations admitted and not yet released, plus any that ended uncertain. */
   ops?: Map<number, OperationEntry>;
-  uncertainUntil?: number;
   hasFloor: boolean;
   floor?: number;
   acceptedRead: number;
@@ -130,9 +129,6 @@ function hasActiveOperation(fact: ImageFact): boolean {
   if (fact.ops) for (const operation of fact.ops.keys()) if (activeGroups.has(operation)) return true;
   return false;
 }
-
-/** Until when an uncertain write may still land; extended by maximum, never cleared by a later success. */
-export function getUncertainUntil(id: string): number { return facts.get(id)?.uncertainUntil ?? 0; }
 
 export function captureImageRead(): number { return ++sequence; }
 export function getImageReadSequence(value: object | undefined): number { return value ? evidence.get(value)?.issued ?? 0 : 0; }
@@ -304,7 +300,6 @@ export function recordLabelOutcome(operation: number, id: string, outcome: GridC
   const entry = fact?.ops?.get(operation);
   if (!fact || !entry && fact.operation !== operation) return;
   if (entry) entry.command = outcome;
-  if (outcome === "unknown") fact.uncertainUntil = Math.max(fact.uncertainUntil ?? 0, Date.now() + BATCH_POLICY.commandTimeoutMs * 2);
   if (fact.operation === operation) fact.command = outcome;
   if (metadataWitness !== undefined) {
     const next = queuedReservations.has(id) ? metadataWitness : undefined;

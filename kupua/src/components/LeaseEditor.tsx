@@ -101,7 +101,7 @@ export function LeaseEditor({ ids, images, allowed, form = false, canReplace = f
     else if (scoped && !form && panelSaveAdmitted(save, "Lease not sent")) change(undefined);
     else submitted.track(save.id);
   }}>
-    {submitted.state !== "Saving…" && <FieldSaveNote state={submitted.state} />}
+    {submitted.state !== "Saving…" && <FieldSaveNote state={submitted.state} retry={submitted.retry} />}
     <fieldset className="grid min-w-0 gap-2.5" disabled={submitted.locked || submitted.state === "Not confirmed"}>
     <label>Access<select ref={accessInput} value={draft.access} onChange={event => { const access = event.target.value as LeaseAccess;
       const delay = !!access && access !== "deny-syndication" && draft.delay;

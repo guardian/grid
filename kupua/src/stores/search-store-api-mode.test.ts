@@ -26,7 +26,7 @@ import { NEW_IMAGES_POLL_INTERVAL } from "@/constants/tuning";
 import { deriveImage } from "@/lib/derive-enriched-image";
 import { publishImage, publishImages, publishUnavailableImages } from "@/lib/image-publication";
 import { createLabelOperation } from "@/lib/label-test-operation";
-import { acceptImageRead, acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, getImageAvailability, getUncertainUntil, isActionAuthorityPending, isLabelAuthorityCurrent, protectsImageOmission, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { acceptImageRead, acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, getImageAvailability, isActionAuthorityPending, isLabelAuthorityCurrent, protectsImageOmission, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
 
 vi.mock("@/lib/image-prefetch", () => ({ prefetchNearbyImages: vi.fn() }));
 
@@ -618,8 +618,6 @@ it("keeps a pending denial and a retained body distinct when overlapping operati
   expect(isActionAuthorityPending(body, denied)).toBe(true);
   expect(isActionAuthorityPending(y, resolveImageOverlay(y))).toBe(true);
   expect(isLabelAuthorityCurrent(y.id, { links: [] })).toBe(false);
-  expect(getUncertainUntil(y.id)).toBeGreaterThan(Date.now());
-  expect(getUncertainUntil(x.id)).toBe(0);
   releaseLabelObservation(older);
   expect(isActionAuthorityPending(body, denied)).toBe(false);
   expect(isActionAuthorityPending(y, resolveImageOverlay(y))).toBe(false);

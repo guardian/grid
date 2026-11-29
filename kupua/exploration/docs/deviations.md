@@ -303,6 +303,19 @@ and Library batches go image by image, like Kahuna. The trade-off is bookkeeping
 cost per submit and a rare unreported-until-read-back wipe; the
 [supersede plan](editing-supersede-plan.md) owns the decisions and limits.
 
+### Explicit Retry for an unconfirmed edit (29 November 2026)
+
+Kahuna has no retry: a failed or unconfirmed edit is simply gone and the user
+retypes it. Kupua records, per image and field, each write that was sent but not
+confirmed (uncertain, or acknowledged and not visible at the read-back) and offers a
+Retry next to the existing "Not confirmed" note and in the selection panel's issue
+list. Retry is a new explicit edit through the normal path (fresh reread and merge),
+never a resend of the original request, and is enabled 30 s after the uncertain
+send. Append, prepend and lease additions are not offered a Retry because a write
+that did land would be duplicated. Needs live for the session only. The trade-off is
+one more control in an already small note and a recorded need per unconfirmed item;
+Retry is not offered by the pill editors yet.
+
 Label edits follow Grid's own rule (signed-in session only, atomic add and remove)
 but, unlike Kahuna, are ordered per image and label and skip a send when the label
 is already present. Kupua re-reads the image before each label write; Kahuna does not.

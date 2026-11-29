@@ -44,7 +44,7 @@ export function createLabelIssueIndex() {
   };
 }
 
-export function EditIssueDisclosure({ issues, count, compact, below, onSelect }: { issues: readonly EditIssue[]; count: number; compact: boolean; below: boolean; onSelect?: () => void }) {
+export function EditIssueDisclosure({ issues, retries = [], count, compact, below, onSelect }: { issues: readonly EditIssue[]; retries?: readonly { key: string; imageId: string; label: string; disabled: boolean; run: () => void }[]; count: number; compact: boolean; below: boolean; onSelect?: () => void }) {
   const popId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -96,6 +96,7 @@ export function EditIssueDisclosure({ issues, count, compact, below, onSelect }:
     <div ref={popup} id={popId} popover="auto" onToggle={event => setOpen(event.newState === "open")} className="fixed m-0 max-w-[calc(100vw-8px)] overflow-y-auto rounded border border-grid-separator bg-grid-bg px-3 py-2 text-sm text-grid-text shadow-lg">
       {lines.map(({field, reasons, mixed}) => <p key={field + reasons}><strong>{field}</strong>{mixed ? <br /> : ": "}{reasons}</p>)}
       {reload && <p>Reload page</p>}
+      {retries.map(item => <button key={item.key} type="button" className="upload-link block pointer-coarse:min-h-11" disabled={item.disabled} onClick={() => { popup.current?.hidePopover?.(); item.run(); }}>Retry {item.label} on {item.imageId}</button>)}
       {onSelect && <button type="button" className="upload-link pointer-coarse:min-h-11" onClick={() => { popup.current?.hidePopover?.(); onSelect(); }}>{count === 1 ? "Select only this image" : `Select only these ${count.toLocaleString()}`}</button>}
     </div>
   </span>;

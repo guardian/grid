@@ -109,7 +109,7 @@ export function UsageRightsEditor({ ids, rights, allowed, form = false, inactive
     }
   }}>
     {guide && <a className="underline" href={guide} target="_blank" rel="noopener noreferrer">Having trouble picking rights?</a>}
-    {submitted.state !== "Saving…" && <FieldSaveNote state={submitted.state} />}
+    {submitted.state !== "Saving…" && <FieldSaveNote state={submitted.state} retry={submitted.retry} />}
     <select className={inputClass} aria-label="Rights category" aria-describedby={selected?.caution ? `${unique}-caution` : undefined} value={values.category} onChange={event => {
       const category = choices.find(item => item.value === event.target.value);
       const next = initialDraft(category, []);

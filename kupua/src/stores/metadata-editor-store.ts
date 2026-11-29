@@ -24,6 +24,18 @@ function sessionReadFailure(error: unknown): boolean {
   return !!error && typeof error === "object" && "status" in error && (error.status === 401 || error.status === 419);
 }
 
+/** A finished write that was sent but not confirmed, which the user may explicitly repeat; the single source for field notes, panels and the Activity UI. */
+export interface RetryNeed {
+  saveId: number;
+  imageId: string;
+  fieldId: string;
+  intent: MetadataIntent;
+  reason: "uncertain" | "not-visible";
+  /** False for append, prepend and lease additions: repeating a write that did land would duplicate it. */
+  safe: boolean;
+  availableAt: number;
+}
+
 export interface MetadataSave {
   settled?: { confirmed: number; observed: number; unknown: number; rejected: number; superseded: number; reload: boolean };
   id: number;
@@ -213,6 +225,9 @@ export function createMetadataEditorStore(
   /** Images whose item in an earlier save was replaced by a later explicit edit before it was sent. */
   const superseded = new Map<number, Set<string>>();
   const sentImages = new Map<number, Set<string>>();
+  /** The latest save that named each (image, field), and when each item was sent: retry needs close on a newer edit and open 30 s after the send. */
+  const lastSaveFor = new Map<string, number>();
+  const sentAt = new Map<string, number>();
   const reservations = new Map<number, () => void>();
   const pillSources = new Map<number, string>();
   const pillApplications = new Map<number, { key: string; captured: readonly string[] }>();
@@ -257,6 +272,11 @@ export function createMetadataEditorStore(
     /** Unfinished edits for one image field and the latest of them. */
     pendingEdit: (imageId: string, field: string) => { count: number; latest?: { id: number; intent: MetadataIntent; origin?: "details-scalar" | "user" | "upload" } };
     saves: ReadonlyMap<number, MetadataSave>;
+    retries: ReadonlyMap<string, RetryNeed>;
+    retryNeeds: () => RetryNeed[];
+    /** Repeats one image's unconfirmed edit as a new explicit edit; undefined while unavailable or when the need is not safe to repeat. */
+    retry: (saveId: number, imageId: string) => number | undefined;
+    dismissRetry: (saveId: number, imageId: string) => void;
     derivedOwners: ReadonlyMap<string, number>;
     formRightsSaves: ReadonlyMap<string, { id: number; revision: number; superseded?: boolean }>;
     formLeaseSaves: ReadonlyMap<string, { id: number; revision: number }>;
@@ -275,8 +295,15 @@ export function createMetadataEditorStore(
     stop: (id: number) => void;
     dispose: () => void;
   }>((set, get) => ({
-    connected: Boolean(execute && observation), saves: new Map(), derivedOwners: new Map(), panelSaves: [], arrowSaves: new Map(),
+    connected: Boolean(execute && observation), saves: new Map(), retries: new Map(), derivedOwners: new Map(), panelSaves: [], arrowSaves: new Map(),
     formRightsSaves: new Map(), formLeaseSaves: new Map(), removedPills: new Map(),
+    retryNeeds: () => [...get().retries.values()],
+    retry(saveId, imageId) {
+      const need = get().retries.get(`${saveId}\0${imageId}`);
+      if (!need?.safe || Date.now() < need.availableAt) return;
+      return get().submit({ ...need.intent, targetIds: [imageId] }, false, undefined, "user");
+    },
+    dismissRetry(saveId, imageId) { closeRetries(need => need.saveId === saveId && need.imageId === imageId); },
     trackFormLease(imageId, id, revision) { set(state => ({ formLeaseSaves: new Map(state.formLeaseSaves).set(imageId, { id, revision }) })); },
     trackFormRights(imageId, id, revision) { set(state => ({ formRightsSaves: new Map(state.formRightsSaves).set(imageId, { id, revision }) })); },
     latestSingle: (imageId, field) => get().saves.get(latestSingle.get(keyFor(imageId, field)) ?? -1),
@@ -386,6 +413,9 @@ export function createMetadataEditorStore(
         for (const imageId of targetIds) for (const field of publisherFields) pairs.push([imageId, field]);
       }
       const keys = pairs.map(([imageId, field]) => keyFor(imageId, field));
+      for (const key of keys) lastSaveFor.set(key, id);
+      // A later explicit edit of the field wins: no retry is offered for an earlier one.
+      closeRetries(need => keysFor({ ...need.intent, targetIds: [need.imageId] }).some(key => keys.includes(key)));
       if (isPublisherRights(intent)) {
         for (const imageId of targetIds) (rightsOfImage.get(imageId) ?? rightsOfImage.set(imageId, new Set()).get(imageId)!).add(id);
         // Recorded edits that the user has since overtaken after a reload are dropped.
@@ -649,6 +679,32 @@ export function createMetadataEditorStore(
   }
 
 
+  function closeRetries(matches: (need: RetryNeed) => boolean) {
+    const open = store.getState().retries;
+    if (![...open.values()].some(matches)) return;
+    store.setState({ retries: new Map([...open].filter(([, need]) => !matches(need))) });
+  }
+
+  /** Opens a retry need for each sent item of a finished save that is not confirmed, unless a later edit of that field exists. */
+  function recordRetries(saveId: number) {
+    const save = store.getState().saves.get(saveId);
+    if (!save || save.state !== "finished") return;
+    const { intent } = save;
+    const safe = intent.action !== "append" && intent.action !== "prepend" && !(intent.fieldId === "leases" && intent.value.kind === "add");
+    const added = new Map<string, RetryNeed>();
+    for (const item of save.items) {
+      const derivedUnknown = item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "unknown";
+      const sent = item.state === "unknown" || item.state === "accepted-awaiting-visibility";
+      if (!sent || item.observation === "superseded" || item.observation === "observed" && !derivedUnknown) continue;
+      const own = { ...intent, targetIds: [item.imageId] };
+      if (keysFor(own).some(key => (lastSaveFor.get(key) ?? 0) > saveId)) continue;
+      added.set(`${saveId}\0${item.imageId}`, { saveId, imageId: item.imageId, fieldId: intent.fieldId, intent: own,
+        reason: item.state === "unknown" || derivedUnknown ? "uncertain" : "not-visible", safe,
+        availableAt: (sentAt.get(`${saveId}\0${item.imageId}`) ?? Date.now()) + BATCH_POLICY.commandTimeoutMs * 2 });
+    }
+    if (added.size) store.setState(state => ({ retries: new Map([...state.retries, ...added]) }));
+  }
+
   function privateHead() {
     while (pending.length && stopped.has(pending[0])) pending.shift();
     return store.getState().saves.get(pending[0]);
@@ -817,7 +873,7 @@ export function createMetadataEditorStore(
           dispatchConcurrency: undefined,
           restored: carried, derivedAfter: resumed?.derivedAfter,
           journal: {
-            sending: imageId => { const ownerId = owners.get(imageId)!.id; (sentImages.get(ownerId) ?? sentImages.set(ownerId, new Set()).get(ownerId)!).add(imageId); journals.get(ownerId)?.hooks.sending(imageId); },
+            sending: imageId => { const ownerId = owners.get(imageId)!.id; (sentImages.get(ownerId) ?? sentImages.set(ownerId, new Set()).get(ownerId)!).add(imageId); sentAt.set(`${ownerId}\0${imageId}`, Date.now()); journals.get(ownerId)?.hooks.sending(imageId); },
             rights: (imageId, before) => journals.get(owners.get(imageId)!.id)?.hooks.rights?.(imageId, before),
             derived: imageId => journals.get(owners.get(imageId)!.id)?.hooks.derived?.(imageId),
           },
@@ -986,7 +1042,7 @@ export function createMetadataEditorStore(
         update(member.id, { state: "finished", items, settled: undefined, ...(!groupedAction && { message: "Save unavailable; no automatic retry" }) });
       }
     } finally {
-      for (const member of group) { reservations.get(member.id)?.(); reservations.delete(member.id); closeJournal(member.id); }
+      for (const member of group) { recordRetries(member.id); reservations.get(member.id)?.(); reservations.delete(member.id); closeJournal(member.id); }
       releaseGates();
     }
   }

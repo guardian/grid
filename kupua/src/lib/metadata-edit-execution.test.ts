@@ -240,6 +240,57 @@ describe("metadata edit execution", () => {
     } finally { release(); }
   });
 
+  describe("explicit Retry", () => {
+    const retryRig = (field: string) => {
+      const sent: string[] = [];
+      let version = 0;
+      const observation = { readImages: async (requested: string[]) => requested.map(id => {
+        const image = observedImage(id);
+        image.userMetadata = { ...image.userMetadata, metadata: {}, lastModified: new Date(Date.UTC(2026, 10, 7) + ++version * 1000).toISOString() };
+        attachEnrichment(image, { resource });
+        return image;
+      }), publishImages: vi.fn() };
+      // The first write is sent but unanswered; a later one is acknowledged.
+      const execute = async (command: { action: string; value: unknown }, ...rest: unknown[]): Promise<GridCommandResult> => {
+        (rest[3] as (() => boolean) | undefined)?.();
+        sent.push(`${command.action}:${command.value}`);
+        return sent.length === 1 ? { outcome: "unknown" } : { outcome: "acknowledged", expected: { [field]: "x" } };
+      };
+      return { sent, editor: createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 })) };
+    };
+
+    it("records the need after an uncertain write and retries it as a new edit once its window has passed", async () => {
+      vi.useFakeTimers();
+      const { sent, editor } = retryRig("keywords");
+      try {
+        const id = editor.getState().submit({ fieldId: "metadata_keywords", action: "add", value: "Late", targetIds: ["a"] }, false, undefined, "user")!;
+        await vi.advanceTimersByTimeAsync(12_000);
+        const [need] = editor.getState().retryNeeds();
+        expect(need).toMatchObject({ saveId: id, imageId: "a", fieldId: "metadata_keywords", reason: "uncertain", safe: true });
+        expect(editor.getState().retry(id, "a")).toBeUndefined();
+        expect(sent).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(need.availableAt - Date.now() + 1);
+        const again = editor.getState().retry(id, "a");
+        expect(again).toBeDefined();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(sent).toEqual(["add:Late", "add:Late"]);
+        expect(editor.getState().retryNeeds().some(open => open.saveId === id)).toBe(false);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("records an append as not safe to repeat, and closes the need when a later edit of the field is made", async () => {
+      vi.useFakeTimers();
+      const { editor } = retryRig("description");
+      try {
+        editor.getState().submit({ fieldId: "metadata_description", action: "append", value: " more", targetIds: ["a"] }, false, undefined, "user");
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect(editor.getState().retryNeeds()).toMatchObject([{ fieldId: "metadata_description", safe: false }]);
+        editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "Newer", targetIds: ["a"] }, false, undefined, "user");
+        expect(editor.getState().retryNeeds()).toEqual([]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+  });
+
   it("sends a Byline edit made during a Rights save at once and sets it again once after the derived write", async () => {
     vi.useFakeTimers();
     const value = { category: "publisher-photography", creator: "Rights creator", publication: "Rights publication" } as const;

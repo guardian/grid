@@ -42,6 +42,26 @@ export function useDerivedFieldState(ids: readonly string[], field: string): Fie
     return unknown ? "Not confirmed" : failed ? "Not saved" : pending ? "Saving…" : undefined;
   });
 }
+/** The explicit Retry for one image's unconfirmed edit, read from the store's recorded need; disabled until the earlier write's window has passed. */
+export function useRetryAction(saveId: number | undefined, imageId: string | undefined, onRetried?: (id: number) => void) {
+  const editor = useContext(MetadataEditorContext);
+  const need = useStore(editor, state => saveId === undefined || imageId === undefined ? undefined : state.retries.get(`${saveId}\0${imageId}`));
+  const [, tick] = useState(0);
+  const at = need?.availableAt;
+  useEffect(() => {
+    const wait = at === undefined ? 0 : at - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => tick(count => count + 1), wait + 1);
+    return () => clearTimeout(timer);
+  }, [at]);
+  if (!need?.safe) return;
+  return { disabled: Date.now() < need.availableAt, run: () => { const id = editor.getState().retry(need.saveId, need.imageId); if (id !== undefined) onRetried?.(id); } };
+}
+export type RetryAction = NonNullable<ReturnType<typeof useRetryAction>>;
+function RetryButton({ retry }: { retry: RetryAction }) {
+  return <button type="button" className="underline ml-1" disabled={retry.disabled} onClick={retry.run}>Retry</button>;
+}
+
 export function useSubmittedField(onConfirmed: () => void, retainedId?: number) {
   const [id, track] = useState<number>();
   const tracked = retainedId ?? id;
@@ -53,12 +73,13 @@ export function useSubmittedField(onConfirmed: () => void, retainedId?: number) 
     : save.items.every(item => editIssue(item.imageId, "", item).notSaved) ? "Not saved" : "Not confirmed";
   useEffect(() => { if (confirmed) { track(undefined); onConfirmed(); } }, [confirmed, onConfirmed]);
   const reload = !!save && (save.settled?.reload || save.items.some(item => editIssue(item.imageId, "", item).reload));
-  return { track, state, reload, locked: reload };
+  const retryAction = useRetryAction(save?.id, save?.intent.targetIds.length === 1 ? save.intent.targetIds[0] : undefined, track);
+  return { track, state, reload, locked: reload, retry: state === "Not confirmed" ? retryAction : undefined };
 }
-export function FieldSaveNote({ state, label = "changes" }: { state?: FieldSaveState; label?: string }) {
+export function FieldSaveNote({ state, label = "changes", retry }: { state?: FieldSaveState; label?: string; retry?: RetryAction }) {
   const visible = useDelayedBusy(state === "Saving…" ? label : undefined);
   if (state === "Saving…") return visible ? <span role="status" aria-label={`Saving ${label}`} title={`Saving ${label}`} className="metadata-pending-glyph"><ProgressGlyph size={16}/></span> : null;
-  return state ? <span role="status" className="metadata-field-status" data-save-state={state}>{state}</span> : null;
+  return state ? <><span role="status" className="metadata-field-status" data-save-state={state}>{state}</span>{state === "Not confirmed" && retry && <RetryButton retry={retry} />}</> : null;
 }
 function useDelayedBusy(key?: number | string) {
   const [visible, setVisible] = useState<typeof key>();
@@ -98,7 +119,7 @@ function SaveGlyph({ busy }: { busy: boolean }) {
     : <svg aria-hidden="true" width="24" height="24" viewBox="0 -960 960 960" fill="#e3e3e3"><path d="m40-120 440-760 440 760H40Zm138-80h604L480-720 178-200Zm302-40q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm-40-120h80v-200h-80v200Z"/></svg>;
 }
 
-export function FieldSignal({ state, label, detail, onDismiss }: { state: FieldSaveState; label: string; detail?: string; onDismiss?: () => void }) {
+export function FieldSignal({ state, label, detail, onDismiss, retry }: { state: FieldSaveState; label: string; detail?: string; onDismiss?: () => void; retry?: RetryAction }) {
   const disclosure = useEditDisclosure();
   const open = disclosure.openFor === "field";
   const busy = state === "Saving…";
@@ -106,7 +127,7 @@ export function FieldSignal({ state, label, detail, onDismiss }: { state: FieldS
   const name = busy ? `Saving ${label}` : `${label} ${state.toLowerCase()}`;
   if (busy && !visible) return <span aria-hidden="true" className="metadata-edit-tool invisible" />;
   return <span className="metadata-field-signal" {...disclosure.events(open)}><span className="sr-only" role="status">{name}</span><button ref={disclosure.trigger} type="button" className="metadata-edit-tool" aria-label={name} title={name} {...disclosure.attributes(open)} onClick={() => disclosure.toggle("field")}><SaveGlyph busy={busy}/></button>
-    {open && <span id={disclosure.popId} role="group" aria-label={name} className="metadata-batch-popover text-xs"><strong>{name}</strong>{detail && <span className="block">{detail}</span>}{state === "Not confirmed" && <span className="block">Couldn’t verify the change. It may have saved.</span>}<button type="button" className="block underline" onClick={() => { disclosure.close(); disclosure.focusTrigger(); if (!busy) onDismiss?.(); }}>{!busy && onDismiss ? "Dismiss" : "Close"}</button></span>}
+    {open && <span id={disclosure.popId} role="group" aria-label={name} className="metadata-batch-popover text-xs"><strong>{name}</strong>{detail && <span className="block">{detail}</span>}{state === "Not confirmed" && <span className="block">Couldn’t verify the change. It may have saved.</span>}{state === "Not confirmed" && retry && <button type="button" className="block underline" disabled={retry.disabled} onClick={() => { disclosure.close(); retry.run(); }}>Retry</button>}<button type="button" className="block underline" onClick={() => { disclosure.close(); disclosure.focusTrigger(); if (!busy) onDismiss?.(); }}>{!busy && onDismiss ? "Dismiss" : "Close"}</button></span>}
   </span>;
 }
 
@@ -130,7 +151,7 @@ export const FormBatchContext = createContext<{ key: string; ids: readonly strin
 
 export function MetadataBatchArrow({ imageId, fieldId, label, value, disabled, hideWhenDisabled = false, source }: {
   imageId: string; fieldId: string; label: string; value: string | string[] | Record<string, string | undefined> | LeaseChange; disabled: boolean; hideWhenDisabled?: boolean;
-  source?: { id: number; state: FieldSaveState; detail?: string; dismiss?: () => void };
+  source?: { id: number; state: FieldSaveState; detail?: string; dismiss?: () => void; retry?: RetryAction };
 }) {
   const batch = useContext(FormBatchContext);
   const store = useContext(MetadataEditorContext);
@@ -207,6 +228,7 @@ export function MetadataBatchArrow({ imageId, fieldId, label, value, disabled, h
     <span className="sr-only" role="status">{needsAttention || sourceIssue || showBusy || showSourceBusy ? tooltip : ""}</span>
     {expanded && <div id={disclosure.popId} role="group" aria-label={`${label} update`} className="metadata-batch-popover text-xs">
       {source && <p>{sourceText} on this image.{source.detail && ` ${source.detail}`}{source.state === "Not confirmed" && " It may have saved."}</p>}
+      {source?.state === "Not confirmed" && source.retry && <button type="button" className="mr-2 underline" disabled={source.retry.disabled} onClick={() => { disclosure.close(); source.retry!.run(); }}>Retry</button>}
       {save && (busy || needsAttention) && <p>{busy ? metadataSaveStatus(save) : batchIssueSummary(save, label)}{reload && " Reload before saving again."}</p>}
       {!needsAttention && !busy && source && !disabled && valid && peerCount > 0 && <button type="button" className="mr-2 underline" onClick={() => { disclosure.close(); apply(); }}>{applyLabel}</button>}
       {busy && !disabled && valid && save?.intent.value !== value && <button type="button" className="mr-2 underline"
@@ -360,6 +382,19 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
     return [...[...fields.values()].flatMap(items => [...items.values()]), ...labelIssues.details(), ...extra?.issues ?? []];
   }, [finished, inspection, detailImageId, extra?.issues]);
   const issues = useMemo(() => [...new Set(details.map(issue => issue.imageId))], [details]);
+  const needs = useStore(editor, useShallow(state => [...state.retries.values()]));
+  const retries = needs.filter(need => need.safe && issues.includes(need.imageId) && (!detailImageId || need.imageId === detailImageId)).slice(0, 10).map(need => ({
+    key: `${need.saveId}\0${need.imageId}`, imageId: need.imageId, disabled: Date.now() < need.availableAt, availableAt: need.availableAt,
+    label: FIELDS_BY_ID.get(pillDisplayField(need.fieldId))?.label ?? (need.fieldId === "archived" ? "Library" : need.fieldId === "location" ? "Location" : "Metadata"),
+    run: () => { editor.getState().retry(need.saveId, need.imageId); },
+  }));
+  const [, tickRetry] = useState(0);
+  const nextRetry = Math.min(...retries.filter(item => item.disabled).map(item => item.availableAt));
+  useEffect(() => {
+    if (!Number.isFinite(nextRetry)) return;
+    const timer = setTimeout(() => tickRetry(count => count + 1), Math.max(0, nextRetry - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [nextRetry]);
   const operationKey = busy ? "saving" : undefined;
   const [visibleKey, setVisibleKey] = useState<string>();
   const visible = busy && visibleKey === operationKey;
@@ -394,7 +429,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
       requestAnimationFrame(() => document.querySelector<HTMLElement>(compact ? '[data-bottom-sheet] button[aria-expanded]' : 'button[aria-label="Deselect"]')?.focus({ preventScroll: true }));
     };
     return renderSlot(<>{!compact && desktopCount !== undefined && <span role="status" aria-label={`${desktopCount.toLocaleString()} selected`} className="shrink-0 whitespace-nowrap px-2 text-sm text-grid-accent">{desktopCount.toLocaleString()} selected</span>}
-        <EditIssueDisclosure issues={details} count={issues.length} compact={compact} below={below} onSelect={detailImageId ? undefined : select} /></>);
+        <EditIssueDisclosure issues={details} retries={retries} count={issues.length} compact={compact} below={below} onSelect={detailImageId ? undefined : select} /></>);
   }
       if (detailImageId) return null;
   if (!visible) return renderSlot(!desktopCount ? null : <span role="status" aria-label={`${desktopCount.toLocaleString()} selected`} aria-live="polite" aria-atomic="true" className="flex items-center px-2 text-grid-accent text-sm whitespace-nowrap shrink-0">

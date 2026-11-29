@@ -9,7 +9,7 @@ import { gridConfig } from "@/lib/grid-config";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { useStore } from "zustand";
 import { editIssue } from "./EditIssueDisclosure";
-import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, type FieldSaveState } from "./MetadataEditing";
+import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useRetryAction, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, type FieldSaveState } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
 
 export type MetadataLocationChange = Partial<Record<"subLocation" | "city" | "state" | "country", string>>;
@@ -114,6 +114,7 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
   const issue = item && editIssue(imageId, field.label, item);
   const state: FieldSaveState | undefined = id === undefined || id === dismissed && !reload ? undefined : current ? current.state !== "finished" ? "Saving…" : panelSaveSucceeded(current) ? undefined : item?.state === "partial" ? "Partially saved" : issue?.notSaved || current.message?.startsWith("Not sent") ? "Not saved" : "Not confirmed" : derived;
   const fieldRef = useRef<HTMLDivElement>(null);
+  const retryField = useRetryAction(current?.id, imageId);
   const detail = current ? current.message ?? (issue?.reload ? "Reload before saving again." : item?.result?.outcome === "rejected" && item.result.status === 403 ? "No permission to edit this image." : undefined) : `${field.label} update from Rights.`;
   const displayed = draft?.value ?? baseline;
   const placeholder = !editorialGuidance ? undefined : field.id === "metadata_description"
@@ -152,7 +153,7 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
         }
       }} />
     <MetadataBatchArrow imageId={imageId} fieldId={field.id} label={field.label} value={draft?.dateInstant ?? draft?.value ?? value} disabled={!editable || composing.current}
-      source={state && id !== undefined ? { id, state, detail, dismiss: reload ? undefined : () => { dismiss(id); fieldRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus(); } } : undefined} />
+      source={state && id !== undefined ? { id, state, detail, retry: state === "Not confirmed" ? retryField : undefined, dismiss: reload ? undefined : () => { dismiss(id); fieldRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus(); } } : undefined} />
     </div>
     {showGuidance && <p className="grid text-xs"><span aria-hidden="true" className="invisible col-start-1 row-start-1">{shortHint}</span><span id={hintId} className="col-start-1 row-start-1 text-grid-warning">{guidance}</span></p>}
     {field.id === "photoshoot" && (editable || retainPresentation) && <p className="text-xs text-grid-text-dim">{photoshootNotice}</p>}
@@ -283,7 +284,7 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
   const signal = editing ? submitted.state : pending ? "Saving…" : derived;
   if (!editable && !editing && !pending) return readOnly ?? null;
   return <Layout label={field.label} {...(stacked ? {} : { fill: true })} action={
-    signal ? <FieldSignal label={field.label} state={signal} detail={submitted.reload ? "Reload before saving again." : !editing && derived && !pending ? `${field.label} update from Rights.` : undefined} onDismiss={editing && !submitted.reload ? () => { submitted.track(undefined); requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus()); } : undefined} /> : <MetadataEditButton ref={editRef} label={field.label} editing={editing} disabled={!available} onClick={beginEditing} />
+    signal ? <FieldSignal label={field.label} state={signal} retry={submitted.retry} detail={submitted.reload ? "Reload before saving again." : !editing && derived && !pending ? `${field.label} update from Rights.` : undefined} onDismiss={editing && !submitted.reload ? () => { submitted.track(undefined); requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus()); } : undefined} /> : <MetadataEditButton ref={editRef} label={field.label} editing={editing} disabled={!available} onClick={beginEditing} />
   }>
     {!editing && signal ? <div className="metadata-saving" data-field-state={signal}><div aria-busy={signal === "Saving…"}>{pending?.action === "overwrite" && typeof pending.value === "string" ? <span className="whitespace-pre-wrap">{pending.value || "Unknown"}</span> : children}</div></div> : !editing ?
       (available || retainHint) && (mixed || !value) ? <MetadataEditHint label={field.label} mixed={mixed} disabled={!available}

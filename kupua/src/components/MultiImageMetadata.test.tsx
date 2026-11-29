@@ -1719,6 +1719,12 @@ describe("label editing", () => {
     render(<MetadataEditorContext value={editor}><SelectionSaveIndicator compact targetKey={key} /></MetadataEditorContext>);
     expect(screen.getByRole("button", { name: "2 issues" }).getAttribute("popovertarget")).toBeTruthy();
     expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Credit: 1 not saved\nByline: 1 not saved · 1 not confirmed");
+    // An unconfirmed write offers a per-image Retry from the recorded need, never for an unsafe one.
+    const need = { saveId: 2, imageId: ids[0], fieldId: "metadata_byline", intent: { ...byline.intent, targetIds: [ids[0]] }, reason: "not-visible" as const, safe: true, availableAt: Date.now() - 1 };
+    act(() => editor.setState({ retries: new Map([["2\0issue-a", need], ["2\0issue-b", { ...need, imageId: ids[1], safe: false }]]) }));
+    expect(screen.getByRole("button", { name: /^Retry .+ on issue-a$/, hidden: true })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Retry .+ on issue-b/, hidden: true })).toBeNull();
+    act(() => editor.setState({ retries: new Map() }));
     entries.push(save(3, "metadata_credit", ""));
     act(publish);
     expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Byline: 1 not saved · 1 not confirmed");

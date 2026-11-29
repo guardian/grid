@@ -16,7 +16,7 @@ const { MockDataSource } = await import("@/dal/mock-data-source");
 afterEach(cleanup);
 
 const { LeaseEditor } = await import("./LeaseEditor");
-const { FormBatchContext, MetadataBatchArrow, MetadataEditorContext, SelectionSaveIndicator } = await import("./MetadataEditing");
+const { FieldSaveNote, FormBatchContext, MetadataBatchArrow, MetadataEditorContext, SelectionSaveIndicator } = await import("./MetadataEditing");
 const { MetadataPillEditor } = await import("./MetadataPillEditor");
 const { createMetadataEditorStore } = await import("@/stores/metadata-editor-store");
 const { attachEnrichment } = await import("@/stores/enrichment-store");
@@ -144,6 +144,12 @@ describe("Lease editor", () => {
     ] }]]) }));
     expect(screen.getByRole("status").textContent).toBe("Not confirmed");
     expect((screen.getByRole("button", { name: "Save lease" }) as HTMLButtonElement).disabled).toBe(true);
+    // A partly confirmed lease addition is never offered a Retry: repeating it could duplicate the lease.
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    const retry = vi.fn();
+    render(<FieldSaveNote state="Not confirmed" retry={{ disabled: false, run: retry }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledOnce();
     fireEvent.submit(screen.getByRole("form", { name: "New lease" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
     expect(submit).toHaveBeenCalledTimes(1);
