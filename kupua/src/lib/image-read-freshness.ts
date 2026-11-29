@@ -104,6 +104,9 @@ interface ImageFact {
   editsHref?: string;
   projection?: string;
   metadataWitness?: string | null;
+  /** Fingerprints of concurrent writes acknowledged before the latest one: the source may show either. */
+  otherWitnesses?: Set<string>;
+  witnessContested?: boolean;
   availability?: { state: NonNullable<Image["__availability"]>; issued: number };
 }
 
@@ -147,6 +150,11 @@ export function isPendingFormGrant(image: Image, selected: EnrichmentFields["res
     && retainsEditGrant(image.id, attached.resource);
 }
 export function getMetadataWriteWitness(id: string): string | null | undefined { return facts.get(id)?.metadataWitness; }
+/** True when a source fingerprint is the state of the latest acknowledged write, or of a write that was in flight with it. */
+export function isMetadataWitness(id: string, fingerprint: string | undefined): boolean {
+  const fact = facts.get(id);
+  return fingerprint !== undefined && !!fact && (fact.metadataWitness === fingerprint || !!fact.otherWitnesses?.has(fingerprint));
+}
 export function hasNewerImageOperation(id: string, operation: number): boolean { return (facts.get(id)?.operation ?? 0) > operation; }
 export function getOrderingRevision(): number { return orderingRevision; }
 export function hasOrderingUncertainty(): boolean { return facts.size > 0; }
@@ -242,7 +250,7 @@ export function watchQueuedLabelTargets(ids: readonly string[]): (() => void) | 
       else {
         queuedReservations.delete(id);
         const fact = facts.get(id);
-        if (fact) fact.metadataWitness = undefined;
+        if (fact) { fact.metadataWitness = undefined; fact.otherWitnesses = undefined; }
         if (fact && !fact.operation && !fact.hasFloor && !fact.authorityRead && !fact.availability) facts.delete(id);
       }
     }
@@ -298,13 +306,20 @@ export function recordLabelOutcome(operation: number, id: string, outcome: GridC
   if (entry) entry.command = outcome;
   if (outcome === "unknown") fact.uncertainUntil = Math.max(fact.uncertainUntil ?? 0, Date.now() + BATCH_POLICY.commandTimeoutMs * 2);
   if (fact.operation === operation) fact.command = outcome;
-  if (metadataWitness !== undefined) fact.metadataWitness = queuedReservations.has(id) ? metadataWitness : undefined;
+  if (metadataWitness !== undefined) {
+    const next = queuedReservations.has(id) ? metadataWitness : undefined;
+    // A witness recorded while another write was in flight is not authoritative: the server may apply the two in either order.
+    fact.otherWitnesses = fact.witnessContested && typeof fact.metadataWitness === "string" && typeof next === "string"
+      ? new Set([...fact.otherWitnesses ?? [], fact.metadataWitness]) : undefined;
+    fact.metadataWitness = next;
+    fact.witnessContested = !!fact.ops && [...fact.ops.values()].some(other => other !== entry && other.command === "submitted");
+  }
 }
 
 /** An uncertain metadata write supplies no fingerprint: an earlier write's witness must not make a later overwrite wait for a state that may never appear. */
 export function clearMetadataWitness(id: string): void {
   const fact = facts.get(id);
-  if (fact) fact.metadataWitness = undefined;
+  if (fact) { fact.metadataWitness = undefined; fact.otherWitnesses = undefined; }
 }
 
 export function recordObservedMetadataWitness(operation: number, id: string, witness: string | undefined): void {

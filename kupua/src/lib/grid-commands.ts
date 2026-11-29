@@ -8,7 +8,7 @@ import { addressableLabel, isCollectionMembershipRequest, isLabelRemovalRequest 
 import { leaseCommandValueSchema, leaseSetKey, storedLeases } from "./lease-change";
 import { editingAllowedAtStartup } from "./editing-preference";
 import { BATCH_POLICY } from "./batch-execution";
-import { copyImageRead, getMetadataWriteWitness, retainsEditGrant } from "./image-read-freshness";
+import { copyImageRead, getMetadataWriteWitness, isMetadataWitness, retainsEditGrant } from "./image-read-freshness";
 import { useCollectionStore } from "@/stores/collection-store";
 import { isValidCropRect, originalCropSize } from "./crop/crop-request";
 import { allowsCropRatio, getCropSettings } from "./crop/crop-options";
@@ -514,7 +514,8 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       if (isGridSessionInvalidated()) return { outcome: "blocked", reason: "reload-required" };
       if (witness === undefined) break;
       const source = metadataResourceSchema.safeParse(body);
-      if (source.success && metadataWriteFingerprint(source.data.data.metadata.data) === witness) break;
+      const seen = source.success ? metadataWriteFingerprint(source.data.data.metadata.data) : undefined;
+      if (seen !== undefined && (seen === witness || isMetadataWitness(command.imageId, seen))) break;
       if (attempt + 1 === BATCH_POLICY.sourceReadAttempts) return { outcome: "blocked", reason: "unavailable" };
     }
     if (!labelWrite && !retainsEditGrant(command.imageId, command.resource)) return { outcome: "blocked", reason: "unavailable" };

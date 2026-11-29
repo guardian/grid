@@ -323,6 +323,7 @@ describe("metadata field preparation", () => {
     vi.useFakeTimers();
     const ids = [images[0].id, images[1].id, "independent-upload", "stopped-before-start"];
     const values = new Map<string, string>();
+    const versions = new Map<string, number>();
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     const execute = vi.fn(async (command: { imageId: string; value?: unknown }, ...rest: unknown[]): Promise<GridCommandResult> => {
@@ -330,12 +331,13 @@ describe("metadata field preparation", () => {
       (rest[3] as (() => boolean) | undefined)?.();
       await held;
       values.set(command.imageId, String(command.value));
+      versions.set(command.imageId, (versions.get(command.imageId) ?? 0) + 1);
       return { outcome: command.imageId === ids[0] ? "unknown" : "acknowledged", expected: { description: String(command.value) } };
     });
     const editor = createMetadataEditorStore(execute, {
       readImages: async requested => requested.map(id => {
         const image = { ...images[0], id, metadata: { description: values.get(id) ?? "" },
-          userMetadata: values.has(id) ? { lastModified: "2026-11-18T12:00:00Z" } : {} };
+          userMetadata: values.has(id) ? { lastModified: new Date(Date.UTC(2026, 10, 18, 12, 0, versions.get(id))).toISOString() } : {} };
         const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
         stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
         return image;
@@ -356,13 +358,17 @@ describe("metadata field preparation", () => {
       // Well inside the 30 s uncertainty lock: the overwrite is not waiting for the lock to end.
       await vi.advanceTimersByTimeAsync(12_000);
       expect(execute).toHaveBeenCalledTimes(4);
+      // An add computed from the current value is not held by the uncertain write either.
+      editor.getState().submit({ fieldId: "metadata_keywords", action: "add", value: "Late", targetIds: [ids[0]] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(execute).toHaveBeenCalledTimes(5);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(editor.getState().saves.get(saves[0])?.items).toMatchObject([{ state: "unknown", observation: "observed" }]);
       expect(editor.getState().saves.get(saves[3])?.items).toMatchObject([{ state: "stopped" }]);
       expect(editor.getState().saves.get(saves[2])?.items).toMatchObject([{ result: { outcome: "acknowledged" }, observation: "observed" }]);
-      // An overwrite is never held by an earlier uncertain write; only edits computed from the current value are.
+      // No edit is held by an earlier uncertain write.
       expect(editor.getState().saves.get(successor)?.items).toMatchObject([{ state: "unknown" }]);
-      expect(execute).toHaveBeenCalledTimes(4);
+      expect(execute).toHaveBeenCalledTimes(5);
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
@@ -681,7 +687,7 @@ describe("metadata field preparation", () => {
     } finally { blocker.release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it("lets a manual edit on one image of a queued bulk save jump the queue without waiting for the rest", async () => {
+  it.each([["metadata_byline", "metadata_credit"], ["metadata_description", "metadata_byline"], ["metadata_byline", "metadata_description"]])("lets a manual edit on one image of a queued bulk save jump the queue without waiting for the rest: bulk %s, manual %s", async (bulkField, manualField) => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
     const ids = Array.from({ length: 250 }, (_, index) => `jump-${index}`);
@@ -692,7 +698,7 @@ describe("metadata field preparation", () => {
       const command = input as { imageId: string; fieldId?: string; value?: unknown };
       order.push(`${command.fieldId}:${command.imageId}`);
       await new Promise(resolve => setTimeout(resolve, 50));
-      const field = command.fieldId === "metadata_byline" ? "byline" : "credit";
+      const field = command.fieldId!.slice(9);
       written.set(command.imageId, { ...written.get(command.imageId), [field]: String(command.value), version: new Date(Date.UTC(2026, 10, 28, 10, 0, order.length % 60, Math.floor(order.length / 60))).toISOString() });
       return { outcome: "acknowledged", expected: { [field]: String(command.value) }, metadataWitness: `${command.imageId}-${order.length}` };
     }, { readImages: async requested => requested.map(id => {
@@ -702,16 +708,15 @@ describe("metadata field preparation", () => {
       stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay); return image;
     }), publishImages: vi.fn() }, createEditingCoordination({ permits: 2, reserved: 0 }));
     try {
-      editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Desk", targetIds: ids });
+      editor.getState().submit({ fieldId: bulkField as "metadata_byline", action: "overwrite", value: "Desk", targetIds: ids });
       await vi.advanceTimersByTimeAsync(200);
-      editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: [target] }, false, undefined, "user");
+      editor.getState().submit({ fieldId: manualField as "metadata_credit", action: "overwrite", value: "Manual", targetIds: [target] }, false, undefined, "user");
       await vi.advanceTimersByTimeAsync(2_000);
-      expect(order).toContain(`metadata_credit:${target}`);
-      expect(order.indexOf(`metadata_credit:${target}`)).toBeGreaterThan(order.indexOf(`metadata_byline:${target}`));
-      expect(order.indexOf(`metadata_credit:${target}`)).toBeLessThan(order.indexOf(`metadata_byline:${ids[249]}`) === -1 ? Infinity : order.indexOf(`metadata_byline:${ids[249]}`));
-      expect(order.indexOf(`metadata_byline:${ids[249]}`)).toBe(-1);
+      expect(order).toContain(`${manualField}:${target}`);
+      expect(order.indexOf(`${manualField}:${target}`)).toBeGreaterThan(order.indexOf(`${bulkField}:${target}`));
+      expect(order.indexOf(`${bulkField}:${ids[249]}`)).toBe(-1);
       await vi.runAllTimersAsync();
-      expect(written.get(target)).toMatchObject({ byline: "Desk", credit: "Manual" });
+      expect(written.get(target)).toMatchObject({ [bulkField.slice(9)]: "Desk", [manualField.slice(9)]: "Manual" });
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 

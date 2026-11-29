@@ -80,11 +80,6 @@ export function metadataIntent(fieldId: string, action: string, value: string | 
   return { fieldId: field as MetadataCommand["fieldId"], action: action as MetadataCommand["action"], value, targetIds };
 }
 
-/** Metadata-map edits computed from the current value are held after an uncertain write; plain overwrites, labels, Library and the other atomic families are not. */
-function dependsOnCurrentValue(intent: MetadataIntent): boolean {
-  return familyOf(intent) === "metadata" && intent.fieldId !== "usageRights_category" && (intent.action !== "overwrite" || intent.fieldId === "location");
-}
-
 function familyOf(intent: MetadataIntent): EditFamily | undefined {
   switch (intent.fieldId) {
     case "archived": return undefined;
@@ -226,7 +221,7 @@ export function createMetadataEditorStore(
   const origins = new Map<number, "details-scalar" | "user" | "upload">();
   /** Unfinished saves per (family, image): lets an interactive edit tell that earlier queued work sits on its lane. */
   const pendingByLane = new Map<string, number>();
-  const promotedLanes = new Map<number, [string, string]>();
+  const promotedLanes = new Map<number, [string, string][]>();
   const laneKey = (imageId: string, family: string) => `${family}\0${imageId}`;
   const pendingByField = new Map<string, Set<number>>();
   /** Images with any pending work, per field id: lets an editor ask "is anything pending for my fields?" without scanning every selected image. */
@@ -239,10 +234,11 @@ export function createMetadataEditorStore(
   const resumes = new Map<number, { restored: ReadonlyMap<string, MetadataEditItem>; derivedAfter: ReadonlyMap<string, string> }>();
   const closeJournal = (id: number) => { journals.get(id)?.close(); journals.delete(id); resumes.delete(id); };
   let resuming: { journal: WorkJournal; items: Readonly<Record<string, JournalItem>>; restored: ReadonlyMap<string, MetadataEditItem>; derivedAfter: ReadonlyMap<string, string>; reasserts: ReadonlyMap<string, Record<string, unknown>> } | undefined;
-  /** An image's unfinished publisher-category Rights save: a manual edit of a derived field made meanwhile is set again, once, after its derived write. */
-  const rightsOfImage = new Map<string, number>();
-  const reassertWindows = new Map<number, Map<string, Map<string, { intent: MetadataIntent; saveId?: number }>>>();
-  const reassertFired = new Set<string>();
+  /** An image's unfinished publisher-category Rights saves: a manual edit of a derived field made meanwhile is set again, once, after the last derived write that ran. */
+  const rightsOfImage = new Map<string, Set<number>>();
+  interface ReassertEdit { intent: MetadataIntent; saveId?: number; /** A derived write has run since this edit was captured. */ overwritten?: boolean }
+  const reassertWindows = new Map<string, { edits: Map<string, ReassertEdit>; marked: Set<number> }>();
+  const derivedDone = new Set<string>();
   const settleUnsent = (id: number, ended: (imageId: string) => MetadataEditItem) => {
     const earlier = resumes.get(id);
     const ids = store.getState().saves.get(id)?.intent.targetIds.filter(imageId => !earlier?.restored.has(imageId) && !earlier?.derivedAfter.has(imageId));
@@ -332,7 +328,7 @@ export function createMetadataEditorStore(
         set({ saves: new Map(get().saves).set(id, { id, intent, state: "finished", items: [], excluded: 0, message: "Not continued here: another tab is completing this save" }) });
         return;
       }
-      const { restored, derivedAfter, locks, reasserts } = restoreJournalItems(record, intent.targetIds);
+      const { restored, derivedAfter, reasserts } = restoreJournalItems(record, intent.targetIds);
       // An edit made since the reload beats older recorded work on the same field, even when the values differ.
       for (const imageId of intent.targetIds) {
         if (restored.has(imageId) || derivedAfter.has(imageId) || !keysFor({ ...intent, targetIds: [imageId] }).some(wasEditedSinceLoad)) continue;
@@ -340,14 +336,13 @@ export function createMetadataEditorStore(
         restored.set(imageId, item);
         journal.set(imageId, { s: "done", final: item });
       }
-      for (const [imageId, until] of locks) scheduler.lockLane(imageId, until, laneFamily(intent));
       resuming = { journal, items: record.items, restored, derivedAfter, reasserts };
       let id: number | undefined;
       try { id = get().submit(intent, true, undefined, payload.origin); } finally { resuming = undefined; }
       // A save refused at admission is finished; its record must not run on a later reload.
       if (id === undefined || !journals.has(id)) { journal.close(); return; }
       // A reload between the derived write and its re-assert: send the re-assert now, once.
-      for (const [imageId, item] of restored) if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged") fireReasserts(id, imageId);
+      for (const [imageId, item] of restored) if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged") derivedWritten(id, imageId);
       // The restored selection's panel shows the resumed save's progress, as before the reload.
       if (id !== undefined && intent.targetIds.length > 1) set(state => ({ panelSaves: [{ id: id!, targetKey: labelTargetKey(intent.targetIds) }, ...state.panelSaves] }));
     },
@@ -385,28 +380,22 @@ export function createMetadataEditorStore(
       const pairs = pairsFor(intent);
       const family = laneFamily(intent);
       if (origin) origins.set(id, origin);
+      // A resumed derived-only write was sent before the reload, so a later Rights edit does not supersede it.
+      if (resumed?.derivedAfter.size) sentImages.set(id, new Set(resumed.derivedAfter.keys()));
       if (intent.fieldId === "usageRights_category" && ["publisher-photography", "publisher-illustration"].includes(intent.value.category)) {
         for (const imageId of targetIds) for (const field of publisherFields) pairs.push([imageId, field]);
       }
       const keys = pairs.map(([imageId, field]) => keyFor(imageId, field));
       if (isPublisherRights(intent)) {
-        for (const imageId of targetIds) {
-          // A Rights save replacing an earlier unfinished one for this image inherits its captured edits.
-          const earlier = rightsOfImage.get(imageId);
-          const inherited = earlier === undefined ? undefined : reassertWindows.get(earlier)?.get(imageId);
-          if (inherited) {
-            reassertWindows.get(earlier!)!.delete(imageId);
-            (reassertWindows.get(id) ?? reassertWindows.set(id, new Map()).get(id)!).set(imageId, inherited);
-          }
-          rightsOfImage.set(imageId, id);
-        }
+        for (const imageId of targetIds) (rightsOfImage.get(imageId) ?? rightsOfImage.set(imageId, new Set()).get(imageId)!).add(id);
         // Recorded edits that the user has since overtaken after a reload are dropped.
         if (resumed?.reasserts.size) {
-          const windows = reassertWindows.get(id) ?? reassertWindows.set(id, new Map()).get(id)!;
           for (const [imageId, edits] of resumed.reasserts) {
-            const live = Object.entries(edits).filter(([field]) => !wasEditedSinceLoad(keyFor(imageId, field)))
-              .map(([field, edit]) => [field, { intent: edit as MetadataIntent }] as const);
-            if (live.length) windows.set(imageId, new Map(live));
+            const live = Object.entries(edits).filter(([field]) => !wasEditedSinceLoad(keyFor(imageId, field)));
+            if (!live.length) continue;
+            const window = reassertWindows.get(imageId) ?? reassertWindows.set(imageId, { edits: new Map(), marked: new Set() }).get(imageId)!;
+            for (const [field, edit] of live) window.edits.set(field, { intent: edit as MetadataIntent });
+            window.marked.add(id);
           }
         }
       }
@@ -421,12 +410,9 @@ export function createMetadataEditorStore(
       });
       reservations.set(id, () => {
         pillSources.delete(id); pillApplications.delete(id); origins.delete(id);
-        if (isPublisherRights(intent)) {
-          for (const imageId of targetIds) { if (rightsOfImage.get(imageId) === id) rightsOfImage.delete(imageId); reassertFired.delete(`${id}\0${imageId}`); }
-          reassertWindows.delete(id);
-        }
-        const promotedLane = promotedLanes.get(id);
-        if (promotedLane) { scheduler.unpromote(promotedLane[0], promotedLane[1]); promotedLanes.delete(id); }
+        if (isPublisherRights(intent)) for (const imageId of targetIds) rightsSettled(id, imageId);
+        const promotedList = promotedLanes.get(id);
+        if (promotedList) { for (const [imageId, lane] of promotedList) scheduler.unpromote(imageId, lane); promotedLanes.delete(id); }
         if (family) for (const imageId of targetIds) {
           const key = laneKey(imageId, family);
           const left = (pendingByLane.get(key) ?? 1) - 1;
@@ -460,8 +446,11 @@ export function createMetadataEditorStore(
       gates.set(id, gate.reserve(resumed ? targetIds.filter(imageId => !resumed.restored.has(imageId)) : targetIds, familyOf(intent), true, gateKeys(intent)));
       if (origin && origin !== "upload" && targetIds.length === 1) {
         userSingles.add(intent);
-        // A queued bulk write on this image's lane must run first, so it jumps the queue.
-        if (family && pendingByLane.get(laneKey(targetIds[0], family))) { scheduler.promote(targetIds[0], family); promotedLanes.set(id, [targetIds[0], family]); }
+        // Queued bulk work on this image's lane, or on the lane it is ordered against, must run first, so it jumps the queue.
+        const lanes = family ? (family === "metadata" || family === "metadata:publisher" ? ["metadata", "metadata:publisher"] : [family]) : [];
+        const promoted = lanes.filter(lane => pendingByLane.get(laneKey(targetIds[0], lane)));
+        for (const lane of promoted) scheduler.promote(targetIds[0], lane);
+        if (promoted.length) promotedLanes.set(id, promoted.map(lane => [targetIds[0], lane]));
       }
       if (family) for (const imageId of targetIds) pendingByLane.set(laneKey(imageId, family), (pendingByLane.get(laneKey(imageId, family)) ?? 0) + 1);
       if (origin === "details-scalar" && targetIds.length === 1 && scalarFields.has(intent.fieldId)) detailsSingles.add(intent);
@@ -501,6 +490,7 @@ export function createMetadataEditorStore(
     },
     stop(id) {
       stopped.add(id);
+      dropStoppedReasserts(id);
       if (detailsPreflight?.id === id) detailsPreflight.controller.abort();
       for (const operation of running.get(id) ?? []) operation.stopTargets(get().saves.get(id)!.intent.targetIds);
       if (get().saves.get(id)?.state === "queued") {
@@ -564,39 +554,100 @@ export function createMetadataEditorStore(
     }
   }
 
-  /** Remembers a manual edit of a field a pending publisher-category Rights save will derive, to set it once more after that save's derived write. */
+  /** Remembers a manual edit of a field a pending publisher-category Rights save will derive, to set it once more after the last derived write that runs. */
   function captureReassert(intent: MetadataIntent, targetIds: readonly string[], saveId: number) {
     if (!isPublisherEdit(intent)) return;
-    const recorded = new Map<number, [string, Record<string, unknown>][]>();
+    const recorded = new Set<string>();
     for (const imageId of targetIds) {
-      const rightsId = rightsOfImage.get(imageId);
-      if (rightsId === undefined || reassertFired.has(`${rightsId}\0${imageId}`)) continue;
-      const windows = reassertWindows.get(rightsId) ?? reassertWindows.set(rightsId, new Map()).get(rightsId)!;
-      const edits = windows.get(imageId) ?? windows.set(imageId, new Map()).get(imageId)!;
-      edits.set(intent.fieldId, { intent: { ...intent, targetIds: [imageId] }, saveId });
-      (recorded.get(rightsId) ?? recorded.set(rightsId, []).get(rightsId)!).push([imageId, Object.fromEntries([...edits].map(([field, edit]) => [field, edit.intent]))]);
+      if (!rightsOfImage.get(imageId)?.size) continue;
+      const window = reassertWindows.get(imageId) ?? reassertWindows.set(imageId, { edits: new Map(), marked: new Set() }).get(imageId)!;
+      window.edits.set(intent.fieldId, { intent: { ...intent, targetIds: [imageId] }, saveId });
+      recorded.add(imageId);
     }
-    for (const [rightsId, entries] of recorded) journals.get(rightsId)?.reasserts(entries);
+    writeMarkers(recorded);
+  }
+
+  /** Mirrors each image's captured edits into the journal of every unfinished Rights save for it, so a reload can still re-assert them. */
+  function writeMarkers(imageIds: Iterable<string>) {
+    const entries = new Map<number, [string, Record<string, unknown>][]>();
+    for (const imageId of imageIds) {
+      const window = reassertWindows.get(imageId);
+      if (!window) continue;
+      const record = Object.fromEntries([...window.edits].map(([field, edit]) => [field, edit.intent]));
+      for (const rightsId of rightsOfImage.get(imageId) ?? []) {
+        (entries.get(rightsId) ?? entries.set(rightsId, []).get(rightsId)!).push([imageId, record]);
+        window.marked.add(rightsId);
+      }
+    }
+    for (const [rightsId, rows] of entries) journals.get(rightsId)?.reasserts(rows);
+  }
+
+  function endWindow(imageId: string) {
+    const window = reassertWindows.get(imageId);
+    if (!window) return;
+    reassertWindows.delete(imageId);
+    for (const rightsId of window.marked) journals.get(rightsId)?.reasserts([[imageId, undefined]]);
+  }
+
+  /** A stopped edit that was never sent must not come back, now or after a reload; one already written still is set again. */
+  function dropStoppedReasserts(saveId: number) {
+    const changed: string[] = [];
+    for (const [imageId, window] of reassertWindows) {
+      for (const [field, edit] of window.edits) {
+        if (edit.saveId === saveId && !sentImages.get(saveId)?.has(imageId)) { window.edits.delete(field); changed.push(imageId); }
+      }
+    }
+    writeMarkers(changed.filter(imageId => reassertWindows.get(imageId)?.edits.size));
+    for (const imageId of changed) if (!reassertWindows.get(imageId)?.edits.size) endWindow(imageId);
+  }
+
+  /** The original manual write is set again unless it was refused or never sent; an acknowledged, uncertain or still-live one is. */
+  function reassertable({ saveId }: ReassertEdit, imageId: string) {
+    if (saveId === undefined) return true;
+    const save = store.getState().saves.get(saveId);
+    const item = save?.items.find(candidate => candidate.imageId === imageId);
+    if (sentImages.get(saveId)?.has(imageId)) return item?.state !== "rejected" && item?.result?.outcome !== "rejected";
+    return !(save?.state === "finished" || superseded.get(saveId)?.has(imageId) || item?.result?.outcome === "blocked");
+  }
+
+  /** The Rights save's derived write was acknowledged: its edits are set again unless a later Rights save will overwrite them once more. */
+  function derivedWritten(rightsId: number, imageId: string) {
+    const flag = `${rightsId}\0${imageId}`;
+    if (derivedDone.has(flag)) return;
+    derivedDone.add(flag);
+    const active = rightsOfImage.get(imageId);
+    active?.delete(rightsId);
+    const window = reassertWindows.get(imageId);
+    if (!window) return;
+    if (active?.size) { for (const edit of window.edits.values()) edit.overwritten = true; return; }
+    reassert(imageId, rightsId, false);
+  }
+
+  /** A Rights save has finished with this image; if it was the last and an earlier derived write ran, the edits are set again now. */
+  function rightsSettled(rightsId: number, imageId: string) {
+    derivedDone.delete(`${rightsId}\0${imageId}`);
+    const active = rightsOfImage.get(imageId);
+    active?.delete(rightsId);
+    if (active?.size) return;
+    rightsOfImage.delete(imageId);
+    reassert(imageId, rightsId, true);
   }
 
   /** One new write per edited field, after the derived write that overwrote it: a fresh reread and merge, never a resend of the first write. */
-  function fireReasserts(rightsId: number, imageId: string) {
-    const edits = reassertWindows.get(rightsId)?.get(imageId);
-    const flag = `${rightsId}\0${imageId}`;
-    if (!edits || reassertFired.has(flag)) return;
-    reassertFired.add(flag);
-    reassertWindows.get(rightsId)!.delete(imageId);
+  function reassert(imageId: string, rightsId: number, onlyOverwritten: boolean) {
+    const window = reassertWindows.get(imageId);
+    if (!window) return;
     let sent = false;
-    for (const { intent, saveId } of edits.values()) {
-      // An edit the user stopped is not revived.
-      if (saveId !== undefined && stopped.has(saveId)) continue;
-      store.getState().submit(intent, true, undefined, "user");
+    for (const edit of window.edits.values()) {
+      if (onlyOverwritten && !edit.overwritten || !reassertable(edit, imageId)) continue;
+      store.getState().submit(edit.intent, true, undefined, "user");
       sent = true;
     }
-    // The follow-up has its own record by now; only then is the parent's marker cleared.
-    journals.get(rightsId)?.reasserts([[imageId, undefined]]);
+    // The follow-up has its own record by now; only then are the parents' markers cleared.
+    endWindow(imageId);
     if (sent) update(rightsId, { reapplied: (store.getState().saves.get(rightsId)?.reapplied ?? 0) + 1 });
   }
+
 
   function privateHead() {
     while (pending.length && stopped.has(pending[0])) pending.shift();
@@ -625,7 +676,7 @@ export function createMetadataEditorStore(
         if (stopped.has(candidate.id)) { pending.shift(); continue; }
         const imageId = candidate.intent.targetIds[0];
         if (!groupable(candidate.intent, candidate.id) || images.has(imageId) || priorityOf(candidate.intent) !== priorityOf(save.intent) || !gates.get(candidate.id)?.isOpen()
-          || laneFamily(candidate.intent) !== laneFamily(save.intent) || dependsOnCurrentValue(candidate.intent) !== dependsOnCurrentValue(save.intent)) break;
+          || laneFamily(candidate.intent) !== laneFamily(save.intent)) break;
         pending.shift();
         group.push(candidate);
         images.add(imageId);
@@ -762,7 +813,7 @@ export function createMetadataEditorStore(
               return { derivedOwners: changed };
             });
           },
-          pacing: { nextStart: 0 }, continueAfterLocalBlock: group.length > 1 || perImage, pool: { scheduler, priority, family: laneFamily(save.intent), chain: tasks, dependent: dependsOnCurrentValue(save.intent) }, rightsReadback,
+          pacing: { nextStart: 0 }, continueAfterLocalBlock: group.length > 1 || perImage, pool: { scheduler, priority, family: laneFamily(save.intent), chain: tasks }, rightsReadback,
           dispatchConcurrency: undefined,
           restored: carried, derivedAfter: resumed?.derivedAfter,
           journal: {
@@ -784,7 +835,7 @@ export function createMetadataEditorStore(
             if ((field?.startsWith("metadata_") || field === "location" || field === "usageRights_category")
               && (item.result?.outcome === "acknowledged" || item.result?.outcome === "unchanged") && typeof getMetadataWriteWitness(item.imageId) === "string") gateOf?.releaseFresh([item.imageId]);
             if (item.state !== "queued" && item.state !== "submitted" && (item.observation !== "pending" || field === "labels")) gateOf?.release([item.imageId]);
-            if (reassertWindows.size && item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged") fireReasserts(ownerOf(item.imageId).id, item.imageId);
+            if (reassertWindows.size && item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged") derivedWritten(ownerOf(item.imageId).id, item.imageId);
           }
           for (const member of group) journals.get(member.id)?.record(receipt.items.filter(item => ownerOf(item.imageId) === member));
           // A local block or session loss abandons later groups at once, not after this group is observed.

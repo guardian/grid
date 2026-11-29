@@ -291,11 +291,16 @@ Kupua orders writes per image and write family (metadata map, leases, collection
 photoshoot, labels; Library unordered), re-reads before each send, and lets a later
 explicit overwrite replace an earlier edit of the same image field that has not been
 sent (reported as superseded; a sent write is never cancelled). A manual edit on an
-image whose lane holds queued bulk work promotes that work, and after an uncertain
-write an overwrite is sent at once while edits computed from the current value
-(append, add, remove, partial Location) wait out the uncertainty window. Photoshoot
+image whose lane holds queued bulk work promotes that work (both the metadata and
+the Byline/Credit/Image type lanes of that image). After an uncertain write no
+later edit is held, whatever its kind: it rereads and is sent at once. The uncertain
+write is never resent, so a late-landing old write can wipe a later change; that is
+only reported (the read-back finds the change missing and the field shows "Not
+confirmed"). Amended 29 November 2026 (review D1): this replaces a 30 s hold of
+edits computed from the current value, which delayed the common case and did not
+protect overwrites. Photoshoot
 and Library batches go image by image, like Kahuna. The trade-off is bookkeeping
-cost per submit and a bounded wait for current-value-dependent edits; the
+cost per submit and a rare unreported-until-read-back wipe; the
 [supersede plan](editing-supersede-plan.md) owns the decisions and limits.
 
 Label edits follow Grid's own rule (signed-in session only, atomic add and remove)

@@ -4,7 +4,7 @@ import { restoreJournalItems, type MetadataEditTarget } from "./metadata-edit-ex
 import type { LabelCommand } from "./grid-commands";
 import { metadataWriteFingerprint, type GridCommandResult } from "./grid-commands";
 import type { Image } from "@/types/image";
-import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImageRead, getMetadataWriteWitness, isLabelAuthorityCurrent, recordImageAvailability, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
+import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImageRead, clearMetadataWitness, getMetadataWriteWitness, isLabelAuthorityCurrent, isMetadataWitness, recordImageAvailability, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
 import { attachEnrichment } from "@/stores/enrichment-store";
 import { createMetadataOperation } from "./metadata-operation";
 import { createEditingCoordination, createMetadataEditorStore, metadataSaveStatus, reportUploadFollowups, resumeMetadataWork } from "@/stores/metadata-editor-store";
@@ -227,6 +227,19 @@ describe("metadata edit execution", () => {
     } finally { release(); }
   });
 
+  it("accepts either response as the source witness when two writes on one image are acknowledged out of order", () => {
+    const release = watchQueuedLabelTargets(["first"])!;
+    try {
+      const one = admitLabelObservation(["first"]) as number;
+      const two = admitLabelObservation(["first"]) as number;
+      recordLabelOutcome(one, "first", "acknowledged", "A");
+      recordLabelOutcome(two, "first", "acknowledged", "B");
+      expect(["A", "B", "C"].map(fingerprint => isMetadataWitness("first", fingerprint))).toEqual([true, true, false]);
+      clearMetadataWitness("first");
+      expect(isMetadataWitness("first", "B")).toBe(false);
+    } finally { release(); }
+  });
+
   it("sends a Byline edit made during a Rights save at once and sets it again once after the derived write", async () => {
     vi.useFakeTimers();
     const value = { category: "publisher-photography", creator: "Rights creator", publication: "Rights publication" } as const;
@@ -272,34 +285,151 @@ describe("metadata edit execution", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it("does not set a stopped Byline edit again after the derived write", async () => {
-    vi.useFakeTimers();
-    const value = { category: "publisher-photography", creator: "C", publication: "P" } as const;
-    let indexed = false;
-    let version = 0;
-    const sent: string[] = [];
+  const rightsValue = { category: "publisher-photography", creator: "C", publication: "P" } as const;
+  /** A publisher Rights save whose derived write waits for indexing; manual metadata writes go to `metadata`. */
+  const written = (): GridCommandResult => ({ outcome: "acknowledged", metadataWitness: metadataWriteFingerprint({ byline: "Mine" }) });
+  function rightsRig(metadata: (command: { imageId: string; fieldId: string }) => GridCommandResult | Promise<GridCommandResult> = written) {
+    const rig = { indexed: false, value: rightsValue as Record<string, string>, sent: [] as string[], version: 0 };
     const observation = { readImages: async (requested: string[]) => requested.map(id => {
       const image = observedImage(id);
-      image.userMetadata = { ...image.userMetadata, usageRights: indexed ? value : {}, metadata: {}, lastModified: new Date(Date.UTC(2026, 10, 7) + ++version * 1000).toISOString() };
+      image.userMetadata = { ...image.userMetadata, usageRights: rig.indexed ? rig.value : {}, metadata: {}, lastModified: new Date(Date.UTC(2026, 10, 7) + ++rig.version * 1000).toISOString() };
       attachEnrichment(image, { resource });
       return image;
     }), publishImages: vi.fn() };
-    const execute = async (command: { imageId: string; operation: string; fieldId?: string }, observeRights?: import("./grid-commands").ObserveRights): Promise<GridCommandResult> => {
-      if (command.operation === "edit-metadata") { sent.push(command.fieldId!); return { outcome: "acknowledged" }; }
-      if (await observeRights!(command as import("./grid-commands").RightsCommand, metadataWriteFingerprint({})!) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
-      sent.push("derived");
+    const execute = async (command: { imageId: string; operation: string; fieldId?: string; value?: unknown; derivedAfter?: string }, observeRights?: import("./grid-commands").ObserveRights, _derived?: unknown, _crop?: unknown, canSend?: () => boolean): Promise<GridCommandResult> => {
+      // As in executeGridCommand, a derived-only continuation does not report the moment before a write.
+      if (!command.derivedAfter) canSend?.();
+      if (command.operation === "edit-metadata") { rig.sent.push(`${command.fieldId}:${command.imageId}:${command.value}`); return metadata({ imageId: command.imageId, fieldId: command.fieldId! }); }
+      rig.sent.push(`${command.derivedAfter ? "derived-only" : "rights"}:${command.imageId}`);
+      if (await observeRights!(command as import("./grid-commands").RightsCommand, command.derivedAfter ?? metadataWriteFingerprint({})!) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      rig.sent.push(`derived:${command.imageId}`);
       return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
     };
-    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 1, reserved: 0 }));
+    return { rig, observation, execute: execute as never };
+  }
+  const rightsSave = (editor: ReturnType<typeof createMetadataEditorStore>, targetIds: string[], value: Record<string, string> = rightsValue) =>
+    editor.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value: value as never, targetIds }, false, undefined, "user")!;
+  const bylineSave = (editor: ReturnType<typeof createMetadataEditorStore>, targetIds: string[]) =>
+    editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Mine", targetIds }, false, undefined, "user")!;
+
+  it.each(["stopped", "rejected"])("does not set a manual Byline edit again after the derived write when it was %s", async scenario => {
+    vi.useFakeTimers();
+    const { rig, observation, execute } = rightsRig(() => ({ outcome: "rejected", status: 403, errorKey: "forbidden" }));
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination({ permits: 4, reserved: 0 }));
     try {
-      editor.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a"] }, false, undefined, "user");
+      rightsSave(editor, ["a"]);
       await vi.advanceTimersByTimeAsync(0);
-      const manual = editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Mine", targetIds: ["a"] }, false, undefined, "user")!;
-      editor.getState().stop(manual);
-      indexed = true;
+      const manual = bylineSave(editor, ["a"]);
+      if (scenario === "stopped") editor.getState().stop(manual);
+      await vi.advanceTimersByTimeAsync(0);
+      rig.indexed = true;
       await vi.advanceTimersByTimeAsync(3000);
-      expect(sent).toEqual(["derived"]);
+      expect(rig.sent).toEqual(scenario === "stopped" ? ["rights:a", "derived:a"] : ["rights:a", "metadata_byline:a:Mine", "derived:a"]);
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("sets a Byline edit again after a partial stop only for the images already written", async () => {
+    vi.useFakeTimers();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const { rig, observation, execute } = rightsRig(async () => { await held; return written(); });
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination({ permits: 1, reserved: 0 }));
+    try {
+      rightsSave(editor, ["a", "b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      const bulk = bylineSave(editor, ["a", "b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rig.sent.filter(entry => entry.startsWith("metadata_byline"))).toEqual(["metadata_byline:a:Mine"]);
+      editor.getState().stop(bulk);
+      release();
+      rig.indexed = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(rig.sent.filter(entry => entry.startsWith("metadata_byline"))).toEqual(["metadata_byline:a:Mine", "metadata_byline:a:Mine"]);
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("sets a Byline edit once after the last derived write that ran, even when the replacing Rights save never sends", async () => {
+    vi.useFakeTimers();
+    const { rig, observation, execute } = rightsRig();
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+    try {
+      rightsSave(editor, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      bylineSave(editor, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      const replacement = rightsSave(editor, ["a"], { ...rightsValue, creator: "Other" });
+      editor.getState().stop(replacement);
+      rig.indexed = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(rig.sent).toEqual(["rights:a", "metadata_byline:a:Mine", "derived:a", "metadata_byline:a:Mine"]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  describe("after a reload", () => {
+    const storage = new Map<string, string>();
+    const locked = new Set<string>();
+    beforeEach(() => {
+      vi.useFakeTimers();
+      storage.clear();
+      locked.clear();
+      vi.stubGlobal("sessionStorage", {
+        get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+        getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+        removeItem: (key: string) => { storage.delete(key); },
+      });
+      vi.stubGlobal("navigator", { locks: { request: (name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: object | null) => Promise<void> | void) => {
+        if (locked.has(name)) return options.ifAvailable ? Promise.resolve(callback(null))
+          : new Promise((_resolve, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+        locked.add(name);
+        return Promise.resolve(callback({})).finally(() => locked.delete(name));
+      } } });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+    /** The first page's Rights save has been acknowledged and waits for indexing; then the page dies and a second one resumes it. */
+    async function reload(first: ReturnType<typeof createMetadataEditorStore>, secondRig: ReturnType<typeof rightsRig>) {
+      const kept = new Map(storage);
+      first.getState().dispose();
+      storage.clear(); kept.forEach((value, key) => storage.set(key, value));
+      locked.clear();
+      resetImageFreshnessForTests();
+      const second = createMetadataEditorStore(secondRig.execute, secondRig.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+      await resumeMetadataWork(second);
+      return second;
+    }
+
+    it("does not revive a stopped Byline edit that was recorded for a later re-assert", async () => {
+      const one = rightsRig();
+      const first = createMetadataEditorStore(one.execute, one.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+      rightsSave(first, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      first.getState().stop(bylineSave(first, ["a"]));
+      await vi.advanceTimersByTimeAsync(0);
+      const two = rightsRig();
+      const second = await reload(first, two);
+      try {
+        two.rig.indexed = true;
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(two.rig.sent).toEqual(["derived-only:a", "derived:a"]);
+      } finally { second.getState().dispose(); }
+    });
+
+    it("keeps a resumed derived write in place when the user replaces its Rights value", async () => {
+      const one = rightsRig();
+      const first = createMetadataEditorStore(one.execute, one.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+      rightsSave(first, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      const two = rightsRig();
+      const second = await reload(first, two);
+      try {
+        const replacement = { ...rightsValue, publication: "P2" };
+        rightsSave(second, ["a"], replacement);
+        two.rig.indexed = true;
+        await vi.advanceTimersByTimeAsync(20_000);
+        const old = [...second.getState().saves.values()].find(save => (save.intent.value as { publication?: string }).publication === "P")!;
+        expect(old.items[0].observation).not.toBe("superseded");
+        expect(two.rig.sent.indexOf("rights:a")).toBeGreaterThan(two.rig.sent.indexOf("derived:a"));
+      } finally { second.getState().dispose(); }
+    });
   });
 
   it("still sends the derived write when a manual write changes the metadata during the Rights poll", async () => {
@@ -357,10 +487,10 @@ describe("metadata edit execution", () => {
   it("restores a superseded item as finished and an unsent one as nothing to resend", () => {
     const record = { id: "r", kind: "metadata", createdAt: 1, payload: null,
       items: { a: { s: "done", final: { imageId: "a", state: "stopped", observation: "superseded" } }, b: { s: "unsent" } } };
-    const { restored, derivedAfter, locks } = restoreJournalItems(record as never, ["a", "b"]);
+    const { restored, derivedAfter } = restoreJournalItems(record as never, ["a", "b"]);
     expect(restored.get("a")).toMatchObject({ state: "stopped", observation: "superseded" });
     expect(restored.has("b")).toBe(false);
-    expect(derivedAfter.size + locks.size).toBe(0);
+    expect(derivedAfter.size).toBe(0);
   });
 
   it("discards recorded work written before the journal version, never resuming it", async () => {
@@ -454,7 +584,6 @@ describe("metadata edit execution", () => {
       expect(items.get("a")).toMatchObject({ observation: "observed" });
       expect(items.get("c")).toMatchObject({ state: "unknown" });
       expect(items.get("b")).toMatchObject({ result: { metadataFromRights: "acknowledged" } });
-      expect(editing.scheduler.isLaneLocked("c", "metadata")).toBe(true);
       expect(second.getState().saves.get(save.id)!.state).toBe("finished");
       expect([...storage.keys()].filter(key => key.startsWith("kupua:workJournal:"))).toEqual([]);
     } finally { second.getState().dispose(); vi.useRealTimers(); }

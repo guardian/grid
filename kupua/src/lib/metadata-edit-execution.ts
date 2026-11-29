@@ -5,7 +5,6 @@ import type { Image } from "@/types/image";
 import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, clearMetadataWitness, copyImageRead, discardUnsentLabelTargets, ensureImageRead, fullProjectionMatches, getImageAvailability, getMetadataWriteWitness, hasNewerImageOperation, isLabelAuthorityCurrent, nextObservationCapacity, recordLabelOutcome, recordObservedMetadataWitness, releaseLabelObservation, retainsEditGrant } from "./image-read-freshness";
 import { BATCH_POLICY, createBatchExecution } from "./batch-execution";
 import type { EditItemContext, EditPriority, EditScheduler } from "./edit-scheduler";
-import { EDIT_SCHEDULER_DEFAULTS } from "./edit-scheduler";
 import type { JournalItem, JournalRecord, WorkJournal } from "./work-journal";
 
 export interface MetadataEditTarget {
@@ -111,7 +110,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
   simulate?: (command: Command, item?: EditItemContext) => Promise<GridCommandResult>,
   observation?: MetadataEditObservation,
   mode: "simulated" | "connected" = "simulated",
-  execution?: { pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object; dependent?: boolean };
+  execution?: { pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object };
     /** Called once the batch is queued with the scheduler, before any item has been sent. */
     onQueued?: () => void;
     journal?: ItemJournalHooks;
@@ -547,11 +546,10 @@ export function createItemJournal(journal: WorkJournal, initial?: Readonly<Recor
   };
 }
 
-/** Splits a reloaded record: items to show or observe without sending, Rights items whose derived write may continue, and images to lock. */
+/** Splits a reloaded record: items to show or observe without sending, and Rights items whose derived write may continue. */
 export function restoreJournalItems(record: JournalRecord, ids: readonly string[]) {
   const restored = new Map<string, MetadataEditItem>();
   const derivedAfter = new Map<string, string>();
-  const locks = new Map<string, number>();
   const reasserts = new Map<string, Record<string, unknown>>();
   for (const imageId of ids) {
     const entry = record.items[imageId];
@@ -565,10 +563,9 @@ export function restoreJournalItems(record: JournalRecord, ids: readonly string[
       continue;
     }
     // Sent with no recorded answer: it may still land, so watch for it and never resend.
-    locks.set(imageId, (entry.at ?? Date.now()) + EDIT_SCHEDULER_DEFAULTS.uncertainLockMs);
     restored.set(imageId, entry.s === "derived" || entry.s === "rights"
       ? { imageId, state: "accepted-awaiting-visibility", result: { outcome: "acknowledged", metadataFromRights: "unknown" }, observation: "pending" }
       : { imageId, state: "unknown", result: result ?? { outcome: "unknown" }, observation: "pending" });
   }
-  return { restored, derivedAfter, locks, reasserts };
+  return { restored, derivedAfter, reasserts };
 }

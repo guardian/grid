@@ -1,4 +1,4 @@
-import { BATCH_POLICY, EDIT_RESERVED_PERMITS, EDIT_WRITE_PERMITS } from "@/constants/tuning";
+import { EDIT_RESERVED_PERMITS, EDIT_WRITE_PERMITS } from "@/constants/tuning";
 
 export type EditPriority = "interactive" | "automatic" | "bulk";
 export type EditItemResult = "done" | "uncertain" | "stopped" | "lane-uncertain" | "halted";
@@ -25,8 +25,6 @@ export interface EditAction {
   family?: string;
   /** Actions sharing a chain start their items in submission order: a later one waits until earlier ones have no waiting items. */
   chain?: object;
-  /** Computed from the image's current value (append, add, remove, partial Location): held while an earlier write on the lane is uncertain. */
-  dependent?: boolean;
   items: readonly EditItem[];
   concurrency?: number;
   onSettled?: (imageId: string, result: EditItemResult) => void;
@@ -53,7 +51,7 @@ interface ActionState {
   finish: (results: ReadonlyMap<string, EditItemResult>) => void;
 }
 
-interface Lane { entries: Entry[]; lockedUntil: number; promotions?: number }
+interface Lane { entries: Entry[]; promotions?: number }
 
 const laneKey = (imageId: string, family?: string) => family ? `${family}\0${imageId}` : imageId;
 const laneOf = (entry: { action: { spec: EditAction }; item: EditItem }) => laneKey(entry.item.imageId, entry.action.spec.family);
@@ -61,11 +59,10 @@ const laneOf = (entry: { action: { spec: EditAction }; item: EditItem }) => lane
 export const EDIT_SCHEDULER_DEFAULTS = Object.freeze({
   permits: EDIT_WRITE_PERMITS,
   reserved: EDIT_RESERVED_PERMITS,
-  uncertainLockMs: BATCH_POLICY.commandTimeoutMs * 2,
 });
 
-export function createEditScheduler(options: Partial<{ permits: number; reserved: number; uncertainLockMs: number }> = {}) {
-  const { permits, reserved, uncertainLockMs } = { ...EDIT_SCHEDULER_DEFAULTS, ...options };
+export function createEditScheduler(options: Partial<{ permits: number; reserved: number }> = {}) {
+  const { permits, reserved } = { ...EDIT_SCHEDULER_DEFAULTS, ...options };
   const actions: ActionState[] = [];
   const lanes = new Map<string, Lane>();
   const inUse: Record<EditPriority, number> = { interactive: 0, automatic: 0, bulk: 0 };
@@ -87,11 +84,7 @@ export function createEditScheduler(options: Partial<{ permits: number; reserved
     promoted.delete(entry);
     const lane = lanes.get(laneOf(entry))!;
     lane.entries.splice(lane.entries.indexOf(entry), 1);
-    if (result === "uncertain") {
-      lane.lockedUntil = Date.now() + uncertainLockMs;
-      wake(laneOf(entry), lane.lockedUntil);
-    }
-    if (!lane.entries.length && lane.lockedUntil <= Date.now() && !lane.promotions) lanes.delete(laneOf(entry));
+    if (!lane.entries.length && !lane.promotions) lanes.delete(laneOf(entry));
     const action = entry.action;
     action.results.set(entry.item.imageId, result);
     action.spec.onSettled?.(entry.item.imageId, result);
@@ -112,27 +105,8 @@ export function createEditScheduler(options: Partial<{ permits: number; reserved
     inUse[entry.action.spec.priority]--;
   }
 
-  const held = (entry: Entry, lane: Lane) => !!entry.action.spec.dependent && lane.lockedUntil > Date.now();
-
-  /** Re-evaluates the pool when a lane's uncertainty window ends, and drops a lane that is then empty. */
-  function wake(key: string, until: number) {
-    setTimeout(() => {
-      const lane = lanes.get(key);
-      if (lane && !lane.entries.length && lane.lockedUntil <= Date.now() && !lane.promotions) lanes.delete(key);
-      pump();
-    }, Math.max(0, until - Date.now()) + 1);
-  }
-
-  /** An entry may start when everything ahead of it on its lane is a held dependent edit; a running or startable item ahead keeps order. */
-  function isLaneTurn(entry: Entry): boolean {
-    const lane = lanes.get(laneOf(entry));
-    if (!lane || held(entry, lane)) return false;
-    for (const earlier of lane.entries) {
-      if (earlier === entry) return true;
-      if (earlier.state !== "waiting" || !held(earlier, lane)) return false;
-    }
-    return false;
-  }
+  /** An entry may start only when it is first on its lane: a running or waiting item ahead keeps submission order. */
+  const isLaneTurn = (entry: Entry) => lanes.get(laneOf(entry))?.entries[0] === entry;
 
   function ready(action: ActionState): Entry | undefined {
     // Items release permits while waiting for indexing, so cap how many one action has started.
@@ -143,9 +117,6 @@ export function createEditScheduler(options: Partial<{ permits: number; reserved
     for (let index = action.cursor; index < action.entries.length && scanned < permits * 2; index++) {
       const entry = action.entries[index];
       if (entry.state !== "waiting") continue;
-      const lane = lanes.get(laneOf(entry));
-      // Held edits do not count against the scan window, so they cannot hide startable work behind them.
-      if (lane && held(entry, lane)) continue;
       scanned++;
       if (isLaneTurn(entry)) return entry;
     }
@@ -229,7 +200,7 @@ export function createEditScheduler(options: Partial<{ permits: number; reserved
       if (!action.entries.length) { finish(action.results); return { done, stop: () => [] }; }
       actions.push(action);
       for (const entry of action.entries) {
-        const lane = lanes.get(laneOf(entry)) ?? { entries: [], lockedUntil: 0 };
+        const lane = lanes.get(laneOf(entry)) ?? { entries: [] };
         lanes.set(laneOf(entry), lane);
         lane.entries.push(entry);
         if (lane.promotions) promoted.add(entry);
@@ -266,7 +237,7 @@ export function createEditScheduler(options: Partial<{ permits: number; reserved
     /** An interactive edit is queued for this image and family: earlier waiting work on the lane runs ahead of its priority class. */
     promote(imageId: string, family?: string) {
       const key = laneKey(imageId, family);
-      const lane = lanes.get(key) ?? { entries: [], lockedUntil: 0 };
+      const lane = lanes.get(key) ?? { entries: [] };
       lane.promotions = (lane.promotions ?? 0) + 1;
       lanes.set(key, lane);
       for (const entry of lane.entries) if (entry.state === "waiting") promoted.add(entry);
@@ -279,16 +250,7 @@ export function createEditScheduler(options: Partial<{ permits: number; reserved
       if (!lane?.promotions) return;
       if (--lane.promotions) return;
       for (const entry of lane.entries) promoted.delete(entry);
-      if (!lane.entries.length && lane.lockedUntil <= Date.now()) lanes.delete(key);
-    },
-    isLaneLocked: (imageId: string, family?: string) => (lanes.get(laneKey(imageId, family))?.lockedUntil ?? 0) > Date.now(),
-    /** A write recorded before a reload may still land: later writes to that image and family are not sent until then. */
-    lockLane(imageId: string, until: number, family?: string) {
-      if (until <= Date.now()) return;
-      const lane = lanes.get(laneKey(imageId, family)) ?? { entries: [], lockedUntil: 0 };
-      lane.lockedUntil = Math.max(lane.lockedUntil, until);
-      lanes.set(laneKey(imageId, family), lane);
-      wake(laneKey(imageId, family), lane.lockedUntil);
+      if (!lane.entries.length) lanes.delete(key);
     },
   };
 }
