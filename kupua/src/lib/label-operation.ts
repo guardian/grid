@@ -19,7 +19,7 @@ export function createLabelOperation(
   simulate?: (command: LabelCommand, observeRights?: undefined, onDerivedDispatch?: undefined, cropDispatch?: undefined, canSend?: () => boolean) => Promise<GridCommandResult>,
   observation?: MetadataEditObservation,
   mode: "simulated" | "connected" = "simulated",
-  execution?: { wait?: Promise<void>; pacing: { nextStart: number }; captured?: boolean; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority }; journal?: import("./metadata-edit-execution").ItemJournalHooks },
+  execution?: { wait?: Promise<void>; pacing: { nextStart: number }; captured?: boolean; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority; family?: string }; journal?: import("./metadata-edit-execution").ItemJournalHooks },
 ) {
   return createMetadataEditExecution<LabelIntent, LabelCommand>({
     valid: validLabelIntent,

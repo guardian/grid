@@ -105,6 +105,20 @@ organisation do not belong in the product changelog.
 
 ## Run Locally
 
+The offline [editing baseline](editing-baseline.test.tsx) has its own command,
+separate from browser performance campaigns and the normal unit suite:
+
+```sh
+set -o pipefail
+npm --prefix kupua run test:editing-baseline 2>&1 | tee "$TMPDIR/kupua-test-output.txt"
+```
+
+It runs a warm-up and five measured repetitions at 1,000 targets and at the
+selection cap, using fake transport and blocking socket connections. Its stop
+probe exercises the scheduler separately, and its mounted subscribers are
+lightweight selectors, not full editors. Method, results and limitations are in
+[editing verification](../../exploration/docs/editing-supersede-plan.md#8-verification).
+
 Research uses [the existing spec](density-app-research.spec.ts), mock metadata and
 synthetic/local media. It owns port 3041, starts an isolated frontend, blocks services
 and writes no canonical campaign history. Select a named control from

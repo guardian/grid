@@ -105,7 +105,7 @@ function pooledRightsWait(observe: ObserveRights, item: EditItemContext): Observ
 export function createMetadataOperation(
   execute: EditorCommandExecutor,
   observation: MetadataEditObservation,
-  execution?: { wait?: Promise<void>; pacing: BatchPacing; continueAfterLocalBlock?: boolean; dispatchConcurrency?: number; matchingPhotoshoots?: ReadonlySet<string>; onDerivedDispatch?: import("./grid-commands").DerivedDispatch; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority }; rightsReadback?: ObserveRights;
+  execution?: { wait?: Promise<void>; pacing: BatchPacing; continueAfterLocalBlock?: boolean; dispatchConcurrency?: number; matchingPhotoshoots?: ReadonlySet<string>; onDerivedDispatch?: import("./grid-commands").DerivedDispatch; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority; family?: string; chain?: object; dependent?: boolean }; onQueued?: () => void; rightsReadback?: ObserveRights;
     journal?: ItemJournalHooks; restored?: ReadonlyMap<string, MetadataEditItem>; derivedAfter?: ReadonlyMap<string, string> },
   perImageIntents?: ReadonlyMap<string, MetadataIntent>,
 ) {

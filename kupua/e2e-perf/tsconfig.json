@@ -5,6 +5,7 @@
     "types": ["node", "vite/client"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "strict": true,
@@ -17,7 +18,7 @@
       "@/*": ["../src/*"]
     }
   },
-  "include": ["."]
+  "include": [".", "../src/vite-env.d.ts"]
 }
 
 

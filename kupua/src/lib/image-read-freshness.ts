@@ -86,9 +86,15 @@ function advanceLease(fact: ImageFact, stamp: ReadEvidence): void {
   }
 }
 
+interface OperationEntry { command: "submitted" | GridCommandResult["outcome"]; before: { operation: number; command: ImageFact["command"] }; releasedAt?: number }
+
 interface ImageFact {
+  /** The maximum operation id ever admitted for the image: the issue cutoff, never lowered. */
   operation: number;
   command: "submitted" | GridCommandResult["outcome"];
+  /** Operations admitted and not yet released, plus any that ended uncertain. */
+  ops?: Map<number, OperationEntry>;
+  uncertainUntil?: number;
   hasFloor: boolean;
   floor?: number;
   acceptedRead: number;
@@ -113,7 +119,17 @@ const evidence = new WeakMap<object, ReadEvidence>();
 const unavailableAuthority: EnrichmentFields = { resource: { links: [] }, actions: [] };
 let sequence = 0;
 const activeGroups = new Map<number, readonly string[]>();
+const capacityWaiters: (() => void)[] = [];
 let orderingRevision = 0;
+
+function hasActiveOperation(fact: ImageFact): boolean {
+  if (activeGroups.has(fact.operation)) return true;
+  if (fact.ops) for (const operation of fact.ops.keys()) if (activeGroups.has(operation)) return true;
+  return false;
+}
+
+/** Until when an uncertain write may still land; extended by maximum, never cleared by a later success. */
+export function getUncertainUntil(id: string): number { return facts.get(id)?.uncertainUntil ?? 0; }
 
 export function captureImageRead(): number { return ++sequence; }
 export function getImageReadSequence(value: object | undefined): number { return value ? evidence.get(value)?.issued ?? 0 : 0; }
@@ -122,7 +138,7 @@ export function hasImageFence(id: string): boolean { return facts.has(id); }
 export function isActionAuthorityPending(image: Image, overlay: EnrichmentFields | undefined): boolean {
   if (overlay !== unavailableAuthority || image.__availability || image.softDeletedMetadata) return false;
   const fact = facts.get(image.id);
-  return !!fact && !fact.availability && activeGroups.has(fact.operation);
+  return !!fact && !fact.availability && hasActiveOperation(fact);
 }
 export function isPendingFormGrant(image: Image, selected: EnrichmentFields["resource"], attached: EnrichmentFields | undefined): boolean {
   const fact = facts.get(image.id);
@@ -235,30 +251,18 @@ export function watchQueuedLabelTargets(ids: readonly string[]): (() => void) | 
   };
 }
 
-export function captureUnsentLabelTargets(ids: readonly string[]) {
-  const previous = new Map(ids.map(id => {
+/** Removes only this operation's own still-submitted entries. The cutoff returns to its prior value only while this operation is still the maximum, so a newer or concurrent operation's cutoff is never lowered. */
+export function discardUnsentLabelTargets(operation: number, unsent: readonly string[]): void {
+  for (const id of unsent) {
     const fact = facts.get(id);
-    return [id, fact && { operation: fact.operation, command: fact.command }] as const;
-  }));
-  return (operation: number, unsent: readonly string[]) => {
-    for (const id of unsent) {
-      const fact = facts.get(id);
-      if (fact?.operation !== operation || fact.command !== "submitted") continue;
-      const prior = previous.get(id);
-      if (!prior && !fact.hasFloor && !fact.authorityRead && !fact.availability && !queuedReservations.has(id)) facts.delete(id);
-      else {
-        fact.operation = prior?.operation ?? 0;
-        fact.command = prior?.command ?? "blocked";
-      }
-      previous.delete(id);
-    }
-    if (!unsent.length) previous.clear();
-  };
-}
-
-export function hasImageCommandConflict(id: string): boolean {
-  const fact = facts.get(id);
-  return fact?.command === "submitted" || fact?.command === "unknown";
+    const entry = fact?.ops?.get(operation);
+    if (!fact || entry?.command !== "submitted") continue;
+    fact.ops!.delete(operation);
+    // Entries that would restore to this discarded operation restore to what preceded it.
+    for (const other of fact.ops!.values()) if (other.before.operation === operation) other.before = entry.before;
+    if (fact.operation === operation) { fact.operation = entry.before.operation; fact.command = entry.before.command; }
+    if (!entry.before.operation && !fact.ops!.size && !fact.hasFloor && !fact.authorityRead && !fact.availability && !queuedReservations.has(id)) facts.delete(id);
+  }
 }
 
 /**
@@ -269,17 +273,20 @@ export function isEditGrantRetained(image: Image, selected: EnrichmentFields["re
   return facts.get(image.id)?.command !== "unknown" && isPendingFormGrant(image, selected, attached);
 }
 
-export function admitLabelObservation(ids: readonly string[]): number | "busy" | "target-limit" | "freshness-capacity" | "conflict" {
+export function admitLabelObservation(ids: readonly string[]): number | "busy" | "target-limit" | "freshness-capacity" {
   if (ids.length > BATCH_POLICY.maxObservationTargets) return "target-limit";
   if (activeGroups.size >= BATCH_POLICY.maxActiveGroups
     || [...activeGroups.values()].reduce((total, targets) => total + targets.length, ids.length) > BATCH_POLICY.maxActiveObservationTargets) return "busy";
-  if (ids.some(hasImageCommandConflict)) return "conflict";
   if (facts.size + ids.filter(id => !facts.has(id)).length > BATCH_POLICY.maxTouchedImages) return "freshness-capacity";
   const operation = ++sequence;
   for (const id of ids) {
     const previous = facts.get(id);
+    const ops = previous?.ops ?? new Map<number, OperationEntry>();
+    // Released operations that stayed unanswered or uncertain are forgotten once their window has passed.
+    for (const [staleOperation, stale] of ops) if (stale.releasedAt !== undefined && Date.now() - stale.releasedAt > BATCH_POLICY.commandTimeoutMs * 4) ops.delete(staleOperation);
+    ops.set(operation, { command: "submitted", before: { operation: previous?.operation ?? 0, command: previous?.command ?? "blocked" } });
     facts.set(id, { hasFloor: false, acceptedRead: 0, authorityRead: 0, ...previous,
-      operation, command: "submitted" });
+      operation, command: "submitted", ops });
   }
   activeGroups.set(operation, [...ids]);
   if (ids.length > 0) orderingRevision++;
@@ -288,21 +295,44 @@ export function admitLabelObservation(ids: readonly string[]): number | "busy" |
 
 export function recordLabelOutcome(operation: number, id: string, outcome: GridCommandResult["outcome"], metadataWitness?: string | null): void {
   const fact = facts.get(id);
-  if (fact?.operation === operation) {
-    fact.command = outcome;
-    if (metadataWitness !== undefined) fact.metadataWitness = queuedReservations.has(id) ? metadataWitness : undefined;
-  }
+  const entry = fact?.ops?.get(operation);
+  if (!fact || !entry && fact.operation !== operation) return;
+  if (entry) entry.command = outcome;
+  if (outcome === "unknown") fact.uncertainUntil = Math.max(fact.uncertainUntil ?? 0, Date.now() + BATCH_POLICY.commandTimeoutMs * 2);
+  if (fact.operation === operation) fact.command = outcome;
+  if (metadataWitness !== undefined) fact.metadataWitness = queuedReservations.has(id) ? metadataWitness : undefined;
+}
+
+/** An uncertain metadata write supplies no fingerprint: an earlier write's witness must not make a later overwrite wait for a state that may never appear. */
+export function clearMetadataWitness(id: string): void {
+  const fact = facts.get(id);
+  if (fact) fact.metadataWitness = undefined;
 }
 
 export function recordObservedMetadataWitness(operation: number, id: string, witness: string | undefined): void {
   const fact = facts.get(id);
-  if (fact?.operation === operation && fact.metadataWitness === null && witness !== undefined && queuedReservations.has(id)) {
+  if (fact && (fact.operation === operation || fact.ops?.has(operation)) && fact.metadataWitness === null && witness !== undefined && queuedReservations.has(id)) {
     fact.metadataWitness = witness;
   }
 }
 
 export function releaseLabelObservation(operation: number): void {
+  for (const id of activeGroups.get(operation) ?? []) {
+    const entry = facts.get(id)?.ops?.get(operation);
+    // A write still unanswered at release may yet be recorded as uncertain; keep it until pruned.
+    if (entry?.command === "submitted" || entry?.command === "unknown") entry.releasedAt = Date.now();
+    else facts.get(id)?.ops?.delete(operation);
+  }
   activeGroups.delete(operation);
+  for (const wake of capacityWaiters.splice(0)) wake();
+}
+
+/** Resolves the next time an observation group is released; admission "busy" queues on it instead of refusing. */
+export function nextObservationCapacity(): { ready: Promise<void>; cancel: () => void } {
+  let wake!: () => void;
+  const ready = new Promise<void>(resolve => { wake = resolve; });
+  capacityWaiters.push(wake);
+  return { ready, cancel: () => { const at = capacityWaiters.indexOf(wake); if (at >= 0) capacityWaiters.splice(at, 1); wake(); } };
 }
 
 export function protectsImageOmission(id: string, issued: number): boolean {
@@ -325,7 +355,7 @@ export function isImageMetadataCurrent(image: Image, ...overlays: (EnrichmentFie
 
 export function needsImageRead(image: Image): boolean {
   const fact = facts.get(image.id);
-  if (!fact || fact.availability || activeGroups.has(fact.operation)
+  if (!fact || fact.availability || hasActiveOperation(fact)
     || (!fact.operation && !fact.authorityRead && !fact.hasFloor)) return false;
   const stamp = evidence.get(image);
   return !isImageMetadataCurrent(image) || !stamp || stamp.issued < Math.max(fact.operation, fact.authorityRead);
@@ -344,7 +374,7 @@ function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: num
   }
   const retained = fact.availability ? unavailableImage(image.id, fact.availability.state, current ?? image)
     : current && isImageMetadataCurrent(current) && (!fact.collections || collectionKey(current.collections) === fact.collections.key) ? current : undefined;
-  const confirmed = confirmedLeaseOperation === fact.operation ? leaseWitness(stamp) : undefined;
+  const confirmed = confirmedLeaseOperation !== undefined && (confirmedLeaseOperation === fact.operation || fact.ops?.has(confirmedLeaseOperation)) ? leaseWitness(stamp) : undefined;
   const replacesLease = confirmed && fact.lease?.operation !== confirmedLeaseOperation;
   if (!stamp || stamp.issued < fact.operation || (!replacesLease && !leaseCurrent(fact, stamp))) return retained;
   if (stamp.issued === fact.acceptedRead && !confirmed && !confirmedCollections && !fact.collections) return image;
@@ -361,7 +391,7 @@ function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: num
   if (confirmed) {
     const previous = fact.lease?.highWater;
     const highWater = confirmed.version === undefined ? previous : Math.max(confirmed.version, previous ?? confirmed.version);
-    fact.lease = { ...confirmed, issued: stamp.issued, operation: fact.operation, highWater };
+    fact.lease = { ...confirmed, issued: stamp.issued, operation: confirmedLeaseOperation!, highWater };
   }
   else advanceLease(fact, stamp);
   fact.availability = undefined;
@@ -379,7 +409,7 @@ function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: num
 
 export function acceptObservedImages(images: Image[], operation: number, confirmedLease?: (image: Image) => boolean, confirmedCollections?: (image: Image) => boolean): Image[] {
   return images.flatMap(image => {
-    const owns = facts.get(image.id)?.operation === operation;
+    const owns = facts.get(image.id)?.operation === operation || !!facts.get(image.id)?.ops?.has(operation);
     if (!owns && !activeGroups.get(operation)?.includes(image.id)) return [];
     const membership = confirmedCollections?.(image);
     if (membership && !owns) return [];
@@ -438,5 +468,6 @@ export function resetImageFreshnessForTests(): void {
   editedSinceLoad.clear();
   queuedReservations.clear();
   activeGroups.clear();
+  capacityWaiters.length = 0;
   orderingRevision = 0;
 }

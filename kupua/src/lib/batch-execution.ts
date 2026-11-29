@@ -14,7 +14,7 @@ export function createBatchExecution<T>(
   pacing: BatchPacing,
   concurrency: number = BATCH_POLICY.speed.concurrency,
   dispatchDeadlineMs: number | null = BATCH_POLICY.dispatchDeadlineMs,
-  pool?: { scheduler: EditScheduler; priority: EditPriority; imageId: (item: T) => string },
+  pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object; dependent?: boolean; imageId: (item: T) => string },
 ) {
   if (pool) return pooledExecution(items, execute, hooks, concurrency, dispatchDeadlineMs, pool);
   const work = [...items];
@@ -77,7 +77,7 @@ function pooledExecution<T>(
   hooks: { started: (item: T) => void; stopped: (unsent: readonly T[], reason?: "reload-required") => void },
   concurrency: number,
   dispatchDeadlineMs: number | null,
-  pool: { scheduler: EditScheduler; priority: EditPriority; imageId: (item: T) => string },
+  pool: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object; dependent?: boolean; imageId: (item: T) => string },
 ) {
   let handle: ReturnType<EditScheduler["submit"]> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -91,6 +91,9 @@ function pooledExecution<T>(
     start() {
       handle = pool.scheduler.submit({
         priority: pool.priority,
+        family: pool.family,
+        chain: pool.chain,
+        dependent: pool.dependent,
         // Only serial dispatch (photoshoot) keeps a per-action cap; otherwise the shared pool decides.
         concurrency: concurrency === 1 ? 1 : undefined,
         onSettled(imageId, result) {
@@ -99,6 +102,8 @@ function pooledExecution<T>(
         },
         items: items.map(item => ({ imageId: pool.imageId(item), async run(context) {
           if (context.stopRequested()) return "stopped";
+          // The dispatch deadline counts from the first send, not from queueing.
+          if (dispatchDeadlineMs !== null && !deadline) deadline = setTimeout(() => stop(), dispatchDeadlineMs);
           hooks.started(item);
           const result = await execute(item, context);
           if (result.stopped) return "stopped";
@@ -107,7 +112,6 @@ function pooledExecution<T>(
           return result.uncertain ? "uncertain" : "done";
         } })),
       });
-      if (dispatchDeadlineMs !== null) deadline = setTimeout(() => stop(), dispatchDeadlineMs);
       void handle.done.then(() => { clearTimeout(deadline); resolve(); });
     },
   };

@@ -161,9 +161,16 @@ function metadataChange(command: MetadataCommand, original: Record<string, unkno
         : command.action === "if-empty" && current ? current : command.value;
     }
   }
+  const sameValue = (field: string, left: unknown, right: unknown) => {
+    if ((field === "keywords" || field === "peopleInImage" || field === "subjects") && Array.isArray(left) && Array.isArray(right)) {
+      const members = new Set(right);
+      return new Set(left).size === members.size && left.every(value => members.has(value));
+    }
+    return JSON.stringify(left) === JSON.stringify(right);
+  };
   const replacement = { ...overrides };
   for (const [field, value] of Object.entries(expected)) {
-    if (JSON.stringify(value) === JSON.stringify(original[field])) delete replacement[field];
+    if (sameValue(field, value, original[field])) delete replacement[field];
     else replacement[field] = value;
   }
   return { expected, replacement, unchanged: JSON.stringify(replacement) === JSON.stringify(overrides) };

@@ -85,3 +85,20 @@ accordance with Section 11's instruction to reuse adequate baselines.
 
 B2-B5 and P2-P5 were not run in this session. No product source or test files
 were changed.
+
+## Separate 40-Image Metadata Overlap (29 November)
+
+On the operator-confirmed local throwaway Grid, a 40-image Description overwrite
+was submitted through the browser, then a Title overwrite on the same selection
+was submitted after the first Description PUT started and while its save was
+unfinished. Both saves finished with 40 observed and none excluded. The browser
+recorded 80 metadata PUTs, all HTTP 200; an independent media-api readback found
+both values on all 40 images. The two local service logs had no WARN, ERROR or
+FATAL entries in the time-matched trial window. This demonstrates overlapping
+submissions, not simultaneous writes or the Rights/Description B1 scenario.
+
+An earlier setup on a different 40-image set was invalid: the browser's protective
+filter omitted the local proxy prefix and blocked all 40 PUTs before dispatch;
+the app recorded those outcomes as unknown. No Title was submitted in that setup.
+The filter and observer were removed after the valid trial. Both selections were
+prepared through the selection store, not a physical range-selection gesture.

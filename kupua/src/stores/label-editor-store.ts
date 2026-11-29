@@ -1,11 +1,11 @@
 import { createStore } from "zustand/vanilla";
 import { createLabelOperation, validLabelIntent, type LabelIntent, type LabelReceipt } from "@/lib/label-operation";
 import { captureMetadataEditTargets, createItemJournal, metadataEditTargetCounts, nextEditSequence, sessionStopReason, type MetadataEditContext } from "@/lib/metadata-edit-execution";
-import { openJournal } from "@/lib/work-journal";
+import { METADATA_JOURNAL_VERSION, openJournal } from "@/lib/work-journal";
 import { BATCH_POLICY } from "@/lib/batch-execution";
 import { createEditingCoordination, type EditingCoordination } from "./metadata-editor-store";
 import { invalidateGridSession, isGridSessionInvalidated } from "@/lib/grid-api-instance";
-import { editKey, hasImageCommandConflict, noteEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { editKey, noteEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
 import { addressableLabel } from "@/lib/grid-mutation-policy";
 
 export function labelTargetKey(targetIds: readonly string[]): string {
@@ -104,12 +104,12 @@ export function createLabelEditorStore(simulate?: Parameters<typeof createLabelO
       }
       const sequence = nextEditSequence();
       if (connected) for (const id of ids) noteEditedSinceLoad(editKey(id, "labels"));
-      const slot = connected ? gate.reserve(ids) : undefined;
-      const pool = { scheduler, priority: ids.length === 1 ? "interactive" as const : "bulk" as const };
+      const slot = connected ? gate.reserve(ids, "labels") : undefined;
+      const pool = { scheduler, priority: ids.length === 1 ? "interactive" as const : "bulk" as const, family: "labels" };
       // A reload resumes this save through the metadata editor, which writes labels with the same commands.
       const journal = connected ? createItemJournal(openJournal("metadata", { intent: { fieldId: "labels", targetIds: ids,
         ...(action === "remove" ? { action, value: label } : { action, value: [label.trim(), ...additionalLabels ?? []] }) },
-        ...(ids.length === 1 && { origin: "user" }) }, ids)) : undefined;
+        ...(ids.length === 1 && { origin: "user" }), v: METADATA_JOURNAL_VERSION }, ids)) : undefined;
       const index = ordered.length;
       if (slot && ids.length > BATCH_POLICY.maxTargets) {
         const release = watchQueuedLabelTargets(ids);
@@ -145,8 +145,8 @@ export function createLabelEditorStore(simulate?: Parameters<typeof createLabelO
             if (stopped) return;
             if (isGridSessionInvalidated()) { halt = "reload-required"; return; }
             const current = metadataEditTargetCounts({ targetIds: ids, targets }, true);
-            if (current.eligible !== ids.length || ids.some(hasImageCommandConflict)) {
-              publish({ ...receipt, blocked: current.eligible !== ids.length ? "capabilities" : "conflict" });
+            if (current.eligible !== ids.length) {
+              publish({ ...receipt, blocked: "capabilities" });
               return;
             }
             for (let offset = 0; !stopped && offset < ids.length; offset += BATCH_POLICY.maxTargets) {

@@ -79,20 +79,38 @@ describe("edit scheduler", () => {
     expect(started.slice(4)).toEqual(["b1", "a5"]);
   });
 
-  it("does not send later edits to an image whose earlier write is uncertain, until the lock expires", async () => {
+  it("starts a dependent edit held by a restored lock when that lock expires, with no other activity", async () => {
+    const scheduler = createEditScheduler({ permits: 4, reserved: 0 });
+    const { started, item } = controlled();
+    scheduler.lockLane("a", Date.now() + 1000, "metadata");
+    scheduler.submit({ priority: "interactive", family: "metadata", dependent: true, items: [item("a", "dependent")] });
+    await flush();
+    expect(started).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(started).toEqual(["dependent"]);
+  });
+
+  it("after an uncertain write sends an overwrite at once but holds a current-value-dependent edit until the window ends", async () => {
     const scheduler = createEditScheduler({ permits: 4, reserved: 0, uncertainLockMs: 1000 });
     const { started, pending, item } = controlled();
     scheduler.submit({ priority: "bulk", items: [item("a", "first")] });
-    const queued = scheduler.submit({ priority: "interactive", items: [item("a", "second")] });
+    scheduler.submit({ priority: "interactive", dependent: true, items: [item("a", "waiting-dependent")] });
+    scheduler.submit({ priority: "interactive", items: [item("a", "waiting-overwrite")] });
     await flush();
     pending.get("first")!.finish("uncertain");
-    expect(await queued.done).toEqual(new Map([["a", "lane-uncertain"]]));
-    const during = scheduler.submit({ priority: "interactive", items: [item("a", "during")] });
-    expect(await during.done).toEqual(new Map([["a", "lane-uncertain"]]));
-    await vi.advanceTimersByTimeAsync(1000);
-    scheduler.submit({ priority: "interactive", items: [item("a", "after")] });
     await flush();
-    expect(started).toEqual(["first", "after"]);
+    expect(started).toEqual(["first", "waiting-overwrite"]);
+    pending.get("waiting-overwrite")!.finish("done");
+    scheduler.submit({ priority: "interactive", dependent: true, items: [item("a", "during-dependent")] });
+    scheduler.submit({ priority: "interactive", items: [item("a", "during-overwrite")] });
+    await flush();
+    expect(started).toEqual(["first", "waiting-overwrite", "during-overwrite"]);
+    pending.get("during-overwrite")!.finish("done");
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(started.slice(3)).toEqual(["waiting-dependent"]);
+    pending.get("waiting-dependent")!.finish("done");
+    await flush();
+    expect(started.slice(4)).toEqual(["during-dependent"]);
   });
 
   it("stops only unstarted items and halts everything unsent on session failure", async () => {
@@ -126,21 +144,5 @@ describe("edit scheduler", () => {
     await flush();
     pending.get("g")!.finish("done");
     expect((await after.done).get("g")).toBe("done");
-  });
-
-  it("orders photoshoot against Rights actions across different images", async () => {
-    const scheduler = createEditScheduler({ permits: 4, reserved: 0 });
-    const { started, pending, item } = controlled();
-    scheduler.submit({ priority: "bulk", ordering: "rights", items: [item("a", "rights")] });
-    scheduler.submit({ priority: "interactive", ordering: "photoshoot", items: [item("b", "shoot")] });
-    scheduler.submit({ priority: "bulk", ordering: "rights", items: [item("c", "later-rights")] });
-    await flush();
-    expect(started).toEqual(["rights"]);
-    pending.get("rights")!.finish("done");
-    await flush();
-    expect(started).toEqual(["rights", "shoot"]);
-    pending.get("shoot")!.finish("done");
-    await flush();
-    expect(started).toContain("later-rights");
   });
 });

@@ -29,7 +29,7 @@ import type { Image } from "@/types/image";
 import { createLabelOperation } from "@/lib/label-operation";
 import { metadataEditTargetCounts } from "@/lib/metadata-edit-execution";
 import { attachEnrichment } from "@/stores/enrichment-store";
-import { captureImageRead, isLabelAuthorityCurrent, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { admitLabelObservation, captureImageRead, isLabelAuthorityCurrent, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -565,6 +565,26 @@ describe("ensureMetadata", () => {
         .toMatchObject({ eligible: revoked ? 0 : 1, ineligible: revoked ? 1 : 0, unresolved: 0 });
       expect(executor).toHaveBeenCalledTimes(1);
     } finally { operation.cancelObservation(); vi.useRealTimers(); vi.unstubAllEnvs(); }
+  });
+
+  it("does not refetch a cached body while an older overlapping operation still observes it", async () => {
+    const [cached] = await mock.getByIds(["img-0"]);
+    stampImageRead(cached, undefined, captureImageRead(), "lean");
+    useSelectionStore.getState().metadataCache.set(cached.id, cached);
+    const older = admitLabelObservation([cached.id]);
+    if (typeof older !== "number") throw new Error("Expected admission");
+    recordLabelOutcome(older, cached.id, "acknowledged");
+    const newer = admitLabelObservation([cached.id]);
+    if (typeof newer !== "number") throw new Error("Expected admission");
+    recordLabelOutcome(newer, cached.id, "acknowledged");
+    releaseLabelObservation(newer);
+    const reads = vi.spyOn(mock, "getByIds");
+    await useSelectionStore.getState().ensureMetadata([cached.id]);
+    expect(reads).not.toHaveBeenCalled();
+    expect(useSelectionStore.getState().metadataCache.get(cached.id)).toBe(cached);
+    releaseLabelObservation(older);
+    await useSelectionStore.getState().ensureMetadata([cached.id]);
+    expect(reads).toHaveBeenCalledTimes(1);
   });
 
   it("does not double-fetch IDs currently in-flight (pendingFetchIds guard)", async () => {

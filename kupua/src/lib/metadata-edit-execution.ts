@@ -2,7 +2,7 @@ import { attachedEnrichment, type EnrichmentFields } from "@/stores/enrichment-s
 import type { GridCommandResult } from "./grid-commands";
 import { findLink } from "@/dal/grid-api/argo";
 import type { Image } from "@/types/image";
-import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, captureUnsentLabelTargets, copyImageRead, ensureImageRead, fullProjectionMatches, getImageAvailability, getMetadataWriteWitness, hasNewerImageOperation, isLabelAuthorityCurrent, recordLabelOutcome, recordObservedMetadataWitness, releaseLabelObservation, retainsEditGrant } from "./image-read-freshness";
+import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, clearMetadataWitness, copyImageRead, discardUnsentLabelTargets, ensureImageRead, fullProjectionMatches, getImageAvailability, getMetadataWriteWitness, hasNewerImageOperation, isLabelAuthorityCurrent, nextObservationCapacity, recordLabelOutcome, recordObservedMetadataWitness, releaseLabelObservation, retainsEditGrant } from "./image-read-freshness";
 import { BATCH_POLICY, createBatchExecution } from "./batch-execution";
 import type { EditItemContext, EditPriority, EditScheduler } from "./edit-scheduler";
 import { EDIT_SCHEDULER_DEFAULTS } from "./edit-scheduler";
@@ -67,7 +67,7 @@ export interface MetadataEditReceipt<Intent> {
   readonly intent: Readonly<Intent>;
   readonly mode: "disconnected" | "simulated" | "connected";
   readonly counts: Readonly<{ selected: number; eligible: number; ineligible: number; unresolved: number; unavailable: number }>;
-  readonly blocked?: "read-only" | "capabilities" | "unsupported" | "busy" | "target-limit" | "freshness-capacity" | "conflict";
+  readonly blocked?: "read-only" | "capabilities" | "unsupported" | "busy" | "target-limit" | "freshness-capacity";
   readonly items: readonly Readonly<MetadataEditItem>[];
 }
 
@@ -107,7 +107,9 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
   simulate?: (command: Command, item?: EditItemContext) => Promise<GridCommandResult>,
   observation?: MetadataEditObservation,
   mode: "simulated" | "connected" = "simulated",
-  execution?: { wait?: Promise<void>; pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; captured?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority };
+  execution?: { wait?: Promise<void>; pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; captured?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object; dependent?: boolean };
+    /** Called once the batch is queued with the scheduler, before any item has been sent. */
+    onQueued?: () => void;
     journal?: ItemJournalHooks;
     /** Items from before a reload: shown and, when pending, observed, but never sent. */
     restored?: ReadonlyMap<string, MetadataEditItem> },
@@ -119,9 +121,33 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
   let cancelObservation = () => {};
   let operationId: number | undefined;
   const outcomes = new Map<string, GridCommandResult>();
-  let stopRemaining = () => {};
-  let stopTargets = (_ids: readonly string[]) => {};
+  let aborted = false;
+  let cancelCapacityWait: (() => void) | undefined;
+  let waitingFor: readonly string[] | undefined;
+  const earlyStops = new Set<string>();
+  let stopRemaining = () => { aborted = true; cancelCapacityWait?.(); };
+  let stopTargets = (ids: readonly string[]) => {
+    for (const id of ids) earlyStops.add(id);
+    if (cancelCapacityWait && waitingFor?.every(id => earlyStops.has(id))) { aborted = true; cancelCapacityWait(); }
+  };
   let finishDispatch = () => {};
+  let startDispatchClock = () => {};
+
+  /** A busy observation budget queues the batch instead of refusing it. */
+  async function admitQueued(ids: readonly string[]) {
+    for (;;) {
+      const admission = admitLabelObservation(ids);
+      if (admission !== "busy" || !batched) return admission;
+      if (aborted) return "aborted" as const;
+      const wait = nextObservationCapacity();
+      cancelCapacityWait = wait.cancel;
+      waitingFor = ids;
+      await wait.ready;
+      cancelCapacityWait = undefined;
+      waitingFor = undefined;
+      if (aborted) return "aborted" as const;
+    }
+  }
 
   function matchesExpectedMetadata(image: Image): boolean {
     return behavior.matches(image, receipt!.intent, receipt!.items.find(item => item.imageId === image.id)?.result);
@@ -167,9 +193,19 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
     let lastAttempt = -Infinity;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let dispatching = batched;
-    const hardDeadlineAt = Date.now() + BATCH_POLICY.observationWindowMs + (batched ? BATCH_POLICY.dispatchDeadlineMs : 0);
+    let hardDeadlineAt = batched ? Infinity : Date.now() + BATCH_POLICY.observationWindowMs;
     let deadlineAt = hardDeadlineAt;
-    let deadline = setTimeout(() => finish("deadline"), deadlineAt - Date.now());
+    let deadline: ReturnType<typeof setTimeout> | undefined = batched ? undefined : setTimeout(() => finish("deadline"), deadlineAt - Date.now());
+    let clockStarted = false;
+    // A queued batch's deadline counts from its first send, not from when it was queued.
+    startDispatchClock = () => {
+      if (!batched || clockStarted || settled) return;
+      clockStarted = true;
+      hardDeadlineAt = Date.now() + BATCH_POLICY.observationWindowMs + BATCH_POLICY.dispatchDeadlineMs;
+      deadlineAt = hardDeadlineAt;
+      clearTimeout(deadline);
+      deadline = setTimeout(() => finish("deadline"), deadlineAt - Date.now());
+    };
 
     function publishVerified() {
       const ready = [...verified.values()].filter(image => !published.has(image.id)
@@ -346,7 +382,8 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
         : counts.ineligible || counts.unresolved || counts.unavailable ? "capabilities"
         : simulate && (batched ? sendIds.length > BATCH_POLICY.maxTargets
           : behavior.unsupported(intent)) ? "target-limit" : undefined;
-      let restoreUnsent: ReturnType<typeof captureUnsentLabelTargets> | undefined;
+      let restoreUnsent: typeof discardUnsentLabelTargets | undefined;
+      let abortedBeforeAdmission = false;
       // Items restored from before a reload are never sent here; their recorded outcome settles the admission, and only an uncertain one keeps the image blocked.
       const settleRestored = (operation: number) => {
         for (const [imageId, item] of restored ?? []) {
@@ -358,9 +395,11 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
         }
       };
       if (simulate && observation && !blocked && !execution?.wait) {
-        if (batched) restoreUnsent = captureUnsentLabelTargets(intent.targetIds);
-        const admission = admitLabelObservation(intent.targetIds);
+        if (batched) restoreUnsent = discardUnsentLabelTargets;
+        let admission: Awaited<ReturnType<typeof admitQueued>> = admitLabelObservation(intent.targetIds);
+        if (admission === "busy" && batched) admission = await admitQueued(intent.targetIds);
         if (typeof admission === "number") { operationId = admission; settleRestored(admission); }
+        else if (admission === "aborted") abortedBeforeAdmission = true;
         else blocked = admission;
       }
       const capturedTargets = captureMetadataEditTargets(simulate && !blocked ? sendIds : [], targets);
@@ -374,6 +413,10 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           state: commands.length ? batched ? "queued" as const : "submitted" as const : "not-started" as const }))),
       });
       if (simulate && !blocked) {
+        if (abortedBeforeAdmission) {
+          publish({ ...receipt!, items: Object.freeze(receipt!.items.map(item => Object.freeze({ ...item, state: "stopped" as const }))) });
+          return true;
+        }
         if (execution?.wait) {
           let stopped = false;
           stopRemaining = () => {
@@ -385,9 +428,11 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           const current = metadataEditTargetCounts({ targetIds: intent.targetIds, targets: capturedTargets }, true);
           if (current.ineligible || current.unresolved || current.unavailable) blocked = "capabilities";
           if (!blocked && observation) {
-            restoreUnsent = captureUnsentLabelTargets(intent.targetIds);
-            const admission = admitLabelObservation(intent.targetIds);
+            restoreUnsent = discardUnsentLabelTargets;
+            let admission: Awaited<ReturnType<typeof admitQueued>> = admitLabelObservation(intent.targetIds);
+            if (admission === "busy" && batched) admission = await admitQueued(intent.targetIds);
             if (typeof admission === "number") { operationId = admission; settleRestored(admission); }
+            else if (admission === "aborted") { stopped = true; return true; }
             else blocked = admission;
           }
           if (blocked) {
@@ -409,6 +454,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           const metadataWitness = "operation" in command && (command.operation === "edit-metadata" || command.operation === "edit-rights")
             && (result.outcome === "acknowledged" || result.outcome === "unchanged") ? result.metadataWitness ?? null : undefined;
           const uncertainMetadata = result.outcome === "acknowledged" && result.metadataFromRights === "unknown";
+          if ("operation" in command && (command.operation === "edit-metadata" || command.operation === "edit-rights") && (result.outcome === "unknown" || uncertainMetadata)) clearMetadataWitness(command.imageId);
           if (operationId !== undefined) {
             if ("operation" in command && command.operation === "set-archive" && (result.outcome === "blocked" || result.outcome === "rejected")) restoreUnsent?.(operationId, [command.imageId]);
             else recordLabelOutcome(operationId, command.imageId, uncertainMetadata ? "unknown" : result.outcome === "partial" ? "acknowledged" : result.outcome, metadataWitness);
@@ -435,6 +481,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
               observe();
             },
             started: command => {
+              startDispatchClock();
               publish({ ...receipt!, items: Object.freeze(receipt!.items.map(item => item.imageId === command.imageId
                 ? Object.freeze({ ...item, state: "submitted" as const }) : item)) });
             },
@@ -447,13 +494,14 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           };
           startObservation();
           dispatch.start();
+          if (earlyStops.size) stopTargets([...earlyStops]);
+          execution?.onQueued?.();
           await dispatch.done;
           finishDispatch();
         } else {
           startObservation();
           await Promise.all(commands.map(command => execute(command)));
         }
-        if (operationId !== undefined) restoreUnsent?.(operationId, []);
       }
       return true;
     },

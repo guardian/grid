@@ -26,7 +26,7 @@ import { NEW_IMAGES_POLL_INTERVAL } from "@/constants/tuning";
 import { deriveImage } from "@/lib/derive-enriched-image";
 import { publishImage, publishImages, publishUnavailableImages } from "@/lib/image-publication";
 import { createLabelOperation } from "@/lib/label-operation";
-import { acceptImageRead, acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, getImageAvailability, isLabelAuthorityCurrent, protectsImageOmission, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { acceptImageRead, acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, getImageAvailability, getUncertainUntil, isActionAuthorityPending, isLabelAuthorityCurrent, protectsImageOmission, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
 
 vi.mock("@/lib/image-prefetch", () => ({ prefetchNearbyImages: vi.fn() }));
 
@@ -537,6 +537,91 @@ it("Unit B reacquires a held rank after dispatch without losing its identity des
     expect(state().results[state()._seekTargetLocalIndex]?.id).toBe("img-5000");
     expect(state().loading).toBe(false);
   } finally { release(); await pending; }
+});
+
+function admitOverlapping(...groups: string[][]): number[] {
+  return groups.map(ids => {
+    const operation = admitLabelObservation(ids);
+    if (typeof operation !== "number") throw new Error(operation);
+    return operation;
+  });
+}
+
+it("reacquires a held rank when the newer of two overlapping operations finishes first", async () => {
+  useApiMode(120_000);
+  await state().search();
+  const target = await corpus.searchAfter({ ...state().params, ids: "img-5000", length: 1 }, null);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let ranks = 0;
+  calls = standInMediaApi(corpus, { "/images/rank": async () => {
+    if (ranks++ === 0) { await held; return { rank: 4999 }; }
+    return { rank: 5000 };
+  } });
+  const pending = state().restoreAroundCursor("img-5000", target.sortValues[0], 4999, true);
+  try {
+    await waitFor(() => ranks === 1, "held rank");
+    const [older] = admitOverlapping(["distant"]);
+    recordLabelOutcome(older, "distant", "acknowledged");
+    const [newer] = admitOverlapping(["distant"]);
+    recordLabelOutcome(newer, "distant", "acknowledged");
+    releaseLabelObservation(newer);
+    release();
+    await pending;
+    expect(ranks).toBe(2);
+    expect(state().focusedImageId).toBe("img-5000");
+    expect(state().imagePositions.get("img-5000")).toBe(5000);
+    expect(state().results[state()._seekTargetLocalIndex]?.id).toBe("img-5000");
+    releaseLabelObservation(older);
+  } finally { release(); await pending; }
+});
+
+it("publishes the newer overlapping operation's body with its AI score and no revived grant while the older one is active", async () => {
+  useApiMode(2);
+  const [original, unrelated] = await corpus.getByIds(["img-0", "img-1"]);
+  const stale = { resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] }, actions: [] };
+  const scored = { ...original, __aiScore: 17 };
+  const read = captureImageRead();
+  stampImageRead(scored, stale, read, "lean");
+  useSearchStore.setState({ results: [scored, unrelated], imagePositions: new Map([[original.id, 0], [unrelated.id, 1]]), bufferOffset: 0, total: 2 });
+  const positions = state().imagePositions;
+  const [older] = admitOverlapping([original.id]);
+  recordLabelOutcome(older, original.id, "acknowledged");
+  const [second] = admitOverlapping([original.id]);
+  const body = { ...original, metadata: { description: "Newer operation body" }, userMetadata: { labels: ["newer"], lastModified: "2026-11-02T00:00:00Z" } };
+  stampImageRead(body, undefined, captureImageRead(), "lean");
+  publishImages(acceptObservedImages([body], second).map(image => ({ image })));
+  expect(state().results[0]?.metadata).toEqual(body.metadata);
+  expect(state().results[0]?.__aiScore).toBe(17);
+  expect(state().results[1]).toBe(unrelated);
+  expect(state().imagePositions).toBe(positions);
+  expect(resolveImageOverlay(state().results[0]!, stale)?.resource?.links).toEqual([]);
+  releaseLabelObservation(second);
+  releaseLabelObservation(older);
+});
+
+it("keeps a pending denial and a retained body distinct when overlapping operations complete out of order", async () => {
+  useApiMode(2);
+  const [x, y] = await corpus.getByIds(["img-0", "img-1"]);
+  const [older] = admitOverlapping([x.id, y.id]);
+  recordLabelOutcome(older, x.id, "acknowledged");
+  const [newer] = admitOverlapping([x.id]);
+  recordLabelOutcome(newer, x.id, "acknowledged");
+  recordLabelOutcome(older, y.id, "unknown");
+  const body = { ...x, metadata: { description: "Newer body" } };
+  stampImageRead(body, undefined, captureImageRead(), "lean");
+  expect(acceptObservedImages([body], newer)).toEqual([body]);
+  releaseLabelObservation(newer);
+  const denied = resolveImageOverlay(body);
+  expect(isActionAuthorityPending(body, denied)).toBe(true);
+  expect(isActionAuthorityPending(y, resolveImageOverlay(y))).toBe(true);
+  expect(isLabelAuthorityCurrent(y.id, { links: [] })).toBe(false);
+  expect(getUncertainUntil(y.id)).toBeGreaterThan(Date.now());
+  expect(getUncertainUntil(x.id)).toBe(0);
+  releaseLabelObservation(older);
+  expect(isActionAuthorityPending(body, denied)).toBe(false);
+  expect(isActionAuthorityPending(y, resolveImageOverlay(y))).toBe(false);
+  expect(acceptImageRead(body, body)).toBe(body);
 });
 
 it("Unit B reconciles a restoring identity that moves into its neighbour page after observation stops", async () => {

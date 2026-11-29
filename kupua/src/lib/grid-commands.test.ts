@@ -667,6 +667,12 @@ describe("Grid command admission", () => {
     expect(overrides).not.toHaveProperty("country");
     await edit("metadata_keywords", "News, features", "remove");
     expect(overrides.keywords).toEqual(["Original"]);
+    await edit("metadata_keywords", "News, features", "add");
+    await edit("metadata_keywords", "Original", "remove");
+    await edit("metadata_keywords", "Original", "add");
+    expect(overrides).not.toHaveProperty("keywords");
+    await edit("metadata_keywords", "News, features", "remove");
+    expect(overrides.keywords).toEqual(["Original"]);
     await edit("metadata_peopleInImage", "A person", "add");
     expect(overrides.peopleInImage).toEqual(["A person"]);
     await edit("metadata_subjects", ["news", "sport"], "add");

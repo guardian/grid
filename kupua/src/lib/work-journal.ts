@@ -76,6 +76,8 @@ function journal(record: JournalRecord, release: Promise<(() => void) | undefine
   };
 }
 
+export const METADATA_JOURNAL_VERSION = 2;
+
 export function openJournal(kind: JournalRecord["kind"], payload: unknown, ids: readonly string[]): WorkJournal {
   const id = crypto.randomUUID();
   return journal({ id, kind, createdAt: Date.now(), payload, items: Object.fromEntries(ids.map(imageId => [imageId, { s: "unsent" as const }])) }, hold(id));

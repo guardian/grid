@@ -317,14 +317,16 @@ describe("metadata field preparation", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it("stops only one grouped save and keeps an uncertain same-image successor unsent", async () => {
+  it("stops only one grouped save and sends an overwrite at once after an uncertain same-image write", async () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
     const ids = [images[0].id, images[1].id, "independent-upload", "stopped-before-start"];
     const values = new Map<string, string>();
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    const execute = vi.fn(async (command: { imageId: string; value?: unknown }): Promise<GridCommandResult> => {
+    const execute = vi.fn(async (command: { imageId: string; value?: unknown }, ...rest: unknown[]): Promise<GridCommandResult> => {
+      // The real executor reports the moment just before a write through canSend.
+      (rest[3] as (() => boolean) | undefined)?.();
       await held;
       values.set(command.imageId, String(command.value));
       return { outcome: command.imageId === ids[0] ? "unknown" : "acknowledged", expected: { description: String(command.value) } };
@@ -341,20 +343,25 @@ describe("metadata field preparation", () => {
     try {
       const saves = ids.map(id => editor.getState().submit({ fieldId: "metadata_description", action: "overwrite",
         value: `Value ${id}`, targetIds: [id] })!);
+      await vi.advanceTimersByTimeAsync(0);
       const successor = editor.getState().submit({ fieldId: "metadata_description", action: "overwrite",
         value: "Later value", targetIds: [ids[0]] })!;
       await vi.advanceTimersByTimeAsync(0);
       editor.getState().stop(saves[3]);
       await vi.advanceTimersByTimeAsync(BATCH_POLICY.speed.startIntervalMs * 2);
       expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(ids.slice(0, 3));
-      expect(editor.getState().saves.get(successor)?.state).toBe("queued");
+      expect(editor.getState().saves.get(successor)?.items.every(item => item.state === "queued")).toBe(true);
       release();
+      // Well inside the 30 s uncertainty lock: the overwrite is not waiting for the lock to end.
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(execute).toHaveBeenCalledTimes(4);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(editor.getState().saves.get(saves[0])?.items).toMatchObject([{ state: "unknown", observation: "observed" }]);
       expect(editor.getState().saves.get(saves[3])?.items).toMatchObject([{ state: "stopped" }]);
       expect(editor.getState().saves.get(saves[2])?.items).toMatchObject([{ result: { outcome: "acknowledged" }, observation: "observed" }]);
-      expect(editor.getState().saves.get(successor)?.message).toBe("Not sent: conflict");
-      expect(execute).toHaveBeenCalledTimes(3);
+      // An overwrite is never held by an earlier uncertain write; only edits computed from the current value are.
+      expect(editor.getState().saves.get(successor)?.items).toMatchObject([{ state: "unknown" }]);
+      expect(execute).toHaveBeenCalledTimes(4);
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
@@ -496,7 +503,8 @@ describe("metadata field preparation", () => {
       click("A");
       release();
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(execute).toHaveBeenCalledWith(expect.objectContaining({ imageId: peers[0], value: "B" }), undefined, undefined, undefined, expect.any(Function));
+      // The unsent B is replaced by the later A, so only A is ever written.
+      expect(execute.mock.calls.some(([command]) => command.value === "B")).toBe(false);
       expect(peers.map(id => credits.get(id))).toEqual(["A", "A"]);
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
@@ -538,16 +546,22 @@ describe("metadata field preparation", () => {
       await vi.runAllTimersAsync();
       const save = editor.getState().saves.get(id)!;
       const expected = missing ? 100 : ids.length;
+      // Photoshoot and Library go image by image: only the unreadable target is left out.
+      const perImage = fieldId === "archived" || fieldId === "photoshoot";
+      const sentIds = missing && perImage ? ids.filter(imageId => imageId !== ids[125]) : ids.slice(0, expected);
       if (missing && fieldId === "metadata_byline") expect(save.message).toContain("no automatic retry");
-      expect([...written]).toEqual(ids.slice(0, expected));
+      // Chunks start in order but may overlap, so only the set of written targets is fixed.
+      expect([...written].sort()).toEqual([...sentIds].sort());
       expect(save.items.map(item => item.imageId)).toEqual(ids);
-      expect(save.items.slice(0, expected).every(item => item.observation === "observed")).toBe(true);
-      expect(save.items.slice(expected).every(item => item.state === "not-started")).toBe(true);
+      const sent = new Set(sentIds);
+      expect(save.items.filter(item => sent.has(item.imageId)).every(item => item.observation === "observed")).toBe(true);
+      expect(save.items.filter(item => !sent.has(item.imageId)).every(item => perImage ? item.state === "stopped" : item.state === "not-started")).toBe(true);
       if (size === 5000) console.info("receipt scale", { fieldId, publications, activePeak, prefixSlots, priorConfirmed });
       expect(prefixSlots).toBe(0);
       expect(activePeak).toBe(BATCH_POLICY.maxTargets);
-      if (!missing) expect(priorConfirmed).toBe(Math.floor((size - 1) / BATCH_POLICY.maxTargets) * BATCH_POLICY.maxTargets);
-      if (missing && fieldId !== "metadata_byline") expect((await import("@/stores/metadata-editor-store")).metadataSaveStatus(save)).toContain("101 not sent");
+      // Chunks are queued ahead of observing the previous one, so only the first is guaranteed folded into the counts.
+      if (!missing) expect(priorConfirmed).toBeGreaterThanOrEqual(BATCH_POLICY.maxTargets);
+      if (missing && fieldId !== "metadata_byline") expect((await import("@/stores/metadata-editor-store")).metadataSaveStatus(save)).toContain(perImage ? "1 not sent" : "101 not sent");
       expect(readImages.mock.calls.every(([requested]) => requested.length <= 100)).toBe(true);
     } finally { unsubscribe(); editor.getState().dispose(); vi.useRealTimers(); }
   });
@@ -602,7 +616,10 @@ describe("metadata field preparation", () => {
         expect(order.filter(entry => entry.startsWith("metadata_byline")).length).toBeLessThan(BATCH_POLICY.maxTargets);
       } else expect(parent.items.filter(item => item.observation === "observed")).toHaveLength(ids.length);
       if (scenario === "same image") {
-        expect(order.indexOf(`metadata_credit:${target}`)).toBe(order.length - 1);
+        // The edit follows its own image's bulk write but does not wait for the rest of the bulk.
+        const at = order.indexOf(`metadata_credit:${target}`);
+        expect(at).toBeGreaterThan(order.indexOf(`metadata_byline:${target}`));
+        expect(at).toBeLessThan(order.length - 1);
         expect(written.get(target)).toMatchObject({ byline: "Desk", credit: "Manual" });
       }
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
@@ -612,7 +629,7 @@ describe("metadata field preparation", () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
     const editing = createEditingCoordination();
-    const blocker = editing.gate.reserve([images[0].id]);
+    const blocker = editing.gate.reserve([images[0].id], "metadata");
     let credit = "Original";
     let release!: () => void;
     const execute = vi.fn(async (command: { imageId: string; value?: unknown }): Promise<GridCommandResult> => {
@@ -663,6 +680,40 @@ describe("metadata field preparation", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(useMetadataDrafts.getState().drafts.size).toBe(0);
     } finally { blocker.release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("lets a manual edit on one image of a queued bulk save jump the queue without waiting for the rest", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const ids = Array.from({ length: 250 }, (_, index) => `jump-${index}`);
+    const target = ids[150];
+    const order: string[] = [];
+    const written = new Map<string, Record<string, string>>();
+    const editor = createMetadataEditorStore(async input => {
+      const command = input as { imageId: string; fieldId?: string; value?: unknown };
+      order.push(`${command.fieldId}:${command.imageId}`);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const field = command.fieldId === "metadata_byline" ? "byline" : "credit";
+      written.set(command.imageId, { ...written.get(command.imageId), [field]: String(command.value), version: new Date(Date.UTC(2026, 10, 28, 10, 0, order.length % 60, Math.floor(order.length / 60))).toISOString() });
+      return { outcome: "acknowledged", expected: { [field]: String(command.value) }, metadataWitness: `${command.imageId}-${order.length}` };
+    }, { readImages: async requested => requested.map(id => {
+      const { version, ...edits } = written.get(id) ?? {};
+      const image = { ...images[0], id, metadata: { byline: "Before", credit: "Before", ...edits }, userMetadata: { lastModified: version ?? "2026-11-28T09:00:00Z" } };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay); return image;
+    }), publishImages: vi.fn() }, createEditingCoordination({ permits: 2, reserved: 0 }));
+    try {
+      editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Desk", targetIds: ids });
+      await vi.advanceTimersByTimeAsync(200);
+      editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: [target] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(order).toContain(`metadata_credit:${target}`);
+      expect(order.indexOf(`metadata_credit:${target}`)).toBeGreaterThan(order.indexOf(`metadata_byline:${target}`));
+      expect(order.indexOf(`metadata_credit:${target}`)).toBeLessThan(order.indexOf(`metadata_byline:${ids[249]}`) === -1 ? Infinity : order.indexOf(`metadata_byline:${ids[249]}`));
+      expect(order.indexOf(`metadata_byline:${ids[249]}`)).toBe(-1);
+      await vi.runAllTimersAsync();
+      expect(written.get(target)).toMatchObject({ byline: "Desk", credit: "Manual" });
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
   it("puts Upload restrictions in the cost tooltip without repeating the banner", () => {
@@ -1743,7 +1794,7 @@ describe("disconnected label editing", () => {
     const context = (imageId: string) => ({ targetIds: [imageId], targets: new Map([[imageId, {
       resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${imageId}` }] },
     }]]) });
-    const blocker = editing.gate.reserve([images[1].id]);
+    const blocker = editing.gate.reserve([images[1].id], "labels");
     try {
       store.getState().prepare("add", "news", context(images[0].id));
       store.getState().prepare("add", "news", context(images[1].id));
@@ -1764,7 +1815,7 @@ describe("disconnected label editing", () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
     const queue = createEditingCoordination();
-    const held = queue.gate.reserve(["queued-0"]);
+    const held = queue.gate.reserve(["queued-0"], "labels");
     const ids = Array.from({ length: 101 }, (_, index) => `queued-${index}`);
     const last = ids[100];
     const targets = new Map(ids.map(id => [id, { resource: { links: [{ rel: "edits", href: `/metadata/${id}` }] } }]));
@@ -1897,7 +1948,7 @@ describe("disconnected label editing", () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     const queue = createEditingCoordination();
     const ids = Array.from({ length: 101 }, (_, index) => `wait-${index}`);
-    const first = queue.gate.reserve(ids);
+    const first = queue.gate.reserve(ids, "labels");
     const store = createLabelEditorStore(vi.fn(), undefined, "connected", queue);
     const targets = new Map(ids.map(id => [id, { resource: { links: [{ rel: "edits", href: `/metadata/${id}` }] } }]));
     try {
@@ -2021,6 +2072,11 @@ describe("disconnected label editing", () => {
       expect(hasPendingFields(["c", "a", "d", "e"], ["metadata_byline", "metadata_description"])).toBe(true);
       expect(hasPendingFields(["c", "d", "e"], ["metadata_description"])).toBe(false);
       expect(hasPendingFields(["a", "b"], ["metadata_byline"])).toBe(false);
+      const second = editor.getState().submit(metadataIntent("metadata_description", "overwrite", "y", ["a"])!, true, undefined, "details-scalar")!;
+      const { pendingEdit } = editor.getState();1
+      expect(pendingEdit("a", "metadata_description")).toMatchObject({ count: 1, latest: { id: second, origin: "details-scalar", intent: { value: "y" } } });
+      expect(pendingEdit("b", "metadata_description")).toMatchObject({ count: 1, latest: { intent: { value: "x" } } });
+      expect(pendingEdit("a", "metadata_byline")).toEqual({ count: 0 });
     } finally { editor.getState().dispose(); }
   });
 

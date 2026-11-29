@@ -50,7 +50,8 @@
     "review:api-boundary": "node exploration/experiments/api-boundary/api-boundary-review.mjs",
     "test:api-boundary": "node --test exploration/experiments/api-boundary/api-boundary-review.test.mjs",
     "test:es-transport": "node exploration/experiments/es-transport/run.mjs",
-    "test:perf-research": "playwright test --config=e2e-perf/research/playwright.config.ts"
+    "test:perf-research": "playwright test --config=e2e-perf/research/playwright.config.ts",
+    "test:editing-baseline": "vitest run --config e2e-perf/research/vitest.editing-baseline.config.ts"
   },
   "dependencies": {
     "@guardian/cql": "^1.8.7",
