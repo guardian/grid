@@ -145,6 +145,16 @@ export function isPendingFormGrant(image: Image, selected: EnrichmentFields["res
     && !!attached?.resource && getImageReadSequence(attached) > 0 && getImageReadSequence(attached) < Math.max(fact.operation, fact.authorityRead)
     && retainsEditGrant(image.id, attached.resource);
 }
+const metadataLockTails = new Map<string, Promise<void>>();
+/** Grid's metadata writes replace the whole map from a prior read, so two on one image must not overlap; resolves with an idempotent release. */
+export async function lockImageMetadata(imageId: string): Promise<() => void> {
+  const previous = metadataLockTails.get(imageId) ?? Promise.resolve();
+  let open!: () => void;
+  const tail = previous.then(() => new Promise<void>(resolve => { open = resolve; }));
+  metadataLockTails.set(imageId, tail);
+  await previous;
+  return () => { open(); if (metadataLockTails.get(imageId) === tail) metadataLockTails.delete(imageId); };
+}
 export function getMetadataWriteWitness(id: string): string | null | undefined { return facts.get(id)?.metadataWitness; }
 /** True when a source fingerprint is the state of the latest acknowledged write, or of a write that was in flight with it. */
 export function isMetadataWitness(id: string, fingerprint: string | undefined): boolean {
@@ -472,6 +482,7 @@ export function resolveImageOverlay(image: Image, ...overlays: (EnrichmentFields
 }
 
 export function resetImageFreshnessForTests(): void {
+  metadataLockTails.clear();
   facts.clear();
   editedSinceLoad.clear();
   queuedReservations.clear();

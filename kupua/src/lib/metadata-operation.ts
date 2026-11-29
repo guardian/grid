@@ -8,6 +8,7 @@ import { attachedEnrichment } from "@/stores/enrichment-store";
 import { isGridSessionInvalidated } from "./grid-api-instance";
 import { MGET_CHUNK_SIZE } from "@/constants/tuning";
 import type { EditItemContext } from "./edit-scheduler";
+import { lockImageMetadata } from "./image-read-freshness";
 
 const RIGHTS_EARLY_READ_MS = 1000;
 
@@ -185,17 +186,23 @@ export function createMetadataOperation(
         return (actual ?? "") === expected;
       });
     },
-  }, (command, item) => {
+  }, async (command, item) => {
     const canSend = item && (() => !item.stopRequested());
+    if (command.operation === "edit-metadata") {
+      const unlock = await lockImageMetadata(command.imageId);
+      try { return await (canSend ? execute(command, undefined, undefined, undefined, canSend) : execute(command)); } finally { unlock(); }
+    }
     if (command.operation !== "edit-rights") return canSend ? execute(command, undefined, undefined, undefined, canSend) : execute(command);
     const pooled = item ? pooledRightsWait(observeRights, item) : observeRights;
     const journal = execution?.journal;
-    const observe: ObserveRights = journal ? async (rights, before, onMatch) => {
-      journal.rights?.(rights.imageId, before);
+    // The derived write holds the image's metadata lock from here until the command returns.
+    let unlock: (() => void) | undefined;
+    const observe: ObserveRights = async (rights, before, onMatch) => {
+      journal?.rights?.(rights.imageId, before);
       const seen = await pooled(rights, before, onMatch);
-      if (seen === true) journal.derived?.(rights.imageId);
+      if (seen === true) { unlock = await lockImageMetadata(rights.imageId); journal?.derived?.(rights.imageId); }
       return seen;
-    } : pooled;
-    return execute(command, observe, execution?.onDerivedDispatch, undefined, canSend);
+    };
+    try { return await execute(command, observe, execution?.onDerivedDispatch, undefined, canSend); } finally { unlock?.(); }
   }, observation, "connected", execution);
 }

@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 November 2026 - Manual metadata writes and the Rights derived write no longer overlap on one image
+
+Grid's metadata PUT and its derived-from-Rights POST both replace the whole metadata map from a prior read, so a manual Byline, Credit or Image type edit whose read preceded the derived write but whose PUT followed it erased the derived Credit and Image type, while the Rights receipt reported success and the re-assert (which only re-sets the edited field) found nothing to change (KUP-059). A per-image lock (`lockImageMetadata`, `image-read-freshness.ts`) now serialises every manual `edit-metadata` command with the derived write in the command executor in `metadata-operation.ts`; a manual edit is still sent at once while Rights waits for indexing and waits only for a derived write already in flight, and the derived write waits for a manual write already in flight. The journal's `derived` mark is now written once the lock is held. The lock is per tab; another tab or Kahuna can still interleave on the server.
+
+Validation: new failing-first unit test for both orderings in `metadata-edit-execution.test.ts`; opt-in benchmark cases (`KUP-059 window sweep`, `B6 last-edit-wins fuzz`) in `e2e-perf/research/editing-baseline.test.tsx`; full unit and e2e suites.
+
 ### 29 November 2026 - Explicit Retry for unconfirmed edits
 
 A write that was sent but not confirmed (state unknown, an acknowledged write that was not visible at the read-back, or an unconfirmed derived Rights write) is now recorded in the metadata editor store as a retry need (`retries`, `retryNeeds()`, with `safe` and `availableAt`). `retry(saveId, imageId)` submits that image's intent as a new explicit edit through the normal path, so reread, merge, supersede and ordering apply; it is available 30 s after the uncertain send and never holds a save. Needs close on retry, on a later edit of the same image field, or on `dismissRetry`. Append, prepend and lease additions are recorded as not safe and show no Retry. The text, Location, Rights and Lease field notes show a Retry beside "Not confirmed" for single-image saves, and the selection panel's issue list offers a per-image Retry (first ten). Pill editors, closing a need on a later confirming read, and persistence across a reload are not built.

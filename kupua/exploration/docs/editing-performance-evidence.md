@@ -1,5 +1,169 @@
 # Editing Performance: Evidence Ledger
 
+## Editing Baseline: M1-M5 and New Cases, 29 November
+
+**Method.** `npm --prefix kupua run test:editing-baseline` (real store, executor and
+scheduler; fake transport; jsdom; one Node 22 machine). Each size/scenario is one
+warm-up plus 5 measured runs; medians with min-max are reported. M1 is a V8 profile
+(50us sampling) of 25 submits per row, in-process. M3, M4 and M5 are single runs
+(`EDITING_EXTENDED=1`). Test-only changes in `e2e-perf/research/editing-baseline.test.tsx`:
+cases for a pending batch plus a superseding edit, label add/remove/add with per-label
+keys, a Rights save (1,000 and 5,000), an opt-in `EDITING_LABEL_SIZE` case and an
+opt-in `EDITING_DROP_JOURNAL=1` switch (see "Harness limit"). No product code changed.
+Journal storage was dropped for all rows except the first table's "retained" rows.
+
+| Case (5 runs, median, min-max) | Submit ms | Settle s | Store updates | setState total ms |
+| --- | --- | --- | ---: | --- |
+| Description 1,000 (retained) | 4.3 (1.9-5.3) | 0.84 | 1,103 | 20.7 |
+| Description 5,000 (retained) | 16.5 (15.2-24.9) | 9.67 | 5,503 | 103.6 |
+| Supersede 1,000: 1st / 2nd submit | 4.0 / 5.0 | 0.86 | 1,106 | 22.2 |
+| Supersede 5,000: 1st / 2nd submit | 15.6 / 25.2 (20.5-26.5) | 9.23 | 5,506 | 103.2 |
+| Labels 1,000: add / remove / add | 3.3 / 5.8 / 2.3 | 1.51 | 3,873 | 338 |
+| Labels 5,000: add / remove / add | 15.6 / 23.0 / 13.0 | 36.3 (35.7-37.4) | 20,273 | 3,178 |
+| Rights 1,000 | 4.8 (3.7-7.0) | 1.32 | 2,123 | 222 |
+| Rights 5,000 | 29.4 (22.9-31.3) | 29.5 (29.3-29.7) | 10,603 | 3,975 (3,949-4,069) |
+
+**M1 (synchronous submit).** Existing figures reproduce; per-submit cost is linear in
+targets. At 5,000 a first submit samples 9.8-11.1ms (Rights 20.5ms); at 1,000, 2.1-2.4ms
+(Rights 4.1ms). A superseding second submit is 20.3-21.4ms at 5,000 (4.1-4.5ms at 1,000),
+of which `supersedeEarlier` is 11.9ms (2.55ms), about 55%. For a first submit at
+5,000 (Description) the callees are `submit` own code 3.7ms, `openJournal` 2.1ms,
+`reserve` (scheduler) 1.9ms, `supersedeEarlier` 1.3ms, the callback at
+`metadata-editor-store.ts:620` 1.3ms and `watchQueuedLabelTargets` 0.6ms; `pairsFor`
+is 0.16ms inclusive (1.2ms self within supersede). `laneKey` is 0.01-0.02ms, so the
+per-label gate keys and lane lookup are not material; the label flip costs the same as
+a scalar supersede (10.9ms in `supersedeEarlier`). Rights first submit is dominated by
+`submit` own code and the callbacks at lines 620 and 597 (6.6 / 5.9 / 1.9ms), consistent
+with building four derived field pairs per target. Spread across runs is 2-3x at 1,000 and
+about 1.6x at 5,000, so differences under ~1ms are noise.
+
+**M2 (receipt rebuild).** The rebuild runs inside `setState`; its total grows 17.9x for
+5x the targets in Rights (222ms to 3,975ms) and 9.4x in labels (338ms to 3,178ms), against
+about 5x for Description (20.7ms to 103.6ms). Store updates scale linearly (about 2.1 per
+Rights target, 4 per label target), so growth comes from per-update cost, i.e. quadratic
+total. A 5,000-image Rights save spends 13% of its 29.5s settle inside `setState`; the
+largest single update is 139ms (median), which is a visible stall for a mounted UI but
+not the main cost. Not measured: the effect with a real renderer beyond the benchmark's
+20 subscribers.
+
+**Cases (i)-(iii).** (i) A superseding edit on a 5,000-image pending batch costs 25.2ms
+synchronous (10ms more than a first submit) and settles no slower than the plain batch
+(9.23s vs 9.67s). (ii) Label add/remove/add: 36.3s at 5,000, 4x the Description settle
+(three saves, 5,000 supersede items). (iii) Rights at 5,000: 29.5s settle, 10,000 writes
+against the fake transport.
+
+**Harness limit (new finding).** The work journal rewrites its whole record on every
+item event: for labels at 5,000, 20,273 writes carrying 10.2G characters (Rights 9.8G;
+2,000 targets 0.89G, 3,000 targets 1.89G). jsdom's `sessionStorage` retained that data
+and the Node worker ran out of heap at 4,000 labels (default heap) and at 5,000 (8GB),
+so these rows use `EDITING_DROP_JOURNAL=1` (the real `setItem` is skipped; the
+write count, characters and the wrapper's own time are still recorded). Browsers
+cap `sessionStorage` at about 5MB, so a 5,000-image save's journal behaviour in a real
+browser (quota failure handling, cost of serialising ~0.5MB records 15,000-20,000
+times) is not exercised and remains unmeasured; the quadratic journal volume itself is a
+product observation to take to the owner, not a measurement of the browser. The
+labels series with retained journal was 1.76s (1,000), 5.4s (2,000), 10.4s (3,000).
+
+**M3 (queue-jump reach), 5ms fake latency, single run each.** Wait from a manual edit
+to its PUT while a 5,000-image batch runs:
+
+| Edited image | Rights batch wait | Keywords batch wait |
+| --- | ---: | ---: |
+| Outside batch | 1.28s | 0.86s |
+| In batch, positions 0 / 1,500 / 3,150 | 1.32 / 1.15 / 1.26s | 0.87 / 0.92 / 0.89s |
+| In batch, 3,300 | 2.46s | 1.61s |
+| In batch, 4,999 | 12.56s | 7.65s |
+
+Images inside the first 32 groups (3,200 targets) are promoted; images beyond wait for
+observation capacity and the 4,999 case waited for 1,932 (Rights) and 1,941 (keywords)
+batch writes to start first. The floor of ~1s for promoted work is scheduler dwell with
+5ms latency; it is not comparable with the 0.257s browser measurement in the Phase 3
+section. Real latency will scale the 4,999 case. Evidence for B1/P3 in a browser remains
+the 100-image figures cited in earlier sections; a 5,000-image browser run was not done.
+
+**M4 (deadline start), virtual time, 100ms writes.** Fake pre-send reads (two per item):
+
+| N | Read | Result |
+| ---: | ---: | --- |
+| 100 | 1s / 11s | all 100 sent (13s / 111s) |
+| 100 | 13s | 80 sent, 20 not sent at 131s |
+| 100 | 20s | 40 sent, 60 not sent at 120s |
+| 200 | 10s | all sent (201s) |
+| 1,000 | 0.25 / 0.5 / 1s | all sent (30 / 55 / 105s) |
+| 5,000 | 50 / 100 / 250 / 500ms | all sent (50 / 75 / 150 / 275s) |
+
+Total elapsed far exceeds 120s without loss at 200+ targets, so the window counts from
+the permit take (inferred from the pattern; the group boundary was not confirmed in code
+here). A 100-target group fails when its five waves of 20 permits exceed 120s, i.e. around
+12s per read. The only real latency in the record is the 100 independent reads at
+concurrency 8 in 554ms (editing-stress-B1.md), about 44ms each, roughly 270x under the
+threshold. No real slow-read was injected (that needs the B3 proxy).
+
+**M5 (Rights re-assert), 100 images, 20ms latency, single run.** Rights save pending, a
+Byline edit on three images and a Credit edit on one of them were sent 67-70ms after
+submit. Each Byline was re-set once after the derived POST (153-177ms); the final bylines
+were the manual value and unedited images kept the derived one. Writes: 207 total = 100
+Rights + 100 derived + 7 metadata PUTs on the edited images (2, 3, 2), and `reapplied` was
+3: exactly one extra write per edited Byline. The Credit edit was sent at 239ms, after the
+derived POST, and was not re-set (final credits `Manual Credit`), so it cost no extra
+write. This confirms one extra write per Byline field; a Credit edit submitted while the
+derived POST was still pending was not exercised.
+
+**B6 (harness fuzz, same day).** `B6 last-edit-wins fuzz` in the same file: seeded
+(`EDITING_FUZZ_SEEDS`, `EDITING_FUZZ_OPS`), 100 images, 20-image cohort, about 10% 100-image
+batches, random 1-3 image manual edits with random 0-8ms gaps, fake latency 2ms. Families:
+Description, Title, keywords add/overwrite, label add/remove, Rights, Byline, Credit. A model
+applies every submitted intent in submission order and predicts final Rights, metadata,
+keywords and labels. Not covered: leases, collections, photoshoot, Library, reloads, 429/5xx.
+8 seeds x 300 operations: 0 unfinished saves, 0 unexpected requests, and 5 of 8 seeds matched
+the model exactly (seeds 1, 3, 6, 7, 8). Seeds 2, 4 and 5 failed:
+
+| Seed | Mismatches | Shape |
+| ---: | ---: | --- |
+| 2 | 4 | Image type missing after a Rights save |
+| 4 | 1 | Image type missing |
+| 5 | 50 | Credit left at an older manual value and Image type missing, on 25 images |
+
+Every case traced to one sequence on the image: metadata read, Rights derived POST 1-2ms
+later, then a PUT whose body (built from the earlier read) lacks the derived Byline, Credit
+and Image type and replaces them. Previously reported as lost: the derived Image type is
+never restored. The pattern "manual Byline/Credit sent during an earlier Rights save is
+re-applied after a newer Rights save" occurred in 85 cases and follows decision 5 / R3, so
+the model counts it separately (`re-assert-explained`) rather than as a mismatch. The fuzz
+mismatches were not seen in the browser trials (below). KUP-059 follow-up (same day): a
+one-image sweep (Rights save, then a manual Byline after a delay) reproduces it
+deterministically, and the code and server read explain it; see bug-backlog KUP-059 for the
+mechanism, sweep numbers (window about one to two request latencies wide) and options. Recorded as KUP-059 in `bug-backlog.md`, and the journal volume as KUP-058.
+
+**B1 (local Grid stack, browser, trimmed).** Scope: 100-image Rights save (creator change)
+through the real Rights form, then, 15-16 acknowledgements in, the selection narrowed to one
+in-batch image and a Byline typed through the real By editor; plus a 100-image Description
+save started 15 acknowledgements into a second Rights save. A page-side recorder captured
+method, route, image and status of every non-GET (no payloads kept). Single runs.
+Rights + manual Byline: the single-image By editor opened 87ms after the selection change and
+the manual PUT was sent 849ms after commit while the batch was in flight, not queued behind
+it. The image's writes were Rights PUT, manual PUT, derived POST, then one re-assert PUT:
+exactly one extra write. Totals 100 Rights PUTs, 100 derived POSTs, 2 metadata PUTs, all 200.
+Independent reads of all 100 images: Rights creator on 100, derived Byline on the 99 others,
+the target kept the manual Byline. Rights + 100-image Description: 100 Rights PUTs,
+100 derived POSTs and 100 metadata PUTs; all 100 images kept the Rights creator, the
+Description, derived Byline and Credit, and Image type "Photograph"; the only status 0 was a
+read (mget). The 28 November driver failure did not recur. Not run: label, collection, lease,
+photoshoot, Stop; no Kahuna arm. The test ids and values are disposable local data.
+
+**KUP-059 fix check (same day).** After the per-image lock (see the changelog), with the same
+harness: the one-image sweep lost 0 Credit/Image type at every delay (was 6/8 and 5/5 at the
+worst delays); the fuzz had 0 mismatches on 32 seeds x 300 operations (seeds 1-8 earlier had 3
+failing); the re-assert-explained pattern is unchanged. Write counts per seed were within the
+earlier range (about 1,100-2,300), so no extra writes were introduced. Not re-measured: the
+5,000-image settle times and M3/M5 under the lock (it adds at most one write latency per
+image and only where a manual edit overlaps a derived write); not verified on the real stack,
+where the window was never hit.
+
+**Not run / remaining.** A real 5,000-image browser journal (quota behaviour),
+real-renderer cost of the receipt rebuild, M3/M4 against real latency, and B1's label,
+collection, lease, photoshoot and Stop steps are unmeasured. M3-M5 and B1 are single runs.
+
 ## Phase 3 Scheduler: Matched Rights Bracket, 28 November
 
 The built Phase 3 scheduler (Rights permit released during indexing, shared

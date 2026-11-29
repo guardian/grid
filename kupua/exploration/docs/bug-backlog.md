@@ -76,6 +76,7 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-052](#kup-052) | Incidental keys reveal unwanted focus rings on pointer-used controls | Operator-observed; UX policy/options pending, no implementation | Independent app-wide interaction polish; preserve keyboard focus visibility |
 | [KUP-056](#kup-056) | Editing-enabled Table uses more renderer time while scrolling | Measured in matched loopback builds; attribution open | Parked performance investigation, not a queue gate |
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
+| [KUP-058](#kup-058) | Work journal rewrites the whole record per item event | Measured quadratic at 5,000 targets; browser quota behaviour unmeasured | Editing queue; independent of the Activity wiring decision |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
 
@@ -92,6 +93,13 @@ legacy-category expansion remains accepted lag.
 **Table uses more renderer time for the same scroll and reversal after inline editing changes.** Four matched runs per arm, with the editor closed, reached the same 6,000 px and returned to zero. Median renderer task time increased from 3,405.5 to 3,865.5 ms (+13.5%) over six seconds; the ranges did not overlap. Neither Table arm had a sampled frame interval over 25 ms. This is reduced headroom, not demonstrated visible stutter and not attribution to any single component. [Workload, revision fingerprints and limits](editing-performance-evidence.md#client-batch-progress-and-browsing-26-november).
 
 **Disposition: OPEN, parked.** Compare one candidate at a time, starting with Badges and Labels/Collections cells, under the same workload and achieved movement. Do not drop useful editing controls to improve a synthetic number. Distinct from KUP-048's render-time store update. No Table work is part of queue generalisation.
+
+### Editing Queue Follow-ups (29 November 2026)
+
+#### KUP-058
+**The work journal re-serialises its whole record on every item event.** At 5,000 targets a labels save made about 20,000 journal writes carrying about 10 billion characters, and a Rights save about 15,000 writes and 9.8 billion; at 2,000 and 3,000 targets labels carried 0.89 and 1.89 billion. A browser's `sessionStorage` quota (about 5 MB) is not exercised by the harness, so failure or stall behaviour for a large save is unmeasured. A write failure abandons the record silently (no recovery for that save). Evidence and method: [editing-performance-evidence.md](editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november).
+
+**Disposition: OPEN, not investigated.** First measure a real-browser 5,000-image save (quota errors, main-thread time in `setItem`). Activity slice 1 must not copy this write pattern ([activity doc section 10](editing-activity-ui-and-journal.md)).
 
 ### Editorial Integration Follow-ups
 
@@ -153,7 +161,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-033](#grid-033) | Photoshoot membership lookup stops after the first database page | Reproduced with a two-page SDK fixture and a single-page control | Follow the continuation key before computing rights |
 
 <details>
-<summary>Completed bounded repairs and verification: 57 IDs</summary>
+<summary>Completed bounded repairs and verification: 58 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -185,6 +193,7 @@ legacy-category expansion remains accepted lag.
 | Bounded Subjects membership editing in Details, selections and Upload | [KUP-051](#kup-051) |
 | Mobile unfinished-field touch journey corrected; no product defect established | [KUP-053](#kup-053) |
 | Filtered Rights Creator disclosure and incremental mixed-value tooltip ranking | [KUP-054](#kup-054), [KUP-055](#kup-055) |
+| Manual metadata write and Rights derived write serialised per image | [KUP-059](#kup-059) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
 | Grid awaits syndication persistence/publication and Thrall's projection update | [GRID-009](#grid-009), [GRID-013](#grid-013) |
@@ -647,6 +656,14 @@ set -o pipefail; npm --prefix kupua run test:e2e -- --project=chromium density-c
   on Chromium Pixel 5 emulation. No real-device or broader-suite claim follows.
 - **Disposition:** DONE (15 November 2026), test correction. No production code,
   timeout, retry policy or dependency changed; no product repair was required.
+
+#### KUP-059
+**A manual publisher-field edit made about one request-latency after a Rights save starts could erase the derived Credit and Image type, with the receipt still reporting success.**
+- **Cause:** Grid's metadata PUT and its derived-from-Rights POST each read-merge-write the whole metadata map with no precondition (`EditsController.scala` `setMetadata`, `setMetadataFromUsageRights`), so the last to land wins. Rights and publisher-field edits ran concurrently by design (`gateKeys` in `metadata-editor-store.ts`, decision 5). A manual edit whose source read preceded the derived POST but whose PUT followed it replaced the map with a pre-derived body. The re-assert only re-sets the edited field, found it already stored, and sent nothing, so Credit and Image type were never restored.
+- **Evidence before the fix:** a one-image sweep (Rights save, then a manual Byline after a delay) lost the derived Credit and Image type in 6/8 repeats at 5 ms and 5/5 at 20 ms (fake latency 5 and 20 ms), 0 at other delays, so the window was about one to two request latencies; the seeded B6 fuzz failed on 3 of the first 8 seeds with the same trace. Four 100-image browser trials on the local stack never hit the window (real writes took 46-124 ms) and the metadata-editor log showed no errors, so the loss is invisible there. Method and numbers: [editing-performance-evidence.md](editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november).
+- **Repair:** `lockImageMetadata` ([image-read-freshness.ts](../../src/lib/image-read-freshness.ts)), used by the command executor in [metadata-operation.ts](../../src/lib/metadata-operation.ts), makes every manual `edit-metadata` command (source read through write acknowledgement) and the derived write (from the matching Rights read until the command returns) mutually exclusive on one image. A manual edit is still sent at once while Rights waits for indexing; it waits only for a derived write already in flight (about one write latency), and the derived write waits for a manual write already in flight.
+- **Validation:** failing-first unit test "never overlaps a manual publisher write with the derived write" (both orders) in `metadata-edit-execution.test.ts`; the sweep then lost 0 at every delay and the fuzz had 0 mismatches over 32 seeds x 300 operations; full unit and e2e suites passed apart from known flaky cases that pass alone.
+- **Disposition: DONE (29 November 2026).** Limits: the lock is per tab, so two tabs or Kahuna can still interleave on the server; not verified on the real stack, where the window was never hit; the model-based check covers Description, Title, keywords, labels, Rights, Byline and Credit only.
 
 ### Completed Query Repairs
 

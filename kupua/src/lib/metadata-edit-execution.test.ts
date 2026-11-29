@@ -416,6 +416,43 @@ describe("metadata edit execution", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
+  // KUP-059: both writes read-merge-write the whole metadata map, so the manual write and the derived write must not overlap on one image.
+  it.each(["a manual write starts during the derived write", "the derived write is ready while a manual write is in flight"])("never overlaps a manual publisher write with the derived write when %s", async scenario => {
+    vi.useFakeTimers();
+    const { rig, observation } = rightsRig();
+    rig.indexed = true;
+    const log: string[] = [];
+    const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+    const manualMs = scenario.startsWith("a manual") ? 50 : 4000;
+    const execute = async (command: { imageId: string; operation: string; derivedAfter?: string }, observeRights?: import("./grid-commands").ObserveRights, _derived?: unknown, _crop?: unknown, canSend?: () => boolean): Promise<GridCommandResult> => {
+      if (!command.derivedAfter) canSend?.();
+      if (command.operation === "edit-metadata") { log.push("manual:start"); await sleep(manualMs); log.push("manual:end"); return { outcome: "acknowledged" }; }
+      if (await observeRights!(command as import("./grid-commands").RightsCommand, metadataWriteFingerprint({})!) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      log.push("derived:start"); await sleep(200); log.push("derived:end");
+      return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+    try {
+      rightsSave(editor, ["a"]);
+      if (scenario.startsWith("a manual")) {
+        for (let waited = 0; !log.includes("derived:start") && waited < 5000; waited += 10) await vi.advanceTimersByTimeAsync(10);
+        expect(log).toEqual(["derived:start"]);
+      }
+      bylineSave(editor, ["a"]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const active = new Set<string>();
+      const overlaps = log.filter(entry => {
+        const [kind, phase] = entry.split(":");
+        if (phase === "end") { active.delete(kind); return false; }
+        active.add(kind);
+        return active.size > 1;
+      });
+      expect(overlaps).toEqual([]);
+      expect(log).toContain("manual:start");
+      expect(log.filter(entry => entry === "derived:start")).toHaveLength(1);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
   describe("after a reload", () => {
     const storage = new Map<string, string>();
     const locked = new Set<string>();
