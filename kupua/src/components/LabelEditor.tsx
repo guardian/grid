@@ -1,9 +1,8 @@
 import { DetailsTargetCount, useDetailsDraft } from "./DetailsDrafts";
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { LabelReceipt } from "@/lib/label-operation";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
-import { useShallow } from "zustand/react/shallow";
-import { createLabelEditorStore, labelEditorStore, labelTargetKey } from "@/stores/label-editor-store";
+import { useLabelDrafts } from "@/stores/label-drafts-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { useSearchStore } from "@/stores/search-store";
 import { metadataEditTargetCounts, type MetadataEditContext } from "@/lib/metadata-edit-execution";
 import { createLabelSuggestionProvider, type TypeaheadSuggestion } from "@/lib/typeahead-fields";
@@ -14,35 +13,17 @@ import { FieldDisclosure } from "./FieldDisclosure";
 import { SuggestionDropdown } from "./SuggestionDropdown";
 import { FieldAddButton } from "./FieldAddButton";
 import { addToast } from "@/stores/toast-store";
-import { MetadataEditorContext, panelSaveAdmitted, SelectionSaveIndicator, useMetadataCommit, usePendingPillIntents, type ExtraEditStatus } from "./MetadataEditing";
+import { MetadataEditorContext, panelSaveAdmitted, SelectionSaveIndicator, useMetadataCommit, usePendingPanelIntent, usePendingPillIntents, type ExtraEditStatus } from "./MetadataEditing";
 import { useImageActionStore, type FullFrameBatch } from "@/stores/image-action-store";
 import { useSelectionStore } from "@/stores/selection-store";
 import { addressableLabel, labelEntryToken, parseLabelEntry, replaceLabelToken } from "@/lib/grid-mutation-policy";
 
-export const LabelEditorContext = createContext<ReturnType<typeof createLabelEditorStore>>(labelEditorStore);
-
 export function SelectedEditStatus({ compact = false, below = true, detailImageId, renderSlot }: { compact?: boolean; below?: boolean; detailImageId?: string; renderSlot?: (status: React.ReactElement | null) => React.ReactNode }) {
   const ids = useSelectionStore(state => state.selectedIds);
   const key = useMemo(() => labelTargetKey([...ids]), [ids]);
-  const receipts = useStore(useContext(LabelEditorContext), state => state.receipts);
-  const status = useMemo(() => {
-    let operations = 0, total = 0, confirmed = 0;
-    const finished: LabelReceipt[] = [];
-    for (const receipt of receipts) {
-      if (receipt.mode !== "connected" || detailImageId && !receipt.intent.targetIds.includes(detailImageId)) continue;
-      if (!receipt.blocked && receipt.items.some(item => item.state === "queued" || item.state === "submitted" || item.observation === "pending")) {
-        operations++;
-        total += receipt.intent.targetIds.length;
-        confirmed += receipt.items.filter(item => item.observation === "observed" && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged")).length;
-        continue;
-      }
-      finished.push(receipt);
-    }
-    return { operations, total, confirmed, finished };
-  }, [receipts, detailImageId]);
   const fullFrames = useImageActionStore(state => state.fullFrameBatches);
   const fullFrame = useMemo(() => fullFrameStatus(fullFrames, detailImageId), [fullFrames, detailImageId]);
-  return <SelectionSaveIndicator targetKey={key} compact={compact} below={below} detailImageId={detailImageId} renderSlot={renderSlot} desktopCount={compact || detailImageId ? undefined : ids.size} labelTotal={status.total} labelCount={status.operations} labelConfirmed={status.confirmed} finishedLabels={status.finished} extra={fullFrame} />;
+  return <SelectionSaveIndicator targetKey={key} compact={compact} below={below} detailImageId={detailImageId} renderSlot={renderSlot} desktopCount={compact || detailImageId ? undefined : ids.size} extra={fullFrame} />;
 }
 
 function fullFrameStatus(batches: readonly FullFrameBatch[], detailImageId?: string): ExtraEditStatus | undefined {
@@ -65,29 +46,24 @@ function fullFrameStatus(batches: readonly FullFrameBatch[], detailImageId?: str
 }
 
 
-export function LabelEditor({ context, values, onSearch, resolveContext, allowQueuedAdd = false, retainReading = false, retainedTotal, displayedImageId, denied = false }: {
+export function LabelEditor({ context, values, onSearch, resolveContext, retainReading = false, retainedTotal, displayedImageId, denied = false }: {
   context: MetadataEditContext;
   denied?: boolean;
   displayedImageId?: string;
-  allowQueuedAdd?: boolean;
   retainReading?: boolean;
   retainedTotal?: number;
   values: readonly { value: string; count: number }[];
   onSearch: (key: string, value: string, event: React.MouseEvent) => void;
   resolveContext?: () => MetadataEditContext;
 }) {
-  const store = useContext(LabelEditorContext);
   const submit = useMetadataCommit();
   const key = labelTargetKey(context.targetIds);
   const panelIntents = usePendingPillIntents(key, "labels");
-  const labelIntents = useStore(store, useShallow(state => state.receipts.filter(receipt => receipt.mode === "connected" && !receipt.blocked &&
-    receipt.items.some(item => item.state === "queued" || item.state === "submitted" || item.observation === "pending") && labelTargetKey(receipt.intent.targetIds) === key).map(receipt => receipt.intent)));
   const { restored, scoped, update } = useDetailsDraft<string>("labels");
-  const storedValue = useStore(store, state => state.drafts.get(key)?.value ?? "");
+  const storedValue = useLabelDrafts(state => state.drafts.get(key)?.value ?? "");
   const [panelValue, setPanelValue] = useState(restored ?? "");
   const value = scoped ? panelValue : storedValue;
-  const setValue = (next: string) => scoped ? setPanelValue(next) : store.getState().setDraft(context.targetIds, next);
-  const refusal = useStore(store, state => state.refusal);
+  const setValue = (next: string) => scoped ? setPanelValue(next) : useLabelDrafts.getState().setDraft(context.targetIds, next);
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(Boolean(restored));
   useLayoutEffect(() => { update("Labels", adding && value.trim() ? value : undefined); });
@@ -144,23 +120,22 @@ export function LabelEditor({ context, values, onSearch, resolveContext, allowQu
     }, SUGGESTION_DEBOUNCE_MS);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [showSuggestions, suggestLabels, prefix, suggestionOwner]);
-  const counts = metadataEditTargetCounts(context);
-  const disabled = denied || import.meta.env.VITE_USE_MEDIA_API !== "true" || !counts.selected || Boolean(counts.ineligible || counts.unresolved || counts.unavailable);
-  const queueAdds = !denied && allowQueuedAdd && !counts.ineligible && !counts.unavailable;
-  const addDisabled = disabled && !queueAdds;
+  const walking = useSelectionStore(state => state.isRangeWalking);
+  const ownWork = Boolean(usePendingPanelIntent(key, undefined, context.pending));
+  const counts = metadataEditTargetCounts(context, true);
+  const disabled = denied || walking || (Boolean(context.pending) && !ownWork) || import.meta.env.VITE_USE_MEDIA_API !== "true" || !counts.selected || Boolean(counts.unresolved || counts.unavailable);
+  const addDisabled = disabled;
   const sameSingleImage = displayedImageId !== undefined && context.targetIds.length === 1 && context.targetIds[0] === displayedImageId;
-  const coverageKnown = retainReading || queueAdds || counts.unavailable === 0 && (sameSingleImage || !context.pending && counts.unresolved === 0);
-  const chips = visibleEditorPills(useOrderedEditorPills(values), expanded, [...panelIntents, ...labelIntents.map(intent => ({ action: intent.action, value: intent.additionalLabels ? [intent.label, ...intent.additionalLabels] : intent.label }))]);
+  const coverageKnown = retainReading || counts.unavailable === 0 && (sameSingleImage || !context.pending && counts.unresolved === 0);
+  const chips = visibleEditorPills(useOrderedEditorPills(values), expanded, panelIntents);
   const act = (action: "add" | "remove", label: string) => {
     if (!addressableLabel(action === "add" ? label.trim() : label)) {
       addToast({ category: "warning", message: "This label cannot be addressed by Grid. No change was sent." });
       return false;
     }
     const current = resolveContext?.() ?? context;
-    if (labelTargetKey(current.targetIds) !== key) return false;
-    if (action === "add" && queueAdds) return panelSaveAdmitted(submit({ fieldId: "labels", action, value: label, targetIds: current.targetIds }, addButtonRef.current), "Label change not sent");
-    if (disabled || current.pending) return false;
-    return store.getState().prepare(action, label, current);
+    if (labelTargetKey(current.targetIds) !== key || disabled || (current.pending && !ownWork)) return false;
+    return panelSaveAdmitted(submit({ fieldId: "labels", action, value: label, targetIds: current.targetIds }, addButtonRef.current), "Label change not sent");
   };
   const cancel = () => {
     setValue("");
@@ -171,9 +146,8 @@ export function LabelEditor({ context, values, onSearch, resolveContext, allowQu
     const labels = parseLabelEntry(value);
     if (!labels.length || !labels.every(addressableLabel)) { setInvalid(true); return; }
     const current = resolveContext?.() ?? context;
-    if (addDisabled || !labels.length || (!queueAdds && current.pending) || labelTargetKey(current.targetIds) !== key) return;
-    const admitted = queueAdds ? panelSaveAdmitted(submit({ fieldId: "labels", action: "add", value: labels.length === 1 ? labels[0] : labels, targetIds: current.targetIds }, addButtonRef.current), "Label change not sent")
-      : store.getState().prepareLabels(labels, current);
+    if (addDisabled || !labels.length || (current.pending && !ownWork) || labelTargetKey(current.targetIds) !== key) return;
+    const admitted = panelSaveAdmitted(submit({ fieldId: "labels", action: "add", value: labels.length === 1 ? labels[0] : labels, targetIds: current.targetIds }, addButtonRef.current), "Label change not sent");
     if (admitted) {
       setValue("");
       setAdding(false);
@@ -257,24 +231,13 @@ export function LabelEditor({ context, values, onSearch, resolveContext, allowQu
         label="Label suggestions from the whole library" activeIndex={activeSuggestion} onSelect={selectSuggestion} onVisibilityChange={setSuggestionsVisible} />
     </form>}
     {counts.unavailable > 0 && <p role="status" className="text-xs text-grid-text-muted">{counts.unavailable} selected {counts.unavailable === 1 ? "image is" : "images are"} unavailable.</p>}
-    {refusal && <p role="status" className="text-xs text-grid-error">{store.getState().executionMode === "connected" ? "Change not sent" : "Simulation refused"}: {refusal}.</p>}
   </MetadataBlock>;
 }
 
 export function EditLifecycle() {
-  const store = useContext(LabelEditorContext);
   const editor = useContext(MetadataEditorContext);
   const saving = useStore(editor, state => [...state.saves.values()].some(save => save.state !== "finished"));
-  const unfinished = useStore(store, state => [...state.drafts.values()].some(draft => Boolean(draft.value.trim()))
-    || state.receipts.some(receipt => receipt.items.some(item => item.state === "queued" || item.state === "submitted" || item.state === "unknown"
-      || ((item.state === "accepted-awaiting-visibility" || item.state === "unchanged") && item.observation !== "observed"))));
-  useEffect(() => store.subscribe((next, previous) => {
-    const receipt = next.receipts[next.activeReceipt];
-    if (!receipt || receipt.blocked || receipt.mode === "connected") return;
-    if (next.receipts.length === previous.receipts.length && !(next.repeated && next.activityRevision !== previous.activityRevision)) return;
-    const action = receipt.intent.action === "add" ? "Add" : "Remove";
-    addToast({ category: "information", message: `Not sent - ${action} label: ${receipt.intent.label}` });
-  }), [store]);
+  const unfinished = useLabelDrafts(state => [...state.drafts.values()].some(draft => Boolean(draft.value.trim())));
   useEffect(() => {
     if (!saving && !unfinished) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };

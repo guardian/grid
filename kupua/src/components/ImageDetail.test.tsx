@@ -20,7 +20,7 @@ import { isTwoTierFromTotal } from "@/lib/two-tier";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { chooseDetailReturn, type DetailReturnTarget, type DetailEntry } from "@/lib/detail-return";
 import { historySearchContinuity } from "@/lib/search-continuity";
-import { createLabelOperation } from "@/lib/label-operation";
+import { createLabelOperation } from "@/lib/label-test-operation";
 import { createLabelReadback, hasNewerImageCopy, publishImages, publishUnavailableImages, readForStandalonePublication } from "@/lib/image-publication";
 import { captureImageRead, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 import { useSelectionStore, _resetMetadataCache } from "@/stores/selection-store";

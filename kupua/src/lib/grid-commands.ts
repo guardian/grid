@@ -472,6 +472,8 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
     return command.operation === "edit-leases" ? executeLeaseChange(command, canSend) : executeCollectionChange(command, canSend);
   }
   const path = `/metadata/${command.imageId}`;
+  // Grid requires only a signed-in session for label writes.
+  const labelWrite = command.operation === "add-labels" || command.operation === "remove-label" || command.operation === "edit-label-list";
   const href = findLink(command.resource, "edits")?.href;
   const witness = command.operation === "edit-metadata" || command.operation === "edit-rights" ? getMetadataWriteWitness(command.imageId) : undefined;
   if (witness === null) return { outcome: "blocked", reason: "unavailable" };
@@ -481,7 +483,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
   try {
     const origin = await getGridServiceOrigin("metadata");
     if (!origin) return { outcome: "blocked", reason: "unavailable" };
-    const editsUrl = gridServiceUrl("metadata", href, path, origin);
+    const editsUrl = gridServiceUrl("metadata", labelWrite ? `${origin}${path}` : href, path, origin);
     if (!editsUrl) return { outcome: "blocked", reason: "invalid-command" };
     const session = await getGridSessionPermissions();
     if (isGridSessionInvalidated()) return { outcome: "blocked", reason: "reload-required" };
@@ -515,7 +517,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       if (source.success && metadataWriteFingerprint(source.data.data.metadata.data) === witness) break;
       if (attempt + 1 === BATCH_POLICY.sourceReadAttempts) return { outcome: "blocked", reason: "unavailable" };
     }
-    if (!retainsEditGrant(command.imageId, command.resource)) return { outcome: "blocked", reason: "unavailable" };
+    if (!labelWrite && !retainsEditGrant(command.imageId, command.resource)) return { outcome: "blocked", reason: "unavailable" };
     // Stop never withholds the derived write once its Rights write was sent.
     if (!(command.operation === "edit-rights" && command.derivedAfter) && canSend?.() === false) return stopped;
     if (command.operation === "edit-photoshoot") {
@@ -606,7 +608,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       for (const [index, step] of steps.entries()) {
         const labelSteps = { acknowledged: index, rejected: 0, notSent: steps.length - index, uncertain: 0 };
         const reload = isGridSessionInvalidated();
-        if (reload || sourceSignal.aborted || !retainsEditGrant(command.imageId, command.resource)) {
+        if (reload || sourceSignal.aborted) {
           const reason = reload ? "reload-required" : "unavailable";
           return index ? { outcome: "partial", reason, labelSteps, expected: { labels: [...current] } } : { outcome: "blocked", reason, labelSteps };
         }
@@ -637,11 +639,21 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
         ? gridServiceUrl("metadata", matches[0].uri, removalPath, origin) : undefined;
     }
     if (!target) return { outcome: "blocked", reason: "invalid-command" };
+    let labels = command.operation === "add-labels" ? command.labels : undefined;
+    if (labels) {
+      // A label already on the image is not sent again; an unreadable member list sends them all.
+      const members = removalResourceSchema.safeParse(body);
+      if (members.success) {
+        const present = new Set(members.data.data.labels.data.map(member => member.data));
+        labels = labels.filter(label => !present.has(label));
+        if (!labels.length) return { outcome: "unchanged" };
+      }
+    }
     dispatched = true;
     const result = await sendWrite(target, {
       credentials: "include", redirect: "error", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
       ...(command.operation === "remove-label" ? { method: "DELETE" }
-        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: command.labels }) }),
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: labels }) }),
     });
     return result.ok ? { outcome: "acknowledged" } : failure(result, true);
   } catch {

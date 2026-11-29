@@ -1,6 +1,6 @@
 import { createMetadataEditExecution, type ItemJournalHooks, type MetadataEditItem, type MetadataEditReceipt, type MetadataEditObservation } from "./metadata-edit-execution";
 import { containsAllPillValues } from "./metadata-pill-fields";
-import { metadataWriteFingerprint, type AddLabelsCommand, type GridCommandResult, type MetadataCommand, type RightsCommand, type LeaseCommand, type ObserveRights } from "./grid-commands";
+import { metadataWriteFingerprint, type AddLabelsCommand, type RemoveLabelCommand, type GridCommandResult, type MetadataCommand, type RightsCommand, type LeaseCommand, type ObserveRights } from "./grid-commands";
 import { leaseChangeForImage, leaseSetKey, type LeaseChange } from "./lease-change";
 import type { LabelListCommand, PhotoshootCommand, MembershipCommand, ArchiveCommand } from "./grid-commands";
 import { BATCH_POLICY, type BatchPacing } from "./batch-execution";
@@ -35,8 +35,7 @@ export function createRightsReadback(readImages: MetadataEditObservation["readIm
       for (const [id, item] of entries) {
         const image = byId.get(id);
         if (Date.now() <= item.deadline && image && item.grant && attachedEnrichment(image)?.resource?.links.some(link => link.rel === "edits" && link.href === item.grant)
-          && metadataWriteFingerprint(image.userMetadata?.usageRights) === item.rights
-          && metadataWriteFingerprint(image.userMetadata?.metadata) === item.metadata) {
+          && metadataWriteFingerprint(image.userMetadata?.usageRights) === item.rights) {
           item.onMatch?.(image.metadata); waiting.delete(id); item.resolve(true);
         }
       }
@@ -82,7 +81,7 @@ export type MetadataIntent = (Pick<MetadataCommand, "fieldId" | "action" | "valu
   | { fieldId: "usageRights_category"; action: "overwrite"; value: RightsCommand["value"] }
   | { fieldId: "leases"; action: "overwrite"; value: LeaseChange }
   | { fieldId: "labels"; action: "add" | "remove" | "overwrite"; value: string | string[] }) & { targetIds: readonly string[]; removed?: string[] };
-export type EditorCommand = MetadataCommand | AddLabelsCommand | RightsCommand | LeaseCommand | LabelListCommand | PhotoshootCommand | MembershipCommand | ArchiveCommand;
+export type EditorCommand = MetadataCommand | AddLabelsCommand | RemoveLabelCommand | RightsCommand | LeaseCommand | LabelListCommand | PhotoshootCommand | MembershipCommand | ArchiveCommand;
 export type MetadataReceipt = MetadataEditReceipt<MetadataIntent>;
 
 export function matchesPhotoshoot(image: import("@/types/image").Image, title: string) {
@@ -105,7 +104,7 @@ function pooledRightsWait(observe: ObserveRights, item: EditItemContext): Observ
 export function createMetadataOperation(
   execute: EditorCommandExecutor,
   observation: MetadataEditObservation,
-  execution?: { wait?: Promise<void>; pacing: BatchPacing; continueAfterLocalBlock?: boolean; dispatchConcurrency?: number; matchingPhotoshoots?: ReadonlySet<string>; onDerivedDispatch?: import("./grid-commands").DerivedDispatch; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority; family?: string; chain?: object; dependent?: boolean }; onQueued?: () => void; rightsReadback?: ObserveRights;
+  execution?: { pacing: BatchPacing; continueAfterLocalBlock?: boolean; dispatchConcurrency?: number; matchingPhotoshoots?: ReadonlySet<string>; onDerivedDispatch?: import("./grid-commands").DerivedDispatch; pool?: { scheduler: import("./edit-scheduler").EditScheduler; priority: import("./edit-scheduler").EditPriority; family?: string; chain?: object; dependent?: boolean }; onQueued?: () => void; rightsReadback?: ObserveRights;
     journal?: ItemJournalHooks; restored?: ReadonlyMap<string, MetadataEditItem>; derivedAfter?: ReadonlyMap<string, string> },
   perImageIntents?: ReadonlyMap<string, MetadataIntent>,
 ) {
@@ -116,6 +115,7 @@ export function createMetadataOperation(
     normalize: intent => intent.fieldId === "collections" ? { ...intent, value: [...intent.value] } : intent.fieldId === "usageRights_category" ? { ...intent, value: Object.freeze({ ...intent.value }) } : intent.fieldId === "archived" || intent.fieldId === "labels" || intent.fieldId === "leases" || intent.fieldId === "photoshoot" ? { ...intent }
       : { ...intent, value: typeof intent.value === "string" ? intent.value : Array.isArray(intent.value) ? [...intent.value] : Object.freeze({ ...intent.value }) },
     unsupported: () => false,
+    authenticatedOnly: intent => intent.fieldId === "labels",
     metadataWitness: (image, input) => ["labels", "leases", "photoshoot", "collections", "archived"].includes((perImageIntents?.get(image.id) ?? input).fieldId)
       ? undefined : metadataWriteFingerprint(image.userMetadata?.metadata),
     command: (input, imageId, resource) => {
@@ -128,6 +128,7 @@ export function createMetadataOperation(
         const derivedAfter = execution?.derivedAfter?.get(imageId);
         return { operation: "edit-rights", imageId, resource, value: intent.value, ...(derivedAfter && { derivedAfter }) };
       }
+      if (intent.fieldId === "labels" && intent.action === "remove" && typeof intent.value === "string" && !intent.removed?.length) return { operation: "remove-label", imageId, resource, label: intent.value };
       if (intent.fieldId === "labels" && (intent.action !== "add" || intent.removed?.length)) {
         const values = Array.isArray(intent.value) ? intent.value : [intent.value];
         return { operation: "edit-label-list", imageId, resource, clear: intent.action === "overwrite" && !values.length,
@@ -168,9 +169,13 @@ export function createMetadataOperation(
         return true;
       }
       if (intent.fieldId === "labels") {
+        // The requested change only: concurrent edits of other labels must not stop this one being observed.
         const labels = image.userMetadata?.labels;
-        if (result && "expected" in result && Array.isArray(result.expected?.labels)) return !!labels && labels.length === result.expected.labels.length && containsAllPillValues(labels, result.expected.labels);
-        return intent.action === "add" && !intent.removed?.length && !!labels && (Array.isArray(intent.value) ? containsAllPillValues(labels, intent.value) : labels.includes(intent.value));
+        const values = Array.isArray(intent.value) ? intent.value : [intent.value];
+        if (!Array.isArray(labels)) return false;
+        if (intent.action === "remove") return !values.some(value => labels.includes(value));
+        if (intent.action === "overwrite") return !values.length && !labels.length;
+        return containsAllPillValues(labels, values) && !intent.removed?.some(value => labels.includes(value));
       }
       if (!result || !("expected" in result) || !result.expected) return false;
       return Object.entries(result.expected).every(([field, expected]) => {

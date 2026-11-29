@@ -25,7 +25,7 @@ import { formatDistanceToNow } from "date-fns";
 import { StatusBar } from "./StatusBar";
 import { MetadataEditorContext } from "./MetadataEditing";
 import { createMetadataEditorStore, type MetadataSave } from "@/stores/metadata-editor-store";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { useSearchStore } from "@/stores/search-store";
 import { gridConfig } from "@/lib/grid-config";
 import { snapshotStore } from "@/lib/history-snapshot";
@@ -277,11 +277,11 @@ describe("StatusBar AI totals", () => {
       expect(add.querySelector('[data-library-icon="add"]')).not.toBeNull();
       fireEvent.click(add);
       expect(submit.mock.calls[0]?.[0]).toMatchObject({ fieldId: "archived", value: "archive", targetIds: ["new"] });
-      const lookup = vi.fn(() => false);
-      act(() => editor.setState({ hasPendingField: lookup }));
-      expect(lookup).not.toHaveBeenCalled();
       act(() => editor.setState({ pendingArchiveIds: new Set(["new"]) }));
-      expect(add.getAttribute("aria-busy")).toBe("true");
+      expect(add.hasAttribute("disabled")).toBe(false);
+      expect(add.getAttribute("aria-busy")).toBeNull();
+      fireEvent.click(add);
+      expect(submit).toHaveBeenCalledTimes(2);
     } finally { grant.mockRestore(); vi.unstubAllEnvs(); editor.getState().dispose(); }
   });
 

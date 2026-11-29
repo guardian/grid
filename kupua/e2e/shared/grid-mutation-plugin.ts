@@ -157,7 +157,7 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
     name: "isolated-command-fixture",
     enforce: "pre",
     transform(code, id) {
-      if (id === resolve(root, "src/main.tsx")) return code.replace('from "./stores/label-editor-store"', 'from "../e2e/shared/label-editor-fixture"');
+      if (id === resolve(root, "src/main.tsx")) return code.replace('from "./stores/metadata-editor-store"', 'from "../e2e/shared/label-editor-fixture"');
     },
     config() {
       return readback ? { define: { "import.meta.env.VITE_GRID_AUTH_ORIGIN": JSON.stringify("https://auth.example.test"),

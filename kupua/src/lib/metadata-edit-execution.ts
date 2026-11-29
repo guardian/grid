@@ -47,15 +47,17 @@ export function captureMetadataEditTargets(ids: readonly string[], targets: Read
   }));
 }
 
-export function metadataEditTargetCounts(context: MetadataEditContext, captured = false) {
+/** `authenticatedOnly` families (labels) need no grant: any available target of a settled selection is eligible. */
+export function metadataEditTargetCounts(context: MetadataEditContext, authenticatedOnly = false) {
   const ids = [...new Set(context.targetIds)];
   const counts = { selected: ids.length, eligible: 0, ineligible: 0, unresolved: 0, unavailable: 0 };
   for (const imageId of ids) {
     const target = context.targets.get(imageId);
     if (getImageAvailability(imageId)) counts.unavailable++;
+    else if (authenticatedOnly) counts.eligible++;
     else if (context.pending || target?.pending || !target?.resource) counts.unresolved++;
     else if (target.archiveGrant ?? target.collectionGrant ?? findLink(target.resource, "edits")) {
-      if (isLabelAuthorityCurrent(imageId, target.resource, captured)) counts.eligible++;
+      if (isLabelAuthorityCurrent(imageId, target.resource)) counts.eligible++;
       else counts.unresolved++;
     }
     else counts.ineligible++;
@@ -102,12 +104,14 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
     command: (intent: Intent, imageId: string, resource: NonNullable<MetadataEditTarget["resource"]>) => Command;
     matches: (image: Image, intent: Intent, result: GridCommandResult | undefined) => boolean;
     metadataWitness?: (image: Image, intent: Intent) => string | undefined;
+    /** Labels need only a signed-in session: no edit grant is required of the target. */
+    authenticatedOnly?: (intent: Intent) => boolean;
     dispatchConcurrency?: number;
   },
   simulate?: (command: Command, item?: EditItemContext) => Promise<GridCommandResult>,
   observation?: MetadataEditObservation,
   mode: "simulated" | "connected" = "simulated",
-  execution?: { wait?: Promise<void>; pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; captured?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object; dependent?: boolean };
+  execution?: { pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object; dependent?: boolean };
     /** Called once the batch is queued with the scheduler, before any item has been sent. */
     onQueued?: () => void;
     journal?: ItemJournalHooks;
@@ -377,7 +381,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
       const intent = Object.freeze({ ...behavior.normalize(input), targetIds: Object.freeze([...new Set(input.targetIds)]) });
       const restored = execution?.restored;
       const sendIds = intent.targetIds.filter(id => !restored?.has(id));
-      const counts = metadataEditTargetCounts({ targetIds: sendIds, targets }, execution?.captured);
+      const counts = metadataEditTargetCounts({ targetIds: sendIds, targets }, behavior.authenticatedOnly?.(intent));
       let blocked: MetadataEditReceipt<Intent>["blocked"] = import.meta.env.VITE_USE_MEDIA_API !== "true" ? "read-only"
         : counts.ineligible || counts.unresolved || counts.unavailable ? "capabilities"
         : simulate && (batched ? sendIds.length > BATCH_POLICY.maxTargets
@@ -394,7 +398,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           recordLabelOutcome(operation, imageId, outcome);
         }
       };
-      if (simulate && observation && !blocked && !execution?.wait) {
+      if (simulate && observation && !blocked) {
         if (batched) restoreUnsent = discardUnsentLabelTargets;
         let admission: Awaited<ReturnType<typeof admitQueued>> = admitLabelObservation(intent.targetIds);
         if (admission === "busy" && batched) admission = await admitQueued(intent.targetIds);
@@ -417,36 +421,13 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           publish({ ...receipt!, items: Object.freeze(receipt!.items.map(item => Object.freeze({ ...item, state: "stopped" as const }))) });
           return true;
         }
-        if (execution?.wait) {
-          let stopped = false;
-          stopRemaining = () => {
-            stopped = true;
-            publish({ ...receipt!, items: Object.freeze(receipt!.items.map(item => Object.freeze({ ...item, state: "stopped" as const }))) });
-          };
-          await execution.wait;
-          if (stopped) return true;
-          const current = metadataEditTargetCounts({ targetIds: intent.targetIds, targets: capturedTargets }, true);
-          if (current.ineligible || current.unresolved || current.unavailable) blocked = "capabilities";
-          if (!blocked && observation) {
-            restoreUnsent = discardUnsentLabelTargets;
-            let admission: Awaited<ReturnType<typeof admitQueued>> = admitLabelObservation(intent.targetIds);
-            if (admission === "busy" && batched) admission = await admitQueued(intent.targetIds);
-            if (typeof admission === "number") { operationId = admission; settleRestored(admission); }
-            else if (admission === "aborted") { stopped = true; return true; }
-            else blocked = admission;
-          }
-          if (blocked) {
-            publish({ ...receipt!, blocked, items: Object.freeze(receipt!.items.map(item => Object.freeze({ ...item, state: "not-started" as const }))) });
-            return true;
-          }
-        }
         const execute = async (command: Command, item?: EditItemContext) => {
           let result: GridCommandResult;
           const target = capturedTargets.get(command.imageId)!;
           const journal = execution?.journal;
           // Recorded as sending just before the write, so a reload never resends it.
           const context = item && journal ? { ...item, stopRequested: () => item.stopRequested() || (journal.sending(command.imageId), false) } : item;
-          try { result = mode === "connected" && ("operation" in command && command.operation === "set-archive" ? !target.archiveGrant || !!getImageAvailability(command.imageId) : "operation" in command && command.operation === "edit-memberships" ? !target.collectionGrant || !!getImageAvailability(command.imageId) : !retainsEditGrant(command.imageId, target.resource))
+          try { result = mode === "connected" && ("operation" in command && command.operation === "set-archive" ? !target.archiveGrant || !!getImageAvailability(command.imageId) : "operation" in command && command.operation === "edit-memberships" ? !target.collectionGrant || !!getImageAvailability(command.imageId) : behavior.authenticatedOnly?.(intent) ? !!getImageAvailability(command.imageId) : !retainsEditGrant(command.imageId, target.resource))
             ? { outcome: "blocked", reason: "unavailable" } : await simulate(command, context); }
           catch { result = { outcome: "unknown" }; }
           // Nothing was sent; the scheduler reports it through the stopped hook.
@@ -516,17 +497,24 @@ export interface ItemJournalHooks {
 }
 
 /** Mirrors an action's item states into its journal: before each send, and after each acknowledgement or outcome. */
-export function createItemJournal(journal: WorkJournal) {
+export function createItemJournal(journal: WorkJournal, initial?: Readonly<Record<string, JournalItem>>) {
   const written = new Map<string, string>();
   const states = new Map<string, JournalItem>();
+  const reasserts = new Map<string, Record<string, unknown>>();
+  for (const [imageId, item] of Object.entries(initial ?? {})) {
+    const { reassert, ...base } = item;
+    states.set(imageId, base);
+    if (reassert) reasserts.set(imageId, reassert);
+    written.set(imageId, JSON.stringify(item));
+  }
   const put = (entries: [string, JournalItem][]) => {
-    const changed = entries.filter(([imageId, item]) => {
-      const json = JSON.stringify(item);
-      if (written.get(imageId) === json) return false;
-      written.set(imageId, json);
-      states.set(imageId, item);
-      return true;
-    });
+    const changed = entries.map(([imageId, base]): [string, JournalItem] => { states.set(imageId, base); return [imageId, reasserts.has(imageId) ? { ...base, reassert: reasserts.get(imageId) } : base]; })
+      .filter(([imageId, item]) => {
+        const json = JSON.stringify(item);
+        if (written.get(imageId) === json) return false;
+        written.set(imageId, json);
+        return true;
+      });
     if (changed.length) journal.setMany(changed);
   };
   const hooks: ItemJournalHooks = {
@@ -548,6 +536,11 @@ export function createItemJournal(journal: WorkJournal) {
   return {
     hooks,
     record,
+    /** Records (or with undefined clears) the edits to set again after each image's derived Rights write. */
+    reasserts: (entries: readonly [string, Record<string, unknown> | undefined][]) => {
+      for (const [imageId, edits] of entries) if (edits) reasserts.set(imageId, edits); else reasserts.delete(imageId);
+      put(entries.map(([imageId]): [string, JournalItem] => [imageId, states.get(imageId) ?? { s: "unsent" }]));
+    },
     /** Ends items no operation has recorded, so a reload cannot resume them as unsent after a Stop or halt. */
     settleUnsent: (items: readonly MetadataEditItem[]) => record(items.filter(item => !states.has(item.imageId))),
     close: () => journal.close(),
@@ -559,8 +552,10 @@ export function restoreJournalItems(record: JournalRecord, ids: readonly string[
   const restored = new Map<string, MetadataEditItem>();
   const derivedAfter = new Map<string, string>();
   const locks = new Map<string, number>();
+  const reasserts = new Map<string, Record<string, unknown>>();
   for (const imageId of ids) {
     const entry = record.items[imageId];
+    if (entry?.reassert && Object.keys(entry.reassert).length) reasserts.set(imageId, entry.reassert);
     if (!entry || entry.s === "unsent") continue;
     if (entry.s === "rights" && entry.before) { derivedAfter.set(imageId, entry.before); continue; }
     if (entry.s === "done" && entry.final) { restored.set(imageId, entry.final as MetadataEditItem); continue; }
@@ -575,5 +570,5 @@ export function restoreJournalItems(record: JournalRecord, ids: readonly string[
       ? { imageId, state: "accepted-awaiting-visibility", result: { outcome: "acknowledged", metadataFromRights: "unknown" }, observation: "pending" }
       : { imageId, state: "unknown", result: result ?? { outcome: "unknown" }, observation: "pending" });
   }
-  return { restored, derivedAfter, locks };
+  return { restored, derivedAfter, locks, reasserts };
 }

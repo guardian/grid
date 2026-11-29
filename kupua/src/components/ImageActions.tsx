@@ -2,7 +2,7 @@ import { useDeleteConfirmation } from "@/hooks/useDeleteConfirmation";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { MetadataEditorContext, MetadataSaveFeedback, useMetadataCommit } from "./MetadataEditing";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
 import { useEnrichmentStore } from "@/stores/enrichment-store";
@@ -106,11 +106,6 @@ async function shareImages(ids: readonly string[], selection: boolean) {
     lifespan: "session", interaction: "share", link });
 }
 
-function setsOverlap(smaller: ReadonlySet<string>, larger: ReadonlySet<string>) {
-  for (const id of smaller) if (larger.has(id)) return true;
-  return false;
-}
-
 export function SelectionImageActions(props: Omit<ImageActionsProps, "context" | "resolveContext">) {
   const selected = useSelectionStore(state => state.selectedIds);
   const targetKey = useMemo(() => labelTargetKey([...selected]), [selected]);
@@ -135,9 +130,6 @@ export function SelectionImageActions(props: Omit<ImageActionsProps, "context" |
 export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS, expanded = false, onPrepared, presentation = "toolbar", showReasons = true, iconOnly = false, uploadForm = false, selectedIds, inactive = false }: ImageActionsProps) {
   const editor = useContext(MetadataEditorContext);
   const commit = useMetadataCommit(uploadForm);
-  const pendingArchive = useStore(editor, state => actions.includes("library") ? state.pendingArchiveIds : undefined);
-  const libraryBusy = !!pendingArchive?.size && (selectedIds && selectedIds.size > pendingArchive.size
-    ? setsOverlap(pendingArchive, selectedIds) : context.targets.some(target => pendingArchive.has(target.id)));
   useSyncExternalStore(subscribeGridSessionInvalidation, isGridSessionInvalidated, () => false);
   const { settings: cropSettings } = useCropSettings();
   const [archive, setArchive] = useState(() => import.meta.env.VITE_USE_MEDIA_API === "true" ? serviceLinkAvailable("archive") : null);
@@ -203,7 +195,6 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
     const disclosure = trigger.closest(".selection-fab, [data-image-action-options]");
     const returnFocus = disclosure?.querySelector<HTMLButtonElement>("button[aria-expanded]") ?? trigger;
     if (action === "library" && editor.getState().connected) {
-      if (latest.targets.some(target => editor.getState().hasPendingField(target.id, "archived"))) return;
       if (commit({ fieldId: "archived", action: "overwrite", value: description.operation, targetIds: description.eligibleIds, panelTargetKey: labelTargetKey(latest.targets.map(target => target.id)) }, returnFocus)) onPrepared?.();
       return;
     }
@@ -218,7 +209,7 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
       const shareOverLimit = action === "share" && current.targets.length > SHARE_IMAGE_LIMIT && !description.pending;
     const settlingLibrary = action === "library" && selectionToolbar && description.pending;
     const retained = settlingLibrary ? lastLibrary.current : action === "library" && !description.libraryIcon
-      && (description.pending || libraryBusy) && lastLibrary.current?.key === targetKey ? lastLibrary.current : undefined;
+      && description.pending && lastLibrary.current?.key === targetKey ? lastLibrary.current : undefined;
     const icon = retained?.icon ?? description.libraryIcon ?? "add";
       const confirmingDelete = action === "delete" && armedDelete === targetKey && !description.reason;
       const confirmingFullFrame = action === "full-frame" && !inactive && armedFullFrame === fullFrameKey && !description.reason;
@@ -229,19 +220,19 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
       const visibleLabel = confirmingFullFrame ? `Confirm (${count})` : presentation === "floaty" ? confirmingDelete ? "Confirm delete" : action === "library" ? label : description.shortLabel : label;
       const skipSummary = confirmingFullFrame && description.skipped.length ? `${description.skipped.length} skipped` : undefined;
       const softDisabled = shareOverLimit || (action === "full-frame" || action === "library") && Boolean(description.reason)
-        && !description.pending && !(action === "library" && libraryBusy);
+        && !description.pending;
       const tooltip = action === "full-frame" && !confirmingFullFrame && !description.reason ? `${label} (${count})` : skipSummary ? `${label}; ${skipSummary}` : label;
       const alternateLabel = action === "full-frame" ? confirmingFullFrame ? description.label : `Confirm (${count})` : undefined;
       const stacked = (shown: string, other?: string) => other === undefined ? shown
         : <span className="inline-grid"><span className="col-start-1 row-start-1">{shown}</span><span aria-hidden="true" className="invisible col-start-1 row-start-1">{other}</span></span>;
-      return <button key={action} type="button" aria-label={label} data-share-trigger={action === "share" ? "" : undefined} disabled={!softDisabled && (Boolean(description.reason) || action === "library" && libraryBusy)} aria-disabled={softDisabled || undefined} onClick={event => activate(action, event.currentTarget)}
+      return <button key={action} type="button" aria-label={label} data-share-trigger={action === "share" ? "" : undefined} disabled={!softDisabled && Boolean(description.reason)} aria-disabled={softDisabled || undefined} onClick={event => activate(action, event.currentTarget)}
         onKeyDown={event => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
-        aria-busy={description.pending || action === "library" && libraryBusy || undefined}
+        aria-busy={description.pending || undefined}
         style={description.pending ? { opacity: settledOpacity.current.get(action) ?? 0.4, visibility: settlingLibrary && !retained ? "hidden" : undefined } : undefined}
         aria-description={description.reason ?? skipSummary}
         title={settlingLibrary ? undefined : description.reason ?? tooltip}
         className={`image-action group/action flex shrink-0 items-center justify-center gap-1.5 px-2 text-sm hover:bg-grid-hover disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed cursor-pointer ${softDisabled ? `${shareOverLimit ? "relative " : ""}text-grid-text-muted/60` : confirmingDelete ? "bg-grid-error text-white hover:bg-grid-error" : "text-grid-text-muted"}`}>
-        {action !== "library" ? <ImageActionIcon action={action} /> : uploadForm && icon === "remove" ? description.reason && !libraryBusy ? <LibraryIcon variant="added" /> : <>
+        {action !== "library" ? <ImageActionIcon action={action} /> : uploadForm && icon === "remove" ? description.reason ? <LibraryIcon variant="added" /> : <>
             <LibraryIcon variant="added" className="group-hover/action:hidden group-focus-visible/action:hidden" />
             <LibraryIcon variant="remove" className="hidden group-hover/action:block group-focus-visible/action:block" />
           </> : <LibraryIcon variant={icon} />}

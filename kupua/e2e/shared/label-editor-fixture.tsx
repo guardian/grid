@@ -5,10 +5,13 @@ import { usePanelStore } from "../../src/stores/panel-store";
 import { getWindowMaintenanceDelay, useSearchStore } from "../../src/stores/search-store";
 import { buildSearchKey, retainSortValues } from "../../src/lib/image-offset-cache";
 import { useUiPrefsStore } from "../../src/stores/ui-prefs-store";
-import { EditLifecycle, LabelEditor, LabelEditorContext } from "../../src/components/LabelEditor";
-import { createLabelEditorStore as makeStore, labelEditorStore } from "../../src/stores/label-editor-store";
-import type { MetadataEditContext } from "../../src/lib/metadata-edit-execution";
-import type { LabelCommand, GridCommandResult } from "../../src/lib/grid-commands";
+import { EditLifecycle, LabelEditor } from "../../src/components/LabelEditor";
+import { MetadataEditorContext } from "../../src/components/MetadataEditing";
+import { createMetadataEditorStore as makeStore, metadataEditorStore as labelEditorStore, type MetadataSave } from "../../src/stores/metadata-editor-store";
+export { createEditingCoordination, reportUploadFollowups, resumeMetadataWork } from "../../src/stores/metadata-editor-store";
+import type { MetadataEditContext, MetadataEditItem, MetadataEditObservation } from "../../src/lib/metadata-edit-execution";
+import type { GridCommandResult } from "../../src/lib/grid-commands";
+import type { EditorCommand } from "../../src/lib/metadata-operation";
 import { MockDataSource } from "../../src/dal/mock-data-source";
 import { attachedEnrichment, attachEnrichment, useEnrichmentStore } from "../../src/stores/enrichment-store";
 import { createLabelReadback, publishImage, publishUnavailableImages } from "../../src/lib/image-publication";
@@ -21,13 +24,38 @@ let root: Root;
 let store = makeStore();
 let appStore = labelEditorStore;
 export { labelEditorStore };
-export function createLabelEditorStore(...args: Parameters<typeof makeStore>) {
+/** Stands in for the app's metadata store so tests can observe its label saves. */
+export function createMetadataEditorStore(...args: Parameters<typeof makeStore>) {
   return appStore = makeStore(...args);
+}
+
+/** Label saves in the receipt shape the journeys assert on. */
+function receiptsOf(source: typeof store) {
+  return [...source.getState().saves.values()].filter(save => save.intent.fieldId === "labels").map((save: MetadataSave) => {
+    const intent = save.intent as { action: "add" | "remove"; value: string | string[]; targetIds: readonly string[] };
+    const labels = Array.isArray(intent.value) ? intent.value : [intent.value];
+    return { mode: "connected" as const, sequence: save.sequence, state: save.state,
+      intent: { action: intent.action, label: labels[0], ...(labels.length > 1 && { additionalLabels: labels.slice(1) }), targetIds: intent.targetIds },
+      items: (save.items.length ? save.items : intent.targetIds.map((imageId): MetadataEditItem => ({ imageId, state: "queued" }))) as readonly MetadataEditItem[] };
+  });
+}
+
+/** Fixture targets carry grants like the positive overlay of a real read. */
+function withGrants(observation: MetadataEditObservation): MetadataEditObservation {
+  return { ...observation, readImages: async (ids, signal) => (await observation.readImages(ids, signal)).map(image => {
+    if (!attachedEnrichment(image)) attachEnrichment(image, { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] }, actions: [] });
+    return image;
+  }) };
+}
+
+function addLabel(target: typeof store, label: string, targetIds: readonly string[]) {
+  const id = target.getState().submit({ fieldId: "labels", action: "add", value: label, targetIds }, false, undefined, "user");
+  return id !== undefined && target.getState().saves.get(id)?.state !== "finished";
 }
 let context: MetadataEditContext;
 let release: ((result: GridCommandResult) => void) | undefined;
 let calls = 0;
-let commands: LabelCommand[] = [];
+let commands: EditorCommand[] = [];
 let oldSearch: Promise<void> | undefined;
 let continuation = false;
 let dispatchHadLookahead = false;
@@ -53,12 +81,12 @@ function fixtureBody(image: Image): Image {
 }
 
 function render(show = true) {
-  root.render(<LabelEditorContext value={store}>
+  root.render(<MetadataEditorContext value={store}>
     <section aria-label="Label editor fixture" className="fixed top-16 left-4 z-[110] w-80 max-w-[calc(100vw-2rem)] bg-grid-bg text-grid-text p-3">
       {show && <dl><LabelEditor context={context} values={[{ value: "news", count: 1 }]} onSearch={() => {}} /></dl>}
     </section>
     <EditLifecycle />
-  </LabelEditorContext>);
+  </MetadataEditorContext>);
 }
 
 async function readbackControl(body: Record<string, unknown>) {
@@ -67,7 +95,7 @@ async function readbackControl(body: Record<string, unknown>) {
 }
 
 function renderReadbackControls() {
-  root.render(<LabelEditorContext value={store}>
+  root.render(<MetadataEditorContext value={store}>
     <style>{`body { display: flex; flex-direction: column; height: 100dvh; margin: 0; }
       #root { flex: 1; min-height: 0; } #root > .h-dvh, #root > [data-upload-dropzone] > .h-dvh { height: 100%; }
       #a3-fixture-controls { order: -1; height: 32px; flex: none; }`}</style>
@@ -81,14 +109,14 @@ function renderReadbackControls() {
         if (id) labelEditorFixture.publishUnavailable(id, "deleted"); }}>Publish deleted</button>
       <button onClick={() => { const state = useSearchStore.getState(); const id = state.focusedImageId ?? state.results[0]?.id;
         if (id) labelEditorFixture.publishUnavailable(id, "unavailable"); }}>Publish unavailable</button>
-      <span role="status" className="min-w-0 truncate">{store.getState().receipts.at(-1)?.items.map(item => `${item.state}: ${item.observation ?? "pending"}`).join(", ") ?? "Ready"}</span>
+      <span role="status" className="min-w-0 truncate">{receiptsOf(store).at(-1)?.items.map(item => `${item.state}: ${item.observation ?? "pending"}`).join(", ") ?? "Ready"}</span>
     </section>
-  </LabelEditorContext>);
+  </MetadataEditorContext>);
 }
 
 export const labelEditorFixture = {
-  appReceipts: () => appStore.getState().receipts,
-  stopQueued(index: number) { appStore.getState().stopRemaining(index); },
+  appReceipts: () => receiptsOf(appStore),
+  stopQueued(index: number) { const save = [...appStore.getState().saves.values()].filter(item => item.intent.fieldId === "labels")[index]; if (save) appStore.getState().stop(save.id); },
   async prepareReadback() {
     continuation = location.pathname === "/__continuation";
     dispatchHadLookahead = false;
@@ -104,7 +132,7 @@ export const labelEditorFixture = {
       if (continuation) dispatchHadLookahead = useSearchStore.getState()._extendForwardInFlight;
       await readbackControl({ action: "project", imageId: command.imageId, label: command.labels[0] });
       return { outcome: readbackOutcome };
-    }, createLabelReadback(useSearchStore.getState().dataSource));
+    }, withGrants(createLabelReadback(useSearchStore.getState().dataSource)));
     const container = document.createElement("div");
     container.id = "a3-fixture-controls";
     document.body.append(container);
@@ -135,8 +163,7 @@ export const labelEditorFixture = {
     if (ids.length === 0) return;
     const images = await useSearchStore.getState().dataSource.getByIds(ids);
     if (interruptLookahead) useSearchStore.getState().abortExtends();
-    if (!store.getState().prepare("add", "reviewed", { targetIds: ids,
-      targets: new Map(images.map(image => [image.id, { resource: attachedEnrichment(image)?.resource }])) })) {
+    if (!addLabel(store, "reviewed", ids)) {
       throw new Error("Synthetic continuation operation refused");
     }
   },
@@ -154,13 +181,10 @@ export const labelEditorFixture = {
     const state = useSearchStore.getState();
     const selected = useSelectionStore.getState();
     const ids = targetIds ?? (selected.selectedIds.size ? [...selected.selectedIds] : state.results.filter(image => image !== undefined).slice(0, 1).map(image => image.id));
-    return store.getState().prepare("add", "A3 observed label", { targetIds: ids, targets: new Map(ids.map(id => {
-      const image = state.results.find(image => image?.id === id) ?? selected.metadataCache.get(id);
-      return [id, { resource: image ? resolveImageOverlay(image, useEnrichmentStore.getState().data.get(id), attachedEnrichment(image))?.resource : undefined }];
-    })) });
+    return addLabel(store, "A3 observed label", ids);
   },
   readbackSnapshot() {
-    return { receipts: store.getState().receipts, dispatchHadLookahead, loading: useSearchStore.getState().loading,
+    return { receipts: receiptsOf(store), dispatchHadLookahead, loading: useSearchStore.getState().loading,
       selected: [...useSelectionStore.getState().selectedIds].map(id => ({ id, labels: useSelectionStore.getState().metadataCache.get(id)?.userMetadata?.labels })) };
   },
   async disposeReadback() { store.getState().dispose(); await this.releaseReadbackSearch(); },
@@ -252,13 +276,15 @@ export const labelEditorFixture = {
     commands = [];
     release = undefined;
     store.getState().dispose();
-    store = makeStore(simulated ? async command => {
+    store = makeStore(async command => {
       calls++;
       commands.push(command);
+      if (!simulated) return { outcome: "acknowledged" };
       if (observed && !held) return { outcome: calls === 1 ? "acknowledged" : "unknown" };
       if (calls === 1) return new Promise<GridCommandResult>(resolve => { release = resolve; });
       return { outcome: "unknown" };
-    } : undefined, observed ? createLabelReadback(useSearchStore.getState().dataSource) : undefined);
+    }, withGrants(observed ? createLabelReadback(useSearchStore.getState().dataSource)
+      : { readImages: async ids => ids.map(id => ({ id, metadata: {}, userMetadata: { labels: [] }, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } } })), publishImages: () => {} }));
     this.targets(["fixture", "other"]);
   },
   targets(targetIds: string[], pending = false) {
@@ -269,5 +295,5 @@ export const labelEditorFixture = {
   },
   show: render,
   release(result: GridCommandResult) { release?.(result); release = undefined; },
-  snapshot() { return { calls, commands, receipts: store.getState().receipts }; },
+  snapshot() { return { calls, commands, receipts: receiptsOf(store) }; },
 };

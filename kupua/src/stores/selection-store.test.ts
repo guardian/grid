@@ -26,7 +26,7 @@ import { BUFFER_CAPACITY, SELECTION_CAP, SELECTION_PERSIST_DEBOUNCE_MS } from "@
 import { RECONCILE_FIELDS } from "@/lib/field-registry";
 import { recomputeAll } from "@/lib/reconcile";
 import type { Image } from "@/types/image";
-import { createLabelOperation } from "@/lib/label-operation";
+import { createLabelOperation } from "@/lib/label-test-operation";
 import { metadataEditTargetCounts } from "@/lib/metadata-edit-execution";
 import { attachEnrichment } from "@/stores/enrichment-store";
 import { admitLabelObservation, captureImageRead, isLabelAuthorityCurrent, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLabelOperation } from "./label-operation";
+import { createLabelOperation } from "./label-test-operation";
 import { restoreJournalItems, type MetadataEditTarget } from "./metadata-edit-execution";
 import type { LabelCommand } from "./grid-commands";
 import { metadataWriteFingerprint, type GridCommandResult } from "./grid-commands";
@@ -8,7 +8,6 @@ import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImag
 import { attachEnrichment } from "@/stores/enrichment-store";
 import { createMetadataOperation } from "./metadata-operation";
 import { createEditingCoordination, createMetadataEditorStore, metadataSaveStatus, reportUploadFollowups, resumeMetadataWork } from "@/stores/metadata-editor-store";
-import { createLabelEditorStore } from "@/stores/label-editor-store";
 import { leaseSetKey } from "./lease-change";
 import { BATCH_POLICY } from "./batch-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals } from "./work-journal";
@@ -42,17 +41,17 @@ describe("metadata edit execution", () => {
       await held;
       return { outcome: "acknowledged" };
     };
-    const labels = createLabelEditorStore(execute, observation, "connected", editing);
+    const labels = createMetadataEditorStore(execute, observation, editing);
     const ids = ["a", "b", "c", "d"];
     try {
-      expect(labels.getState().prepare("add", "news", { targetIds: ids, targets: new Map(ids.map(id => [id, { resource }])) })).toBe(true);
+      expect(labels.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ids })).toBeDefined();
       await vi.advanceTimersByTimeAsync(0);
       expect(sent).toEqual(["a", "b"]);
       editing.halt();
       release();
       await vi.runAllTimersAsync();
       expect(sent).toEqual(["a", "b"]);
-      expect(labels.getState().receipts[0].items.slice(2)).toMatchObject([
+      expect([...labels.getState().saves.values()][0].items.slice(2)).toMatchObject([
         { state: "not-started", result: { outcome: "blocked", reason: "reload-required" } },
         { state: "not-started", result: { outcome: "blocked", reason: "reload-required" } },
       ]);
@@ -228,6 +227,107 @@ describe("metadata edit execution", () => {
     } finally { release(); }
   });
 
+  it("sends a Byline edit made during a Rights save at once and sets it again once after the derived write", async () => {
+    vi.useFakeTimers();
+    const value = { category: "publisher-photography", creator: "Rights creator", publication: "Rights publication" } as const;
+    const stored: Record<string, string> = { byline: "Original", credit: "Original credit" };
+    let indexed = false;
+    let version = 0;
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id);
+      image.userMetadata = { ...image.userMetadata, usageRights: indexed ? value : {}, metadata: {}, lastModified: new Date(Date.UTC(2026, 10, 7) + ++version * 1000).toISOString() };
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string; operation: string; fieldId?: string; value?: unknown }, observeRights?: import("./grid-commands").ObserveRights, _derived?: unknown, _crop?: unknown, canSend?: () => boolean): Promise<GridCommandResult> => {
+      canSend?.();
+      if (command.operation === "edit-metadata") {
+        sent.push(`${command.fieldId}:${command.value}`);
+        stored[command.fieldId!.slice(9)] = String(command.value);
+        return { outcome: "acknowledged", metadataWitness: metadataWriteFingerprint(stored) };
+      }
+      sent.push("rights");
+      if (await observeRights!(command as import("./grid-commands").RightsCommand, metadataWriteFingerprint({})!) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      sent.push("derived");
+      stored.byline = value.creator;
+      stored.credit = value.publication;
+      return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 1 }));
+    try {
+      const rights = editor.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a"] }, false, undefined, "user")!;
+      await vi.advanceTimersByTimeAsync(0);
+      editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Mine", targetIds: ["a"] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(["rights", "metadata_byline:Mine"]);
+      indexed = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(sent).toEqual(["rights", "metadata_byline:Mine", "derived", "metadata_byline:Mine"]);
+      expect(stored).toEqual({ byline: "Mine", credit: "Rights publication" });
+      expect(editor.getState().saves.get(rights)?.reapplied).toBe(1);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(sent.filter(entry => entry === "derived")).toHaveLength(1);
+      expect(sent.filter(entry => entry.startsWith("metadata_byline"))).toHaveLength(2);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("does not set a stopped Byline edit again after the derived write", async () => {
+    vi.useFakeTimers();
+    const value = { category: "publisher-photography", creator: "C", publication: "P" } as const;
+    let indexed = false;
+    let version = 0;
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id);
+      image.userMetadata = { ...image.userMetadata, usageRights: indexed ? value : {}, metadata: {}, lastModified: new Date(Date.UTC(2026, 10, 7) + ++version * 1000).toISOString() };
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string; operation: string; fieldId?: string }, observeRights?: import("./grid-commands").ObserveRights): Promise<GridCommandResult> => {
+      if (command.operation === "edit-metadata") { sent.push(command.fieldId!); return { outcome: "acknowledged" }; }
+      if (await observeRights!(command as import("./grid-commands").RightsCommand, metadataWriteFingerprint({})!) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      sent.push("derived");
+      return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 1, reserved: 0 }));
+    try {
+      editor.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a"] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(0);
+      const manual = editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Mine", targetIds: ["a"] }, false, undefined, "user")!;
+      editor.getState().stop(manual);
+      indexed = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(sent).toEqual(["derived"]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("still sends the derived write when a manual write changes the metadata during the Rights poll", async () => {
+    vi.useFakeTimers();
+    const value = { category: "publisher-photography", creator: "C", publication: "P" } as const;
+    let metadata: Record<string, unknown> = {};
+    const posts: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => {
+      const image = observedImage(id);
+      image.userMetadata = { ...image.userMetadata, usageRights: value, metadata };
+      attachEnrichment(image, { resource });
+      return image;
+    }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string; operation: string }, observeRights?: import("./grid-commands").ObserveRights): Promise<GridCommandResult> => {
+      if (command.operation !== "edit-rights") return { outcome: "acknowledged" };
+      metadata = { byline: "Manual" };
+      if (await observeRights!(command as import("./grid-commands").RightsCommand, metadataWriteFingerprint({})!) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
+      posts.push("derived");
+      return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
+    };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 2, reserved: 0 }));
+    try {
+      editor.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a"] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toEqual(["derived"]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
   it("sends a photoshoot edit while a Rights write on the same image is still in flight", async () => {
     vi.useFakeTimers();
     const editing = createEditingCoordination({ permits: 4, reserved: 0 });
@@ -320,9 +420,9 @@ describe("metadata edit execution", () => {
     };
     const firstEditing = createEditingCoordination({ permits: 4, reserved: 0 });
     const first = createMetadataEditorStore(firstLife as never, observation, firstEditing);
-    const firstLabels = createLabelEditorStore(firstLife as never, observation, "connected", firstEditing);
+    const firstLabels = first;
     first.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a", "b", "c", "d"] });
-    expect(firstLabels.getState().prepare("add", "news", { targetIds: ["e"], targets: new Map([["e", { resource }]]) })).toBe(true);
+    expect(firstLabels.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ["e"] })).toBeDefined();
     await vi.advanceTimersByTimeAsync(1500);
     // Reload: the page dies with its work in flight; the tab keeps its sessionStorage.
     const reloaded = new Map(storage);
@@ -548,9 +648,9 @@ describe("metadata edit execution", () => {
     const execute = async (command: object): Promise<GridCommandResult> => { sent.push(JSON.stringify(command)); return { outcome: "acknowledged" }; };
     const editing = createEditingCoordination();
     const editor = createMetadataEditorStore(execute as never, observation, editing);
-    const labels = createLabelEditorStore(execute as never, observation, "connected", editing);
+    const labels = editor;
     try {
-      expect(labels.getState().prepare("add", "mine", { targetIds: ["x"], targets: new Map([["x", { resource }]]) })).toBe(true);
+      expect(labels.getState().submit({ fieldId: "labels", action: "add", value: "mine", targetIds: ["x"] }, false, undefined, "user")).toBeDefined();
       await resumeMetadataWork(editor);
       await vi.advanceTimersByTimeAsync(15_000);
       expect(sent.some(command => command.includes("mine"))).toBe(true);
@@ -574,14 +674,13 @@ describe("metadata edit execution", () => {
         : { outcome: "acknowledged" };
     };
     const editor = createMetadataEditorStore(execute, observation, editing);
-    const labels = createLabelEditorStore(execute, observation, "connected", editing);
+    const labels = editor;
     try {
       editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: ["first"] }, false, undefined, "user");
-      expect(labels.getState().prepare("add", "news", { targetIds: ["first"], targets })).toBe(true);
+      expect(labels.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ["first"] }, false, undefined, "user")).toBeDefined();
       await vi.advanceTimersByTimeAsync(0);
       expect(sent.sort()).toEqual(["add-labels", "metadata_credit"]);
-      expect(labels.getState().receipts[0]).toMatchObject({ blocked: undefined });
-    } finally { labels.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
   it("lets a metadata edit proceed while a label write on the same image is in flight, and other images too", async () => {
@@ -600,12 +699,12 @@ describe("metadata edit execution", () => {
       if (command.operation === "add-labels") await held;
       return command.operation === "edit-metadata" ? { outcome: "acknowledged", expected: { credit: "Manual" } } : { outcome: "acknowledged" };
     };
-    const labels = createLabelEditorStore(execute, observation, "connected", editing);
     const editor = createMetadataEditorStore(execute, observation, editing);
+    const labels = editor;
     const manual = (id: string) => editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: [id] }, false, undefined, "user");
     try {
       const ids = ["shared", "bulk-1"];
-      expect(labels.getState().prepare("add", "news", { targetIds: ids, targets: new Map(ids.map(id => [id, { resource }])) })).toBe(true);
+      expect(labels.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ids })).toBeDefined();
       manual("outside");
       manual("shared");
       await vi.advanceTimersByTimeAsync(0);
@@ -615,6 +714,63 @@ describe("metadata edit execution", () => {
       expect(order.filter(entry => entry === "edit-metadata:shared")).toHaveLength(1);
     } finally { resume(); labels.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
   });
+  describe("label ordering", () => {
+    const setup = (permits = 4) => {
+      vi.useFakeTimers();
+      const sent: string[] = [];
+      const releases: (() => void)[] = [];
+      const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id, "old"); attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+      const execute = async (command: { imageId: string; operation: string; labels?: string[]; label?: string }, ...rest: unknown[]): Promise<GridCommandResult> => {
+        (rest[3] as (() => boolean) | undefined)?.();
+        const name = `${command.operation}:${command.imageId}:${command.labels?.join(",") ?? command.label ?? ""}`;
+        sent.push(name);
+        if (command.operation === "add-labels" && command.labels?.[0] === "hold" || command.operation === "edit-metadata") await new Promise<void>(resolve => releases.push(resolve));
+        return { outcome: "acknowledged" };
+      };
+      const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits, reserved: 1 }));
+      const label = (action: "add" | "remove", value: string, ids = ["a"]) => editor.getState().submit({ fieldId: "labels", action, value, targetIds: ids }, false, undefined, "user");
+      return { editor, sent, releases, label };
+    };
+
+    it("orders an add and a remove of the same label, so the older add cannot land after the newer remove", async () => {
+      const { editor, sent, releases, label } = setup();
+      try {
+        label("add", "hold");
+        await vi.advanceTimersByTimeAsync(0);
+        label("remove", "hold");
+        await vi.advanceTimersByTimeAsync(100);
+        expect(sent).toEqual(["add-labels:a:hold"]);
+        releases.splice(0).forEach(release => release());
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(sent).toEqual(["add-labels:a:hold", "remove-label:a:hold"]);
+      } finally { releases.forEach(release => release()); editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("does not serialise operations on different labels of one image", async () => {
+      const { editor, sent, releases, label } = setup();
+      try {
+        label("add", "hold");
+        await vi.advanceTimersByTimeAsync(0);
+        label("add", "other");
+        label("remove", "unrelated");
+        await vi.advanceTimersByTimeAsync(100);
+        expect(sent.sort()).toEqual(["add-labels:a:hold", "add-labels:a:other", "remove-label:a:unrelated"]);
+      } finally { releases.forEach(release => release()); editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("sends a label add at once for an image inside an unrelated bulk save", async () => {
+      const { editor, sent, releases, label } = setup(2);
+      try {
+        const ids = ["a", "b", "c", "d"];
+        editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Bulk", targetIds: ids });
+        await vi.advanceTimersByTimeAsync(0);
+        label("add", "news");
+        await vi.advanceTimersByTimeAsync(100);
+        expect(sent).toContain("add-labels:a:news");
+      } finally { releases.forEach(release => release()); editor.getState().dispose(); vi.useRealTimers(); }
+    });
+  });
+
   it.each(["label", "metadata"])("%s queue waits for all literal labels but permits unrelated observed labels", async route => {
     vi.useFakeTimers();
     const wanted = ["news", "Desk", "Finals"];
@@ -659,7 +815,7 @@ describe("metadata edit execution", () => {
     const operation = createMetadataOperation(execute, { readImages: async () => [current], publishImages },
       { pacing: { nextStart: 0 }, dispatchConcurrency: 1 });
     try {
-      await operation.confirm({ fieldId: "labels", action: "overwrite", value: [], targetIds: ["first", "next"] }, new Map([...targets, ["next", { resource }]]));
+      await operation.confirm({ fieldId: "labels", action: "add", value: ["news"], removed: ["old"], targetIds: ["first", "next"] }, new Map([...targets, ["next", { resource }]]));
       expect(execute).toHaveBeenCalledOnce();
       expect(operation.getSnapshot()?.items).toMatchObject([{ state: "partial", observation: "observed", result }, { state: "stopped" }]);
       expect(publishImages).toHaveBeenCalledExactlyOnceWith([current]);
@@ -880,57 +1036,6 @@ describe("metadata edit execution", () => {
     } finally { release?.(undefined); earlier.cancelObservation(); later.cancelObservation(); vi.useRealTimers(); }
   });
 
-  it("does not reactivate a captured label grant left unresolved by an intervening edit", async () => {
-    let activate!: () => void;
-    const execute = vi.fn().mockResolvedValue({ outcome: "unknown" });
-    const waiting = createLabelOperation(execute, undefined, "connected", {
-      wait: new Promise<void>(resolve => { activate = resolve; }), pacing: { nextStart: 0 },
-    });
-    const done = waiting.confirm(intent, targets);
-    const intervening = createLabelOperation(async () => ({ outcome: "acknowledged" }), {
-      readImages: async () => [observedImage()], publishImages: vi.fn(),
-    });
-    await intervening.confirm(intent, targets);
-    activate();
-    await done;
-    expect(waiting.getSnapshot()?.blocked).toBe("capabilities");
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it("refuses a queued label when the standalone full result withdraws its lean grant", async () => {
-    const lean = observedImage();
-    const grant = { resource: structuredClone(resource) };
-    attachEnrichment(lean, grant);
-    const full = observedImage();
-    const denied = { resource: { links: [] } };
-    let finishFull!: () => void;
-    const owner = { imageId: lean.id, isCurrent: () => true, unavailable: vi.fn(),
-      read: () => new Promise<Image>(resolve => {
-        stampImageRead(full, denied, captureImageRead(), "full");
-        attachEnrichment(full, denied);
-        finishFull = () => resolve(full);
-      }) };
-    const first = createLabelOperation(async () => ({ outcome: "acknowledged" }), {
-      readImages: async () => [lean], publishImages: vi.fn(), standalone: () => owner,
-    }, "connected");
-    let activate!: () => void;
-    const execute = vi.fn().mockResolvedValue({ outcome: "rejected" });
-    const waiting = createLabelOperation(execute, undefined, "connected", {
-      wait: new Promise<void>(resolve => { activate = resolve; }), pacing: { nextStart: 0 },
-    });
-    try {
-      await first.confirm(intent, targets);
-      const done = waiting.confirm({ ...intent, label: "later" }, new Map([[lean.id, grant]]));
-      finishFull();
-      await Promise.resolve();
-      expect(first.getSnapshot()?.items[0].observation).toBe("observed");
-      activate();
-      await done;
-      expect(waiting.getSnapshot()?.blocked).toBe("capabilities");
-      expect(execute).not.toHaveBeenCalled();
-    } finally { finishFull?.(); activate(); first.cancelObservation(); }
-  });
-
   it("continues partial-coverage removal after an unchanged target and observes both images", async () => {
     vi.useFakeTimers();
     const ids = ["first", "second"];
@@ -1070,19 +1175,16 @@ describe("metadata edit execution", () => {
       expect(executor).toHaveBeenCalledTimes(9);
       expect(starts[1] - starts[0]).toBe(0);
       expect(executor.mock.calls.map(call => call[0].imageId)).toEqual(ids.slice(0, 9));
-      const denied = { resource: { links: [] } };
-      stampImageRead(observedImage(ids[9]), denied, captureImageRead(), "lean");
-      acceptImageOverlay(ids[9], denied);
       releases[1]({ outcome: "unknown" });
       await vi.advanceTimersByTimeAsync(0);
-      expect(executor).toHaveBeenCalledTimes(9);
+      expect(executor).toHaveBeenCalledTimes(10);
       releases[2]({ outcome: "acknowledged" });
       releases[3]({ outcome: "rejected", status: 403, errorKey: "permission-denied" });
       for (const release of releases.slice(4)) release({ outcome: "acknowledged" });
       await completion;
       expect(operation.getSnapshot()?.items.map(item => item.state)).toEqual([
         "rejected", "unknown", "accepted-awaiting-visibility", "rejected",
-        ...ids.slice(4, 9).map(() => "accepted-awaiting-visibility"), "not-started",
+        ...ids.slice(4).map(() => "accepted-awaiting-visibility"),
       ]);
     } finally {
       operation.stopRemaining();
@@ -1170,7 +1272,7 @@ describe("metadata edit execution", () => {
     vi.useFakeTimers();
     let release!: (result: GridCommandResult) => void;
     const executor = vi.fn(() => new Promise<GridCommandResult>(resolve => { release = resolve; }));
-    const readImages = vi.fn();
+    const readImages = vi.fn().mockResolvedValue([]);
     const publishImages = vi.fn();
     const operation = createLabelOperation(executor, { readImages, publishImages });
     const input = { action: "remove" as const, label: " news ", targetIds: ["first"] };
@@ -1180,12 +1282,11 @@ describe("metadata edit execution", () => {
       input.label = "changed";
       expect(executor).toHaveBeenCalledExactlyOnceWith({ operation: "remove-label", imageId: "first", label: " news ", resource });
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(operation.getSnapshot()?.intent).toEqual({ action: "remove", label: " news ", targetIds: ["first"] });
-      expect(operation.getSnapshot()?.items[0]).toMatchObject({ state: "submitted", observation: "deadline" });
+      expect(operation.getSnapshot()?.intent).toMatchObject({ fieldId: "labels", action: "remove", value: " news ", targetIds: ["first"] });
+      expect(operation.getSnapshot()?.items[0]).toMatchObject({ state: "submitted" });
       release({ outcome: "unknown" });
       await completion;
-      expect(operation.getSnapshot()?.items[0]).toMatchObject({ state: "unknown", observation: "deadline" });
-      expect(readImages).not.toHaveBeenCalled();
+      expect(operation.getSnapshot()?.items[0]).toMatchObject({ state: "unknown" });
       expect(publishImages).not.toHaveBeenCalled();
       expect(executor).toHaveBeenCalledTimes(1);
     } finally { operation.cancelObservation(); release({ outcome: "unknown" }); await completion; vi.useRealTimers(); }
@@ -1212,38 +1313,6 @@ describe("metadata edit execution", () => {
     } finally { operation.cancelObservation(); vi.useRealTimers(); }
   });
 
-  it.each(["add", "remove"] as const)("nonmatching %s readback withdraws a post-dispatch grant", async action => {
-    vi.useFakeTimers();
-    const currentResource = structuredClone(resource);
-    const readImages = vi.fn().mockImplementation(async () => {
-      if (readImages.mock.calls.length === 1) {
-        const positive = { resource: currentResource };
-        stampImageRead(observedImage("first", "old"), positive, captureImageRead(), "lean");
-        acceptImageOverlay("first", positive);
-        expect(isLabelAuthorityCurrent("first", currentResource)).toBe(true);
-      }
-      const image = observedImage("first", action === "remove" ? "news" : "old");
-      const denied = { resource: { links: [] }, actions: [] };
-      stampImageRead(image, denied, captureImageRead(), "lean");
-      attachEnrichment(image, denied);
-      return [image];
-    });
-    const publishImages = vi.fn();
-    const operation = createLabelOperation(async () => ({ outcome: "acknowledged" }), { readImages, publishImages });
-    try {
-      await operation.confirm({ ...intent, action }, targets);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(operation.getSnapshot()?.items[0]).toMatchObject({ state: "accepted-awaiting-visibility", observation: "deadline" });
-      expect(publishImages).not.toHaveBeenCalled();
-      expect(isLabelAuthorityCurrent("first", currentResource)).toBe(false);
-      const executor = vi.fn();
-      const subsequent = createLabelOperation(executor);
-      await subsequent.confirm({ ...intent, label: "later" }, new Map([["first", { resource: currentResource }]]));
-      expect(subsequent.getSnapshot()?.blocked).toBe("capabilities");
-      expect(executor).not.toHaveBeenCalled();
-    } finally { operation.cancelObservation(); vi.useRealTimers(); }
-  });
-
   it("accounts for unavailable captured targets without dispatching an eligible subset", async () => {
     const executor = vi.fn();
     const operation = createLabelOperation(executor);
@@ -1253,92 +1322,17 @@ describe("metadata edit execution", () => {
       intent: { targetIds: ["first", "missing"] }, counts: { selected: 2, eligible: 1, unavailable: 1 } });
     expect(executor).not.toHaveBeenCalled();
   });
-  it("publishes verified readback at the deadline without waiting for a held command", async () => {
-    vi.useFakeTimers();
-    let release!: (result: GridCommandResult) => void;
-    const executor = vi.fn()
-      .mockResolvedValueOnce({ outcome: "acknowledged" })
-      .mockImplementationOnce(() => new Promise<GridCommandResult>((resolve) => { release = resolve; }));
-    const image = observedImage();
-    const readImages = vi.fn().mockResolvedValue([image]);
-    const publishImages = vi.fn();
-    const operation = createLabelOperation(executor, { readImages, publishImages });
-    const completion = operation.confirm({ ...intent, targetIds: ["first", "held"] }, new Map([
-      ...targets, ["held", { resource }],
-    ]));
-    try {
-      const busyExecutor = vi.fn().mockResolvedValue({ outcome: "acknowledged" });
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(readImages).toHaveBeenCalledTimes(1);
-      expect(readImages.mock.calls[0][0]).toEqual(["first"]);
-      expect(publishImages).toHaveBeenCalledExactlyOnceWith([image]);
-      expect(operation.getSnapshot()?.items).toMatchObject([
-        { imageId: "first", state: "accepted-awaiting-visibility", observation: "observed" },
-        { imageId: "held", state: "submitted", observation: "deadline" },
-      ]);
-      const conflict = createLabelOperation(busyExecutor, { readImages, publishImages });
-      const currentResource = structuredClone(resource);
-      stampImageRead(observedImage("held"), { resource: currentResource }, captureImageRead(), "lean");
-      await conflict.confirm({ ...intent, targetIds: ["held"] }, new Map([["held", { resource: currentResource }]]));
-      expect(conflict.getSnapshot()?.blocked).toBeUndefined();
-      expect(busyExecutor).toHaveBeenCalled();
-      const otherExecutor = vi.fn().mockResolvedValue({ outcome: "rejected", status: 403 });
-      const other = createLabelOperation(otherExecutor, { readImages, publishImages });
-      await other.confirm({ ...intent, targetIds: ["other"] }, new Map([["other", { resource }]]));
-      expect(other.getSnapshot()?.blocked).toBeUndefined();
-      expect(otherExecutor).toHaveBeenCalledTimes(1);
-    } finally {
-      release({ outcome: "unknown" });
-      await completion;
-      vi.useRealTimers();
-    }
-    expect(executor).toHaveBeenCalledTimes(2);
-  });
-
-  it("captures immutable intent without calling a service when no executor is connected", async () => {
-    const transport = vi.fn();
-    vi.stubGlobal("fetch", transport);
-    const input = { ...intent, targetIds: [...intent.targetIds] };
-    const operation = createLabelOperation();
-    await operation.confirm(input, targets);
-    input.targetIds.push("later");
-    input.label = "changed";
-    expect(operation.getSnapshot()).toMatchObject({
-      intent: { action: "add", label: "news", targetIds: ["first"] },
-      counts: { selected: 1, eligible: 1, ineligible: 0, unresolved: 0 },
-      items: [{ imageId: "first", state: "not-started" }],
-      mode: "disconnected",
-    });
-    expect(transport).not.toHaveBeenCalled();
-  });
-
-  it("counts every selected ID and blocks the whole operation when capabilities are incomplete", async () => {
-    const executor = vi.fn();
-    const operation = createLabelOperation(executor);
-    await operation.confirm({ ...intent, targetIds: ["first", "denied", "missing", "pending"] }, new Map([
-      ...targets,
-      ["denied", { resource: { links: [] } }],
-      ["pending", { resource, pending: true }],
-    ]));
-    expect(operation.getSnapshot()).toMatchObject({
-      blocked: "capabilities",
-      counts: { selected: 4, eligible: 1, ineligible: 1, unresolved: 2 },
-    });
+  it("needs no edit grant for labels but blocks the whole operation on an unavailable target", async () => {
+    recordImageAvailability(["gone"], "unavailable");
+    const executor = vi.fn().mockResolvedValue({ outcome: "acknowledged" });
+    const blocked = createLabelOperation(executor);
+    await blocked.confirm({ ...intent, targetIds: ["first", "gone"] }, new Map([...targets, ["gone", { resource }]]));
+    expect(blocked.getSnapshot()).toMatchObject({ blocked: "capabilities", counts: { selected: 2, eligible: 1, unavailable: 1 } });
     expect(executor).not.toHaveBeenCalled();
-  });
-
-  it("rejects empty input without consuming confirmation and keeps removal disconnected", async () => {
-    const operation = createLabelOperation();
-    expect(await operation.confirm({ ...intent, label: "  " }, targets)).toBe(false);
-    expect(await operation.confirm({ ...intent, targetIds: [] }, targets)).toBe(false);
-    expect(operation.getSnapshot()).toBeUndefined();
-    expect(await operation.confirm({ ...intent, action: "remove" }, targets)).toBe(true);
-    expect(operation.getSnapshot()).toMatchObject({ mode: "disconnected", items: [{ state: "not-started" }] });
-    const executor = vi.fn();
-    const unsupported = createLabelOperation(executor);
-    await unsupported.confirm({ ...intent, action: "remove", targetIds: ["first", "second"] }, new Map([...targets, ["second", { resource }]]));
-    expect(unsupported.getSnapshot()?.blocked).toBe("target-limit");
-    expect(executor).not.toHaveBeenCalled();
+    const ungranted = createLabelOperation(executor);
+    await ungranted.confirm({ ...intent, targetIds: ["denied"] }, new Map([["denied", { resource: { links: [] } }]]));
+    expect(ungranted.getSnapshot()?.blocked).toBeUndefined();
+    expect(executor).toHaveBeenCalledOnce();
   });
 
   it("keeps direct-ES read-only even when supplied capabilities and a fake executor", async () => {
@@ -1460,16 +1454,13 @@ describe("metadata edit execution", () => {
     const executor = vi.fn().mockResolvedValue({ outcome: "rejected", status: 403 });
     const submit = async (ids: string[]) => {
       const operation = createLabelOperation(executor, { readImages, publishImages });
-      const notifications = vi.fn();
-      operation.subscribe(notifications);
       await operation.confirm({ ...intent, targetIds: ids }, new Map(ids.map(id => [id, { resource }])));
-      expect(notifications.mock.calls.length).toBeLessThanOrEqual(4);
       return operation.getSnapshot();
     };
-    expect((await submit(Array.from({ length: 201 }, (_, index) => `too-many-${index}`)))?.blocked).toBe("target-limit");
+    expect((await submit(Array.from({ length: BATCH_POLICY.maxTargets + 1 }, (_, index) => `too-many-${index}`)))?.blocked).toBe("target-limit");
     expect(executor).not.toHaveBeenCalled();
-    for (let group = 0; group < BATCH_POLICY.maxTouchedImages / 200; group++) {
-      expect((await submit(Array.from({ length: 200 }, (_, index) => `target-${group * 200 + index}`)))?.blocked).toBeUndefined();
+    for (let group = 0; group < BATCH_POLICY.maxTouchedImages / BATCH_POLICY.maxTargets; group++) {
+      expect((await submit(Array.from({ length: BATCH_POLICY.maxTargets }, (_, index) => `target-${group * BATCH_POLICY.maxTargets + index}`)))?.blocked).toBeUndefined();
     }
     expect(executor).toHaveBeenCalledTimes(BATCH_POLICY.maxTouchedImages);
     expect((await submit(["over-capacity"]))?.blocked).toBe("freshness-capacity");

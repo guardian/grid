@@ -10,13 +10,11 @@ import { fetchQuotas } from "./lib/cost/quota-store";
 import { useCollectionStore } from "./stores/collection-store";
 import { loadUsageRightsCatalogue } from "./lib/usage-rights-catalogue";
 import { useSearchStore } from "./stores/search-store";
-import { createLabelEditorStore, labelEditorStore } from "./stores/label-editor-store";
 import { createEditingCoordination, createMetadataEditorStore, reportUploadFollowups, resumeMetadataWork } from "./stores/metadata-editor-store";
 import { MetadataEditorContext } from "./components/MetadataEditing";
 import { configureUploadFollowups, resumeUploadWork } from "./stores/upload-jobs-store";
 import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-store";
 import { continuesRecordedWork, forgetRecordedWork } from "./lib/work-journal";
-import { LabelEditorContext } from "./components/LabelEditor";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
 import { createLabelReadback } from "./lib/image-publication";
@@ -111,11 +109,7 @@ if (reloaded) void resumeUploadWork();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <HiJoshuaProvider>
-    <LabelEditorContext value={gridLabelEditingEnabled()
-      ? createLabelEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), "connected", editing)
-      : labelEditorStore}>
       <MetadataEditorContext value={metadataEditor}><RouterProvider router={router} /></MetadataEditorContext>
-    </LabelEditorContext>
     </HiJoshuaProvider>
   </StrictMode>
 );

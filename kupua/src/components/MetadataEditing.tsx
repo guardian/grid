@@ -4,14 +4,13 @@ import { pillCommandField, pillDisplayField } from "@/lib/metadata-pill-fields";
 import { metadataEditorStore, metadataIntent, metadataSaveStatus, type MetadataSave } from "@/stores/metadata-editor-store";
 import { addToast } from "@/stores/toast-store";
 import { FIELDS_BY_ID } from "@/lib/field-registry";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { refuseSelectionOverflow, useSelectionStore } from "@/stores/selection-store";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { useSearchStore } from "@/stores/search-store";
 import { scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { useShallow } from "zustand/react/shallow";
 import { createLabelIssueIndex, editIssue, EditIssueDisclosure, type EditIssue } from "./EditIssueDisclosure";
-import type { LabelReceipt } from "@/lib/label-operation";
 import type { LeaseChange } from "@/lib/lease-change";
 import { ProgressGlyph } from "./ProgressGlyph";
 
@@ -279,15 +278,14 @@ export function usePendingPanelIntent(targetKey: string, fieldId?: string, recon
   return active === undefined ? undefined : store.getState().saves.get(active)?.intent;
 }
 
-const inspectedPanelIssues = new WeakSet<MetadataSave | LabelReceipt>();
+const inspectedPanelIssues = new WeakSet<MetadataSave>();
 function derivedIssue(item: MetadataSave["items"][number]): EditIssue | undefined {
   const result = item.result;
   if (result?.outcome !== "acknowledged" || !result.metadataFromRights || result.metadataFromRights === "acknowledged") return;
   return { imageId: item.imageId, field: "Metadata from rights", notSaved: result.metadataFromRights !== "unknown", reload: result.reloadRequired || result.status === 401 || result.status === 419 };
 }
-const noLabels: readonly LabelReceipt[] = [];
 export interface ExtraEditStatus { label: string; total: number; confirmed: number; issues: readonly EditIssue[]; inspect: () => void }
-export function SelectionSaveIndicator({ targetKey, compact = false, below = true, detailImageId, desktopCount, renderSlot = status => status, labelTotal = 0, labelConfirmed = 0, labelCount = 0, finishedLabels = noLabels, extra }: { targetKey: string; compact?: boolean; below?: boolean; detailImageId?: string; desktopCount?: number; renderSlot?: (status: React.ReactElement | null) => React.ReactNode; labelTotal?: number; labelConfirmed?: number; labelCount?: number; finishedLabels?: readonly LabelReceipt[]; extra?: ExtraEditStatus }) {
+export function SelectionSaveIndicator({ targetKey, compact = false, below = true, detailImageId, desktopCount, renderSlot = status => status, extra }: { targetKey: string; compact?: boolean; below?: boolean; detailImageId?: string; desktopCount?: number; renderSlot?: (status: React.ReactElement | null) => React.ReactNode; extra?: ExtraEditStatus }) {
   const editor = useContext(MetadataEditorContext);
   const [inspection, setInspection] = useState(0);
   const includesDetail = useMemo(() => {
@@ -316,8 +314,8 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
     }
     return [id, total, confirmed, count] as const;
   }));
-  const total = metadataTotal + labelTotal + (extra?.total ?? 0);
-  const confirmed = metadataConfirmed + labelConfirmed + (extra?.confirmed ?? 0);
+  const total = metadataTotal + (extra?.total ?? 0);
+  const confirmed = metadataConfirmed + (extra?.confirmed ?? 0);
   const busy = total > 0;
   const percent = busy ? 100 * confirmed / total : 0;
   const progressText = `${confirmed} of ${total} confirmed`;
@@ -328,14 +326,14 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
   const details = useMemo(() => {
     const fields = new Map<string, Map<string, EditIssue>>();
     const labelIssues = createLabelIssueIndex();
-    for (const save of [...[...finished].reverse(), ...finishedLabels].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))) {
+    for (const save of [...finished].reverse().sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))) {
       const intent = save.intent;
-      const fieldId = "fieldId" in intent ? intent.fieldId : "labels";
-      const value = "value" in intent ? intent.value : intent.label;
-      const message = "id" in save ? save.message : undefined;
+      const fieldId = intent.fieldId;
+      const value = intent.value;
+      const message = save.message;
       const items = new Map(save.items.map(item => [item.imageId, item]));
       if (fieldId === "labels" && (intent.action === "add" || intent.action === "remove")) {
-        const labels = "label" in intent ? [intent.label, ...intent.additionalLabels ?? []] : typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+        const labels = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
         const updates = new Map<string, EditIssue | null>();
         for (const id of save.intent.targetIds) {
           if (detailImageId && id !== detailImageId) continue;
@@ -368,7 +366,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
       }
     }
     return [...[...fields.values()].flatMap(items => [...items.values()]), ...labelIssues.details(), ...extra?.issues ?? []];
-  }, [finished, finishedLabels, inspection, detailImageId, extra?.issues]);
+  }, [finished, inspection, detailImageId, extra?.issues]);
   const issues = useMemo(() => [...new Set(details.map(issue => issue.imageId))], [details]);
   const operationKey = busy ? "saving" : undefined;
   const [visibleKey, setVisibleKey] = useState<string>();
@@ -399,7 +397,6 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
         void search.seekToFocused();
       }
       for (const save of finished) inspectedPanelIssues.add(save);
-      for (const receipt of finishedLabels) inspectedPanelIssues.add(receipt);
       extra?.inspect();
       setInspection(value => value + 1);
       requestAnimationFrame(() => document.querySelector<HTMLElement>(compact ? '[data-bottom-sheet] button[aria-expanded]' : 'button[aria-label="Deselect"]')?.focus({ preventScroll: true }));
@@ -412,9 +409,9 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
     {desktopCount.toLocaleString()}<span className="status-control-label">&nbsp;selected</span>
   </span>);
   const extraCount = extra?.total ? 1 : 0;
-  const fieldId = metadataTotal ? editor.getState().saves.get(saveId)?.intent.fieldId : labelCount ? "labels" : undefined;
+  const fieldId = metadataTotal ? editor.getState().saves.get(saveId)?.intent.fieldId : undefined;
   const field = fieldId && pillDisplayField(fieldId);
-  const updating = metadataCount + labelCount + extraCount > 1 ? `${metadataCount + labelCount + extraCount} saves: `
+  const updating = metadataCount + extraCount > 1 ? `${metadataCount + extraCount} saves: `
     : `Updating ${fieldId === "archived" ? "Library" : !fieldId && extra ? extra.label : FIELDS_BY_ID.get(field ?? "")?.label ?? "selection"}: `;
   if (!compact) return renderSlot(<span role="progressbar" aria-label="Updating selected images" title={`${updating}${progressText}`}
     aria-valuemin={0} aria-valuemax={total} aria-valuenow={confirmed} aria-valuetext={progressText}

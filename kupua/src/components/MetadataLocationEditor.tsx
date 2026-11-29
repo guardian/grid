@@ -3,7 +3,7 @@ import { MetadataBlock, MetadataRow } from "./metadata-primitives";
 import { MetadataEditButton, MetadataEditHint, type MetadataEditIntent, type MetadataLocationChange } from "./MetadataTextEditor";
 import { PillActionButton } from "./SearchPill";
 import { panelSaveAdmitted, useMetadataCommit, usePendingPanelIntent, useRetainedFieldAccess, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { DetailsTargetCount, useDetailsDraft } from "./DetailsDrafts";
 
 export const LOCATION_COMPONENTS = [

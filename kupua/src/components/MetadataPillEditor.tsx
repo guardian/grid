@@ -8,7 +8,7 @@ import { Dash, MetadataBlock } from "./metadata-primitives";
 import { MetadataSuggestionInput } from "./MetadataSuggestionInput";
 import type { MetadataEditIntent } from "./MetadataTextEditor";
 import { MetadataSaveFeedback, panelSaveAdmitted, useMetadataCommit, usePendingPillIntents, useRetainedFieldAccess, SubjectSaveStatus } from "./MetadataEditing";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { addressableLabel, parseLabelEntry } from "@/lib/grid-mutation-policy";
 
 import { SUBJECTS, pillCommandField } from "@/lib/metadata-pill-fields";

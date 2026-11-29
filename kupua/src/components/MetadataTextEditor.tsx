@@ -10,7 +10,7 @@ import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { useStore } from "zustand";
 import { editIssue } from "./EditIssueDisclosure";
 import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, useRetainedFieldAccess, type FieldSaveState } from "./MetadataEditing";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 
 export type MetadataLocationChange = Partial<Record<"subLocation" | "city" | "state" | "country", string>>;
 

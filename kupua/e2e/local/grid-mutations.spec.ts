@@ -615,7 +615,7 @@ test.describe("U3 isolated uploads", () => {
     await page.route(archivePath, async route => { await archiveHeld; await route.continue(); }, { times: 1 });
     try {
       await Promise.all([page.waitForRequest(archivePath), addToLibrary.click()]);
-      await expect(addToLibrary).toBeDisabled();
+      await expect(addToLibrary).toBeEnabled();
       await expect(addToLibrary.locator('[data-library-icon="add"]')).toBeVisible();
       expect(await stripGeometry()).toEqual(beforeLibrarySave);
     } finally { releaseArchive(); }
@@ -3124,7 +3124,7 @@ test.describe("Unit B isolated continuation", () => {
                   reads.fullReads - beforeReads.fullReads, reads.pageReads - beforeReads.pageReads,
                   reads.rankReads - beforeReads.rankReads, reads.mapReads - beforeReads.mapReads,
                   reads.countReads - beforeReads.countReads,
-                ]).toEqual([1, 1, 0, 0, 0, 0, 0]);
+                ]).toEqual([2, 1, 0, 0, 0, 0, 0]);
                 observerBudget(afterReads);
                 if (cycle === 0) expect(() => observerBudget({ ...afterReads, mgetReads: afterReads.mgetReads + 1 })).toThrow();
               } finally { await before.dispose(); }
@@ -3608,7 +3608,10 @@ test("A3 canonical readback survives a released stale API page across all densit
           membershipRetained: selected.getState().selectedIds === selection.selectedIds && selected.getState().anchorId === selection.anchorId };
       } finally { unsubscribe(); }
     });
-    expect(publication).toMatchObject({ observed: true, copies: 1, geometryRetained: true, unchangedReferences: true, selectedRevision: 1, membershipRetained: true });
+    expect(publication).toMatchObject({ observed: true, copies: 1, geometryRetained: true, unchangedReferences: true, membershipRetained: true });
+    // One publication per selected image; the two are verified in separate polls.
+    expect(publication.selectedRevision).toBeGreaterThanOrEqual(1);
+    expect(publication.selectedRevision).toBeLessThanOrEqual(2);
     expect(publication.visible).toBeGreaterThan(1);
     expect(publication.displacement).toBeLessThanOrEqual(1);
     await page.getByRole("button", { name: "Release old search", exact: true }).click();
@@ -3621,7 +3624,7 @@ test("A3 canonical readback survives a released stale API page across all densit
       await expect(region.locator('[data-cell-id="local-0"]')).toBeVisible();
       if (density === "justified") await expect(region.locator('[data-cell-id="local-0"] [title]').first()).toHaveAttribute("title", /Readback local-0/);
       else await expect(region.locator('[data-cell-id="local-0"]')).toContainText("Readback local-0");
-      await expect(page.getByRole("button", { name: "Remove A3 observed label from all selected images", exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Remove A3 observed label from all selected images", exact: true })).toBeEnabled();
     }
     const after = await counts();
     expect(after.fakeDispatches).toBe(2);
@@ -3828,7 +3831,7 @@ test.describe("buffer publication", () => {
           await expect.poll(async () => (await snapshot()).selected).toBe("A2 published description");
           expect((await snapshot()).selectedIds).toEqual([imageId]);
           expect((await snapshot()).links).toBe(0);
-          await expect(page.getByRole("button", { name: "Remove A2 published label", exact: true })).toBeDisabled();
+          await expect(page.getByRole("button", { name: "Remove A2 published label", exact: true })).toBeEnabled();
           await cell.dblclick();
           await expect(page.getByText("Back to search", { exact: true })).toBeVisible();
           await expect(page.getByText("A2 published description", { exact: true }).filter({ visible: true }).first()).toBeVisible();
@@ -4126,7 +4129,7 @@ test.describe("buffer publication", () => {
 });
 
 function labelCommand(origin: string) {
-  return { operation: "add-labels", imageId: "fixture", labels: ["fixture label"],
+  return { operation: "add-labels", imageId: "fixture", labels: ["added fixture label"],
     resource: { links: [{ rel: "edits", href: `${origin}/metadata/fixture` }] } };
 }
 
@@ -4246,8 +4249,8 @@ async function exerciseLabelEditor(page: Page) {
   await expect(input).toHaveCount(0);
   await page.getByRole("button", { name: "Remove news from all selected images", exact: true }).click();
   expect((await page.evaluate(() => (window as CommandWindow).editorFixture.snapshot())).receipts).toMatchObject([
-    { mode: "disconnected", intent: { action: "add", label: "retained label", targetIds: ["fixture", "other"] } },
-    { mode: "disconnected", intent: { action: "remove", label: "news", targetIds: ["fixture", "other"] } },
+    { mode: "connected", intent: { action: "add", label: "retained label", targetIds: ["fixture", "other"] } },
+    { mode: "connected", intent: { action: "remove", label: "news", targetIds: ["fixture", "other"] } },
   ]);
   await page.evaluate(() => (window as CommandWindow).editorFixture.mount(true));
   const apply = page.getByRole("button", { name: "Apply news to all selected images", exact: true });
@@ -4274,7 +4277,7 @@ async function exerciseObservedEditor(page: Page) {
   await page.route(routePattern, async route => {
     const ids = route.request().postDataJSON().ids as string[];
     if (observing) reads.push(ids);
-    if (reads.length > 1) {
+    if (reads.length > 2) {
       await route.fulfill({ status: 503, json: { error: "synthetic-required-read-failure" } });
       return;
     }
@@ -4307,7 +4310,7 @@ async function exerciseObservedEditor(page: Page) {
     expect(receipt.items.map(item => ({ id: item.imageId, state: item.state }))).toEqual([
       { id: "fixture", state: "accepted-awaiting-visibility" }, { id: "other", state: "unknown" },
     ]);
-    expect(reads).toEqual([["fixture", "other"], ["other"]]);
+    expect(reads).toEqual([["fixture", "other"], ["fixture", "other"], ["other"]]);
     expect((await snapshot()).calls).toBe(2);
     expect((await snapshot()).commands.map(command => ({ operation: command.operation, id: command.imageId, labels: command.operation === "add-labels" ? command.labels : undefined }))).toEqual([
       { operation: "add-labels", id: "fixture", labels: ["Unit D label"] },
@@ -4335,8 +4338,8 @@ async function exerciseObservedRemoval(page: Page, outcome: "acknowledged" | "un
       data: { id, uploadTime: "2026-01-01T00:00:00Z", lastModified: "2026-11-07T00:00:00Z",
         metadata: { description: `Removal ${id}` }, cost: "free", valid: true, invalidReasons: {},
         usageRights: { category: "staff-photographer" }, source: { dimensions: { width: 800, height: 600 } },
-        userMetadata: { data: { lastModified: observing ? "2026-11-07T00:00:00Z" : "2026-11-01T00:00:00Z",
-          labels: { data: (reads.length >= 2 ? ["news suffix"] : ["news"]).map(data => ({ data })) },
+        userMetadata: { data: { lastModified: observing ? (reads.length >= 2 ? "2026-11-08T00:00:00Z" : "2026-11-07T00:00:00Z") : "2026-11-01T00:00:00Z",
+          labels: { data: (reads.length >= 3 ? ["news suffix"] : ["news"]).map(data => ({ data })) },
           metadata: {}, usageRights: {}, archived: { data: false }, photoshoot: {} } },
         usages: { data: [] }, leases: { data: { leases: [] } }, collections: [] },
     })) } });
@@ -4356,7 +4359,7 @@ async function exerciseObservedRemoval(page: Page, outcome: "acknowledged" | "un
     const submitted = await snapshot();
     expect(submitted.calls).toBe(1);
     expect(submitted.receipts[0].items[0].state).toBe("submitted");
-    expect(reads).toEqual([]);
+    expect(reads).toEqual([["fixture"]]);
     await page.evaluate(outcome => {
       const fixture = (window as CommandWindow).editorFixture;
       fixture.targets(["new-selection"], true);
@@ -4366,10 +4369,10 @@ async function exerciseObservedRemoval(page: Page, outcome: "acknowledged" | "un
       undefined, { timeout: 5000 });
     const observed = await snapshot();
     expect(observed.commands).toEqual([{ operation: "remove-label", imageId: "fixture", label: "news",
-      resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/fixture" }] } }]);
+      resource: { links: [] } }]);
     expect(observed.receipts[0]).toMatchObject({ intent: { action: "remove", label: "news", targetIds: ["fixture"] },
       items: [{ imageId: "fixture", state: outcome === "unknown" ? "unknown" : "accepted-awaiting-visibility", observation: "observed" }] });
-    expect(reads).toEqual([["fixture"], ["fixture"]]);
+    expect(reads).toEqual([["fixture"], ["fixture"], ["fixture"]]);
     expect(await page.evaluate(() => (window as CommandWindow).editorFixture.readbackSnapshot().selected)).toEqual([{ id: "fixture", labels: ["news suffix"] }]);
     expect(observed.calls).toBe(1);
   } finally {
@@ -4407,7 +4410,8 @@ async function exerciseConnectedEditor(page: Page, beforeDispatch: () => void, c
     const pattern = "**/images/mget";
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route(pattern, async route => { await held; await route.continue(); }, { times: 1 });
+    let reads = 0;
+    await page.route(pattern, async route => { if (++reads === 2) await held; await route.continue(); });
     try {
       await Promise.all([page.waitForRequest(pattern), input.press("Enter")]);
       await expect.poll(() => appLabelReceipts(page, "connected fixture label")).toMatchObject([{
@@ -4415,7 +4419,7 @@ async function exerciseConnectedEditor(page: Page, beforeDispatch: () => void, c
       }]);
       const pill = page.locator("[data-editable-pill]").filter({ has: page.getByRole("button", { name: original![0], exact: true }) });
       await expect(pill).toBeVisible();
-      await expect(page.getByRole("button", { name: `Remove ${original![0]}`, exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: `Remove ${original![0]}`, exact: true })).toBeEnabled();
       await expect(pill).toHaveAttribute("data-coverage", "all");
       await expect(pill).toHaveCSS("background-color", "rgb(0, 173, 238)");
       await expect(keyword).toHaveCSS("background-color", background);
@@ -4445,7 +4449,9 @@ async function exerciseBulkEditor(page: Page, setReadbackHold: (hold: (() => Pro
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let observedRequest = false;
+  let reads = 0;
   setReadbackHold(async () => {
+    if (++reads < 2) return;
     setReadbackHold(undefined);
     observedRequest = true;
     await held;
@@ -4515,7 +4521,7 @@ async function exerciseRecoveryEditor(page: Page, holdProjection: (hold: boolean
     await add();
     await expect.poll(async () => (await appLabelReceipts(page, label)).at(-1)?.items.map(item => item.observation),
       { timeout: 12_000 }).toEqual(["deadline", "observed"]);
-    await expect(page.getByRole("button", { name: "Add label", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Add label", exact: true })).toBeEnabled();
     holdProjection(false);
     await page.getByRole("button", { name: "Deselect", exact: true }).click();
     const cell = page.getByRole("region", { name: "Image results grid", exact: true }).locator('[data-cell-id="fixture"]');
@@ -4706,7 +4712,7 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
     expect(received).toEqual([
       { method: "GET", path: "/", body: "" }, { method: "GET", path: "/session", body: "" },
       { method: "GET", path: "/metadata/fixture", body: "" },
-      { method: "POST", path: "/metadata/fixture/labels", body: JSON.stringify({ data: ["fixture label"] }) },
+      { method: "POST", path: "/metadata/fixture/labels", body: JSON.stringify({ data: ["added fixture label"] }) },
     ]);
     const refused = await page.evaluate(async ({ metadataPrefix, authPrefix }) => Promise.all([
       [`${metadataPrefix}/metadata/fixture/labels`, "DELETE"],
@@ -4729,7 +4735,7 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
       { method: "POST", path: "/metadata/fixture/labels", body: JSON.stringify({ data: ["connected fixture label"] }) },
       { method: "DELETE", path: "/metadata/fixture/labels/connected+fixture+label", body: "" },
     ]);
-    expect(received.slice(beforeConnected).filter(request => request.path === "/images/mget")).toHaveLength(2);
+    expect(received.slice(beforeConnected).filter(request => request.path === "/images/mget")).toHaveLength(4);
     if (!fixedRoutes) {
       await page.setViewportSize({ width: 1920, height: 900 });
       await page.evaluate(() => (window as CommandWindow).editorFixture.select(["fixture", "other"]));
@@ -4749,7 +4755,7 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
       await page.route(archivePath, async route => { await held; await route.continue(); }, { times: 1 });
       try {
         await Promise.all([page.waitForRequest(archivePath), add.click()]);
-        await expect(add).toBeDisabled();
+        await expect(add).toBeEnabled();
         await expect(add.locator('[data-library-icon="add"]')).toBeVisible();
         expect(await otherActions()).toEqual(originalActions);
         expect((await add.boundingBox())!.width).toBe(buttonWidth);
@@ -5122,7 +5128,8 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     expect((await page.getByRole("button", { name: "Add label to images", exact: true }).boundingBox())!.y).toBeGreaterThanOrEqual(entryBounds.y + entryBounds.height);
     await realInput.fill("cold-detail");
     await realInput.press("Enter");
-    await expect(page.getByText("Not sent - Add label: cold-detail", { exact: true })).toBeVisible();
+    await expect(page.getByText("Label change not sent", { exact: true })).toBeVisible();
+    await realInput.press("Escape");
     await realPlus.click();
     await realInput.fill("keep this input");
     await Promise.all([page.waitForEvent("dialog").then(async prompt => {
@@ -5143,13 +5150,14 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     heldMetadata = undefined;
     await expect(page.getByRole("button", { name: "Add label to images", exact: true })).toBeEnabled();
     await realInput.press("Enter");
-    await expect(page.getByText("Not sent - Add label: off-screen", { exact: true })).toBeVisible();
+      await expect(page.getByText("Label change not sent", { exact: true }).first()).toBeVisible();
+    await realInput.press("Escape");
     await page.evaluate(() => (window as CommandWindow).editorFixture.focus("fixture"));
     const keyboardRemove = page.getByRole("button", { name: "Remove news", exact: true });
     await keyboardRemove.focus();
     await keyboardRemove.press("Enter");
     await expect(page).not.toHaveURL(/image=/);
-    await expect(page.getByText("Not sent - Remove label: news", { exact: true })).toBeVisible();
+    await expect(page.getByText("Label change not sent", { exact: true }).last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("label-editor-desktop.png") });
     assertEditorReads();
     await realPlus.click();
@@ -5231,15 +5239,13 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     const activity = sheet.getByRole("complementary", { name: "Label activity" });
     await expect(activity).toHaveCount(0);
-    await expect(page.getByText("Not sent - Remove label: news", { exact: true })).toBeVisible();
+    await expect(page.getByText("Label change not sent", { exact: true }).last()).toBeVisible();
     await page.setViewportSize({ width: 844, height: 390 });
     await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     await expect(sheet).toHaveCSS("width", "480px");
     await sheet.screenshot({ path: testInfo.outputPath("metadata-landscape.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-    expect(await page.evaluate(() => (window as CommandWindow).editorFixture.appReceipts().at(-1)?.intent))
-      .toMatchObject({ action: "remove", label: "news", targetIds: ["fixture", "other"] });
     await remove.focus();
     await expect(remove).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath("label-editor-mobile.png") });
@@ -5279,7 +5285,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     expect(requests.slice(beforeConnected).filter(request => request.origin === metadataOrigin && ["POST", "DELETE"].includes(request.method)))
       .toEqual(["POST", "DELETE"].map(method => ({ method, origin: metadataOrigin, cookie: "fixture-session=synthetic",
         path: method === "POST" ? "/metadata/fixture/labels" : "/metadata/fixture/labels/connected+fixture+label" })));
-    expect(requests.slice(beforeConnected).filter(request => request.path === "/images/mget")).toHaveLength(2);
+    expect(requests.slice(beforeConnected).filter(request => request.path === "/images/mget")).toHaveLength(4);
     expect(connectedLabels).toEqual(["news"]);
     const beforeBulk = requests.length;
     await exerciseBulkEditor(page, hold => { readbackHold = hold; });
@@ -5295,7 +5301,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     const beforeRecovery = requests.length;
     await exerciseRecoveryEditor(page, hold => { heldProjection = hold ? imageEntity("fixture") : undefined; });
     expect(requests.slice(beforeRecovery).filter(request => request.origin === metadataOrigin && request.method === "POST")
-      .map(request => request.path)).toEqual(["/metadata/fixture/labels", "/metadata/other/labels", "/metadata/fixture/labels", "/metadata/other/labels"]);
+      .map(request => request.path)).toEqual(["/metadata/fixture/labels", "/metadata/other/labels"]);
     await page.screenshot({ path: testInfo.outputPath("bulk-labels-hosted.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     const compact = await context.newCDPSession(page);

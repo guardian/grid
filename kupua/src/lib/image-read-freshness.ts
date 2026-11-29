@@ -191,13 +191,11 @@ export function stampImageRead(image: Image, overlay: EnrichmentFields | undefin
   if (overlay?.resource) evidence.set(overlay.resource, stamp);
 }
 
-export function isLabelAuthorityCurrent(id: string, resource: NonNullable<EnrichmentFields["resource"]>, captured = false): boolean {
+export function isLabelAuthorityCurrent(id: string, resource: NonNullable<EnrichmentFields["resource"]>): boolean {
   const fact = facts.get(id);
   if (!fact) return true;
   if (fact.availability) return false;
   if (!fact.operation && !fact.authorityRead && !fact.hasFloor) return true;
-  if (captured && fact.editsHref && fact.authorityRead >= Math.max(fact.operation, fact.acceptedRead)
-    && fact.editsHref === resource.links.find(link => link.rel === "edits")?.href) return true;
   const stamp = evidence.get(resource);
   return Boolean(stamp && leaseCurrent(fact, stamp) && stamp.issued >= Math.max(fact.operation, fact.authorityRead)
     && (!fact.hasFloor || stamp.issued === fact.acceptedRead

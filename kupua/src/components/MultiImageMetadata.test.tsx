@@ -11,11 +11,12 @@ import { LOCATION_COMPONENTS, MetadataLocationEditor } from "./MetadataLocationE
 import type { Image } from "@/types/image";
 import { MultiImageMetadata } from "./MultiImageMetadata";
 import { FORM_METADATA_FIELDS, ImageMetadata } from "./ImageMetadata";
-import { EditLifecycle, LabelEditor, LabelEditorContext, SelectedEditStatus } from "./LabelEditor";
+import { EditLifecycle, LabelEditor, SelectedEditStatus } from "./LabelEditor";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useCollectionStore } from "@/stores/collection-store";
 import { useSearchStore } from "@/stores/search-store";
-import { createLabelEditorStore, labelTargetKey } from "@/stores/label-editor-store";
+import { useLabelDrafts } from "@/stores/label-drafts-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { BATCH_POLICY } from "@/lib/batch-execution";
 import { MetadataFormField, MetadataTextEditor } from "./MetadataTextEditor";
 import { DetailsDrafts } from "./DetailsDrafts";
@@ -31,7 +32,7 @@ import * as typeahead from "@/lib/typeahead-fields";
 import * as gridSession from "@/lib/grid-api-instance";
 import type { GridCommandResult, LabelCommand } from "@/lib/grid-commands";
 import { acceptEnrichedImage, attachEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
-import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, recordImageAvailability, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 
 const fixture = vi.hoisted(() => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({
@@ -989,8 +990,8 @@ describe("metadata field preparation", () => {
       expect(within(fieldRow(label)).getByText("Unknown")).toBeTruthy();
       expect(screen.queryByRole("button", { name: `Edit ${label}` })).toBeNull();
     }
-    if (context === "single") expect((within(fieldRow("Labels")).getByRole("button", { name: "Add label" }) as HTMLButtonElement).disabled).toBe(true);
-    else expect(screen.queryByRole("button", { name: "Add label" })).toBeNull();
+    if (context === "single") expect((within(fieldRow("Labels")).getByRole("button", { name: "Add label" }) as HTMLButtonElement).disabled).toBe(false);
+    else expect((screen.getByRole("button", { name: "Add label" }) as HTMLButtonElement).disabled).toBe(false);
     for (const label of ["By", "Copyright", "Location", "People", "Subjects", "Keywords", "Collections"]) {
       expect(screen.queryByText(label, { selector: "dt" })).toBeNull();
     }
@@ -1003,7 +1004,7 @@ describe("metadata field preparation", () => {
       render(<MetadataEditorContext value={editor}><FormBatchContext value={{ key: "batch", ids: [image.id, "peer"] }}>
         <ImageMetadata image={image} overlay={{ resource: { links: [] } }} formFields={new Set(["subjects", "people", "labels", "keywords", "collections"])} />
       </FormBatchContext></MetadataEditorContext>);
-      expect(within(fieldRow("Labels")).getByText("Unknown")).toBeTruthy();
+      expect(within(fieldRow("Labels")).getByRole("button", { name: "Add label" })).toBeTruthy();
       for (const label of ["Subjects", "People", "Keywords", "Collections"]) {
         expect(screen.queryByText(label, { selector: "dt" })).toBeNull();
         expect(screen.queryByRole("button", { name: `Clear ${label.toLowerCase()} on 1 other image` })).toBeNull();
@@ -1119,7 +1120,7 @@ describe("metadata field preparation", () => {
       const pills = fieldRow(field).querySelectorAll("[data-editable-pill]");
       expect([...pills].map(pill => pill.getAttribute("data-coverage"))).toEqual(["all", "partial"]);
       expect(fieldRow(field).querySelector('button[aria-label^="Apply shared"]')).toBeNull();
-      expect(fieldRow(field).querySelector('.metadata-add-tool:disabled')).toBeTruthy();
+      expect(fieldRow(field).querySelector('.metadata-add-tool:disabled') !== null).toBe(true);
     }
     for (const field of ["Credit", "Location"]) expect(screen.getByRole("button", { name: `Edit ${field}` }).matches(":disabled")).toBe(true);
     rerender(panel(remaining, remaining));
@@ -1182,7 +1183,7 @@ describe("metadata field preparation", () => {
       expect(reading()).toEqual(initialReading);
       rerender(view(true, ids, true));
       expect(screen.queryByRole("button", { name: "Add keyword" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Add label" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add label" })).not.toBeNull();
       rerender(view(true, [ids[0], "different-image"]));
       expect(screen.queryByText("City")).toBeNull();
       expect(screen.getByRole("button", { name: "News" }).title).not.toContain("1/2");
@@ -1626,336 +1627,77 @@ describe("metadata field preparation", () => {
   });
 });
 
-describe("disconnected label editing", () => {
+describe("label editing", () => {
   it("does not cancel label input when Escape dismisses an IME candidate", () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const store = createLabelEditorStore();
     const targetIds = ["first"];
-    try {
-      render(<dl><LabelEditorContext value={store}><LabelEditor context={{ targetIds, targets: new Map([["first", {
-        resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/first" }] },
-      }]]) }} values={[]} onSearch={vi.fn()} /></LabelEditorContext></dl>);
-      fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-      const input = screen.getByRole("combobox", { name: "Add label" });
-      fireEvent.change(input, { target: { value: "IME draft" } });
-      fireEvent.keyDown(input, { key: "Escape", isComposing: true });
-      expect(store.getState().drafts.get(labelTargetKey(targetIds))?.value).toBe("IME draft");
-    } finally { store.getState().dispose(); }
-  });
-
-  it("accepts overlapping submissions and lets an operation waiting for capacity be stopped", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    let release!: (result: GridCommandResult) => void;
-    const executor = vi.fn().mockImplementationOnce(() => new Promise<GridCommandResult>(resolve => { release = resolve; }))
-      .mockResolvedValue({ outcome: "rejected", status: 403, errorKey: "permission-denied" });
-    const store = createLabelEditorStore(executor, undefined, "connected", createEditingCoordination({ permits: 1, reserved: 0 }));
-    const context = (imageId: string) => ({ targetIds: [imageId], targets: new Map([[imageId, {
-      resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${imageId}` }] },
-    }]]) });
-    try {
-      expect(store.getState().prepare("add", "first", context("first"))).toBe(true);
-      recordImageAvailability(["unavailable"], "unavailable");
-      expect(store.getState().prepare("add", "unavailable", context("unavailable"))).toBe(false);
-      expect(store.getState().prepare("add", "invalid", context("invalid/id"))).toBe(false);
-      expect(store.getState().prepare("add", "second", context("second"))).toBe(true);
-      expect(store.getState().prepare("add", "third", context("third"))).toBe(true);
-      await act(async () => { await Promise.resolve(); });
-      expect(executor).toHaveBeenCalledTimes(1);
-      expect(store.getState().receipts[1].items[0].state).toBe("queued");
-      render(<LabelEditorContext value={store}><EditLifecycle /></LabelEditorContext>);
-      expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
-      act(() => store.getState().stopRemaining(1));
-      expect(store.getState().receipts[1].items[0].state).toBe("stopped");
-      await act(async () => { release({ outcome: "unknown" }); });
-      await act(async () => { await Promise.resolve(); });
-      expect(executor.mock.calls.map(([command]) => command.imageId)).toEqual(["first", "third"]);
-      expect(store.getState().receipts[0].items[0].state).toBe("unknown");
-      expect(store.getState().prepare("add", "second", context("second"))).toBe(true);
-      expect(store.getState().receipts).toHaveLength(4);
-    } finally { store.getState().dispose(); release?.({ outcome: "unknown" }); }
-  });
-
-  it("refuses oversized actual membership before consulting target metadata", () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const executor = vi.fn();
-    const store = createLabelEditorStore(executor, undefined, "connected");
-    const targets = new Map();
-    const getTarget = vi.spyOn(targets, "get");
-    expect(store.getState().prepare("add", "news", {
-      targetIds: Array.from({ length: BATCH_POLICY.maxTouchedImages + 1 }, (_, index) => `image-${index}`), targets,
-    })).toBe(false);
-    expect(store.getState().refusal).toBe("freshness-capacity");
-    expect(getTarget).not.toHaveBeenCalled();
-    expect(executor).not.toHaveBeenCalled();
-    render(<LabelEditorContext value={store}><MultiImageMetadata images={images} total={101}
-      reconciledView={recomputeAll(images, RECONCILE_FIELDS)} labelEditing={{
-        targetIds: Array.from({ length: 101 }, (_, index) => `image-${index}`), targets,
-      }} /></LabelEditorContext>);
-    expect(screen.queryByText(/at most 100 images/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Add label" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Edit Title" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Add keyword" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Add collection" }).hasAttribute("disabled")).toBe(true);
-    store.getState().dispose();
-  });
-
-  it("records the connected target failure beyond the first eight images", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    vi.useFakeTimers();
-    const executor = vi.fn(async (command: LabelCommand): Promise<GridCommandResult> => command.imageId === "image-8"
-      ? { outcome: "rejected", status: 403, errorKey: "ninth-rejection" } : { outcome: "acknowledged" });
-    const store = createLabelEditorStore(executor, undefined, "connected");
-    const ids = Array.from({ length: 9 }, (_, index) => `image-${index}`);
-    try {
-      store.getState().prepare("add", "news", { targetIds: ids, targets: new Map(ids.map(imageId => [imageId, {
-        resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${imageId}` }] },
-      }])) });
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(store.getState().receipts[0].items[8]).toMatchObject({ imageId: "image-8", state: "rejected", result: { errorKey: "ninth-rejection" } });
-    } finally { store.getState().dispose(); vi.useRealTimers(); }
-  });
-
-  it("runs independent label edits from separate owners together and keeps a disposed owner's sibling working", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    vi.useFakeTimers();
-    let release!: (images: Image[]) => void;
-    const executor = vi.fn().mockResolvedValueOnce({ outcome: "acknowledged" })
-      .mockResolvedValue({ outcome: "rejected", status: 403, errorKey: "permission-denied" });
-    const readImages = vi.fn(() => new Promise<Image[]>(resolve => { release = resolve; }));
-    const publishImages = vi.fn();
-    const editing = createEditingCoordination();
-    const store = createLabelEditorStore(executor, { readImages, publishImages }, "connected", editing);
-    const other = createLabelEditorStore(executor, undefined, "connected", editing);
-    const context = (imageId: string) => ({ targetIds: [imageId], targets: new Map([[imageId, {
-      resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${imageId}` }] },
-    }]]) });
-    try {
-      store.getState().prepare("add", "news", context(images[0].id));
-      expect(other.getState().prepare("add", "news", context(images[1].id))).toBe(true);
-      await vi.advanceTimersByTimeAsync(100);
-      expect(executor).toHaveBeenCalledTimes(2);
-      expect(other.getState().receipts[0].items[0].state).toBe("rejected");
-      release([{ ...images[0], userMetadata: { labels: ["news"] } }]);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(publishImages).toHaveBeenCalledTimes(1);
-      expect(store.getState().receipts[0].items[0].state).toBe("accepted-awaiting-visibility");
-      store.getState().dispose();
-      expect(other.getState().prepare("add", "later", context(images[1].id))).toBe(true);
-      await vi.advanceTimersByTimeAsync(250);
-      expect(executor).toHaveBeenCalledTimes(3);
-    } finally { store.getState().dispose(); other.getState().dispose(); release?.([]); vi.useRealTimers(); }
-  });
-
-  it("keeps a sibling queued while a disposed owner's dispatched mutation is still unresolved", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    vi.useFakeTimers();
-    const releases: ((result: GridCommandResult) => void)[] = [];
-    const executor = vi.fn((command: LabelCommand) => command.imageId.startsWith("held")
-      ? new Promise<GridCommandResult>(resolve => { releases.push(resolve); })
-      : Promise.resolve({ outcome: "rejected" as const, status: 403, errorKey: "permission-denied" }));
-    const queue = createEditingCoordination({ permits: 8, reserved: 0 });
-    const observation = { readImages: vi.fn(), publishImages: vi.fn() };
-    const owner = createLabelEditorStore(executor, observation, "connected", queue);
-    const sibling = createLabelEditorStore(executor, observation, "connected", queue);
-    const context = (targetIds: string[]) => ({ targetIds, targets: new Map(targetIds.map(imageId => [imageId, {
-      resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${imageId}` }] },
-    }])) });
-    try {
-      const held = Array.from({ length: 8 }, (_, index) => `held-${index}`);
-      expect(owner.getState().prepare("add", "news", context([...held, "unsent"]))).toBe(true);
-      expect(sibling.getState().prepare("add", "news", context(["sibling"]))).toBe(true);
-      await vi.advanceTimersByTimeAsync(0);
-      owner.getState().dispose();
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(executor.mock.calls.map(([command]) => command.imageId)).toEqual(held);
-      expect(owner.getState().receipts[0].items).toMatchObject([
-        ...held.map(() => ({ state: "submitted", observation: "superseded" })), { state: "stopped" },
-      ]);
-      expect(sibling.getState().receipts[0].items[0].state).toBe("queued");
-      for (const release of releases) release({ outcome: "unknown" });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(executor.mock.calls.map(([command]) => command.imageId)).toEqual([...held, "sibling"]);
-      expect(owner.getState().receipts[0].items[0].state).toBe("unknown");
-      expect(sibling.getState().receipts[0].items[0].state).toBe("rejected");
-      expect(observation.readImages).not.toHaveBeenCalled();
-      expect(observation.publishImages).not.toHaveBeenCalled();
-    } finally { owner.getState().dispose(); sibling.getState().dispose(); for (const release of releases) release({ outcome: "unknown" }); vi.useRealTimers(); }
-  });
-
-  it.each(["same", "changed", "withdrawn"])("rechecks a waiting target after a %s grant from browsing", async grant => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    vi.useFakeTimers();
-    let release!: (images: Image[]) => void;
-    const executor = vi.fn().mockResolvedValue({ outcome: "acknowledged" });
-    const editing = createEditingCoordination();
-    const store = createLabelEditorStore(executor, {
-      readImages: () => new Promise<Image[]>(resolve => { release = resolve; }), publishImages: vi.fn(),
-    }, "connected", editing);
-    const context = (imageId: string) => ({ targetIds: [imageId], targets: new Map([[imageId, {
-      resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${imageId}` }] },
-    }]]) });
-    const blocker = editing.gate.reserve([images[1].id], "labels");
-    try {
-      store.getState().prepare("add", "news", context(images[0].id));
-      store.getState().prepare("add", "news", context(images[1].id));
-      await vi.advanceTimersByTimeAsync(100);
-      const refreshed = { resource: { links: grant === "withdrawn" ? [] : [{ rel: "edits",
-        href: `https://metadata.example.test/metadata/${grant === "same" ? images[1].id : "replacement"}` }] } };
-      stampImageRead(images[1], refreshed, captureImageRead(), "lean");
-      acceptImageOverlay(images[1].id, refreshed);
-      blocker.release();
-      release([{ ...images[0], userMetadata: { labels: ["news"] } }]);
-      await vi.advanceTimersByTimeAsync(150);
-      expect(executor).toHaveBeenCalledTimes(grant === "same" ? 2 : 1);
-      expect(store.getState().receipts[1].blocked).toBe(grant === "same" ? undefined : "capabilities");
-    } finally { store.getState().dispose(); release?.([]); vi.useRealTimers(); }
-  });
-
-  it.each([false, true])("rechecks the queued grant across label chunks (withdrawn=%s)", async withdrawn => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    vi.useFakeTimers();
-    const queue = createEditingCoordination();
-    const held = queue.gate.reserve(["queued-0"], "labels");
-    const ids = Array.from({ length: 101 }, (_, index) => `queued-${index}`);
-    const last = ids[100];
-    const targets = new Map(ids.map(id => [id, { resource: { links: [{ rel: "edits", href: `/metadata/${id}` }] } }]));
-    const refresh = (links: { rel: string; href: string }[]) => {
-      const overlay = { resource: { links } };
-      stampImageRead({ ...images[0], id: last }, overlay, captureImageRead(), "lean");
-      acceptImageOverlay(last, overlay);
-    };
-    const execute = vi.fn(async (command: LabelCommand): Promise<GridCommandResult> => {
-      if (command.imageId === ids[0]) refresh(withdrawn ? [] : targets.get(last)!.resource.links);
-      return { outcome: "rejected", status: 403, errorKey: "permission-denied" };
-    });
-    const observation = { readImages: vi.fn(), publishImages: vi.fn() };
-    const store = createLabelEditorStore(execute, observation, "connected", queue);
-    try {
-      expect(store.getState().prepare("add", "queued", { targetIds: ids, targets })).toBe(true);
-      refresh(targets.get(last)!.resource.links);
-      held.release();
-      await vi.runAllTimersAsync();
-      expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(withdrawn ? ids.slice(0, 100) : ids);
-      expect(store.getState().receipts[0].items.at(-1)?.state).toBe(withdrawn ? "not-started" : "rejected");
-      expect(observation.readImages).not.toHaveBeenCalled();
-    } finally { held.release(); store.getState().dispose(); vi.useRealTimers(); }
-  });
-
-  it("allows a new explicit connected add after observed add and removal without replaying pending or unknown commands", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    vi.useFakeTimers();
-    const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] };
-    const context = { targetIds: [images[0].id], targets: new Map([[images[0].id, { resource }]]) };
-    let labels: string[] = [];
-    let version = 0;
-    const executor = vi.fn(async (command: import("@/lib/grid-commands").LabelCommand): Promise<GridCommandResult> => {
-      labels = command.operation === "add-labels" ? command.labels : [];
-      version++;
-      return { outcome: version === 3 ? "unknown" : "acknowledged" };
-    });
-    const store = createLabelEditorStore(executor, {
-      readImages: async () => {
-        const image = { ...images[0], userMetadata: { labels, lastModified: new Date(Date.UTC(2026, 10, 7) + version * 1000).toISOString() } };
-        attachEnrichment(image, { resource });
-        return [image];
-      },
-      publishImages: vi.fn(),
-    }, "connected");
-    try {
-      await act(async () => {
-        store.getState().prepare("add", "again", context);
-        store.getState().prepare("add", "again", context);
-        await vi.advanceTimersByTimeAsync(250);
-      });
-      expect(executor).toHaveBeenCalledTimes(1);
-      expect(store.getState().receipts[0].items[0].observation).toBe("observed");
-      await act(async () => { store.getState().prepare("remove", "again", context); await vi.advanceTimersByTimeAsync(250); });
-      expect(store.getState().receipts[1].items[0].observation).toBe("observed");
-      await act(async () => { store.getState().prepare("add", "again", context); await vi.advanceTimersByTimeAsync(250); });
-      expect(executor).toHaveBeenCalledTimes(3);
-      expect(store.getState().receipts[2].items[0]).toMatchObject({ state: "unknown", observation: "observed" });
-      await act(async () => { store.getState().prepare("add", "again", context); });
-      expect(executor).toHaveBeenCalledTimes(3);
-    } finally { store.getState().dispose(); vi.useRealTimers(); }
-  });
-
-  it("admits a new explicit action after an acknowledged deadline and a fresh canonical read", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    vi.useFakeTimers();
-    const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] };
-    const context = { targetIds: [images[0].id], targets: new Map([[images[0].id, { resource }]]) };
-    const executor = vi.fn().mockResolvedValue({ outcome: "acknowledged" });
-    const store = createLabelEditorStore(executor, { readImages: async () => [], publishImages: vi.fn() }, "connected");
-    try {
-      expect(store.getState().prepare("add", "again", context)).toBe(true);
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(store.getState().receipts[0].items[0]).toMatchObject({ state: "accepted-awaiting-visibility", observation: "deadline" });
-      expect(store.getState().prepare("add", "again", context)).toBe(false);
-      const currentResource = structuredClone(resource);
-      const current = { ...images[0], userMetadata: { labels: ["again"], lastModified: "2026-11-08T00:00:00Z" } };
-      attachEnrichment(current, { resource: currentResource });
-      stampImageRead(current, { resource: currentResource }, captureImageRead(), "lean");
-      expect(acceptEnrichedImage(current)).toBe(current);
-      expect(executor).toHaveBeenCalledTimes(1);
-      expect(store.getState().prepare("add", "again", {
-        targetIds: [current.id], targets: new Map([[current.id, { resource: currentResource }]]),
-      })).toBe(true);
-      await vi.advanceTimersByTimeAsync(250);
-      expect(executor).toHaveBeenCalledTimes(2);
-      expect(store.getState().receipts).toHaveLength(2);
-    } finally { store.getState().dispose(); vi.useRealTimers(); }
-  });
-
-  it("labels connected receipts truthfully and refuses unresolved membership", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const executor = vi.fn().mockResolvedValue({ outcome: "rejected", status: 403, errorKey: "permission-denied" });
-    const store = createLabelEditorStore(executor, undefined, "connected");
-    const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] };
-    render(<LabelEditorContext value={store}><ImageMetadata image={images[0]} overlay={{ resource }} /><EditLifecycle /></LabelEditorContext>);
+    render(<dl><MetadataEditorContext value={createMetadataEditorStore()}><LabelEditor context={{ targetIds, targets: new Map() }} values={[]} onSearch={vi.fn()} /></MetadataEditorContext></dl>);
     fireEvent.click(screen.getByRole("button", { name: "Add label" }));
     const input = screen.getByRole("combobox", { name: "Add label" });
-    fireEvent.change(input, { target: { value: "connected label" } });
-    await act(async () => fireEvent.submit(input.closest("form")!));
-    expect(executor).toHaveBeenCalledTimes(1);
-    expect(store.getState().receipts[0]).toMatchObject({ mode: "connected", items: [{ state: "rejected" }] });
-    expect(screen.queryByRole("complementary", { name: "Label activity" })).toBeNull();
-    expect(screen.queryByText(/Simulated/)).toBeNull();
-    act(() => { store.getState().prepare("add", "another label", {
-      targetIds: Array.from({ length: 101 }, (_, index) => `image-${index}`), targets: new Map(),
-    }); });
-    expect(store.getState().receipts).toHaveLength(1);
-    expect(executor).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: "IME draft" } });
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(useLabelDrafts.getState().drafts.get(labelTargetKey(targetIds))?.value).toBe("IME draft");
+    useLabelDrafts.getState().setDraft(targetIds, "");
   });
 
-  it("observes all selected label targets across the group boundary", async () => {
+  it("submits typed labels through the ordinary save path and keeps unsent input across remounts", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] };
+    const executor = vi.fn().mockResolvedValue({ outcome: "rejected", status: 403, errorKey: "permission-denied" });
+    const readImages = async (ids: string[]) => ids.map(id => { const image = { ...images[0], id }; attachEnrichment(image, { resource }); return image; });
+    const editor = createMetadataEditorStore(executor, { readImages, publishImages: vi.fn() });
+    const view = () => <MetadataEditorContext value={editor}><ImageMetadata image={images[0]} overlay={{ resource }} /><EditLifecycle /></MetadataEditorContext>;
+    const first = render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    let input = screen.getByRole("combobox", { name: "Add label" });
+    fireEvent.submit(input.closest("form")!);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(input, { target: { value: "new label" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
+    expect(useLabelDrafts.getState().drafts.size).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    input = screen.getByRole("combobox", { name: "Add label" });
+    fireEvent.change(input, { target: { value: "first label, second label" } });
+    first.unmount();
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    input = screen.getByRole("combobox", { name: "Add label" });
+    expect((input as HTMLInputElement).value).toBe("first label, second label");
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    await act(async () => { fireEvent.submit(input.closest("form")!); });
+    await vi.waitFor(() => expect(executor).toHaveBeenCalledTimes(1));
+    expect(executor.mock.calls[0][0]).toMatchObject({ operation: "add-labels", imageId: images[0].id, labels: ["first label", "second label"] });
+    expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
+    expect(useLabelDrafts.getState().drafts.size).toBe(0);
+    editor.getState().dispose();
+  });
+
+  it("reports a refused label change in the same words as other edits when nothing is connected", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const overlay = { resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] } };
+    render(<MetadataEditorContext value={createMetadataEditorStore()}><ImageMetadata image={images[0]} overlay={overlay} /></MetadataEditorContext>);
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    const input = screen.getByRole("combobox", { name: "Add label" });
+    fireEvent.change(input, { target: { value: "new label" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Label change not sent");
+  });
+
+  it("observes every target of a label edit larger than one group", async () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
     const ids = Array.from({ length: 101 }, (_, index) => `label-${index}`);
-    const targets = new Map(ids.map(id => [id, { resource: { links: [{ rel: "edits", href: `/metadata/${id}` }] } }]));
+    const resource = { links: [{ rel: "edits", href: "/metadata/x" }] };
     const execute = vi.fn(async (_command: LabelCommand): Promise<GridCommandResult> => ({ outcome: "acknowledged" }));
-    const readImages = vi.fn(async (requested: string[]) => requested.map(id => ({ ...images[0], id, userMetadata: { labels: [] } })));
-    const store = createLabelEditorStore(execute, { readImages, publishImages: vi.fn() }, "connected");
+    const readImages = vi.fn(async (requested: string[]) => requested.map(id => { const image = { ...images[0], id, userMetadata: { labels: [] } }; attachEnrichment(image, { resource }); return image; }));
+    const editor = createMetadataEditorStore(execute as never, { readImages, publishImages: vi.fn() });
     try {
-      expect(store.getState().prepare("remove", "news", { targetIds: ids, targets })).toBe(true);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(ids);
-      expect(readImages.mock.calls.every(([group]) => group.length <= 100)).toBe(true);
-      expect(store.getState().receipts[0].items.map(item => item.observation)).toEqual(ids.map(() => "observed"));
-    } finally { store.getState().dispose(); vi.useRealTimers(); }
-  });
-
-  it("releases a stopped waiting large label edit for another queued action", () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const queue = createEditingCoordination();
-    const ids = Array.from({ length: 101 }, (_, index) => `wait-${index}`);
-    const first = queue.gate.reserve(ids, "labels");
-    const store = createLabelEditorStore(vi.fn(), undefined, "connected", queue);
-    const targets = new Map(ids.map(id => [id, { resource: { links: [{ rel: "edits", href: `/metadata/${id}` }] } }]));
-    try {
-      expect(store.getState().prepare("add", "news", { targetIds: ids, targets })).toBe(true);
-      store.getState().stopRemaining(0);
-      expect(store.getState().prepare("add", "next", { targetIds: ids, targets })).toBe(true);
-    } finally { store.getState().dispose(); first.release(); }
+      const id = editor.getState().submit({ fieldId: "labels", action: "remove", value: "news", targetIds: ids });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(execute.mock.calls.map(([command]) => command.imageId).sort()).toEqual([...ids].sort());
+      expect(editor.getState().saves.get(id!)?.items.map(item => item.observation)).toEqual(ids.map(() => "observed"));
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
   it("combines issues across fields and clears only the repaired field", () => {
@@ -2107,20 +1849,19 @@ describe("disconnected label editing", () => {
   });
 
   it("marks only pending pills across label queues and clears them on settlement", () => {
-    const editor = createMetadataEditorStore(), labels = createLabelEditorStore();
+    const editor = createMetadataEditorStore();
     const targetIds = [images[0].id], targetKey = labelTargetKey(targetIds);
-    const save: MetadataSave = { id: 1, intent: { fieldId: "labels", targetIds, action: "add", value: "incoming" }, state: "saving", excluded: 0, items: [] };
-    editor.setState({ panelSaves: [{ id: 1, targetKey }], saves: new Map([[1, save]]) });
-    labels.setState({ receipts: [{ mode: "connected", intent: { targetIds, action: "remove", label: "outgoing" },
-      counts: { selected: 1, eligible: 1, ineligible: 0, unresolved: 0, unavailable: 0 }, items: [{ imageId: targetIds[0], state: "submitted" }] }] });
-    const { container } = render(<MetadataEditorContext value={editor}><LabelEditorContext value={labels}>
+    const incoming: MetadataSave = { id: 1, intent: { fieldId: "labels", targetIds, action: "add", value: "incoming" }, state: "saving", excluded: 0, items: [] };
+    const outgoing: MetadataSave = { ...incoming, id: 2, intent: { fieldId: "labels", targetIds, action: "remove", value: "outgoing" } };
+    editor.setState({ panelSaves: [{ id: 1, targetKey }, { id: 2, targetKey }], saves: new Map([[1, incoming], [2, outgoing]]) });
+    const { container } = render(<MetadataEditorContext value={editor}>
       <LabelEditor context={{ targetIds, targets: new Map() }} values={[{ value: "outgoing", count: 1 }, { value: "untouched", count: 1 }]} onSearch={vi.fn()} />
-    </LabelEditorContext></MetadataEditorContext>);
+    </MetadataEditorContext>);
     const busy = () => Array.from(container.querySelectorAll('[data-editable-pill][aria-busy="true"]'), pill => pill.textContent);
     expect(busy().sort()).toEqual(["incoming", "outgoing"]);
     expect(screen.queryByRole("button", { name: "Apply incoming to all selected images" })).toBeNull();
     expect(screen.queryByText("Saving…")).toBeNull();
-    act(() => labels.setState({ receipts: [] }));
+    act(() => editor.setState(state => ({ saves: new Map(state.saves).set(2, { ...outgoing, state: "finished" }) })));
     expect(busy()).toEqual(["incoming"]);
     act(() => editor.setState({ panelSaves: [] }));
     expect(busy()).toEqual([]);
@@ -2128,25 +1869,24 @@ describe("disconnected label editing", () => {
   });
 
   it("repairs the same label across queues but not a different Description append", () => {
-    const editor = createMetadataEditorStore(), labels = createLabelEditorStore();
+    const editor = createMetadataEditorStore();
     const targetIds = [images[0].id], imageId = targetIds[0], targetKey = labelTargetKey(targetIds);
     const failed = [{ imageId, state: "rejected" as const }];
     const confirmed = [{ imageId, state: "unchanged" as const, observation: "observed" as const }];
     const append = { id: 1, intent: { fieldId: "metadata_description", targetIds, action: "append", value: "A" }, state: "finished", excluded: 0, items: failed } satisfies MetadataSave;
     const other: MetadataSave = { ...append, id: 2, intent: { ...append.intent, value: "B" }, items: confirmed };
     const fix: MetadataSave = { ...append, id: 3, intent: { fieldId: "labels", action: "add", value: ["news", "sport"], targetIds }, items: confirmed };
-    const receipt = { mode: "connected" as const, intent: { action: "add" as const, label: "news", targetIds }, counts: { selected: 1, eligible: 1, ineligible: 0, unresolved: 0, unavailable: 0 }, items: failed, sequence: 1 };
-    labels.setState({ receipts: [receipt] });
-    const saves = [append, other, { ...fix, sequence: 2 }];
-    editor.setState({ saves: new Map(saves.map(save => [save.id, save])), panelSaves: saves.map(save => ({ id: save.id, targetKey })).reverse() });
-    render(<MetadataEditorContext value={editor}><LabelEditorContext value={labels}><SelectedEditStatus /></LabelEditorContext></MetadataEditorContext>);
+    const receipt: MetadataSave = { ...append, id: 4, sequence: 1, intent: { fieldId: "labels", action: "add", value: "news", targetIds }, items: failed };
+    const show = (...saves: MetadataSave[]) => editor.setState({ saves: new Map(saves.map(save => [save.id, save])), panelSaves: saves.map(save => ({ id: save.id, targetKey })).reverse() });
+    show(append, other, receipt, { ...fix, sequence: 2 });
+    render(<MetadataEditorContext value={editor}><SelectedEditStatus /></MetadataEditorContext>);
     const warning = () => screen.getByRole("button", { name: "1 issue" }).title;
     expect(warning()).toBe("Description: 1 not saved");
-    act(() => editor.setState(state => ({ saves: new Map(state.saves).set(fix.id, { ...fix, items: failed, sequence: 2 }) })));
+    act(() => show(append, other, receipt, { ...fix, items: failed, sequence: 2 }));
     expect(warning()).toContain("Labels: 1 not saved");
-    act(() => labels.setState({ receipts: [receipt, { ...receipt, sequence: 3, items: confirmed }] }));
+    act(() => show(append, other, receipt, { ...fix, items: failed, sequence: 2 }, { ...receipt, id: 5, sequence: 3, items: confirmed }));
     expect(warning()).toContain("Labels: 1 not saved");
-    act(() => labels.setState({ receipts: [receipt, { ...receipt, sequence: 4, intent: { ...receipt.intent, additionalLabels: ["sport"] }, items: confirmed }] }));
+    act(() => show(append, other, receipt, { ...fix, items: failed, sequence: 2 }, { ...receipt, id: 5, sequence: 4, intent: { ...fix.intent }, items: confirmed }));
     expect(warning()).toBe("Description: 1 not saved");
   });
 
@@ -2168,7 +1908,6 @@ describe("disconnected label editing", () => {
   it("uses one slot across selections and returns to the remaining save after selecting issues", () => {
     vi.useFakeTimers();
     const editor = createMetadataEditorStore();
-    const labels = createLabelEditorStore();
     const imageId = images[0].id;
     const targetIds = [imageId];
     const intent = { targetIds, action: "overwrite" as const, value: { country: "UK" }, fieldId: "location" as const };
@@ -2176,18 +1915,17 @@ describe("disconnected label editing", () => {
     const search = useSearchStore.getState();
     useSearchStore.setState({ results: images, bufferOffset: 0, imagePositions: new Map(images.map((image, index) => [image.id, index])) });
     const key = labelTargetKey(targetIds);
-    const entries = [{ id: 1, targetKey: key }];
-    editor.setState({ panelSaves: entries, saves: new Map([[1, first]]) });
-    labels.setState({ receipts: [{ mode: "connected", intent: { targetIds: [images[1].id], action: "add", label: "news" },
-      counts: { selected: 1, eligible: 1, ineligible: 0, unresolved: 0, unavailable: 0 }, items: [{ imageId: images[1].id, state: "queued" }] }] });
+    const labelSave: MetadataSave = { id: 3, intent: { fieldId: "labels", targetIds: [images[1].id], action: "add", value: "news" }, state: "queued", excluded: 0, items: [] };
+    const entries = [{ id: 1, targetKey: key }, { id: 3, targetKey: labelTargetKey([images[1].id]) }];
+    editor.setState({ panelSaves: entries, saves: new Map<number, MetadataSave>([[1, first], [3, labelSave]]) });
     useSelectionStore.setState({ selectedIds: new Set([images[1].id]) });
     try {
-      render(<MetadataEditorContext value={editor}><LabelEditorContext value={labels}><SelectedEditStatus /></LabelEditorContext></MetadataEditorContext>);
+      render(<MetadataEditorContext value={editor}><SelectedEditStatus /></MetadataEditorContext>);
       act(() => vi.advanceTimersByTime(1500));
       expect(screen.getByRole("progressbar").textContent).toBe("2 saves: 0/2");
       const failed = { ...first, state: "finished" as const, items: [{ imageId, state: "rejected" as const }] };
       const city = { ...failed, id: 2, intent: { ...intent, value: { city: "London" } }, items: [{ imageId, state: "unchanged" as const, observation: "observed" as const }] };
-      act(() => editor.setState({ panelSaves: [{ id: 2, targetKey: key }, ...entries], saves: new Map<number, MetadataSave>([[1, failed], [2, city]]) }));
+      act(() => editor.setState({ panelSaves: [{ id: 2, targetKey: key }, ...entries], saves: new Map<number, MetadataSave>([[1, failed], [2, city], [3, labelSave]]) }));
       fireEvent.click(screen.getByRole("button", { name: "1 issue" }));
       expect([...useSelectionStore.getState().selectedIds]).toEqual([images[1].id]);
       expect(screen.getByRole("status", { name: "1 selected" })).toBeTruthy();
@@ -2198,18 +1936,18 @@ describe("disconnected label editing", () => {
       expect(useSearchStore.getState().focusedImageId).toBe(imageId);
       expect(fixture.reveal).toHaveBeenCalledOnce();
       expect(screen.getByRole("progressbar").textContent).toBe("Updating Labels: 0/1");
-    } finally { useSearchStore.setState(search, true); useSelectionStore.getState().clear(); labels.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
+    } finally { useSearchStore.setState(search, true); useSelectionStore.getState().clear(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
   it("selects the unsent remainder as well as the rejected image after label dispatch stops", () => {
-    const labels = createLabelEditorStore();
+    const editor = createMetadataEditorStore();
     const ids = images.slice(0, 2).map(image => image.id);
-    labels.setState({ receipts: [{ mode: "connected", intent: { targetIds: ids, action: "add", label: "news" },
-      counts: { selected: 2, eligible: 2, ineligible: 0, unresolved: 0, unavailable: 0 }, items: [
-        { imageId: ids[0], state: "rejected", result: { outcome: "rejected", status: 401, errorKey: "permission-denied" } },
-        { imageId: ids[1], state: "stopped" },
-      ] }] });
-    render(<LabelEditorContext value={labels}><SelectedEditStatus /></LabelEditorContext>);
+    const save: MetadataSave = { id: 1, intent: { fieldId: "labels", targetIds: ids, action: "add", value: "news" }, state: "finished", excluded: 0, items: [
+      { imageId: ids[0], state: "rejected", result: { outcome: "rejected", status: 401, errorKey: "permission-denied" } },
+      { imageId: ids[1], state: "stopped" },
+    ] };
+    editor.setState({ panelSaves: [{ id: 1, targetKey: labelTargetKey(ids) }], saves: new Map([[1, save]]) });
+    render(<MetadataEditorContext value={editor}><SelectedEditStatus /></MetadataEditorContext>);
     fireEvent.click(screen.getByRole("button", { name: "2 issues" }));
     expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Labels: 2 not saved\nReload page");
     fireEvent.click(screen.getByText("Select only these 2"));
@@ -2375,30 +2113,6 @@ describe("disconnected label editing", () => {
     } finally { cleanup(); editor.getState().dispose(); useSearchStore.setState(previous); }
   });
 
-  it("rechecks captured standalone authority at submit without requiring a parent rerender", () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const operation = admitLabelObservation([images[0].id]);
-    if (typeof operation !== "number") throw new Error(operation);
-    const image = { ...images[0], userMetadata: { labels: ["news"], lastModified: "2026-11-02T00:00:00Z" } };
-    const positive = { resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] } };
-    stampImageRead(image, positive, captureImageRead(), "full");
-    acceptObservedImages([image], operation);
-    const executor = vi.fn().mockResolvedValue({ outcome: "acknowledged" });
-    const store = createLabelEditorStore(executor);
-    render(<LabelEditorContext value={store}><ImageMetadata image={image} overlay={positive} /></LabelEditorContext>);
-    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-    const input = screen.getByRole("combobox", { name: "Add label" });
-    fireEvent.change(input, { target: { value: "another label" } });
-    const stale = { ...image, userMetadata: { labels: [], lastModified: "2026-11-01T00:00:00Z" } };
-    const denied = { resource: { links: [] }, actions: [] };
-    stampImageRead(stale, denied, captureImageRead(), "lean");
-    attachEnrichment(stale, denied);
-    expect(acceptEnrichedImage(stale)).toBeUndefined();
-    fireEvent.submit(input.closest("form")!);
-    expect(executor).not.toHaveBeenCalled();
-    expect(store.getState().receipts).toEqual([]);
-  });
-
   it("keeps a single image's keyword fill while its edit grant refreshes", () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     const image = { ...images[0], metadata: { keywords: ["unchanged keyword"] } };
@@ -2414,119 +2128,6 @@ describe("disconnected label editing", () => {
     rerender(view(false));
     expect(remove.matches(":enabled")).toBe(true);
     expect(screen.getByRole("button", { name: "Remove unchanged keyword" })).toBe(remove);
-  });
-
-  it("does not admit editing a stale displayed body using a newer explicit context", () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const operation = admitLabelObservation([images[0].id]);
-    if (typeof operation !== "number") throw new Error(operation);
-    const old = { ...images[0], userMetadata: { labels: ["old"], lastModified: "2026-11-01T00:00:00Z" } };
-    const current = { ...old, userMetadata: { labels: ["current"], lastModified: "2026-11-02T00:00:00Z" } };
-    const positive = { resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] } };
-    stampImageRead(current, positive, captureImageRead(), "lean");
-    acceptObservedImages([current], operation);
-    render(<ImageMetadata image={old} labelEditing={{ targetIds: [old.id], targets: new Map([[old.id, { resource: positive.resource }]]) }} />);
-    expect(screen.getByRole("button", { name: "Add label" }).hasAttribute("disabled")).toBe(true);
-  });
-
-  it.each([false, true])("preflights the entire comma-separated input before dispatch (simulated=%s)", (simulated) => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const executor = vi.fn().mockResolvedValue({ outcome: "acknowledged" });
-    const store = createLabelEditorStore(simulated ? executor : undefined);
-    const overlay = { resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] } };
-    render(<LabelEditorContext value={store}><ImageMetadata image={images[0]} overlay={overlay} /></LabelEditorContext>);
-    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-    const input = screen.getByRole("combobox", { name: "Add label" });
-    fireEvent.change(input, { target: { value: "first label, second label" } });
-    fireEvent.submit(input.closest("form")!);
-    expect(executor).not.toHaveBeenCalled();
-    if (simulated) {
-      expect(store.getState().receipts).toHaveLength(0);
-      expect(store.getState().refusal).toBe("multiple-labels");
-      expect((screen.getByRole("combobox", { name: "Add label" }) as HTMLInputElement).value).toBe("first label, second label");
-    } else {
-      expect(store.getState().receipts.map(receipt => receipt.intent.label)).toEqual(["first label", "second label"]);
-      expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
-    }
-  });
-
-  it("cancels unsent input on Escape and retains navigation drafts, using the owned overlay without service calls", () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    const transport = vi.spyOn(globalThis, "fetch");
-    const store = createLabelEditorStore();
-    const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${images[0].id}` }] } };
-    useEnrichmentStore.getState().setEnrichment(new Map([[images[0].id, { resource: { links: [] } }]]));
-    const editor = () => <LabelEditorContext value={store}><ImageMetadata image={images[0]} overlay={overlay} /><EditLifecycle /></LabelEditorContext>;
-    const first = render(editor());
-    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-    let input = screen.getByRole("combobox", { name: "Add label" });
-    fireEvent.submit(input.closest("form")!);
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    fireEvent.change(input, { target: { value: "new label" } });
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
-    expect(store.getState().drafts.size).toBe(0);
-    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-    input = screen.getByRole("combobox", { name: "Add label" });
-    fireEvent.change(input, { target: { value: "new label" } });
-    first.unmount();
-    render(editor());
-    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-    input = screen.getByRole("combobox", { name: "Add label" });
-    expect((input as HTMLInputElement).value).toBe("new label");
-    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
-    fireEvent.submit(input.closest("form")!);
-    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Add label: new label");
-    expect(store.getState().receipts[0].intent.targetIds).toEqual([images[0].id]);
-    expect(store.getState().receipts[0].items[0].state).toBe("not-started");
-    expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-    input = screen.getByRole("combobox", { name: "Add label" });
-    fireEvent.change(input, { target: { value: "second-label" } });
-    fireEvent.submit(input.closest("form")!);
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Add label: second-label");
-    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
-    input = screen.getByRole("combobox", { name: "Add label" });
-    fireEvent.change(input, { target: { value: "new label" } });
-    fireEvent.submit(input.closest("form")!);
-    expect(store.getState().receipts).toHaveLength(2);
-    expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Add label: new label");
-    expect(transport).not.toHaveBeenCalled();
-  });
-
-  it("uses the same editor for held fake outcomes and rejects a changed target at the action boundary", async () => {
-    vi.stubEnv("VITE_USE_MEDIA_API", "true");
-    let release!: (result: GridCommandResult) => void;
-    const executor = vi.fn()
-      .mockImplementationOnce(() => new Promise<GridCommandResult>(resolve => { release = resolve; }))
-      .mockResolvedValueOnce({ outcome: "unknown" });
-    const store = createLabelEditorStore(executor);
-    const editing = { targetIds: images.map(image => image.id), targets: new Map(images.map(image => [image.id, {
-      resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] },
-    }])) };
-    let current = editing;
-    const view = recomputeAll(images, RECONCILE_FIELDS);
-    view.set("labels", { kind: "chip-array", total: 2, chips: [{ value: "partial", count: 1 }] });
-    render(<LabelEditorContext value={store}><MultiImageMetadata images={images} total={2} reconciledView={view}
-      labelEditing={editing} resolveLabelEditing={() => current} /><EditLifecycle /></LabelEditorContext>);
-    const add = screen.getByRole("button", { name: "Apply partial to all selected images" });
-    current = { targetIds: ["changed"], targets: new Map([["changed", {
-      resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/changed" }] },
-    }]]) };
-    fireEvent.click(add);
-    expect(executor).not.toHaveBeenCalled();
-    expect(store.getState().receipts).toHaveLength(0);
-    current = editing;
-    await act(async () => { fireEvent.click(add); fireEvent.click(add); });
-    expect(executor).toHaveBeenCalledTimes(2);
-    expect(store.getState().receipts[0].items.map(item => item.state)).toEqual(["submitted", "unknown"]);
-    current = { ...editing, targetIds: ["changed"] };
-    await act(async () => { release({ outcome: "acknowledged" }); });
-    expect(store.getState().receipts[0].intent.targetIds).toEqual(editing.targetIds);
-    expect(store.getState().receipts[0].items.map(item => item.state)).toEqual(["accepted-awaiting-visibility", "unknown"]);
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Add label: partial");
   });
 
   it("offers separate search, apply-to-all and remove controls, blocking unresolved selected IDs", () => {

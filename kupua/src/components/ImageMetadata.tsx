@@ -469,8 +469,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
             const pillEditable = collectionGrants ? collectionGrants.editable && !image.__availability && !enriched?.metadataStale : canEditMetadata;
             if (!formFields && field.id === "labels" && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <LabelEditor key={field.id} onSearch={onSearch} resolveContext={resolveLabelEditing} displayedImageId={image.id}
-                context={{ ...(labelEditing ?? { targetIds: [image.id], targets: new Map([[image.id, { resource: enriched?.resource }]]) }),
-                  pending: refreshing || fenced || enriched?.metadataStale }}
+                context={labelEditing ?? { targetIds: [image.id], targets: new Map() }}
                 values={Array.isArray(raw) ? raw.map(value => ({ value: String(value), count: 1 })) : []} />;
             }
             const hasValue = Array.isArray(raw) ? raw.length > 0 : raw != null && raw !== "";
@@ -495,11 +494,11 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
               </div>;
               if (field.isList) return <div key={field.id} data-measured-field={field.id} className="form-batch-list">
                 <MetadataPillEditor form field={field} targetIds={[image.id]} onSearch={onSearch}
-                  editable={pillEditable && !enriched?.metadataStale && !image.__availability} retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable)} retainPresentation={pendingFormPresentation} collectionGrants={collectionGrants} readOnly={readOnly}
+                  editable={(field.id === "labels" ? !image.__availability : pillEditable && !enriched?.metadataStale && !image.__availability)} retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable)} retainPresentation={pendingFormPresentation} collectionGrants={collectionGrants} readOnly={readOnly}
                   values={Array.isArray(raw) ? raw.map(value => ({ value: String(value), count: 1 })) : []}
                   collectionPaths={field.id === "collections" ? new Map(image.collections?.flatMap(collection => collection.pathId ? [[collection.pathId, collection.path ?? collection.pathId.split("/")] as const] : [])) : undefined} />
                 <MetadataBatchArrow imageId={image.id} fieldId={field.id} label={field.label} value={Array.isArray(raw) ? raw.map(String) : []}
-                  hideWhenDisabled={!readOnly} disabled={!pillEditable || !!enriched?.metadataStale || !!image.__availability} />
+                  hideWhenDisabled={!readOnly} disabled={field.id === "labels" ? !!image.__availability : !pillEditable || !!enriched?.metadataStale || !!image.__availability} />
               </div>;
               const control = METADATA_EDIT_CONTROLS.get(field.id);
               if (control && (field.id !== "metadata_copyright" || hasValue)) {

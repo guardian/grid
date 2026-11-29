@@ -283,6 +283,27 @@ release and cross-client GET/PUT races remain outside this guarantee. No backend
 change is required or authorized; the [command contract](../../src/dal/grid-api/README.md#u5-ordinary-metadata)
 owns the exact limits and fallback behavior.
 
+### Last Explicit Edit Wins: Ordering and Supersede (29 November 2026)
+
+Kahuna fires every edit at once, sends the whole metadata object from the form's
+copy and relies on polling; two edits to one image can race and lose a field.
+Kupua orders writes per image and write family (metadata map, leases, collections,
+photoshoot, labels; Library unordered), re-reads before each send, and lets a later
+explicit overwrite replace an earlier edit of the same image field that has not been
+sent (reported as superseded; a sent write is never cancelled). A manual edit on an
+image whose lane holds queued bulk work promotes that work, and after an uncertain
+write an overwrite is sent at once while edits computed from the current value
+(append, add, remove, partial Location) wait out the uncertainty window. Photoshoot
+and Library batches go image by image, like Kahuna. The trade-off is bookkeeping
+cost per submit and a bounded wait for current-value-dependent edits; the
+[supersede plan](editing-supersede-plan.md) owns the decisions and limits.
+
+Label edits follow Grid's own rule (signed-in session only, atomic add and remove)
+but, unlike Kahuna, are ordered per image and label and skip a send when the label
+is already present. Kupua re-reads the image before each label write; Kahuna does not.
+
+While a publisher-category Rights change is pending, Kupua sends a manual Byline, Credit, Copyright or Image type edit at once, then re-sets that edit once after the derived write instead of making either wait; Kahuna lets the form's copy and the derived write race. The cost is one extra write per such edit and a brief window in which the derived value is visible.
+
 ### Bounded Label Readback (6 November 2026)
 
 Unlike Kahuna's per-image polling after writes, Kupua uses grouped mget reads and at

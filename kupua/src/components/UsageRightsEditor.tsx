@@ -11,7 +11,7 @@ import { MetadataEditButton } from "./MetadataTextEditor";
 import { RightsCreatorInput } from "./RightsCreatorInput";
 import { MetadataFormActions } from "./MetadataFormActions";
 import { MetadataBatchArrow, MetadataEditorContext, MetadataSaveFeedback, useMetadataCommit, usePendingPanelIntent, useRetainedFieldAccess, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 
 const fieldId = "usageRights_category";
 const label = "Rights & restrictions";

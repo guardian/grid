@@ -12,8 +12,7 @@
  * ImageMetadata verbatim). This component only renders when selectionCount >= 2.
  */
 
-import { useContext, useId, useMemo, useRef, useState } from "react";
-import { useStore } from "zustand";
+import { useId, useMemo, useRef, useState } from "react";
 import { FieldDisclosure } from "./FieldDisclosure";
 import type { Image } from "@/types/image";
 import { RECONCILE_FIELDS } from "@/lib/field-registry";
@@ -29,7 +28,7 @@ import {
   Dash,
 } from "./metadata-primitives";
 import { MultiSearchPill } from "./SearchPill";
-import { LabelEditor, LabelEditorContext } from "./LabelEditor";
+import { LabelEditor } from "./LabelEditor";
 import type { MetadataEditContext } from "@/lib/metadata-edit-execution";
 import { MultiValue } from "./MultiValue";
 import { isLeaseActive } from "@/lib/syndication/calculate-syndication-status";
@@ -42,7 +41,7 @@ import { collectionEligibility } from "@/lib/collection-eligibility";
 import type { Cost } from "@/dal/grid-api/types";
 import { MetadataTextEditor, METADATA_EDIT_CONTROLS } from "./MetadataTextEditor";
 import { MetadataPillEditor, PILL_EDIT_FIELDS } from "./MetadataPillEditor";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { usePendingPanelIntent } from "./MetadataEditing";
 import { MetadataLocationEditor, LOCATION_COMPONENTS } from "./MetadataLocationEditor";
 import { findLink } from "@/dal/grid-api/argo";
@@ -569,9 +568,6 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
   const ids = labelEditing?.targetIds ?? images.map(image => image.id);
   const targetKey = labelTargetKey(ids);
   const savingSelection = Boolean(usePendingPanelIntent(targetKey, undefined, labelEditing?.pending));
-  const savingLabels = useStore(useContext(LabelEditorContext), state => state.receipts.some(receipt => receipt.mode === "connected" && !receipt.blocked
-    && receipt.items.some(item => item.state === "queued" || item.state === "submitted" || item.observation === "pending")
-    && labelTargetKey(receipt.intent.targetIds) === targetKey));
   const loadedIds = new Set(images.map(image => image.id));
   const sameImages = ids.length === total && ids.every(id => loadedIds.has(id));
   const reconciledView = retainedSnapshot || !labelEditing || sameImages ? publishedView : null;
@@ -600,9 +596,9 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
   const priorOverlay = (image: Image) => enrichment.get(image.id) ?? attachedEnrichment(image);
   const collectionPaths = new Map(images.flatMap(image => image.collections?.flatMap(collection => collection.pathId ? [[collection.pathId, collection.path ?? collection.pathId.split("/")] as const] : []) ?? []));
   const [editableKey, setEditableKey] = useState<string>();
-  const holdingSelection = Boolean(sameImages && (refreshing || savingSelection || savingLabels) && editableKey === targetKey && !denied && !isGridSessionInvalidated());
+  const holdingSelection = Boolean(sameImages && (refreshing || savingSelection) && editableKey === targetKey && !denied && !isGridSessionInvalidated());
   const retainReading = holdingSelection || retainedSnapshot;
-  const allowQueuedAdd = !fenced && holdingSelection && (savingSelection || savingLabels);
+  const allowQueuedAdd = !fenced && holdingSelection && savingSelection;
   const nextEditableKey = (complete && canEditMetadata) || holdingSelection ? targetKey : undefined;
   if (editableKey !== nextEditableKey) setEditableKey(nextEditableKey);
   const [leaseKey, setLeaseKey] = useState<string>();
@@ -627,7 +623,7 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
   return (
     <>
       <CostSummarySection images={images} />
-      <dl data-retained-pills={retainedSnapshot || undefined} data-retained-reading={sameImages && (refreshing || savingSelection || savingLabels || collectionFenced) || undefined}>
+      <dl data-retained-pills={retainedSnapshot || undefined} data-retained-reading={sameImages && (refreshing || savingSelection || collectionFenced) || undefined}>
         <RightsAndLeasesSection key={targetKey} images={images} reconciledView={reconciledView} total={total} ids={ids} editable={complete && canEditMetadata} retainedGrant={retainedGrant} holding={holdingSelection || showRetainedControls} addLease={canAddLease} holdLease={holdLease || showRetainedControls && hasLeaseGrant} />
       {MULTI_SECTIONS.map((sectionFields, si) => (
         <MetadataSection key={si} additional={sectionFields[0]?.detailGroup === "extended"}>
@@ -643,7 +639,7 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
                 return overlay;
               }) : undefined;
               return <MetadataPillEditor key={`${field.id}:${targetKey}`} field={field} targetIds={ids} onSearch={onSearch}
-                retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable) && (rec?.kind === "chip-array" || rec?.kind === "all-empty")} collectionGrants={collectionGrants} collectionPending={unresolvedCollectionGrant && sameImages && !images.some(image => image.__availability || getImageAvailability(image.id)) && (!complete || savingSelection || savingLabels || collectionFenced)} editable={collectionGrants ? collectionGrants.editable : canEditMetadata || holdingSelection}
+                retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable) && (rec?.kind === "chip-array" || rec?.kind === "all-empty")} collectionGrants={collectionGrants} collectionPending={unresolvedCollectionGrant && sameImages && !images.some(image => image.__availability || getImageAvailability(image.id)) && (!complete || savingSelection || collectionFenced)} editable={collectionGrants ? collectionGrants.editable : canEditMetadata || holdingSelection}
                 retainReading={sameImages && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
                 retainedTotal={retainedSnapshot ? total : undefined}
                 allowQueuedAdd={!collectionGrants && allowQueuedAdd && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
@@ -667,8 +663,8 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
             if (hideExtraInstructions) return null;
             return (
             field.id === "labels" && labelEditing && import.meta.env.VITE_USE_MEDIA_API === "true"
-              ? <LabelEditor key={field.id} denied={denied} context={sameImages && !fenced ? labelEditing : { ...labelEditing, pending: true }} resolveContext={resolveLabelEditing} onSearch={onSearch}
-                  retainReading={sameImages && rec?.kind === "chip-array"} allowQueuedAdd={allowQueuedAdd && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
+              ? <LabelEditor key={field.id} denied={images.some(image => image.__availability || getImageAvailability(image.id))} context={sameImages ? labelEditing : { ...labelEditing, pending: true }} resolveContext={resolveLabelEditing} onSearch={onSearch}
+                  retainReading={sameImages && rec?.kind === "chip-array"}
                   retainedTotal={retainedSnapshot ? total : undefined}
                   values={publishedView?.get(field.id)?.kind === "chip-array"
                     ? (publishedView.get(field.id) as Extract<FieldReconciliation, { kind: "chip-array" }>).chips : []} />

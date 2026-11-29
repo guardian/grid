@@ -10,6 +10,8 @@ const itemSchema = z.object({
   result: z.unknown().optional(),
   before: z.string().optional(),
   final: z.unknown().optional(),
+  /** Manual edits to fields a Rights write derives, to set once more after the derived write (by field id). */
+  reassert: z.record(z.string(), z.unknown()).optional(),
 });
 const recordSchema = z.object({
   id: z.string().min(1),

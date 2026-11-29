@@ -306,25 +306,29 @@ export interface EditReservation {
   releaseFresh: (imageIds?: readonly string[]) => void;
 }
 
-/** Orders saves per (image, family) in submission order; one image's turn can open before the rest of its action finishes. */
+export const ALL_LABELS_KEY = "\u0000*";
+
+/** Orders saves per (image, family) in submission order; one image's turn can open before the rest of its action finishes. Saves that name `keys` (labels) wait only for earlier saves sharing a key; ALL_LABELS_KEY overlaps every key. */
 export function createEditGate() {
   interface Held { slots: Map<string, Slot>; blocked: number; open: () => void }
-  interface Slot { key: string; entry: Held; chain: Slot[]; fresh: boolean; released: boolean; freshReleased: boolean; blockers: Set<Slot> }
+  interface Slot { key: string; entry: Held; chain: Slot[]; fresh: boolean; released: boolean; freshReleased: boolean; blockers: Set<Slot>; keys?: ReadonlySet<string> }
   const chains = new Map<string, Slot[]>();
+  const overlaps = (left?: ReadonlySet<string>, right?: ReadonlySet<string>) => !left || !right || left.has(ALL_LABELS_KEY) || right.has(ALL_LABELS_KEY) || [...left].some(key => right.has(key));
   const unblock = (later: Slot, earlier: Slot) => {
     if (later.blockers.delete(earlier) && !later.blockers.size && --later.entry.blocked === 0) later.entry.open();
   };
   return {
-    reserve(ids: readonly string[], family: EditFamily | undefined, fresh = false): EditReservation {
+    reserve(ids: readonly string[], family: EditFamily | undefined, fresh = false, keys?: readonly string[]): EditReservation {
       let open!: () => void;
       const ready = new Promise<void>(resolve => { open = resolve; });
       const entry: Held = { slots: new Map(), blocked: 0, open };
+      const keySet = keys && new Set(keys);
       for (const imageId of family ? new Set(ids) : []) {
         const key = `${family}\0${imageId}`;
         let chain = chains.get(key);
         if (!chain) chains.set(key, chain = []);
-        const slot: Slot = { key, entry, chain, fresh, released: false, freshReleased: false, blockers: new Set() };
-        for (const earlier of chain) if (!(fresh && earlier.freshReleased)) slot.blockers.add(earlier);
+        const slot: Slot = { key, entry, chain, fresh, released: false, freshReleased: false, blockers: new Set(), keys: keySet };
+        for (const earlier of chain) if (overlaps(keySet, earlier.keys) && !(fresh && earlier.freshReleased)) slot.blockers.add(earlier);
         if (slot.blockers.size) entry.blocked++;
         chain.push(slot);
         entry.slots.set(imageId, slot);

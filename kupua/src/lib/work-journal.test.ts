@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { continuesRecordedWork, forgetRecordedWork, openJournal, readJournals, resumeJournal } from "./work-journal";
+import { createItemJournal, restoreJournalItems } from "./metadata-edit-execution";
 
 const held = new Set<string>();
 function fakeLocks() {
@@ -74,6 +75,19 @@ it("continues recorded work only after a reload, never in a duplicated or histor
   forgetRecordedWork();
   expect(Object.keys(sessionStorage)).toEqual(["kupua-selection"]);
   vi.restoreAllMocks();
+});
+
+it("keeps a pending re-assert across later item states until it is sent, then forgets it", () => {
+  fakeLocks();
+  const items = createItemJournal(openJournal("metadata", null, ["A"]));
+  const edit = { fieldId: "metadata_byline", action: "overwrite", value: "Mine", targetIds: ["A"] };
+  items.reasserts([["A", { metadata_byline: edit }]]);
+  items.hooks.rights?.("A", "before");
+  const [record] = readJournals("metadata");
+  expect(restoreJournalItems(record, ["A"])).toMatchObject({ derivedAfter: new Map([["A", "before"]]), reasserts: new Map([["A", { metadata_byline: edit }]]) });
+  items.reasserts([["A", undefined]]);
+  expect(restoreJournalItems(readJournals("metadata")[0], ["A"]).reasserts.size).toBe(0);
+  items.close();
 });
 
 it("does not resume work when the browser cannot prove this tab owns it", async () => {

@@ -315,7 +315,21 @@ describe("Grid command admission", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it.each(["late visibility", "permission withdrawal", "changed metadata", "read failure", "never visible"])("preserves rights readback safeguards: %s", async scenario => {
+  it("confirms Rights visibility even when the metadata changed meanwhile", async () => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const value = { category: "pay-to-use" } as const;
+    const command = { imageId: "rights-check", resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/rights-check` }] }, operation: "edit-rights" as const, value };
+    const read = vi.fn(async () => {
+      const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+        usageRights: value, userMetadata: { usageRights: value, metadata: { credit: "Edited by hand" } } };
+      attachEnrichment(image, { resource: command.resource });
+      return [image];
+    });
+    expect(await createRightsReadback(read)(command, "[]")).toBe(true);
+  });
+
+  it.each(["late visibility", "permission withdrawal", "read failure", "never visible"])("preserves rights readback safeguards: %s", async scenario => {
     const { createRightsReadback } = await import("./metadata-operation");
     const { attachEnrichment } = await import("../stores/enrichment-store");
     const value = { category: "pay-to-use" } as const;
@@ -454,7 +468,7 @@ describe("Grid command admission", () => {
       ...(sessionExpired && { reloadRequired: true }) });
   });
 
-  it.each(["withdrawn", "changed", "same"] as const)("checks %s edit authority after a held source GET", async authority => {
+  it.each(["withdrawn", "changed", "same", "withdrawn (label)"] as const)("checks %s edit authority after a held source GET", async authority => {
     const { acceptImageOverlay, captureImageRead, stampImageRead, watchQueuedLabelTargets } = await import("./image-read-freshness");
     const { executeGridCommand } = await import("./grid-commands");
     const releaseTarget = watchQueuedLabelTargets([command.imageId])!;
@@ -467,7 +481,8 @@ describe("Grid command admission", () => {
       return overlay.resource;
     };
     const resource = accept(command.resource.links);
-    const metadata = authority === "changed";
+    const metadata = authority === "changed" || authority === "withdrawn";
+    const sends = authority === "same" || authority === "withdrawn (label)";
     const source = "/grid-metadata/metadata/fixture";
     let releaseSource!: (response: Response) => void;
     const transport = vi.fn(async (url: string, init?: RequestInit) => {
@@ -482,15 +497,15 @@ describe("Grid command admission", () => {
       const pending = executeGridCommand(metadata ? { operation: "edit-metadata", imageId: command.imageId, resource,
         fieldId: "metadata_credit", action: "overwrite", value: "New credit" } : { ...command, resource });
       await vi.waitFor(() => expect(releaseSource).toBeTypeOf("function"));
-      accept(authority === "withdrawn" ? [] : authority === "changed"
+      accept(authority === "withdrawn" || authority === "withdrawn (label)" ? [] : authority === "changed"
         ? [{ rel: "edits", href: `${metadataOrigin}/metadata/replacement` }] : [...resource.links]);
       releaseSource(metadata ? Response.json({ data: { metadata: { uri: `${metadataOrigin}/metadata/fixture/metadata`, data: {} } } }) : edits());
       const result = await pending;
       expect(transport.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
         "GET /api", "GET /grid-auth/session", ...(metadata ? ["GET /api/images/fixture"] : []), `GET ${source}`,
-        ...(authority === "same" ? [`POST ${source}/labels`] : []),
+        ...(sends ? [`POST ${source}/labels`] : []),
       ]);
-      expect(result).toEqual(authority === "same" ? { outcome: "acknowledged" } : { outcome: "blocked", reason: "unavailable" });
+      expect(result).toEqual(sends ? { outcome: "acknowledged" } : { outcome: "blocked", reason: "unavailable" });
     } finally { releaseTarget(); }
   });
 

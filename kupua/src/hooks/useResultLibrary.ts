@@ -1,7 +1,7 @@
 import { createElement, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
-import { ResultLabelEntry, resultLabelTarget } from "@/components/ResultLabelEntry";
-import { LabelEditorContext } from "@/components/LabelEditor";
-import { labelTargetKey } from "@/stores/label-editor-store";
+import { ResultLabelEntry, canAddResultLabel } from "@/components/ResultLabelEntry";
+import { useLabelDrafts } from "@/stores/label-drafts-store";
+import { labelTargetKey } from "@/lib/target-key";
 import { useStore } from "zustand";
 import { MetadataEditorContext, useMetadataCommit } from "@/components/MetadataEditing";
 import { serviceLink, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
@@ -24,7 +24,6 @@ function inlineButton(target: EventTarget | null) {
 
 export function useResultLibrary(search: boolean) {
   const editor = useContext(MetadataEditorContext);
-  const labels = useContext(LabelEditorContext);
   const commit = useMetadataCommit();
   const fine = useSyncExternalStore(watchPointer, finePointer, () => false);
   const invalid = useSyncExternalStore(subscribeGridSessionInvalidation, isGridSessionInvalidated, () => false);
@@ -41,7 +40,7 @@ export function useResultLibrary(search: boolean) {
   const close = useCallback(() => setEntry(undefined), []);
   const draftTitle = (target: EventTarget | null) => {
     const button = inlineButton(target), id = button?.dataset.resultLabelAdd;
-    if (id && button) button.title = labels.getState().drafts.get(labelTargetKey([id]))?.value ? "Resume label entry for this image" : "Add labels to this image";
+    if (id && button) button.title = useLabelDrafts.getState().drafts.get(labelTargetKey([id]))?.value ? "Resume label entry for this image" : "Add labels to this image";
   };
   const pending = useStore(editor, state => enabled ? state.pendingArchiveIds : undefined);
   const press = useRef<{ button: HTMLButtonElement; intent?: string; touch: boolean } | null>(null);
@@ -55,11 +54,11 @@ export function useResultLibrary(search: boolean) {
     if (!active || !finePointer() || isGridSessionInvalidated() || event.detail > 1 || event.button !== 0
       || (event.nativeEvent as PointerEvent).pointerType === "touch" || event.detail && origin && (origin.button !== button || origin.intent !== intent || origin.touch)) return;
     const labelId = button.dataset.resultLabelAdd;
-    if (labelId) { if (resultLabelTarget(labelId)) setEntry({ anchor: button, id: labelId }); return; }
+    if (labelId) { if (canAddResultLabel(labelId)) setEntry({ anchor: button, id: labelId }); return; }
     if (!enabled) return;
     const selection = useSelectionStore.getState();
     const id = button.dataset.libraryImage!;
-    if (selection.selectedIds.size || selection.isRangeWalking || editor.getState().hasPendingField(id, "archived")) return;
+    if (selection.selectedIds.size || selection.isRangeWalking) return;
     const state = useSearchStore.getState();
     const position = state.imagePositions.get(id);
     const image = position === undefined ? undefined : state.results[position - state.bufferOffset];
