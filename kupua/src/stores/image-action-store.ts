@@ -182,7 +182,8 @@ export function createImageActionStore(execute = executeGridCommand,
     const restored = new Map<string, Restored>();
     for (const { imageId } of commands) {
       const entry = record.items[imageId];
-      if (!entry || entry.s === "unsent") continue;
+      if (entry?.s === "unsent") continue;
+      if (!entry) { restored.set(imageId, { status: "uncertain", lockedUntil: Date.now() + CROP_SAVE_TIMEOUT_MS }); continue; }
       const final = entry.final as { status?: FullFrameStatus; reason?: string } | undefined;
       const crop = (entry.result as { crop?: CropReceipt } | undefined)?.crop;
       if (entry.s === "done" && final?.status) restored.set(imageId, { status: final.status, reason: final.reason });

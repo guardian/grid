@@ -470,7 +470,7 @@ export function createMetadataEditorStore(
       }
       pending.push(id);
       if (!resumed) supersedeEarlier(id, intent);
-      journals.set(id, createItemJournal(resumed?.journal ?? openJournal("metadata", { intent, origin, v: METADATA_JOURNAL_VERSION }, targetIds), resumed?.items));
+      journals.set(id, createItemJournal(resumed?.journal ?? openJournal("metadata", { intent, origin, v: METADATA_JOURNAL_VERSION }, targetIds), resumed?.items, intent.fieldId));
       if (resumed) resumes.set(id, resumed);
       // Metadata saves preflight-read their targets after admission, so an early fresh release is safe for them.
       gates.set(id, gate.reserve(resumed ? targetIds.filter(imageId => !resumed.restored.has(imageId)) : targetIds, familyOf(intent), true, gateKeys(intent)));
@@ -612,11 +612,13 @@ export function createMetadataEditorStore(
     for (const [rightsId, rows] of entries) journals.get(rightsId)?.reasserts(rows);
   }
 
-  function endWindow(imageId: string) {
+  function endWindow(imageId: string): boolean {
     const window = reassertWindows.get(imageId);
-    if (!window) return;
+    if (!window) return true;
     reassertWindows.delete(imageId);
-    for (const rightsId of window.marked) journals.get(rightsId)?.reasserts([[imageId, undefined]]);
+    let cleared = true;
+    for (const rightsId of window.marked) if (journals.get(rightsId)?.reasserts([[imageId, undefined]]) === false) cleared = false;
+    return cleared;
   }
 
   /** A stopped edit that was never sent must not come back, now or after a reload; one already written still is set again. */
@@ -667,15 +669,11 @@ export function createMetadataEditorStore(
   function reassert(imageId: string, rightsId: number, onlyOverwritten: boolean) {
     const window = reassertWindows.get(imageId);
     if (!window) return;
-    let sent = false;
-    for (const edit of window.edits.values()) {
-      if (onlyOverwritten && !edit.overwritten || !reassertable(edit, imageId)) continue;
-      store.getState().submit(edit.intent, true, undefined, "user");
-      sent = true;
-    }
-    // The follow-up has its own record by now; only then are the parents' markers cleared.
-    endWindow(imageId);
-    if (sent) update(rightsId, { reapplied: (store.getState().saves.get(rightsId)?.reapplied ?? 0) + 1 });
+    const due = [...window.edits.values()].filter(edit => !(onlyOverwritten && !edit.overwritten) && reassertable(edit, imageId));
+    // The markers are committed away before the follow-up is sent, so a crash loses a re-assert rather than repeating one; a marker that cannot be cleared vetoes it.
+    if (!endWindow(imageId)) return;
+    for (const edit of due) store.getState().submit(edit.intent, true, undefined, "user");
+    if (due.length) update(rightsId, { reapplied: (store.getState().saves.get(rightsId)?.reapplied ?? 0) + 1 });
   }
 
 

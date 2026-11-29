@@ -14,7 +14,7 @@ import { createEditingCoordination, createMetadataEditorStore, reportUploadFollo
 import { MetadataEditorContext } from "./components/MetadataEditing";
 import { configureUploadFollowups, resumeUploadWork } from "./stores/upload-jobs-store";
 import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-store";
-import { continuesRecordedWork, forgetRecordedWork } from "./lib/work-journal";
+import { continuesRecordedWork, discardRecordedWork } from "./lib/work-journal";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
 import { createLabelReadback } from "./lib/image-publication";
@@ -99,7 +99,7 @@ if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labe
 // A reload continues this tab's recorded work; back/forward navigation never restores or restarts it.
 // With editing disabled nothing resumes, so the records are dropped rather than replayed by a later reload.
 const reloaded = continuesRecordedWork();
-if (!reloaded || !gridLabelEditingEnabled()) forgetRecordedWork();
+if (!reloaded || !gridLabelEditingEnabled()) discardRecordedWork(reloaded ? "editing-disabled" : "not-a-reload");
 else {
   void resumeMetadataWork(metadataEditor);
   void resumeFullFrameWork(useImageActionStore);

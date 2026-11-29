@@ -1,6 +1,6 @@
 # Editing activity, messaging and journal: current machinery and plan
 
-Status: orientation and planning document, 29 November 2026. It describes what exists in `kupua/src` (read, not assumed), what is wired to a UI and what is not, and what is planned. It owns the open follow-ups of the supersede correctness review (Retry in pill editors, closing a retry need on a later read, persisting retry needs). It does not decide message wording; that belongs to the Activity and messaging rework.
+Status: orientation and planning document, 29 November 2026. **Section 18 holds a ready-to-paste prompt for the fresh executor that builds section 14.** It describes what exists in `kupua/src` (read, not assumed), what is wired to a UI and what is not, and what is planned. It owns the open follow-ups of the supersede correctness review (Retry in pill editors, closing a retry need on a later read, persisting retry needs). It does not decide message wording; that belongs to the Activity and messaging rework.
 
 Related: [editing-queue-design.md](editing-queue-design.md) (requirement 7 and "Phase 5 as built"), [editing-supersede-plan.md](editing-supersede-plan.md) (decisions 10, 12, 14), [review-supersede-correctness.md](review-supersede-correctness.md) (closed), [00 Architecture and philosophy/component-detail.md](00%20Architecture%20and%20philosophy/component-detail.md).
 
@@ -62,18 +62,19 @@ All of it is `sessionStorage` (per tab) unless stated. `sessionStorage` is copie
 
 | Property | Value |
 |---|---|
-| Key | `kupua:workJournal:<uuid>`, one per action (a metadata save or a Full frame batch); lock name `kupua-work:<uuid>` |
-| Record | `{ id, kind: "metadata" \| "full-frame", createdAt, payload, items: { imageId -> item } }`; metadata payload is `{ intent, origin, v }` with `v = METADATA_JOURNAL_VERSION` (2); Full frame payload is `{ commands, skipped }` |
-| Item | `s`: `unsent`, `sending`, `acked`, `rights`, `derived`, `done`; plus `at`, `result`, `before` (the metadata fingerprint a derived write must still find), `final` (the finished receipt item), `reassert` (manual Byline/Credit/Image type edits to set again after the derived write) |
-| Written | On open; before each send (`sending`, via the stop-check hook); after each acknowledgement; for Rights before the indexing wait (`rights`) and just before the derived write (`derived`); on terminal outcomes (`done`). Each write serialises the whole record (quadratic over a large save; noted in `gradually-growing-teeth.kupua-edits-steps.md`) |
+| Key | Metadata action: `kupua:workJournal:<uuid>:h` (header, written once), `:s` (state string) and `:d<n>` (detail pages of 64 targets); Full frame batch: the single key `kupua:workJournal:<uuid>`. Lock name `kupua-work:<uuid>`. Layout, codes and safety rules: [editing-journal-layout.md](zz%20Archive/editing-journal-layout.md) |
+| Record | Decoded by `readJournals`/`inspectRecordedWork` as `{ id, kind: "metadata" \| "full-frame", createdAt, payload, items: { imageId -> item }, ids?, checkpointAt? }` (metadata: every target has an entry); metadata payload is `{ intent, origin, v }` with `v = METADATA_JOURNAL_VERSION` (3), the header's `ids` is omitted because `payload.intent.targetIds` is the id list; Full frame payload is `{ commands, skipped }`. `checkpointAt` is the time of the last state write: an upper bound for when any item was sent |
+| Item | State string: one character per target (`u` unsent, `s` sending, `k` sent with an unconfirmed result, `r` Rights acknowledged, `d` derived dispatched, `a` acknowledged awaiting observation, and one character per terminal state and observation pair); detail only for what a character cannot say (result fragments, `reloadRequired`, a 16-character hash of the Rights `before`, `reassert` markers). Decoded back to `s` (`unsent`, `sending`, `acked`, `rights`, `derived`, `done`), `result`, `before`, `final`, `reassert`. There is no per-item `at` for metadata; Full frame items still carry `at` |
+| Written | The header and an all-`u` state at open; the state string on every state change (before each send, `sending` via the stop-check hook; after each acknowledgement; for Rights before the indexing wait (`r`) and just before the derived write (`d`); on terminal outcomes), with any detail page it depends on written first. Each write is a plain string of one character per target plus at most a 64-target page, so write volume is linear in targets (5,000 labels: about 57M characters, previously 9G) |
 | Closed (record deleted) | When the action's `runSave` finishes (`closeJournal` in the `finally`), when a queued save is stopped, or on a storage write failure (the record is abandoned so an unrecorded send never looks unsent) |
 | Period | Only while an action is unfinished. **A finished save leaves no journal record**; its outcome is not persisted by the journal |
-| Reload | `main.tsx` resumes only after a real reload (`continuesRecordedWork()` checks the navigation type) and only when editing is enabled; otherwise `forgetRecordedWork()` deletes every journal record |
+| Reload | `main.tsx` resumes only after a real reload (`continuesRecordedWork()` checks the navigation type) and only when editing is enabled; otherwise `discardRecordedWork(reason)` classifies and then deletes every journal record |
 | Tab duplicate / history restore | Not resumed: not a reload, and `resumeJournal` needs the Web Lock; a copy that cannot claim it gets a "Not continued here: another tab is completing this save" finished save (metadata) or an `unsent` Full frame batch |
-| During unload | After a non-persisted `pagehide` the journal accepts only `sending` and `derived` writes, so aborted reads cannot mark provably unsent work as not sent |
-| Version guard | `resumeWork` discards a metadata record whose payload `v` differs. Invalid JSON or schema records are deleted by `readJournals` |
+| During unload | After a non-persisted `pagehide` the journal keeps marks (`sending`, `derived`) and genuine acknowledgements, and drops only the stopped, not-started and unsent endings that aborted reads produce, so they cannot mark provably unsent work as not sent. A failed write abandons the record also during unload; if the stale record cannot be removed the send is vetoed |
+| Version guard | `resumeWork` still closes (deletes) a metadata record whose payload `v` differs; this path does not yet go through `discardRecordedWork`, so it is not classified. A header of another layout version, an unreadable header or invalid JSON is deleted by `readJournals` and counted as unreadable (no ids). Leftover state or detail keys with no header are swept |
+| Journal interface (journal side built) | `openJournal(..., { onAbandon })` reports `{ id, kind, count, lastCheckpointAt }` once when a record cannot be started or a write fails (the save proceeds unrecorded and non-resumable); `inspectRecordedWork(kind?)` returns decoded views of the records in this tab's storage (it does not test the Web Lock); `classify(view)` returns `{ counts, ids }` for `safe`, `notApplied`, `mayHaveLanded` and `unknown` (exact counts, at most 500 ids each); `discardRecordedWork(reason)` returns `{ classified: [{ record, classification }], unreadable }` and deletes. No Activity code consumes them yet |
 
-Restore rules for a metadata record (`restoreJournalItems`, `resumeWork`): `unsent` continues through the normal preflight; `acked` and `done` are shown and (for `acked`) observed, never resent; `rights` with `before` sends only the derived write (`derivedAfter`) and counts as sent; `sending`, `derived` or an unanswered state is shown as `unknown` or "acknowledged, derived unknown" with observation pending and is **never resent**; items the user has since edited (`wasEditedSinceLoad`) are stopped rather than revived. Since review decision D1 nothing locks the image's lane for 30 s after such a restore. `editing-queue-design.md` "Phase 5 as built" still describes that lane lock; it predates D1 and is stale on that point.
+Restore rules for a metadata record (`restoreJournalItems`, `resumeWork`): `unsent` continues through the normal preflight; **a missing, short or unreadable state or detail restores as `unknown` (never `unsent`), and so does an id with no entry**; `acked` and `done` are shown and (for `acked`) observed, never resent; `rights` with `before` sends only the derived write (`derivedAfter`) and counts as sent; `sending`, `derived` or an unanswered state is shown as `unknown` or "acknowledged, derived unknown" with observation pending and is **never resent**; items the user has since edited (`wasEditedSinceLoad`) are stopped rather than revived. Since review decision D1 nothing locks the image's lane for 30 s after such a restore. `editing-queue-design.md` "Phase 5 as built" still describes that lane lock; it predates D1 and is stale on that point.
 
 Full frame restore (`resumeFullFrame`): `done` keeps its status; `acked` with a crop receipt is observed; anything else is `uncertain` with a crop lock until `at + CROP_SAVE_TIMEOUT_MS`. Only one Full frame batch runs at a time.
 
@@ -145,13 +146,13 @@ No IndexedDB and no `BroadcastChannel` exist; cross-tab coordination is `navigat
 Facts established above that shape the design:
 
 - A finished save leaves no journal record and `retries` is in memory, so any need is lost on reload today.
-- A save that was unfinished at the reload is resumed with items restored as `unknown` or "acked, observation pending"; `recordRetries` runs again when that resumed save finishes. Those needs reappear but their send time is lost: `availableAt` becomes (reload time + 30 s) instead of (send time + 30 s). The journal item's `at` already holds the send time, and `restoreJournalItems` receives it but does not pass it on.
+- A save that was unfinished at the reload is resumed with items restored as `unknown` or "acked, observation pending"; `recordRetries` runs again when that resumed save finishes. Those needs reappear but their send time is lost: `availableAt` becomes (reload time + 30 s) instead of (send time + 30 s). The journal now keeps no per-item send time for metadata; its `checkpointAt` (the last state write) is a conservative upper bound for when any item was sent, so an `availableAt` computed from it errs late, never early.
 - For needs of saves that finished before the reload, nothing carries them.
 
 Planned wiring (to be built after this document is accepted):
 
-1. Pass the journal item's `at` into the resumed save so `sentAt` is restored and `availableAt` is correct.
-2. Persist open needs in their own record (a separate session key, versioned, schema-validated like the journal): the `RetryNeed` fields only, without values larger than the intent; written when a need opens, is retried, dismissed or closed; read at boot after a real reload only; deleted by `forgetRecordedWork` on a copied tab so a duplicate cannot retry the original's work. Because a retry is a new explicit edit, a stale copy is harmless but misleading, so the same reload-only rule applies.
+1. Pass the journal's `checkpointAt` (an upper bound for the send time) into the resumed save so `sentAt` is restored and `availableAt` is correct or late, never early.
+2. Persist open needs in their own record (a separate session key, versioned, schema-validated like the journal): the `RetryNeed` fields only, without values larger than the intent; written when a need opens, is retried, dismissed or closed; read at boot after a real reload only; deleted by `discardRecordedWork` on a copied tab so a duplicate cannot retry the original's work. Because a retry is a new explicit edit, a stale copy is harmless but misleading, so the same reload-only rule applies.
 3. Bound it: cap the number of persisted needs and expire them (proposal: drop after 24 h, matching upload batches).
 4. Keep needs for session expiry separate from the UI: persisted needs for a reload-required save must say so.
 
@@ -159,7 +160,7 @@ Related follow-ups owned here:
 
 - **Retry in the pill editors.** Details and selection panels already list pill needs through the panel disclosure; the Upload Form uses `MetadataSaveFeedback`, which has no Retry. Add the same `useRetryAction` there.
 - **Close a need on a later confirming read.** Needs close only on retry, a later edit of the field, or dismissal. A later read that shows the value should close it; hook it where reads are accepted (`acceptImageRead`) or compare during panel render.
-- **One uncertainty clock (done, 29 Nov).** The per-image `uncertainUntil` fact and `getUncertainUntil` were unused after D1 and are deleted. The only clock is the per-item `sentAt` (send time) behind `RetryNeed.availableAt`, because the window belongs to one write, not to an image, and the journal already records that send time (`at`) so it survives a reload.
+- **One uncertainty clock (done, 29 Nov).** The per-image `uncertainUntil` fact and `getUncertainUntil` were unused after D1 and are deleted. The only clock is the per-item `sentAt` (send time) behind `RetryNeed.availableAt`, because the window belongs to one write, not to an image, and the journal records an upper bound for that send time (`checkpointAt`) so it survives a reload.
 
 ## 6. What is wired and what is not
 
@@ -212,7 +213,7 @@ Research-agent pass (GPT-6.2 Sol, report-only, file:line cited in its report; fi
 | A9 | Selection | Reload drops unavailable ids after a one-shot count | Acknowledgement: count, time, bounded id list beside `kupua-selection` |
 | A10 | Selection | Over-cap restore and failed storage writes | Derive "reduce or clear" from persisted ids; in-tab warning for a failed write |
 | A11 | Session expiry | Queued items left unsent; the page flag cannot say which work was interrupted after sign-in | One page-level cue; per-operation records keep reload-required and unsent vs uncertain vs acknowledged |
-| A12 | Journal write failure | An edit continues while its recovery record cannot be saved (and `close()` returns during unload; removal errors swallowed) | Standing warning: operation id, kind, count, last trustworthy checkpoint |
+| A12 | Journal write failure | An edit continues while its recovery record cannot be saved (the journal now reports this once through `onAbandon`; nothing shows it yet) | Standing warning: operation id, kind, count, last trustworthy checkpoint |
 | A13 | Copied tab / refused claim | "Not continued here" is in memory only, and overstates what is known (Web Locks can also be unavailable) | Page-lifetime notice for an actual failed claim; no copied-tab entry |
 | A14 | Recovery discarded | A real reload discards work when editing is off, the record version is incompatible, or the record is unreadable | Receipt before discard: reason, kind/count, validated ids only; shown even with editing off |
 | A15 | Drafts | Unsent metadata and label text is lost on reload despite the unload guard | Draft-store records (target, field, baseline, value, mode, revision) restored inline with Review/Discard, never as pending sends |
@@ -225,3 +226,269 @@ Excluded after review: unaddressable label, failed range selection, unavailable 
 Ranked by severity: A1, A12, A14, A6, A7. Corrections to section 3 from the same report: normal non-reload startup deletes copied metadata and Full frame records before any claim is attempted; "Not continued here" arises when a claim fails (Web Locks may also be unavailable); manual crop recovery checks that editing is enabled, not that the load was a reload; selection persists ids and anchor, not the metadata cache.
 
 Proposed build order: (1) a reload-safe Activity entry for a finished metadata batch with rejected or not-sent items (A1, A2), which proves terminal issues survive journal cleanup without duplicating retry needs; (2) make recovery failures and discards visible (A12, A14, A13); (3) reuse the pattern for crops and collection admin (A6, A5, A17); (4) extend the upload descriptor (A7, A8); (5) drafts last (A15), because they must preserve unsent values and baselines, not just a receipt.
+
+## 10. Performance constraints on any wiring (performance is the first requirement)
+
+Kupua's core is smooth browsing in millions of images; editing state must never cost frames while scrolling or typing. Measured or read facts about today's code, then the rules they imply.
+
+### 10.1 What the existing machinery already costs (read from code)
+
+| Where | Cost | Consequence |
+|---|---|---|
+| `work-journal.ts` `write()` | Rebuilt 29 November (KUP-058): a write is the state string (one character per target) plus at most one 64-target detail page; no per-item key, no whole-record serialisation | An Activity store must not copy: per-item writes, stored fingerprints, per-id key schemes or prefix scans |
+| `work-journal.ts` `readJournals` | Still scans **every** `sessionStorage` key (which also holds history snapshots, image offsets, selection, upload batches), once at startup, and now decodes every record it finds | Use fixed key names or one index key; never scan |
+| `local-batch-storage.ts` `saveUploadBatch` | On every save it walks all keys and reads each other batch value to compute the byte budget | Budget accounting must be incremental (keep a running total), not a scan |
+| `upload-jobs-store.ts` module top level | Parses and validates every stored batch at import, before first render | Restore of activity data must stay off the startup path |
+| `selection-store.ts` | Debounced writes (about 250 ms) | The pattern to follow for any frequent writer |
+| `metadata-editor-store.ts` `submit` | `closeRetries(...)` scans all open retry needs and computes keys for each, on every submit | With many open needs and many single-image submits this is O(needs x submits); index needs by (image, field) key before persisting thousands |
+| `MetadataEditing.tsx` `SelectionSaveIndicator` | Selects `[...state.retries.values()]` through `useShallow` and uses `issues.includes(...)` (array scan) on every editor-store update, which includes every bulk progress tick | Select the `retries` map identity only (it changes when needs change, not on progress), derive in `useMemo`, and use a `Set` for membership. **Do this before persistence, as it is a cost of code already committed** |
+| `image-read-freshness.ts` read acceptance | Runs for every image read while scrolling | Any "close a need when a later read confirms" hook must be a no-op unless that image id has an open need (`Set.has`) |
+
+### 10.2 Rules for new persistence and UI
+
+1. **Write on state change only, coalesced.** One `sessionStorage` write per change of the open-issue set, scheduled with a microtask or idle callback and capped to one write per 250 ms; a final synchronous flush on `pagehide`. Nothing writes per keystroke, per item or per progress tick.
+2. **One key, one parse.** A single versioned key (`kupua:activity:v1`) holding a bounded array. One read at restore, one write per change. No key scans.
+3. **Hard bounds, declared up front.** At most 200 entries; at most 256 KiB serialised; at most 500 image ids stored per entry (plus the true count); intent values clipped to 2 KiB. Over budget, drop the oldest resolvable entries first and keep a visible "N older items were not kept" count; never drop an entry silently.
+4. **Restore off the critical path.** Only after a real reload (`continuesRecordedWork()`), after first render in an idle callback, parsed once with the zod schema; invalid data is deleted and counted, never thrown.
+5. **Push, not subscribe.** Producers call a small `recordIssue` / `resolveIssue` function at their terminal points. The Activity store does not subscribe to `saves`, `fullFrameBatches`, upload batches or crop saves (their updates are frequent and large).
+6. **O(1) reads for UI.** The badge count is maintained incrementally. Per-row or per-field indicators read a per-image `Set` through a selector that returns a boolean, so a Grid or Table row re-renders only when its own image enters or leaves the set. The Activity list renders lazily (virtualised past about 50 rows) and only when open.
+7. **No new work in hot paths.** No new store subscriptions in `ImageGrid`, `ImageTable`, virtualizer or scroll handlers; no new reads of `sessionStorage` while scrolling; indicators use existing row memoisation.
+8. **Drafts are the only high-frequency data**, so they follow a stricter rule: persist on blur, on a 1 s idle after the last change, and at `pagehide`, never per keystroke, and clip each draft to 16 KiB.
+9. **Validation gates.** Unit and e2e after any change under `src/`; before building, add a jank check for scrolling a Grid with 500 open needs, and run the perceived-performance procedure (suggested, not run by the agent) after touching `search-store`, scheduler or read-acceptance paths.
+
+## 11. Engineering decisions already taken (agent)
+
+| Decision | Reason |
+|---|---|
+| One shared Activity issue store with a push API, persisted as one versioned key, separate from the work journal and from each plane's live-work record | The journal closes with its action and re-serialises whole records; a terminal outcome has different lifetime and size rules (section 10) |
+| Keep `sentAt`-based `availableAt`; persist `sentAt` so the 30 s window is measured from the original send after a reload | One clock per write; the journal's `checkpointAt` is an upper bound for it |
+| Entry kinds share a header `{ id, kind, plane, createdAt, expiresAt, count, imageIds[], outcomeClass, reloadRequired }` plus a kind-specific payload: `retry` (the `RetryNeed` fields), `batch-issue` (A1, A2), `recovery` (A12 to A14), `crop`, `full-frame`, `collection`, `upload-follow-up`, `selection` | One list and one badge across planes; each plane keeps ownership of resolution |
+| Resolve = remove; dismiss = remove and remember the id for the session so a plane cannot re-open the same entry on a repeated read | Successes clear automatically (operator aim 1) |
+| Persisted actions are always new explicit edits through `submit` (never a replay of a stored request); only reload-safe kinds offer Retry | Already required by decision 12 and the `safe` flag |
+| Copied or history-restored tabs restore nothing actionable (consistent with the journal); upload history keeps its existing read-only copy | Avoids two tabs acting on one entry |
+| Use `sessionStorage`, not `localStorage`, for the first build (see decision O3) | Same period as the journal and uploads; no cross-tab ownership problem |
+| Fix the two costs in section 10.1 (retry selector and `closeRetries` scan) first | They are costs of code already committed |
+
+## 11b. Engineering decisions for the executor (agent, 29 November 2026)
+
+| Topic | Decision |
+|---|---|
+| Where the first UI goes | No new visual design. Entries render through the three existing mounts of `SelectedEditStatus` (status bar on /search, `PanelLayout` compact sheet, `ImageDetail`) inside the existing `EditIssueDisclosure` popup, with plain group headings by `plane`. Pages without those mounts show nothing in this commit; the shared per-page surface and grouping are the later UI design (O5). The executor records which persistent UI it found broken and does not fix it |
+| Drafts scope (slice 7) | Details panel field drafts held in `stores/metadata-drafts-store.ts`. Excluded and recorded as follow-ups: editor-local prepend/append modes in `MetadataTextEditor`, label text drafts, and the crop draft (which already persists in `kupua.crop.draft`) |
+| Drafts record | Own key `kupua:drafts:v1` (not the activity key): per (image, field) `baseline`, `value`, `dateInstant`, `revision`, `savedAt`; at most 50 images, 16 KiB per draft, 128 KiB total; 24 h expiry |
+| Drafts write policy | On blur, 1 s after the last change (idle), and at `pagehide`; never per keystroke. Restore only after a real reload, in idle after first render |
+| Drafts restore behaviour | The value reappears in its field marked as a restored draft with Discard. It is **never sent automatically**. If the image's current value no longer equals the stored baseline, the field shows a "changed since you started" note and the user must save explicitly |
+| Measurement tooling | Receipt cost uses the existing `KUPUA_RECEIPT_SCALE=1` test; the jank check (500 open needs) and the perceived-performance run are suggested to the operator, never run by the agent (directive) |
+
+## 12. Decisions from the operator
+
+Each is phrased as what the user sees. Recommendations were given; the operator's answers (29 November 2026) are in section 12.1, the O9 explanation in 12.2.
+
+| # | Scenario | Options | Recommendation |
+|---|---|---|---|
+| O1 | You bulk-save Credit on 40 images; 3 are rejected and 2 are not confirmed; you dismiss the toast and reload. Do you see an entry "5 of 40 images need attention: Credit" with Retry and "Select only these" after the reload? | Yes, persisted entry; or only while the page stays open | **Yes.** This is aim 2 |
+| O2 | The entry is 2 days old (tab left open, you reload). | Keep until you act or dismiss; or expire after 24 h and show "N older items were not kept" | **Expire after 24 h** with the visible count. Stale decisions about old edits are more confusing than helpful, and it bounds storage |
+| O3 | You close the tab (not reload) and open Kupua again tomorrow. Should the entries be there? | Not kept (tab-scoped, like unsent work); or kept across tabs and days (browser-scoped) | **Not kept for now.** Browser-scoped storage needs cross-tab ownership, stale-state rules and a privacy decision (image ids stay on the machine). Revisit if users report losing needs on tab close |
+| O4 | You press Dismiss on an entry. | Gone for good; or hidden until the next reload | **Gone for good.** The entry's data remains in the field's normal note if the problem is still visible there |
+| O5 | One persisted list or two: the current per-selection issue badge ("2 issues") plus a separate persisted list. | One combined badge and list; or keep the selection badge for the current selection and add a separate Activity entry for persisted items | **One badge** whose popup groups "this selection" and "from earlier"; avoids two places for one problem |
+| O6 | A needing-attention entry covers 3,000 images. "Select only these" would select how many? | All (large record); or the first 500 and a count | **First 500 plus the true count**, with "N more not listed". Keeps the record small and fast; the selection cap is already 5,000 |
+| O7 | After a reload, may you press Retry on an uncertain edit whose original write might have landed? | Yes for safe kinds (overwrite, keyword add/remove, label add/remove, Location, lease removal/replace); never for append, prepend, lease add | **Yes**, same rule as today; the retry rereads and merges |
+| O8 | The session expires while edits are queued. After you sign in again, should the list say which edits were not sent? | Yes, per-operation entries marked "not sent: sign-in needed"; or only the page-level reload cue | **Yes**, per operation, so you can see what to redo |
+| O9 | A reload with editing switched off, or after an app upgrade, discards recorded work. | Show an entry "Some earlier edits could not be continued: N images"; or silent as today | **Show it.** Silent loss is the worst outcome for an editor |
+| O10 | Unsent typed drafts. | Restore them after a reload with Review/Discard; or leave as today (warning only) | **Restore with Review/Discard**, built last (high write frequency; see section 10.2 rule 8) |
+| O11 | Message wording and where "Retry" sits visually. | Decided in the messaging rework | Out of scope here; data model carries the facts, not the words |
+
+## 13. Proposed record and API (for review)
+
+### 12.1 Operator answers (29 November 2026)
+
+| # | Answer | Notes recorded |
+|---|---|---|
+| O1 | Yes | Persisted entries after reload |
+| O2 | Yes | 24 h expiry with a visible "N older items were not kept" count |
+| O3 | Yes | **Entries do not survive closing the tab**, only a reload. This is deliberate (tab-scoped like the journal and uploads); users who close the tab lose their entries. Revisit if that is reported |
+| O4 | Yes | Dismiss removes an entry permanently |
+| O5 | Yes, with careful design later | Expect **groups**: by operation type (metadata edits, crops, uploads), by message type, or both. The entry header carries both `plane` and `outcomeClass`, so either grouping works without a data change. **The UI needs care: some existing persistent UI is described as completely broken** (not yet inventoried; to be listed before the UI is designed) |
+| O6 | Yes | 500 stored ids plus the true count |
+| O7 | Yes | Retry after reload for safe kinds only |
+| O8 | Yes | Reauth will be redone later; this work must preempt it and not make it harder to wire. Research commissioned and recorded in section 16 |
+| O9 | Explained in 12.2 | Classification below; recovery receipts are persisted only when unsafe |
+| O10 | Changed 29 Nov: **yes, in the same commit** | Drafts in the Details panel are included as the last slice (7). Scope in section 11b. They remain a different kind of data (high write frequency, user-typed content), so they get their own key and write policy |
+| O11 | Yes | Standardise existing messages while wiring (section 17); wording itself stays with the messaging rework |
+
+### 12.2 O9 by example: when does a discard need to be remembered?
+
+Example: you change Credit on three images (A, B, C), the editor starts saving, and you reload the page while editing is switched off (or after an upgrade makes the old record unreadable). Today the recorded work is deleted and nothing is said. Whether that deserves a persisted entry depends on what the journal proves about each image:
+
+| What the record shows | Example | Class | Treatment |
+|---|---|---|---|
+| Every image finished and was confirmed (`done`, observed) | A, B, C all saved and visible | **Safe: same as a success** | Nothing; discard silently |
+| Every unfinished image provably never left the browser (`unsent`) | A confirmed; B, C were still queued | **Safe to discard, but the edit was not applied** | One transient notice (a toast that stays until dismissed, not persisted): "2 edits were not sent before the reload". Nothing to verify, so no entry |
+| Any image may have been written without a recorded outcome (`sending`, `acked` not yet visible, `rights`, `derived`) | B was being sent when the page closed | **Unsafe: it may have landed** | Persisted entry (O1 to O7 rules): operation, field, ids, outcome class "uncertain" or "not-visible"; Retry only for safe kinds |
+| The record cannot be read or is from an incompatible version | Old build, corrupt storage | **Unsafe: unknown** | Persisted entry saying recovery was unavailable, with no ids unless validated |
+
+The classification is computed from the journal when the discard happens (before `discardRecordedWork` deletes, or the version guard runs, which does not yet classify), so it costs one pass over a record that is about to be deleted anyway. `classify` is built (journal side); `unsafe` in earlier wording is `mayHaveLanded` in code, and a missing item or unreadable state or detail is counted as `unknown`, not `mayHaveLanded`.
+
+## 13. Proposed record and API (for review)
+
+```ts
+// lib/activity-issues.ts (sketch)
+type ActivityEntry = {
+  id: string;                       // stable: plane + operation + image set key
+  kind: "retry" | "batch-issue" | "recovery" | "crop" | "full-frame" | "collection" | "upload-follow-up" | "selection";
+  plane: "metadata" | "full-frame" | "crop" | "upload" | "collection" | "selection" | "journal";
+  createdAt: number; expiresAt: number;   // createdAt + 24 h
+  sentAt?: number; lostAt?: number;       // distinct clocks: send time, and when the session was lost (section 16)
+  count: number; imageIds: string[];      // at most 500 stored; count is true
+  outcomeClass: "not-sent" | "rejected" | "uncertain" | "not-visible" | "partial" | "discarded";
+  cause?: "session-lost" | "storage-failed" | "recovery-unavailable"; // historical cause, never the current remedy
+  payload?: unknown;                      // kind-specific, clipped; for retry: the RetryNeed fields
+};
+// recordIssue(entry), resolveIssue(id), dismissIssue(id), useActivityBadge(), useActivityEntries(), useImageHasIssue(imageId)
+```
+
+Persistence: `kupua:activity:v1`, `{ v: 1, entries: ActivityEntry[], dropped: number }`, restored only after a real reload and only if editing is enabled for actions (entries about recovery still show when editing is off, decision O9).
+
+## 14. Build slices and validation
+
+**One commit for all slices, 0 to 7 (operator, 29 November 2026).** Drafts (O10), first deferred, were brought in on the same day and are slice 7. The agent still runs the unit tests per slice while working, and the full unit and e2e suites plus the performance checks once at the end, before asking to commit. Because one commit makes a regression harder to bisect, each slice must keep the tree green when it is finished.
+
+| Slice | Content | Gate |
+|---|---|---|
+| 0 | Performance fixes in section 10.1 (retry selector, `closeRetries` index); pass the journal's `checkpointAt` (send-time upper bound) into resumed saves; **measure** the receipt cost of large non-scalar saves (section 15) and fix it only if measured | Unit and e2e |
+| 1 | `activity-issues` store and persistence adapter (bounds, idle restore, copied-tab rule); retry needs persisted; one badge combining current and earlier issues (O5, UI details deferred) | Unit with storage stubs and fake timers; e2e reload journey; jank check with 500 open needs |
+| 2 | A1 and A2: terminal batch issues recorded at save finish | Unit and e2e |
+| 3 | A12 to A14 and A13: recovery failures and discards visible, using the O9 classes | Unit; one reload journey with editing off |
+| 4 | Crops, Full frame, collection admin (A6, A5, A17) | Unit and e2e |
+| 5 | Upload follow-ups and storage warnings (A7, A8) | Unit and e2e |
+| 6 | Session expiry per operation (O8) with `cause`, `lostAt`, `sentAt` and the seams in section 16 (no reauth flow) | Unit and e2e |
+| 7 | Details panel drafts (A15, O10), scope and write policy in section 11b | Unit and e2e reload journey; typing latency check |
+
+Slice 1 is the smallest that proves persistence end to end; slices 2 onward only add producers.
+
+## 15. Receipt rebuild cost for very large saves (earlier flag "M2")
+
+The label "M2" does not appear in the repository docs (it came from an earlier agent handoff). The substance is recorded in the archived [editing-cost-ledger.md](zz%20Archive/2026-11-23-editing-audit/editing-cost-ledger.md) item P3 (copying the accumulated items at each settlement) and the review's Q5 note on receipt-scale tests.
+
+**Is it related to the Activity work? Yes, for aim 1 (live status).** Current code, read on 29 November 2026:
+
+- `runSave` in `stores/metadata-editor-store.ts` has two progress modes. `boundedProgress` is true for grouped actions (Library, Photoshoot) and for `scalarFields` saves above `BATCH_POLICY.maxTargets` (100). It publishes only the current chunk's receipt plus a `settled` counter record.
+- Every other large save, **including Usage Rights, keyword, people, subject, label and Location saves of more than 100 targets, takes the unbounded path**: on each receipt event it builds `[...own.items, ...every chunk's snapshot items filtered to this save]`, and then `new Map(state.saves)`. For a 5,000-image Rights save that copies the accumulated items array at every item event (millions of references over the save) and runs on the main thread while the user browses.
+- The Activity UI's live part (the selection indicator) reads `save.items` for those saves on every editor-store update, so the cost is paid again by each reader. Terminal recording (slice 2) reads items once at finish and is not the problem.
+
+**Do we have a fix?** A plausible one, not yet measured: use the bounded path (`settled` counters plus the current chunk) for every save above `maxTargets`, and keep the full items array for the finished receipt only. Risks to check before switching: consumers that read per-item `observation` or label step results while a large non-scalar save is still running (`usePendingPillIntents`, `derivedIssue`, `labelStepStatus` in the panel, `reapplied`, Rights `derivedOwners` updates).
+
+**What we need before changing it:**
+
+1. A measurement. `MultiImageMetadata.test.tsx` already has a receipt-scale test gated by `KUPUA_RECEIPT_SCALE=1` (201 or 5,000 targets); extend its field list to Rights, keywords and labels and record, per size, the number of item copies and wall time. The same test should assert the progress counts and finished receipt are identical before and after the change.
+2. A list of readers of `save.items` for unfinished saves (grep `saves.get` and `.items` in `components/` and `stores/`) so the bounded path can supply what each needs.
+3. A decision on the live display for a 5,000-item non-scalar save: counts only (as scalar saves already show) is the proposal.
+
+This is slice 0 in section 14: measure first; change only if the numbers justify it.
+
+**Measured (29 November 2026):** see "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](editing-performance-evidence.md). The unbounded path is quadratic in `setState` time (Rights 1,000 to 5,000: 222ms to 3,975ms; labels 338ms to 3,178ms; Description, on the bounded path, is linear). The same run found the work journal's whole-record rewrite was also quadratic at that size (about 10G characters for 5,000 labels or Rights); that was fixed by the new layout (KUP-058: about 57M characters, journal cost about 1s in a real browser, no quota error; see the evidence ledger), so the journal no longer hides the receipt cost, which has not been measured on its own in a real browser.
+
+**Generic, not Activity-only (operator preference, 29 November 2026).** If the measurement justifies a fix it is made in `runSave`'s progress publication, which every editor save passes through (metadata, labels, Rights, leases, collections, Library, Photoshoot), so all of them benefit and Activity simply reads the cheaper shape. It is not a separate projection built for Activity. Selection hydration and range walks have their own, separately recorded costs (`selection-store.ts`, `useRangeSelection.ts`, `01 Research/selections-kahuna-findings.md`); they are not touched by this change and would need their own measurement if wanted.
+
+## 16. Re-authentication: research findings and the seams Activity must leave (O8)
+
+Commissioned 29 November 2026 (GPT-6.2 Sol, report-only; claims cite file:line in its report and were not individually re-verified here). Summary of facts that shape the Activity design:
+
+- **Kahuna has silent reauth.** On a `419` the Pandular/panda-session wrapper opens a hidden iframe to auth `/login` with a 7 s timeout, polls the frame's document, and on apparent success retries the failed request once, **including writes**. A `401` or a failed renewal shows a global banner with a same-tab link; startup `401`/`419` navigates the whole page to the auth URL. Its flakiness sources are substantiated: success is inferred from any readable frame body (not from an authenticated `/session` read), third-party-cookie blocking makes the frame time out, and one renewal can release many unpaced retries.
+- **The auth service gives clients a usable contract:** missing or invalid credential `401` (`authentication-failure`), expired `419` (`authentication-expired`), unauthorised `403` (`principal-not-authorised`), with Argo `errorKey`; there is no lifetime or refresh endpoint and `/session` reports identity and permissions only. A grace period accepts recently expired credentials for ordinary actions.
+- **Kupua today has no renewal.** `lib/grid-api-instance.ts` holds a one-shot in-memory latch (`invalidateGridSession`, `isGridSessionInvalidated`, parameterless subscription) with no reason, timestamp, reset or "restored" event; it clears only on a new page. About a dozen consumers react to it (scheduler halt, editor halt and receipts, controls disabled, crop and Full frame stores, upload activity, root collection admin). `scheduler.resume()` exists, is forwarded by `EditingCoordination.resume`, and is called by nothing in production; it admits new work and never replays halted work.
+- **What to copy from Kahuna:** restore access without replacing the page, with one shared renewal attempt and one clear notice. **What not to copy:** the iframe success heuristic, and automatic replay of writes after renewal.
+
+Rules for the Activity work so a later reauth can be wired without migration:
+
+1. Store the **cause** (`session-lost`), `lostAt` (observation time) and optional raw status/source; never `reloadRequired` as a persisted discriminator or as current truth. "Sign in" versus "Reload" is derived from the live auth state when shown.
+2. Keep three clocks distinct: `sentAt`, `lostAt` and the entry's `createdAt`. Keep delivery outcome (never sent, rejected, uncertain, acknowledged, partial or per-step) separate from the cause. Preserve per-step distinctions such as Rights accepted but derived write not sent.
+3. The entry is a receipt, not a request: no cookies, signed URLs, cached grants or serialised request bodies, and no assumption that the next signed-in user is the same person.
+4. Keep the entry after a successful sign-in until the user resolves it, dismisses it, or it expires; restored access changes which actions are offered, not what happened.
+5. Capture at the owner's terminal transition before the journal closes, bounded and coalesced (section 10); Activity does not subscribe to every progress update.
+6. Do not make Activity depend on iframe, popup, redirect or reload.
+
+Seams to add in slice 6 (no reauth flow is built): (a) turn the latch into a snapshot with `{ lostAt, status, source }` while keeping the boolean getter and the existing subscription working; (b) a distinct "session restored" notification, unused until reauth exists; (c) a path that lets the user **review and submit a new edit** for known-unsent targets under fresh grants, never resuming halted items; uncertain items use the Retry rules.
+
+## 17. Standardising messages while wiring (O11)
+
+Rule: all text produced by Activity entries, and every existing message the wiring touches, comes from one module (proposed `lib/activity-messages.ts`: state labels, outcome sentences, group titles, action labels). Wording is not redesigned in this work; strings are moved and deduplicated, and where the same fact is said two ways the more complete form is kept and the other is recorded in the changelog. Inconsistencies already visible (to be reconciled as touched): "Not saved" and "not saved" and "Not sent" (field note, disclosure, upload rows); "Not confirmed" versus "Couldn't verify the change. It may have saved."; "Reload page" versus "Reload before saving again."; the crop toasts; `metadataSaveStatus` sentences versus panel lines. The messaging rework later changes wording in one place.
+
+## 18. Prompt for the fresh executor
+
+Paste the block below into a new session. It assumes the operator has confirmed sections 11b, 12.1, 14 and 17 as written. Nothing else is needed to start; the executor is told to stop and ask when a premise turns out wrong.
+
+```text
+You are a FRESH executor agent on Kupua (kupua/ in the grid monorepo). Task: build section 14 of
+kupua/exploration/docs/editing-activity-ui-and-journal.md (slices 0 to 7, ONE working-tree batch, ONE commit that
+the operator authorises at the end). The operator has approved the design and the decisions in sections 11, 11b,
+12.1, 16 and 17 of that document.
+
+Follow every directive in .github/copilot-instructions.md. In particular: the repository is public (never write
+secrets, cookies, signed URLs, real user emails); write only inside kupua/; never commit without asking me first and
+never push; stage with `git add kupua/` from the repository root; run tests exactly as the directive table says
+(foreground, `set -o pipefail; npm --prefix kupua test 2>&1 | tee "$TMPDIR/kupua-test-output.txt"` and the same with
+`run test:e2e`; never `cd kupua`); keep kupua/exploration/docs/worklog-current.md as your session log and reset it
+to its scaffold before staging. Fresh-agent protocol: say hi, read the worklog, state your context, ask what else to
+read (expect a short confirmation), and do not edit code until I confirm.
+
+## Reading list (in order)
+1. kupua/exploration/docs/editing-activity-ui-and-journal.md: ALL of it. Sections 9 and 16 are summaries of
+   research-agent reports and were NOT individually verified: re-verify any claim you rely on against the code;
+   if one is wrong, stop and say so instead of building on it.
+2. kupua/AGENTS.md, then kupua/exploration/docs/worklog-current.md.
+3. editing-supersede-plan.md (Implementation status; decisions 5, 10, 12, 14), review-supersede-correctness.md
+   (closed; read D1 to D3 only), editing-queue-design.md sections 1.7 and 8 (its "Phase 5 as built" still describes a
+   lane lock removed by D1).
+4. 00 Architecture and philosophy/component-detail.md, "Metadata Field Owners"; deviations.md entries "Last
+   Explicit Edit Wins" and "Explicit Retry"; the top four changelog.md entries.
+
+## Code pointers
+- src/lib/work-journal.ts; src/main.tsx (startup, ~80-110: reload-only resume, discardRecordedWork).
+- src/stores/metadata-editor-store.ts: RetryNeed, recordRetries, closeRetries, sentAt, lastSaveFor, runSave
+  (boundedProgress and the per-receipt items rebuild), resumeWork, stop, the finally cleanup (closeJournal), halt
+  handler. src/lib/metadata-edit-execution.ts: restoreJournalItems, createItemJournal.
+- src/components/MetadataEditing.tsx (SelectionSaveIndicator, FieldSaveNote, useRetryAction, MetadataSaveFeedback),
+  EditIssueDisclosure.tsx, and the three SelectedEditStatus mounts: StatusBar.tsx, PanelLayout.tsx, ImageDetail.tsx.
+- src/stores/image-action-store.ts, crop-save-store.ts, upload-jobs-store.ts, src/lib/local-batch-storage.ts,
+  collection-store.ts, selection-store.ts, src/lib/grid-api-instance.ts, toast-store.ts.
+- Drafts: src/stores/metadata-drafts-store.ts, src/components/DetailsDrafts.tsx, MetadataTextEditor.tsx.
+- Tests beside these files; MultiImageMetadata.test.tsx has the KUPUA_RECEIPT_SCALE receipt-scale test.
+
+## Order of work (mandatory)
+Slice 0, then 1 to 7 as in section 14. Slice 0: fix the two costs in section 10.1 (retry selector, closeRetries
+index), pass the journal's `checkpointAt` into resumed saves, and MEASURE the large non-scalar save receipt cost (section
+15) before changing anything; fix it generically in runSave's progress publication only if the numbers justify it.
+Slice 1 is the persistence adapter and store; later slices only add producers. Run the unit tests per slice; run the
+full unit and e2e suites once at the end, then ask me before committing.
+
+## Rules
+- PERFORMANCE IS KING. Section 10 is a set of hard constraints, not suggestions: no per-item or per-keystroke
+  writes, one versioned key per store, no storage key scans, restore off the critical path after a real reload, no
+  new subscriptions in grid/table/virtualizer/scroll paths, O(1) per-row reads. If a requested change is likely to
+  seriously hurt performance, stop and ask.
+- Failing test first; confirm it fails for the right reason. Amend existing tests before adding any; a new
+  module may own one new test file (the activity-issues store). List the existing tests that assert behaviour you
+  change before changing it. Never weaken an assertion to pass.
+- Persisted records are receipts: no grants, URLs, cookies, request bodies; always new explicit edits through
+  submit, never replay; reload-only restore; copied tabs get nothing actionable (consistent with the journal).
+- Do NOT build a reauth flow (slice 6 adds only the seams in section 16). Do NOT redesign wording (section 17:
+  centralise strings, keep wording). Do NOT fix or design the broken persistent UI: wire through the existing
+  mounts (section 11b), and record in the worklog and your closeout which persistent UI you found broken.
+- Push back when something in the plan looks wrong; if an approach fails twice, or scope is much larger than the
+  plan implies, stop and ask. One question is cheaper than two wrong attempts.
+- Known flaky: src/stores/image-action-store.test.ts (unit) and, rarely, the e2e grid-mutations U5 journey (cost
+  badge navigation). Do not treat them as regressions without evidence.
+
+## Documentation when the code lands
+changelog.md (one top entry), deviations.md (Activity persistence: tab-scoped; drafts persistence), component-detail.md
+(new owner of the activity store), AGENTS.md only if the project's mental model changes (a new persisted store owner
+is one line, no accomplishments), this document (update sections 2, 3, 6 to the built state and tick section 14),
+and the plan's decision 12 status. Reset the worklog before staging. After the commit I authorise, rebuild hosted
+Kupua as the directive says. Suggest (do not run) the perceived-performance run if you touched search-store,
+scheduler, read-acceptance or ordering paths, and the jank run if you touched row rendering.
+
+## Done looks like
+Slices 0 to 7 built; both full suites green; docs updated; worklog reset; the closeout lists per slice the tests
+added, amended or removed, the measured numbers from slice 0, and anything deferred or found broken.
+```

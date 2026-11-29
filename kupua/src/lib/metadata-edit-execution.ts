@@ -498,40 +498,56 @@ export interface ItemJournalHooks {
 }
 
 /** Mirrors an action's item states into its journal: before each send, and after each acknowledgement or outcome. */
-export function createItemJournal(journal: WorkJournal, initial?: Readonly<Record<string, JournalItem>>) {
-  const written = new Map<string, string>();
+export function createItemJournal(journal: WorkJournal, initial?: Readonly<Record<string, JournalItem>>, fieldId?: string) {
+  const written = new Map<string, JournalItem>();
   const states = new Map<string, JournalItem>();
   const reasserts = new Map<string, Record<string, unknown>>();
   for (const [imageId, item] of Object.entries(initial ?? {})) {
     const { reassert, ...base } = item;
     states.set(imageId, base);
     if (reassert) reasserts.set(imageId, reassert);
-    written.set(imageId, JSON.stringify(item));
+    written.set(imageId, item);
   }
+  // Receipts are re-offered whole on every event, so unchanged items are recognised without serialising them.
+  const unchanged = (before: JournalItem, after: JournalItem) => {
+    const finalBefore = before.final as MetadataEditItem | undefined, finalAfter = after.final as MetadataEditItem | undefined;
+    return before.s === after.s && before.result === after.result && before.before === after.before && before.reassert === after.reassert
+      && (finalBefore === finalAfter || !!finalBefore && !!finalAfter && finalBefore.state === finalAfter.state && finalBefore.observation === finalAfter.observation
+        && finalBefore.result === finalAfter.result && finalBefore.reloadRequired === finalAfter.reloadRequired);
+  };
   const put = (entries: [string, JournalItem][]): boolean => {
-    const changed = entries.map(([imageId, base]): [string, JournalItem] => { states.set(imageId, base); return [imageId, reasserts.has(imageId) ? { ...base, reassert: reasserts.get(imageId) } : base]; })
-      .filter(([imageId, item]) => {
-        const json = JSON.stringify(item);
-        if (written.get(imageId) === json) return false;
-        written.set(imageId, json);
-        return true;
-      });
+    const changed: [string, JournalItem][] = [];
+    for (const [imageId, base] of entries) {
+      states.set(imageId, base);
+      const item = reasserts.has(imageId) ? { ...base, reassert: reasserts.get(imageId) } : base;
+      const previous = written.get(imageId);
+      if (previous && unchanged(previous, item)) continue;
+      written.set(imageId, item);
+      changed.push([imageId, item]);
+    }
     return changed.length ? journal.setMany(changed) : true;
   };
   const hooks: ItemJournalHooks = {
     // A derived continuation keeps its Rights state until the derived write itself is sent.
-    sending: imageId => states.get(imageId)?.s === "rights" || put([[imageId, { s: "sending", at: Date.now() }]]),
+    sending: imageId => states.get(imageId)?.s === "rights" || put([[imageId, { s: "sending" }]]),
     rights: (imageId, before) => { put([[imageId, { s: "rights", before }]]); },
-    derived: imageId => put([[imageId, { s: "derived", at: Date.now() }]]),
+    derived: imageId => put([[imageId, { s: "derived" }]]),
+  };
+  // Label observation compares the intent, never the merged list, which can be large and is the same for every image.
+  const stripped = new WeakMap<object, object>();
+  const kept = (result: GridCommandResult | undefined) => {
+    if (fieldId !== "labels" || !result || !("expected" in result)) return result;
+    let copy = stripped.get(result);
+    if (!copy) { const { expected: _expected, ...rest } = result; stripped.set(result, copy = rest); }
+    return copy as GridCommandResult;
   };
   const record = (items: readonly MetadataEditItem[]) => {
     put(items.flatMap((item): [string, JournalItem][] => {
       if (item.state === "queued" || item.state === "submitted") return [];
-      const at = states.get(item.imageId)?.at ?? Date.now();
       if (item.observation !== "pending") return [[item.imageId, { s: "done", final: item }]];
-      if (item.state === "unknown") return [[item.imageId, { s: "sending", at, result: item.result }]];
-      if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "unknown") return [[item.imageId, { s: "derived", at, result: item.result }]];
-      return [[item.imageId, { s: "acked", result: item.result }]];
+      if (item.state === "unknown") return [[item.imageId, { s: "sending", result: kept(item.result) }]];
+      if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "unknown") return [[item.imageId, { s: "derived", result: item.result }]];
+      return [[item.imageId, { s: "acked", result: kept(item.result) }]];
     }));
   };
   return {
@@ -540,7 +556,7 @@ export function createItemJournal(journal: WorkJournal, initial?: Readonly<Recor
     /** Records (or with undefined clears) the edits to set again after each image's derived Rights write. */
     reasserts: (entries: readonly [string, Record<string, unknown> | undefined][]) => {
       for (const [imageId, edits] of entries) if (edits) reasserts.set(imageId, edits); else reasserts.delete(imageId);
-      put(entries.map(([imageId]): [string, JournalItem] => [imageId, states.get(imageId) ?? { s: "unsent" }]));
+      return put(entries.map(([imageId]): [string, JournalItem] => [imageId, states.get(imageId) ?? { s: "unsent" }]));
     },
     /** Ends items no operation has recorded, so a reload cannot resume them as unsent after a Stop or halt. */
     settleUnsent: (items: readonly MetadataEditItem[]) => record(items.filter(item => !states.has(item.imageId))),
@@ -556,7 +572,8 @@ export function restoreJournalItems(record: JournalRecord, ids: readonly string[
   for (const imageId of ids) {
     const entry = record.items[imageId];
     if (entry?.reassert && Object.keys(entry.reassert).length) reasserts.set(imageId, entry.reassert);
-    if (!entry || entry.s === "unsent") continue;
+    if (!entry) { restored.set(imageId, { imageId, state: "unknown", result: { outcome: "unknown" }, observation: "pending" }); continue; }
+    if (entry.s === "unsent") continue;
     if (entry.s === "rights" && entry.before) { derivedAfter.set(imageId, entry.before); continue; }
     if (entry.s === "done" && entry.final) { restored.set(imageId, entry.final as MetadataEditItem); continue; }
     const result = entry.result as GridCommandResult | undefined;

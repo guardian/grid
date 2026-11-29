@@ -91,6 +91,30 @@ it("after a reload sends only unsent full frames, observes acknowledged ones and
   } finally { resetCropSavesForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); }
 });
 
+it("after a reload never sends a full frame the record has no entry for", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+    getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+    removeItem: (key: string) => { storage.delete(key); },
+  });
+  vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: object, callback: (lock: object) => unknown) => Promise.resolve(callback({})) } });
+  try {
+    const commands = intent(["a", "b"]).commands.map(({ imageId, body }) => ({ imageId, body }));
+    storage.set("kupua:workJournal:torn", JSON.stringify({ id: "torn", kind: "full-frame", createdAt: 1, payload: { commands, skipped: [] }, items: { a: { s: "unsent" } } }));
+    const sent: string[] = [];
+    const store = createImageActionStore(async command => {
+      const { imageId } = command as { imageId: string };
+      sent.push(imageId);
+      return { outcome: "acknowledged", crop: receipt(imageId) };
+    }, async () => []);
+    await resumeFullFrameWork(store);
+    await vi.waitFor(() => expect(store.getState().fullFrameBatches[0].receipts[0].status).toBe("acknowledged"));
+    expect(sent).toEqual(["a"]);
+    expect(store.getState().fullFrameBatches[0].receipts[1].status).toBe("uncertain");
+  } finally { resetCropSavesForTests(); vi.unstubAllGlobals(); }
+});
+
 it("refuses a second batch while one is saving and backs off after throttling", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_000_000);

@@ -469,6 +469,31 @@ describe("metadata edit execution", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
+  it("does not send a re-assert when its marker cannot be cleared from the Rights journal", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    let refusing = false;
+    const refuse = () => { if (refusing) throw new DOMException("Quota", "QuotaExceededError"); };
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { refuse(); storage.set(key, value); },
+      removeItem: (key: string) => { refuse(); storage.delete(key); },
+    });
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: unknown, callback: (lock: object | null) => Promise<void> | void) => Promise.resolve(callback({})) } });
+    const { rig, observation, execute } = rightsRig();
+    rig.sent = Object.assign([] as string[], { push(...entries: string[]) { if (entries[0] === "derived:a") refusing = true; return Array.prototype.push.apply(this, entries); } });
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+    try {
+      rightsSave(editor, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      bylineSave(editor, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      rig.indexed = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect([...rig.sent]).toEqual(["rights:a", "metadata_byline:a:Mine", "derived:a"]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
   // KUP-059: both writes read-merge-write the whole metadata map, so the manual write and the derived write must not overlap on one image.
   it.each(["a manual write starts during the derived write", "the derived write is ready while a manual write is in flight"])("never overlaps a manual publisher write with the derived write when %s", async scenario => {
     vi.useFakeTimers();
@@ -625,12 +650,13 @@ describe("metadata edit execution", () => {
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it("restores a superseded item as finished and an unsent one as nothing to resend", () => {
+  it("restores a superseded item as finished, an unsent one as nothing to resend and an absent one as unknown", () => {
     const record = { id: "r", kind: "metadata", createdAt: 1, payload: null,
       items: { a: { s: "done", final: { imageId: "a", state: "stopped", observation: "superseded" } }, b: { s: "unsent" } } };
-    const { restored, derivedAfter } = restoreJournalItems(record as never, ["a", "b"]);
+    const { restored, derivedAfter } = restoreJournalItems(record as never, ["a", "b", "c"]);
     expect(restored.get("a")).toMatchObject({ state: "stopped", observation: "superseded" });
     expect(restored.has("b")).toBe(false);
+    expect(restored.get("c")).toMatchObject({ state: "unknown", observation: "pending" });
     expect(derivedAfter.size).toBe(0);
   });
 
@@ -708,7 +734,7 @@ describe("metadata edit execution", () => {
     indexed.add("b");
     const secondLife: Execute = async (command, observeRights) => {
       if (command.operation !== "edit-rights") { sent.push(`${command.imageId}:${command.operation}`); return { outcome: "acknowledged" }; }
-      sent.push(`${command.imageId}${command.derivedAfter === before ? ":derived-only" : ""}`);
+      sent.push(`${command.imageId}${command.derivedAfter ? ":derived-only" : ""}`);
       if (await observeRights!(command, command.derivedAfter ?? before) !== true) return { outcome: "acknowledged", metadataFromRights: "not-sent" };
       return { outcome: "acknowledged", metadataFromRights: "acknowledged" };
     };
@@ -728,6 +754,89 @@ describe("metadata edit execution", () => {
       expect(second.getState().saves.get(save.id)!.state).toBe("finished");
       expect([...storage.keys()].filter(key => key.startsWith("kupua:workJournal:"))).toEqual([]);
     } finally { second.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("after a crash at any storage write, never sends again what was sent and never restores a sent item as unsent", async () => {
+    vi.useFakeTimers();
+    let storage = new Map<string, string>();
+    const snapshots: Map<string, string>[] = [new Map()];
+    const sentAt: number[] = [];
+    let recording = true;
+    const record = () => { if (recording) snapshots.push(new Map(storage)); };
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); record(); },
+      removeItem: (key: string) => { storage.delete(key); record(); },
+    });
+    const locked = new Set<string>();
+    vi.stubGlobal("navigator", { locks: { request: (name: string, options: { ifAvailable?: boolean; signal?: AbortSignal }, callback: (lock: object | null) => Promise<void> | void) => {
+      if (locked.has(name)) return options.ifAvailable ? Promise.resolve(callback(null))
+        : new Promise((_resolve, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+      locked.add(name);
+      return Promise.resolve(callback({})).finally(() => locked.delete(name));
+    } } });
+    // Three Rights images, one of them with a manual Byline edit meanwhile: Rights PUT, derived POST and a re-assert all run.
+    const first = rightsRig();
+    first.rig.sent = Object.assign([] as string[], { push(...entries: string[]) { for (const _ of entries) sentAt.push(snapshots.length - 1); return Array.prototype.push.apply(this, entries); } });
+    const editor = createMetadataEditorStore(first.execute, first.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+    rightsSave(editor, ["a", "b", "c"]);
+    await vi.advanceTimersByTimeAsync(0);
+    bylineSave(editor, ["a"]);
+    await vi.advanceTimersByTimeAsync(0);
+    first.rig.indexed = true;
+    await vi.advanceTimersByTimeAsync(5000);
+    editor.getState().dispose();
+    recording = false;
+    // A restored derived-only continuation logs its start and then the derived write; only the write counts.
+    const count = (entries: string[]) => entries.filter(entry => !entry.startsWith("derived-only:")).reduce((counts, entry) => counts.set(entry, (counts.get(entry) ?? 0) + 1), new Map<string, number>());
+    const full = count(first.rig.sent);
+    expect([...full.keys()].sort()).toEqual(["derived:a", "derived:b", "derived:c", "metadata_byline:a:Mine", "rights:a", "rights:b", "rights:c"]);
+    expect(full.get("metadata_byline:a:Mine")).toBe(2);
+
+    for (let crash = 0; crash < snapshots.length; crash++) {
+      storage = new Map(snapshots[crash]);
+      locked.clear();
+      resetImageFreshnessForTests();
+      const second = rightsRig();
+      second.rig.indexed = true;
+      const reloaded = createMetadataEditorStore(second.execute, second.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+      try {
+        await resumeMetadataWork(reloaded);
+        await vi.advanceTimersByTimeAsync(5000);
+      } finally { reloaded.getState().dispose(); }
+      // Everything sent up to the crash had its mark stored first, so it must not be sent again.
+      const before = first.rig.sent.filter((_, index) => sentAt[index] <= crash);
+      const rightsRecord = readJournals("metadata").find(record => (record.payload as { intent?: { fieldId?: string } }).intent?.fieldId === "usageRights_category");
+      for (const entry of before) if (entry.startsWith("rights:") && rightsRecord) expect(rightsRecord.items[entry.slice(7)].s, `crash after write ${crash}: ${entry}`).not.toBe("unsent");
+      const total = count([...before, ...second.rig.sent]);
+      for (const [entry, times] of total) expect(times, `crash after write ${crash}: ${entry}`).toBeLessThanOrEqual(full.get(entry) ?? 0);
+    }
+    expect(snapshots.length).toBeGreaterThan(20);
+  }, 60_000);
+
+  it("writes a journal volume proportional to its targets, not to their square", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    let characters = 0;
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { characters += value.length; storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: unknown, callback: (lock: object | null) => Promise<void> | void) => Promise.resolve(callback({})) } });
+    const ids = Array.from({ length: 200 }, (_, index) => `image-${index}`);
+    const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+    const editor = createMetadataEditorStore(async (_command: unknown, _observe?: unknown, _derived?: unknown, _crop?: unknown, canSend?: () => boolean) => { canSend?.(); return { outcome: "acknowledged" }; }, observation, createEditingCoordination());
+    try {
+      const id = editor.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ids }, false, undefined, "user")!;
+      await vi.runAllTimersAsync();
+      expect(editor.getState().saves.get(id)!.items.filter(item => item.observation === "observed")).toHaveLength(200);
+      // Header once, then at most a state string per event (and a few events per target) plus small detail pages.
+      expect(characters).toBeGreaterThan(200 * 200);
+      expect(characters).toBeLessThan(4 * 200 * (200 + 10 + 1000));
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
   it("does not send an item whose action is stopped after its permit was granted", async () => {
