@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 November 2026 - Journal fails closed: no send without a recorded sending mark
+
+A failed journal write during page unload left the older record, with the item still `unsent`, in storage while the send went ahead, so a request the server had received could be restored as unsent and resent after a reload. `write()` in `work-journal.ts` now abandons the record on any failed write, also while unloading, and `set`/`setMany` return false only when a stored record could not be removed. That veto stops the metadata item before its request (nothing sent), suppresses the derived Rights POST (Rights stays acknowledged, derived `not-sent`; the `derived` mark is recorded before the POST), and the Full frame POST now records its `sending` mark before the request instead of after it (`createCrop` in `grid-commands.ts`). The store records `sentImages` and `sentAt` only once the mark is durable. Storage that never accepted a record (unavailable) does not veto. The quadratic journal write volume (KUP-058) is not changed.
+
+Validation: failing-first tests in `work-journal.test.ts`, `metadata-edit-execution.test.ts` and `grid-commands.test.ts`; full unit and e2e suites.
+
 ### 29 November 2026 - Manual metadata writes and the Rights derived write no longer overlap on one image
 
 Grid's metadata PUT and its derived-from-Rights POST both replace the whole metadata map from a prior read, so a manual Byline, Credit or Image type edit whose read preceded the derived write but whose PUT followed it erased the derived Credit and Image type, while the Rights receipt reported success and the re-assert (which only re-sets the edited field) found nothing to change (KUP-059). A per-image lock (`lockImageMetadata`, `image-read-freshness.ts`) now serialises every manual `edit-metadata` command with the derived write in the command executor in `metadata-operation.ts`; a manual edit is still sent at once while Rights waits for indexing and waits only for a derived write already in flight, and the derived write waits for a manual write already in flight. The journal's `derived` mark is now written once the lock is held. The lock is per tab; another tab or Kahuna can still interleave on the server.

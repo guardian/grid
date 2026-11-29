@@ -416,6 +416,59 @@ describe("metadata edit execution", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
+  it.each([[false, ["a"]], [true, []]])("sends only when the item's sending mark is recorded (storage refusing after the record was stored: %s)", async (blocked, expected) => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    let refusing = false;
+    const refuse = () => { if (refusing) throw new DOMException("Quota", "QuotaExceededError"); };
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { refuse(); storage.set(key, value); },
+      removeItem: (key: string) => { refuse(); storage.delete(key); },
+    });
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: unknown, callback: (lock: object | null) => Promise<void> | void) => Promise.resolve(callback({})) } });
+    const sent: string[] = [];
+    const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string }, _observe?: unknown, _derived?: unknown, _crop?: unknown, canSend?: () => boolean): Promise<GridCommandResult> => {
+      if (canSend?.() === false) return { outcome: "blocked", reason: "stopped" };
+      sent.push(command.imageId);
+      return { outcome: "acknowledged", expected: { credit: "Desk" } };
+    };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination());
+    try {
+      const id = editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["a"] }, false, undefined, "user")!;
+      // The record was stored at submit; from here storage refuses writes and removals.
+      refusing = blocked;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(sent).toEqual(expected);
+      if (blocked) expect(editor.getState().saves.get(id)!.items[0]).toMatchObject({ state: "stopped" });
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("does not send the derived write when its mark cannot be recorded, leaving Rights acknowledged and the derived write not sent", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    let refusing = false;
+    const refuse = () => { if (refusing) throw new DOMException("Quota", "QuotaExceededError"); };
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { refuse(); storage.set(key, value); },
+      removeItem: (key: string) => { refuse(); storage.delete(key); },
+    });
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: unknown, callback: (lock: object | null) => Promise<void> | void) => Promise.resolve(callback({})) } });
+    const { rig, observation, execute } = rightsRig();
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+    try {
+      const id = rightsSave(editor, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      rig.indexed = true;
+      refusing = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(rig.sent).toEqual(["rights:a"]);
+      expect(editor.getState().saves.get(id)!.items[0].result).toMatchObject({ outcome: "acknowledged", metadataFromRights: "not-sent" });
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
   // KUP-059: both writes read-merge-write the whole metadata map, so the manual write and the derived write must not overlap on one image.
   it.each(["a manual write starts during the derived write", "the derived write is ready while a manual write is in flight"])("never overlaps a manual publisher write with the derived write when %s", async scenario => {
     vi.useFakeTimers();

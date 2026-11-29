@@ -200,7 +200,11 @@ export function createMetadataOperation(
     const observe: ObserveRights = async (rights, before, onMatch) => {
       journal?.rights?.(rights.imageId, before);
       const seen = await pooled(rights, before, onMatch);
-      if (seen === true) { unlock = await lockImageMetadata(rights.imageId); journal?.derived?.(rights.imageId); }
+      if (seen === true) {
+        unlock = await lockImageMetadata(rights.imageId);
+        // A derived write whose mark cannot be recorded is not sent: Rights stays acknowledged, derived not sent.
+        if (journal?.derived?.(rights.imageId) === false) return false;
+      }
       return seen;
     };
     try { return await execute(command, observe, execution?.onDerivedDispatch, undefined, canSend); } finally { unlock?.(); }

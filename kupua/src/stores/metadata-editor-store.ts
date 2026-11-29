@@ -873,7 +873,12 @@ export function createMetadataEditorStore(
           dispatchConcurrency: undefined,
           restored: carried, derivedAfter: resumed?.derivedAfter,
           journal: {
-            sending: imageId => { const ownerId = owners.get(imageId)!.id; (sentImages.get(ownerId) ?? sentImages.set(ownerId, new Set()).get(ownerId)!).add(imageId); sentAt.set(`${ownerId}\0${imageId}`, Date.now()); journals.get(ownerId)?.hooks.sending(imageId); },
+            sending: imageId => {
+              const ownerId = owners.get(imageId)!.id;
+              if (journals.get(ownerId)?.hooks.sending(imageId) === false) return false;
+              (sentImages.get(ownerId) ?? sentImages.set(ownerId, new Set()).get(ownerId)!).add(imageId); sentAt.set(`${ownerId}\0${imageId}`, Date.now());
+              return true;
+            },
             rights: (imageId, before) => journals.get(owners.get(imageId)!.id)?.hooks.rights?.(imageId, before),
             derived: imageId => journals.get(owners.get(imageId)!.id)?.hooks.derived?.(imageId),
           },

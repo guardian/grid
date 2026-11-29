@@ -33,8 +33,9 @@ if (typeof window !== "undefined") {
 const recordedWhileUnloading = (item: JournalItem) => !unloading || item.s === "sending" || item.s === "derived";
 export interface WorkJournal {
   readonly id: string;
-  set: (imageId: string, item: JournalItem) => void;
-  setMany: (entries: readonly [string, JournalItem][]) => void;
+  /** False only when the journal cannot be made safe to send against: the write failed and the stale record could not be removed. */
+  set: (imageId: string, item: JournalItem) => boolean;
+  setMany: (entries: readonly [string, JournalItem][]) => boolean;
   close: () => void;
 }
 
@@ -51,28 +52,41 @@ function hold(id: string, signal?: AbortSignal): Promise<(() => void) | undefine
 
 function journal(record: JournalRecord, release: Promise<(() => void) | undefined>): WorkJournal {
   let active = true;
+  // Set when storage refuses a write and a record written earlier, which may still read as unsent, could not be removed.
+  let stale = false;
+  let persisted = false;
   const key = PREFIX + record.id;
+  const releaseLock = () => { void release.then(done => done?.()); };
   const close = () => {
     if (unloading) return;
     active = false;
     try { sessionStorage.removeItem(key); } catch { /* storage unavailable */ }
-    void release.then(done => done?.());
+    releaseLock();
   };
-  const write = () => {
-    if (!active) return;
-    try { sessionStorage.setItem(key, JSON.stringify(record)); }
-    // An unrecorded send must not look unsent after a reload, so give up on resuming this work.
-    catch { close(); }
+  const write = (): boolean => {
+    if (!active) return !stale;
+    try { sessionStorage.setItem(key, JSON.stringify(record)); persisted = true; return true; }
+    catch {
+      // An unrecorded send must not look unsent after a reload, so give up on resuming this work, also while unloading.
+      active = false;
+      try { sessionStorage.removeItem(key); } catch { stale = persisted; }
+      releaseLock();
+      return !stale;
+    }
   };
   write();
   return {
     id: record.id,
-    set(imageId, item) { if (recordedWhileUnloading(item)) { record.items[imageId] = item; write(); } },
+    set(imageId, item) {
+      if (!recordedWhileUnloading(item)) return true;
+      record.items[imageId] = item;
+      return write();
+    },
     setMany(entries) {
       const kept = entries.filter(([, item]) => recordedWhileUnloading(item));
-      if (!kept.length) return;
+      if (!kept.length) return true;
       for (const [imageId, item] of kept) record.items[imageId] = item;
-      write();
+      return write();
     },
     close,
   };

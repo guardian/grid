@@ -124,7 +124,7 @@ export function createImageActionStore(execute = executeGridCommand,
         let uncertain = false;
         try {
           const result = await execute({ operation: "create-crop", imageId, request: { type: "full", source: body.source } },
-            undefined, undefined, { onPost: () => { journal.set(imageId, { s: "sending", at: Date.now() }); settle("working"); } });
+            undefined, undefined, { onPost: () => { if (!journal.set(imageId, { s: "sending", at: Date.now() })) return false; settle("working"); } });
           if (result.outcome === "acknowledged" && result.crop) {
             journal.set(imageId, { s: "acked", result: { crop: result.crop } });
             settle("acknowledged");

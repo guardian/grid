@@ -51,6 +51,30 @@ it("claims released work after a reload and drops the record when storage refuse
   expect(sessionStorage.getItem("kupua:workJournal:old")).toBeNull();
 });
 
+it("never leaves a record that reads as unsent after a failed write, also while the page unloads", () => {
+  fakeLocks();
+  const journal = openJournal("metadata", null, ["A"]);
+  window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
+  const spies: Array<{ mockRestore: () => void }> = [];
+  try {
+    const quota = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Quota", "QuotaExceededError"); });
+    spies.push(quota);
+    // The old record is dropped, so a reload cannot resume (and so cannot resend) this work; sending may go on.
+    expect(journal.set("A", { s: "sending", at: 1 })).toBe(true);
+    quota.mockRestore();
+    expect(readJournals("metadata")).toEqual([]);
+    // If the stale record cannot be removed either, the caller must not send.
+    const stuck = openJournal("metadata", null, ["B"]);
+    spies.push(vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Quota", "QuotaExceededError"); }));
+    spies.push(vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("blocked"); }));
+    expect(stuck.set("B", { s: "sending", at: 2 })).toBe(false);
+    expect(stuck.set("B", { s: "derived", at: 3 })).toBe(false);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  }
+});
+
 it("keeps the record as it was when the page unloads, except for writes still being sent", async () => {
   fakeLocks();
   const journal = openJournal("metadata", null, ["A", "B"]);

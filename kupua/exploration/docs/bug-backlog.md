@@ -101,6 +101,8 @@ legacy-category expansion remains accepted lag.
 
 **Disposition: OPEN, not investigated.** First measure a real-browser 5,000-image save (quota errors, main-thread time in `setItem`). Activity slice 1 must not copy this write pattern ([activity doc section 10](editing-activity-ui-and-journal.md)).
 
+**Related latent gap found 29 November (research agent, confirmed by reading the code; no duplicate observed): FIXED the same day.** A failed journal write abandoned the record only outside page unload: `write()` called `close()` in its catch, but `close()` returns at once while `unloading` is set, so the journal stayed active with the item still stored as `unsent`, and the send hook did not depend on the write succeeding. With storage full and a reload while a request was in flight, a write the server received could be restored as unsent and resent. Now a failed write abandons the record also during unload; if the stale record cannot be removed either (and one had been stored), the journal reports the failure and the send is vetoed: the metadata item is stopped (nothing sent), the derived Rights write is not sent (Rights stays acknowledged, derived `not-sent`), and the Full frame POST is not issued (its mark is now recorded before the request, not after). Failing-first tests: `work-journal.test.ts` ("never leaves a record that reads as unsent after a failed write, also while the page unloads"), `metadata-edit-execution.test.ts` (sending mark and derived mark), `grid-commands.test.ts` (crop scenario "sending mark refused"). Not changed: the ordinary-unload filter that skips non-send marks, and the quadratic write volume above, which stays open.
+
 ### Editorial Integration Follow-ups
 
 #### KUP-057

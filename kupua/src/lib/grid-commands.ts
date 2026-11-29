@@ -233,7 +233,7 @@ export async function observeSavedCrop(imageId: string, receipt: CropReceipt,
   }
 }
 
-type CropDispatch = { onPost?: () => void };
+type CropDispatch = { onPost?: () => boolean | void };
 
 async function createCrop({ imageId, request }: z.infer<typeof cropCommandSchema>, dispatch?: CropDispatch): Promise<GridCommandResult> {
   const blocked = { outcome: "blocked", reason: "unavailable" } as const;
@@ -274,11 +274,12 @@ async function createCrop({ imageId, request }: z.infer<typeof cropCommandSchema
       if (imageHasFullFrame(fresh.image)) return { outcome: "unchanged" };
     }
     if (signal.aborted) return blocked;
+    // The sending mark is recorded before the request goes out; a mark that cannot be recorded vetoes it.
+    if (dispatch?.onPost?.() === false) return blocked;
     dispatched = true;
     // Cropper replies only after generating every rendition; large sources can take minutes.
     const response = sendWrite(url, { credentials: "include", redirect: "error", signal: AbortSignal.timeout(CROP_SAVE_TIMEOUT_MS), method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
-    dispatch?.onPost?.();
     const result = await response;
     if (result.status === 400) {
       const errorKey = parseArgoErrorBody(await result.json()).errorKey;

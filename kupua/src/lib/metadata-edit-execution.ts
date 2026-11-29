@@ -424,8 +424,8 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           let result: GridCommandResult;
           const target = capturedTargets.get(command.imageId)!;
           const journal = execution?.journal;
-          // Recorded as sending just before the write, so a reload never resends it.
-          const context = item && journal ? { ...item, stopRequested: () => item.stopRequested() || (journal.sending(command.imageId), false) } : item;
+          // Recorded as sending just before the write, so a reload never resends it; a mark that cannot be recorded vetoes the send.
+          const context = item && journal ? { ...item, stopRequested: () => item.stopRequested() || journal.sending(command.imageId) === false } : item;
           try { result = mode === "connected" && ("operation" in command && command.operation === "set-archive" ? !target.archiveGrant || !!getImageAvailability(command.imageId) : "operation" in command && command.operation === "edit-memberships" ? !target.collectionGrant || !!getImageAvailability(command.imageId) : behavior.authenticatedOnly?.(intent) ? !!getImageAvailability(command.imageId) : !retainsEditGrant(command.imageId, target.resource))
             ? { outcome: "blocked", reason: "unavailable" } : await simulate(command, context); }
           catch { result = { outcome: "unknown" }; }
@@ -489,10 +489,12 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
 }
 
 export interface ItemJournalHooks {
-  sending: (imageId: string) => void;
+  /** False vetoes the send: the mark could not be recorded. */
+  sending: (imageId: string) => boolean | void;
   /** The Rights write was acknowledged; `before` is the metadata fingerprint the derived write must still find. */
   rights?: (imageId: string, before: string) => void;
-  derived?: (imageId: string) => void;
+  /** False vetoes the derived write: the mark could not be recorded. */
+  derived?: (imageId: string) => boolean | void;
 }
 
 /** Mirrors an action's item states into its journal: before each send, and after each acknowledgement or outcome. */
@@ -506,7 +508,7 @@ export function createItemJournal(journal: WorkJournal, initial?: Readonly<Recor
     if (reassert) reasserts.set(imageId, reassert);
     written.set(imageId, JSON.stringify(item));
   }
-  const put = (entries: [string, JournalItem][]) => {
+  const put = (entries: [string, JournalItem][]): boolean => {
     const changed = entries.map(([imageId, base]): [string, JournalItem] => { states.set(imageId, base); return [imageId, reasserts.has(imageId) ? { ...base, reassert: reasserts.get(imageId) } : base]; })
       .filter(([imageId, item]) => {
         const json = JSON.stringify(item);
@@ -514,12 +516,12 @@ export function createItemJournal(journal: WorkJournal, initial?: Readonly<Recor
         written.set(imageId, json);
         return true;
       });
-    if (changed.length) journal.setMany(changed);
+    return changed.length ? journal.setMany(changed) : true;
   };
   const hooks: ItemJournalHooks = {
     // A derived continuation keeps its Rights state until the derived write itself is sent.
-    sending: imageId => { if (states.get(imageId)?.s !== "rights") put([[imageId, { s: "sending", at: Date.now() }]]); },
-    rights: (imageId, before) => put([[imageId, { s: "rights", before }]]),
+    sending: imageId => states.get(imageId)?.s === "rights" || put([[imageId, { s: "sending", at: Date.now() }]]),
+    rights: (imageId, before) => { put([[imageId, { s: "rights", before }]]); },
     derived: imageId => put([[imageId, { s: "derived", at: Date.now() }]]),
   };
   const record = (items: readonly MetadataEditItem[]) => {

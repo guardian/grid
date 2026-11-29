@@ -44,7 +44,7 @@ describe("Grid command admission", () => {
     ["outcome lost", "unknown", 1], ["rejected", "rejected", 1],
     ["oriented rectangle", "acknowledged", 1], ["outside oriented bounds", "blocked", 0],
     ["wrong ratio", "blocked", 0], ["wrong receipt", "unknown", 1], ["expired", "blocked", 0],
-    ["discovery denied", "blocked", 0], ["discovery throttled", "blocked", 0],
+    ["discovery denied", "blocked", 0], ["discovery throttled", "blocked", 0], ["sending mark refused", "blocked", 0],
   ] as const)("uses fresh crop authority and never replays a POST: %s", async (scenario, outcome, posts) => {
     const cropper = "https://cropper.media.local.dev-gutools.co.uk";
     const source = "https://api.media.local.dev-gutools.co.uk/images/fixture";
@@ -77,7 +77,8 @@ describe("Grid command admission", () => {
     });
     vi.stubGlobal("fetch", transport);
     const { executeGridCommand } = await import("./grid-commands");
-    const result = await executeGridCommand({ operation: "create-crop", imageId: "fixture", request });
+    const result = await executeGridCommand({ operation: "create-crop", imageId: "fixture", request }, undefined, undefined,
+      scenario === "sending mark refused" ? { onPost: () => false } : undefined);
     expect(result).toMatchObject({ outcome, ...(outcome === "acknowledged" && { crop: { id: rectangle ? "100_600_500_600" : "0_0_1200_800", date } }),
       ...(scenario === "expired" && { reason: "reload-required" }), ...(scenario === "discovery throttled" && { status: 429 }) });
     expect(transport.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(posts);
