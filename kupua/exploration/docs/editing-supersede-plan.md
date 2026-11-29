@@ -1,82 +1,179 @@
-# Last edit wins: field-level supersede plan (draft, 28 November 2026)
+# Last edit wins: field-level supersede plan (draft, 29 November 2026)
 
-Status: **planning draft, not approved, nothing implemented.** Written for independent challenge and detail-filling by other agents. Implementation starts only after the stress sessions in [editing-queue-design.md](editing-queue-design.md) §11 are finished, edit speed is tuned and the current uncommitted editing work is committed.
+Status: **planning draft, not approved, nothing implemented.** Written for independent challenge and detail-filling by other agents. The stress sessions in [editing-queue-design.md](editing-queue-design.md) §11 run after this plan is implemented. Grid's rules come from the code-cited [Kahuna editing inventory](01%20Research/01-kahuna-editing-inventory.md); Kahuna is the source of business rules, not of the mechanism. Evidence for the decisions is kept in Appendix A of this file.
 
-## 1. Problem
+## 1. Problem and scope
 
-On the search page, in image detail and on the Upload Form, a manual edit is blocked or delayed by this tab's own earlier work on the same image, even when the two touch different fields. Observed (B1): a 100-image Usage Rights batch runs; the user selects one image from it and cannot edit its Description until the batch settles.
+On the search page, in image detail and on the Upload Form, a manual edit is blocked or delayed by this tab's own earlier work on the same image, even when the two touch different fields. Observed (B1): a 100-image Usage Rights batch runs; the user selects one image from it and cannot edit its Description until the batch settles. Two mechanisms, both found by reading code:
 
-Two mechanisms, both found by reading code (not by running):
+1. **Authority fence** (`src/lib/image-read-freshness.ts`). Admitting an operation marks the image `command: "submitted"` and withholds its edit grant until a newer read arrives. Every editor for that image disables with it. Labels also refuse with `conflict` while the image's own command is in flight (`hasImageCommandConflict`, `admitLabelObservation`).
+2. **Whole-action ordering** (the gate, `createEditGate` in `src/lib/edit-scheduler.ts`). A later save touching any image of an earlier action waits for the whole earlier action, not for that image's item. The per-image lanes of [editing-queue-design.md](editing-queue-design.md) §3.2 exist in the scheduler but the metadata store does not order through them.
 
-1. **Authority fence** (committed, `image-read-freshness.ts`). Admitting an operation marks the image `command: "submitted"` and withholds its edit grant until a newer read arrives. Every editor for that image disables with it. Labels additionally refuse with `conflict` while the image's own command is in flight (`hasImageCommandConflict`, `admitLabelObservation`).
-2. **Whole-action ordering** (uncommitted gate in `edit-scheduler.ts`). A later save touching any image of an earlier action waits for the whole earlier action, not for that image's item. The per-image lanes described in [editing-queue-design.md](editing-queue-design.md) §3.2 exist in the scheduler but the metadata store does not use them for ordering.
+A stepping-stone already committed (`isEditGrantRetained`, `useRetainedFieldAccess`, `hasPendingFields`) keeps metadata editors usable while only the fence withholds the grant, locking only fields with pending work. It does not change queueing and is superseded by §4 and slice 2.
 
-A stepping-stone change (28 November) lets metadata editors stay usable while only the fence withholds the grant, locking only fields with pending work (`isEditGrantRetained`, `useRetainedFieldAccess`, `hasPendingFields`). It does not change queueing.
+**Non-goals.** No server changes. No client-side replacement of server logic (for example predicting persistence reasons). No multi-user conflict resolution beyond what Kupua's own ordering and fresh rereads already give (§A6). No UI design for pending-edit indication (deferred to the messaging and Activity rework). No syndication-rights editor.
 
-## 2. Operator decisions (28 November)
+## 2. Decisions
 
-- **Last explicit intent wins, always.** A manual edit is never blocked or locked because other edits for that field are incoming, running or queued. Not for any field, including Photoshoot, Labels and Library.
-- **The system must know** that a field has pending edits and, ideally, what the latest of them is.
-- **Supersede per item, where an item is one field on one image**, not one image. Queues should be of items. A new edit for a field invalidates earlier waiting items for that field, so it is naturally first; nothing "jumps".
-- **No dialogs, no confirmation, no layout shift.** Indication is deferred to UI design (ideas: different pencil colour, inline message without CLS). There is no Undo: adding a new edit supersedes the incoming one.
-- **Rights, derived fields:** editing Byline, Credit or Image type while a Rights save for that image is pending cancels only that derived write; the Rights category still saves.
-- **Multi-image manual edits** supersede per item. Whether they also get interactive priority is open (§6).
-- **Photoshoot barrier:** the operator does not understand why it exists. Research and reason it here before designing (§5).
-- **Labels are in the first implementation** unless real reasons are found to defer them. (§4 records what the code shows.)
-- Kupua has no users; half-built intermediate states are acceptable.
+Status: **D** decided by the operator; **P** proposed default, awaiting confirmation (none at present); **R** resolved by evidence.
 
-## 3. Target model (to be challenged)
+| # | Decision | Status | Evidence |
+|---|---|---|---|
+| 1 | **Last explicit intent wins, always.** A manual edit is never blocked, locked or delayed because other edits for that field are incoming, running or queued, in any family (including Photoshoot, Labels, Library). | D (28 Nov) | §A1 |
+| 2 | The system knows which fields have pending edits and the latest one (so a UI can be added later). | D | §4 |
+| 3 | **Queue and supersede per item = (image, field)**, not per image. A new edit invalidates earlier waiting items for that field. | D | §4 |
+| 4 | No dialogs, no confirmation, no Undo, no layout shift; indication deferred. | D | §6 |
+| 5 | **Rights and derived fields: option C.** Editing Byline, Credit or Image type while a Rights save for that image is pending: the Rights save and its derived POST continue untouched; the field edit is **sent at once** (no wait). The derived POST will overwrite that field (the server's derived value wins), so once the derived POST is acknowledged Kupua **re-asserts the user's value for that field with one new write** (a fresh reread and merge, never a resend of the first write). The first write is never cancelled. Copyright is derived only for the Staff photographer category, which Kupua's Rights editor does not offer. The re-assert is caused by our own derived write, not by a failure; it is capped at one per field per Rights save. | D (29 Nov, changed from B) | §A4 |
+| 6 | Multi-image manual edits supersede per item and stay in the **bulk** class. Measure a 5-image Description edit during a 500-image batch (P3) before adding any threshold N. | D (29 Nov) | §A8 |
+| 7 | **Photoshoot: all barriers removed.** No Rights↔photoshoot or photoshoot↔photoshoot ordering in the gate; only a single image's own photoshoot writes are serialised. | D/R (29 Nov) | §A3 |
+| 8 | **Library: match Kahuna exactly** for single and batch; no pending-awareness; the button uses the last server-known `persisted` while only this tab's own operation fences the image; no grant requirement beyond Grid's. | D (29 Nov) | §A5 |
+| 9 | **Labels and Collections need authentication only** (no edit grant or permission gate); **Undelete archives first**. Kupua observes Kahuna's business logic. Labels join the first implementation. | D | §3 |
+| 10 | **An uncertain earlier write never blocks a new explicit edit.** A new overwrite is sent immediately, in every family; the uncertain write is never resent automatically. It stays tracked (bounded, `uncertainUntil`) to (a) hold only edits that depend on the current value (append, prepend, keyword/people/subject add and remove, partial Location, anything computed from a read) on the same image and the same whole-object family (the metadata map): they are **queued silently, shown as pending with the optimistic value, and sent with a fresh reread when the earlier write is confirmed by the read-back or its window ends (about 15 s plus a margin), whichever comes first**; Labels, Library and other atomic families are never held; and (b) let the read-back report a late-landing old write as not matching the intent (shown as the existing "saved, not confirmed" state, no layout shift, until slice 6). | D (29 Nov) | §A1, §A2, §A7 |
+| 11 | **Clearing an override must clear `edited`**: compare keywords, people and subjects as sets (client-side, no server change). | D (29 Nov) | §A9 |
+| 12 | Resends are **explicit**: a one-click Retry per field, safe-to-repeat kinds only, **will be built (slice 6)**; until then a late-landing or uncertain write is only reported (no layout shift). Accepting the part of a late write that had no newer writes (attributable repair) remains a possible addition. | D (29 Nov) | slice 6 |
+| 13 | A manual or batch Description edit always beats the filename-derived Description. The filename only fills an **empty** Description (send-time check, already true). A person who types and then clears the Description also stops the fill (a submitted manual edit supersedes it). Making the fill fast is a priority-class matter, not a correctness one. | D (29 Nov) | §A10 |
+| 14 | Upload follow-ups: (a) adding a label already present is a no-op; (b) supersede happens when the manual edit is **submitted** (autosave or blur), not on the first keystroke of an unsent draft; (c) Activity shows a routine "Superseded by your edit", wording left to the messaging rework (a, b and c confirmed 29 Nov, after the Kahuna timing check). | D | §A10 |
+| 15 | Kupua has no users; half-built intermediate states are acceptable. | D | |
 
-- **Item** = `(imageId, fieldKey)`; `fieldKey` as in `editKey` (`location_*` components, publisher-derived fields, `labels`, `archived`, `photoshoot`, `leases`, `collections`, …).
-- **Supersede on submit.** Submitting an intent for items X cancels every earlier item for the same keys that has not been sent: scheduler `stop(imageIds)` on waiting entries, receipt state `superseded` (already in the design's ledger). A sent write cannot be cancelled; the later write is ordered after it and lands last.
-- **Ordering** per item key for queueing, supersede and awareness. **Write serialisation may still have to be per image** for families that share one server resource: `edit-metadata` rereads the whole image and PUTs the whole metadata object (`grid-commands.ts` ~483-566, `metadataChange`), so two concurrent writes to different fields of one image could overwrite each other. Suspected, not verified: confirm in `metadataChange` and the metadata service. If true, the model is "queue and supersede by field, write by image for the metadata resource". Families on separate resources (labels sub-resource, collections, leases, archive, photoshoot) could overlap.
-- **Awareness.** The store exposes, per `(image, field)`: pending count and the latest pending intent (kind, value, origin, action id). The UI reads this; it does not infer it.
-- **Authority.** The fence stays as a read-consistency device but never disables a field by itself. Writes keep their send-time re-read and grant re-check (a withdrawn grant makes that item not sent).
+## 3. Grid rules the model must observe
+
+Verified against code; see the [inventory](01%20Research/01-kahuna-editing-inventory.md). Each write family is a separate server resource with its own semantics. Serialisation is needed only where a family does a read-modify-write or whole-object replace on one image.
+
+| Family | Server behaviour | Serialise per image? | Permission |
+|---|---|---|---|
+| Metadata map: scalar fields, keywords, people, Location, date, image type, domain metadata | `PUT /metadata/:id/metadata` **replaces the whole `metadata` attribute** (`metadata-editor/app/controllers/EditsController.scala:155`, `common-lib/.../lib/aws/DynamoDB.scala:152`). No PATCH. | **Yes**, with a fresh reread between writes. Kahuna does not (its `flatMapLatest` pool does not queue HTTP writes), so it can lose updates. | Uploader or `EditMetadata` |
+| Metadata from Rights (`set-from-usage-rights`) | Bodyless POST. Rereads, derives Byline, Credit, Copyright, Image type and **rewrites the same `metadata` attribute**; the derived value overwrites the user's (`metadata.byline orElse existing.byline`, `EditsController.scala:177-195`). | Yes, with the metadata map; it also depends on the Rights write having landed. | Uploader or `EditMetadata` |
+| Usage Rights | Own attribute, whole-object replace. | Only the Rights→derived dependency. | Uploader or `EditMetadata` |
+| Labels | POST adds, per-label DELETE removes; DynamoDB set `ADD`/`DELETE`, atomic (`EditsController.scala:123`). | **No.** | **Authentication only** |
+| Library (`archived`) | Own boolean attribute; the server does not check persistence reasons on unarchive (the UI does). | No. | The `ArchiveImages` filter has no backing definition and is granted to every signed-in user (`rest-lib/.../auth/Permissions.scala:28`, `.../guardian/auth/PermissionsAuthorisationProvider.scala:56`): effectively authentication only. The root `archive` link is on the image response. |
+| Photoshoot | Own attributes (two non-transactional writes). The server snapshots and diffs the **syndication rights of shoot siblings**; no connection with Usage Rights or cost. | Only for the photoshoot attribute itself. | `EditMetadata` only (`SyndicationController.scala:27`, `:40`) |
+| Leases (separate service) | A syndication-lease POST deletes and recreates all use leases with new UUIDs; PUT replaces non-atomically; a stale-UUID delete can 404. | Yes, within leases. | Uploader or `EditMetadata` |
+| Collections membership (separate service) | Add appends; remove reads and rewrites the whole list. | Removes, within collections. | **Authentication only** |
+| Collection tree | Create child, delete leaf. | n/a | Authentication only |
+| Crops (cropper) | S3 plus Kinesis, no store; retries duplicate ES `exports`; delete removes all crops. | Own plane. | Delete: `DeleteCropsOrUsages` |
+| Delete / Undelete | Soft delete requires no crops and no usages; other persistence reasons do not block it. **Undelete sets `archived = true` first**, then clears the soft-delete marker, so the reaper cannot take the image back (`media-api/app/controllers/MediaApi.scala:438-453`). | Terminal item on the image's lane. | Uploader or `DeleteImage` (undelete also for the reaper's own deletions) |
+
+Other verified facts: user-metadata writes publish to Kinesis with random partition keys, so arrival order is not guaranteed; every DynamoDB write stamps `lastModified` with the current time and returns the whole edits record, which becomes the Thrall message (`common-lib/.../lib/aws/DynamoDB.scala:204-220`); Thrall applies `UpdateImageUserMetadata` only if `lastModified` is newer, so a stale arrival is dropped without losing data (residual risk, inferred: two writes stamped in the same millisecond, or clock skew between instances; not something Kupua can order away). Kahuna's batches run up to 30 items per stage concurrently (`trackAll`); its polls verify eventual visibility and never replay a mutation; batch failures are logged and dropped.
+
+## 4. Target model (to be challenged)
+
+- **Item** = `(imageId, fieldKey)`; `fieldKey` as in `editKey` (`location_*` components, publisher-derived fields, `labels`, `archived`, `photoshoot`, `leases`, `collections`, …). Each item has a state machine and terminal states including `superseded` (already in the design's ledger).
+- **Supersede on submit.** Submitting an intent cancels every earlier **unsent** item for the same keys (scheduler `stop(imageIds)` on waiting entries; index below). A sent write cannot be cancelled; the later write is ordered after it and lands last. Supersede applies to every origin, including upload follow-ups, and survives reload through the work journal.
+- **Ordering domains.** Queue, supersede and awareness are per item; **writes** are serialised per image only within a family that needs it (§3): the metadata map with Rights→derived (decision 5), leases, collection removal, the photoshoot attribute. Labels, Library and different families on one image run concurrently. The gate admits by per-key/family blocker counts, not whole-action ID intersections.
+- **Awareness.** The store exposes per `(image, field)`: pending count and the latest pending intent (kind, value, origin, action id), in O(1). It builds on the per-field index of images with pending work already in the store (`pendingImagesByField`). The UI reads it; it does not infer it.
+- **Authority and freshness.** The fence stays as a read-consistency device but never disables a field by itself. Writes keep their send-time re-read and grant re-check (a withdrawn grant makes that item not sent); Labels and Collections need only an authenticated session. `ImageFact` keeps the retained maximum admitted operation id (the issue cutoff, never rolled back), the floor/authority/lease/collection facts, and gains a bounded `ops: Map<opId, {command, witness?}>` of unresolved operations plus `uncertainUntil` (extended by maximum, never cleared by another success). Every operation's result is recorded regardless of which is latest. The `submitted` conflict refusal becomes queueing; only an uncertain write is refused at dispatch, and only for current-value-dependent edits (decision 10). Details and hazards: §A1.
+- **Receipts.** Items end as saved and visible, saved but not yet visible, rejected, not sent (with reason), stopped, superseded or uncertain. Batch receipts report applied and superseded counts separately, keeping per-item detail.
+- **Reload.** The work journal records supersede as a terminal item state; resume never revives a superseded or already-overridden item.
+- **Surfaces.** Search Details (single and multi), image detail and the Upload Form read the same awareness and send through the same submit path.
 - **Precedents already in the code:** `flush` stops older unsent drafts of the same field; `editedSinceLoad` stops pre-reload work overwriting later edits; pending values already display optimistically while "Saving…".
 
-## 4. Facts about families (verify before design)
+## 5. Families: today → needed
 
-| Family | Today | Needed |
-|---|---|---|
-| Metadata scalar, pills, Location | Metadata store; preflight re-read; edits grant checked at send. | Per-item supersede; no whole-action wait. |
-| Usage Rights | Two writes (rights PUT, readback, derived POST). Reserves publisher Byline/Credit/Image type keys. | Derived-write cancel per decision; check `derivedOwners`, journal `derivedAfter` and reload resume. |
-| Labels | Two paths: label store (`add-labels`/remove commands, `hasImageCommandConflict` refusal, captured authority) and metadata store (`edit-label-list`, already used by Form and pills). Authority is the same `edits` link as Keywords/People. Wire difference: labels are a metadata-service sub-resource (POST add, per-label DELETE), Keywords/People are fields of the metadata PUT. | **Operator hypothesis: Labels are no different from Keywords or People, and the label-specific code (separate store, `conflict` refusal, captured-authority path, `labelTargetKey` reservations) is a remnant of Labels being the first edit added to the app. Agents must check each label-specific branch for a real reason (server, permission, wire format) and delete those with none.** Route label edits through the metadata/lane path. |
-| Leases, collections | Metadata store; per-family grants from overlay actions. | Per-item supersede; grants re-read at send already. |
-| Library (archive) | Library action; `hasPendingField(id, "archived")` refuses double submit. | Trace combinations (§5); operator view: a later edit makes the image persisted anyway ("Edited"), so add-to-library and remove-from-library look benign. |
-| Photoshoot | Serial dispatch; the gate (`createEditGate`) treats `photoshoot` as conflicting with `rights` and other photoshoot actions; executor reads shoot member rights before and after each change. | §5.2 research. Operator: syndication-rights recalculation (from photoshoot membership) has **nothing to do with Usage Rights**. If true, the photoshoot↔Rights ordering is unfounded. |
+| Family | Today | Needed | Slice |
+|---|---|---|---|
+| Metadata scalar, pills, Location | Metadata store; preflight re-read; edits grant checked at send; whole-action gate. | Per-item supersede; no whole-action wait; keywords/people/subjects compared as sets (decision 11). | 0, 2 |
+| Usage Rights | Two writes (rights PUT, readback, derived POST). Reserves publisher Byline/Credit/Image type keys. | Decision 5 (option C): a manual edit of Byline, Credit or Image type is sent at once and re-asserted once after the derived POST is acknowledged; never cancel a sent mutation; receipt separates "Rights saved", "derived applied" and "your edit re-applied after Rights metadata"; `derivedAfter` resume still sends only the derived POST, and a reload with a pending re-assert records it so it is sent once. | 3 |
+| Labels | Two paths: label store (`add-labels`/remove commands, `hasImageCommandConflict` refusal, captured authority) and metadata store (`edit-label-list`, used by Form and pills). Kupua requires the image's `edits` link; Grid requires authentication only and writes atomically. | Delete the `edits`-link requirement and the `conflict` refusal; audit each label-specific branch (separate store, captured-authority path, `labelTargetKey` reservations) for a real reason and delete those with none; route through the shared path as ungated, unserialised items. | 4 |
+| Leases | Metadata store; per-family grants from overlay actions. | Per-item supersede; serialise within leases; grants re-read at send already. | 2 |
+| Collections | Metadata store; Kupua derives eligibility from overlay actions and membership. | Authentication only; remove any grant requirement beyond it; serialise removes per image. | 2, 4 |
+| Library (archive) | Library action; `hasPendingField(id, "archived")` refuses double submit; button held back by the stale-read gate (`target.pending`). | Decision 8; no new lock. | 4 |
+| Photoshoot | Serial dispatch; the gate treats `photoshoot` as conflicting with `rights` and other photoshoot actions. | Remove all barriers and the dead `shoot-rights` rules; serialise only a single image's own photoshoot writes. | 0 |
+| Upload follow-ups | Filename Description `if-empty` (send-time check already protects a present Description); preset label adds unguarded; a manual edit earlier in the same page lifetime does not cancel a queued follow-up; no `superseded` state in the upload report. | Same item keys (Description; `labels`, with add and remove sharing one key); `superseded` reaches the upload report; a preset add is not re-applied after a manual removal; journal resume honours supersede. | 2 |
+| Delete / Undelete (design Phase 6) | Not built. | Terminal item on the image's lane; Undelete is two ordered writes (archive, then undelete) in one item. | later |
 
-## 5. Research to do before design
+## 6. Cross-cutting requirements
 
-1. **Image freshness facts** (`ImageFact`: one `operation` and one `command` per image). How should two or more concurrent operations on one image be tracked? Per-item facts, or per-operation? List every reader of `hasImageCommandConflict`, `hasNewerImageOperation`, `isLabelAuthorityCurrent`, `resolveImageOverlay`, `isImageMetadataCurrent`.
-2. **Photoshoot barrier.** Written reasons found so far: a Photoshoot change recalculates syndication rights across old and new shoots, so different target IDs do not prove independence; the executor reads shoot-member rights before and after each change (kupua-edits-steps, Step 16 and the compatibility table). **Operator statement: syndication rights are internal propagation of externally acquired rights information from one photoshoot member to the others and are unrelated to Usage Rights.** Verify against metadata-editor and syndication code. If confirmed, remove the Rights↔photoshoot ordering from the gate (and the dead `shoot-rights` rules); decide separately whether photoshoot↔photoshoot ordering is needed for the executor's before/after reads, and whether it can be an ordering aid that never locks and never waits for a whole batch.
-3. **Library combinations.** Table of (archive on/off requested) × (in-flight/queued: Description, Rights, lease, collection, photoshoot, label) × (outcome, persisted reasons before/after, button shown). Confirm the server archive endpoint does not itself reject.
-4. **Rights derived cancel.** Mid-flight states: before rights PUT; between PUT and readback; derived queued; derived sent. What does cancel mean in each, what does the receipt show, how does reload resume behave?
-5. **Multi-image supersede.** Priority class of a multi-image manual edit; partial supersede of a bulk item set; receipt wording for "99 of 100 applied, 1 superseded".
-6. **Upload follow-ups** (automatic filename descriptions) are superseded by a manual edit of the same field; confirm they never resurrect after supersede or reload.
-7. **Performance.** Supersede lookup must be O(items touched), not O(queue). Per-item lanes must not slow 500-image batches (matched baseline in [editing-performance-evidence.md](editing-performance-evidence.md)).
+- **Parity: `edited`.** Grid's `edited` reason is true while the metadata override differs from the original, so reverting a field must remove it from the override (client-side only; §A9). Add a real-store witness (add then remove a keyword → no override, no `edited`) and check Location components, `dateTaken` and that the Rights derived write does not re-add `edited` after a revert.
+- **Performance** (repository rule: performance is crucial). Supersede lookup O(items touched); awareness O(1); gate admission without whole-action ID intersections; no per-item Map copies; no `JSON.stringify` keys in hot loops; narrow store subscriptions. Targets and measurements: §A8, §8.
+- **Permissions parity.** Labels and Collections: authentication only. Library: the `archive` link only. Photoshoot: `EditMetadata`. Any extra grant requirement in Kupua beyond Grid's must be justified or removed.
+- **UI indication of pending edits.** Nothing extra now; designed with the messaging and Activity rework (operator, 29 Nov). No dialogs, no CLS.
 
-## 6. Open questions
+## 7. Slices
 
-- Priority of multi-image manual edits relative to bulk work (operator undecided between "same as single" and "queue normally").
-- Photoshoot barrier outcome (§5.2).
-- How the UI indicates a pending edit and what it shows about the latest pending value (deferred; no dialogs, no CLS).
+Each slice is independently testable and committed separately. **Entry**: the previous slice is committed, unit tests and the E2E suite pass. **Exit**: the listed witnesses pass, the unit and E2E suites pass, and the §8 measurements show no regression against the baselines.
 
-## 7. Proposed slicing (each slice testable on its own)
+0. **Small independent fixes.** (a) Compare keywords, people and subjects as sets in `metadataChange`. (b) Remove the Rights↔photoshoot and photoshoot↔photoshoot ordering and the dead `shoot-rights` rules from the gate. *Exit*: add-then-remove keyword leaves no override; a Rights batch and a photoshoot edit do not wait for each other.
+1. **Pending-edit awareness API** (per `(image, field)` count and latest intent) on the existing per-field index; no behaviour change. *Exit*: unit tests; editors read it without scanning selected images.
+2. **Per-item ordering and supersede** for the metadata map, leases, collection removal and photoshoot attribute; per-key/family gate; manual edits supersede waiting items; the fence never disables a field; upload follow-ups use the same keys and report `superseded`; journal records supersede. *Exit*: real-store ordering tests (§8); B1 core case (Description on an image inside a Rights batch is sent without waiting for the other images, and is the final stored value); micro-measurement within budget.
+3. **Rights re-assert (decision 5, option C).** The edit of Byline, Credit or Image type is sent at once; after the derived POST is acknowledged, one re-assert write sets the user's value again; receipts and journal/reload handle states a, d, e, f and the reload case. *Exit*: real-store witnesses at those states; the final stored value is the user's; exactly one re-assert per field per Rights save; the derived values for the other fields stand.
+4. **Freshness operation set, Labels, Library fence-lift.** `ImageFact` operation set and `uncertainUntil`; remove the `conflict` refusal; Labels on the shared path without the grant requirement; Library button uses the last server-known `persisted`. *Exit*: the four search-side regression witnesses (§8); label add on an image inside a batch is immediate; Library toggle not blocked by the fence.
+5. **UI indication** with the messaging and Activity rework.
+6. **Potential later slice: attributable repair and explicit Retry** (decide after slices 1-4 run). After a newer write is acknowledged, the read-back compares each field with what this tab's own writes intended. A field whose stored value equals what an earlier, uncertain write of ours would have stored, and differs from the latest intent, is attributed to that late write: one corrective write sets only those fields to the latest intent (optionally only within a time limit). Fields holding any other value are left alone and reported. It is a new write of the latest intent, not a resend, capped at one attempt per field. Resends stay **explicit**: an uncertain item that is still the latest intent for its field offers a one-click Retry once its window has ended, only for safe-to-repeat kinds (scalar overwrite, Location component, label add, `archived`, photoshoot PUT, Rights PUT) and never for append/prepend, lease add, collection add or crops. No automatic resend: the repository rule against automatically replaying a mutation after an authentication or transport failure stands. Whether the corrective write needs an explicit operator exception is asked when this slice is scheduled.
 
-1. **Pending-edit awareness** in the store: per `(image, field)` pending count and latest intent; no behaviour change.
-2. **Per-item ordering and supersede** for metadata scalar/pill/Location/lease/collection items in scheduler and store; remove the whole-action wait. Fence no longer disables fields.
-3. **Rights derived cancel** and journal/reload behaviour.
-4. **Labels** onto the same path; freshness facts reworked for concurrent operations (§5.1).
-5. **Library and Photoshoot** after §5.2–5.3 are decided.
-6. **UI indication** once the model is settled.
+## 8. Verification
 
-## 8. Test strategy
-
-Real-store ordering tests (no mocks of the gate): item supersede, last write order on the server fake, Rights derived cancel at each state, reload with superseded items, uncertain write locks only its own item. Browser journey: B1 itself, with an assertion on write order for the edited image. Reuse existing fixtures and journeys; amend before adding.
+- **Real-store tests** (no mocks of the gate): item supersede; last write order on a server fake; Rights edit at states a, d, e and after reload; reload with superseded items; an uncertain write does not block an overwrite but holds a dependent edit; label add on an image in flight; keyword add-then-remove leaves no override.
+- **Search-side regression witnesses** (slice 4): hold a rank across overlapping operations A and B and finish B first (restore the same id at its current rank); publish B's body while A is active (B's body, incoming AI score, unchanged slots and geometry, no revived grant); selection with delayed body and omission, B finished and A active (retain selection and cache; no redundant fetch until the last release); out-of-order completion with an older unknown (pending, fresh denial and retained body stay distinct). Existing suites to extend: `search-store-api-mode.test.ts` (514, 542, 584, 624, 679, 773, 854, 897), `search-store-position-map.test.ts:107`, `selection-store.test.ts` (494, 536, 594, 799), `useEnrichedImage.test.ts`, `ImageDetail.test.tsx:1379`, `image-actions.test.ts:27`, `useRangeSelection.test.ts:290`.
+- **Existing witnesses for Rights and upload paths** (amend before adding): `grid-commands.test.ts`, `metadata-edit-execution.test.ts`, `work-journal.test.ts`, `upload-jobs-store.test.ts` (71, 325), `UploadProgress.test.tsx` (140).
+- **Performance.** A vitest/node timing test that builds 5,000 items and times submit, supersede of 50, awareness lookups, stop and settle, before and after, plus a mounted-editors store-update measurement; then P2, P3 and P6 in the browser. Baselines: Phase 3 Rights 100 Kupua 9.26/7.92s vs Kahuna 6.47/6.50s; manual Description 0.86s from input to PUT (instrumented); independent-lane counterfactual 0.656-0.658s vs shared-queue controls 6.652-7.601s (`editing-queue-design.md` ~283-287, `editing-performance-evidence.md` ~172-190). No P2 (500) or P6 results are recorded. The manual-only perf harness `scripts/run-perf-smoke.mjs` measures rendering, not editing.
+- **Sessions after the plan:** B1 (acceptance), B6 (last-edit-wins fuzz), P3 (including the 5-image case) and P6; defined in [editing-queue-design.md](editing-queue-design.md) §11.
+- E2E: amend existing journeys before adding; cover only behaviour that needs a real browser (the B1 core case and the Upload Form path), per the proportionate-coverage directive.
 
 ## 9. Risks
 
-- Freshness facts are the lowest layer and are single-slot; changing them touches reads everywhere (search results, selection cache, overlays).
-- Two label paths and two metadata paths with different grant semantics.
-- Interaction with the work journal and reload resume (recorded work must not undo a later edit).
-- Scope growth: keep to the sequence above and measure before each slice.
+- **Freshness facts** are the lowest layer; changing the operation slot touches reads everywhere (search results, selection cache, overlays, detail). Mitigation: keep the cutoff as the maximum admitted id, slice 4 on its own, the search-side witnesses.
+- **Rights option C** shows the derived value briefly (the pending value stays displayed) and costs one extra write per edited field. It must never loop (capped at one re-assert per field per Rights save) and must be recorded in the journal so a reload sends it once.
+- **Two label paths and two metadata paths** with different grant semantics; removing label special cases may expose behaviour that depended on them. Mitigation: audit each branch before deleting.
+- **Journal and reload:** recorded work must not undo a later edit or revive a superseded item.
+- **Per-item bookkeeping cost** at 5,000 items (§6, §8).
+- **Surface coverage:** three surfaces read the same awareness; each needs one witness.
+- **Scope growth:** keep to the slice order and measure before each slice.
+
+## 10. Open questions
+
+- Retention bound for the operation set: what keeps late callbacks, rollback and the cutoff after compaction (engineering detail for slice 4, §A1). The freshness `unknown` has **no expiry** today: `recordLabelOutcome` sets it and nothing in `image-read-freshness.ts` clears it, so `hasImageCommandConflict` keeps refusing the image until reload, while the scheduler's lane lock expires after the command timeout (15 s, `constants/tuning.ts` `commandTimeoutMs`) plus a margin. Slice 4 replaces it with `uncertainUntil` (decision 10).
+- What Kupua does after a late-landing old write is detected beyond reporting it (slice 6; no automatic resend).
+- Partial supersede of a bulk item set and receipt wording for "99 of 100 applied, 1 superseded" (messaging rework).
+
+## Definition of ready to implement slice N
+
+The decisions this slice relies on are D or R, not P; the evidence section for it is current; the witnesses named for the slice exist as failing tests first; the measurement for the slice has a baseline.
+
+---
+
+## Appendix A. Evidence
+
+### A1. Freshness facts (researched 29 November)
+
+`ImageFact` (`src/lib/image-read-freshness.ts`) holds one `operation` and one `command` per image.
+- **Search results depend on the cutoff, not on outcomes.** Publication, paging, selection cache and detail ask whether a given body or overlay is safe to publish, using the latest admitted operation id as an issue cutoff plus the version floor, lease/collection evidence, availability and authority (`image-read-freshness.ts` ~289-331, 338-356, 391-434; `search-store.ts` ~2240-2286 buffer publication, O(buffer) per publication when any fact exists; `enrichment-store.ts` 74-120; `selection-store.ts` 443-632; `ImageDetail.tsx` 351-382). `orderingRevision` is a validity token for boundary evidence and in-flight work, not a row or layout cache key. The cutoff must be the **maximum admitted** operation id retained after completion: a maximum over only *active* operations would roll back when the newer one finishes and admit a stale page. Activity and outcomes need separate bookkeeping.
+- **Overlapping observations already work** (`activeGroups`); overlapping *submitted writes* do not: `hasImageCommandConflict` and the label store's refusal (`label-editor-store.ts` ~148) refuse a second operation, and `recordLabelOutcome` drops an outcome whose `operation` is no longer the slot's owner, so an earlier uncertain write would be forgotten.
+- **Other single-slot hazards:** `captureUnsentLabelTargets` rolls back to **one** prior slot (unsafe under interleaving); the queued metadata witness is owner-qualified and must be set in dispatch order, not admission order; `needsImageRead`/`isActionAuthorityPending` need "any active", `isEditGrantRetained` must not mask an unknown; `hasOrderingUncertainty` and `hasImageFences` mean `facts.size > 0`, not "writes outstanding", and deleting a floor on last release would falsely restore ordering certainty; facts are bounded (10,000 images, 32 active groups, 200 targets per group, 3,200 active targets; `constants/tuning.ts` ~443-449) but history is not.
+- **`unknown` has no timeout in the freshness layer**, while the scheduler's lane lock expires after the command timeout plus a margin (`edit-scheduler.ts` ~52-83, 194-234). Design §3.2 says the block expires and the user may then repeat the action deliberately. Verified 29 November: nothing in the freshness layer clears it (§10).
+- **Smallest change that keeps every invariant:** see §4 (Authority and freshness). Unsent rollback removes only its own still-submitted entry. Empty-fact cleanup must keep independent fences and reservations.
+
+### A2. Why an old operation matters when a new one overwrites it
+
+An uncertain write may still reach the server after a newer one (arrival order); the metadata PUT replaces the whole object, so a late write can also bring back other fields; append, prepend, list and partial Location edits depend on the current value; and a different field's outcome still matters to receipts. Same-field plain overwrites need none of this.
+
+### A3. Photoshoot barrier (resolved)
+
+The before/after reads of shoot-member rights are done by the metadata-editor *server* (`metadata-editor/app/lib/Syndication.scala`), not by Kupua's executor. Kupua's `edit-photoshoot` command rereads only the image's own photoshoot resource, skips an unchanged write, then PUTs or DELETEs (`src/lib/grid-commands.ts`, `edit-photoshoot` branch). No client barrier is required for the server's sibling recalculation; it runs concurrently in Kahuna too. Cost caveat only: a change in a large shoot makes the server read all members twice (kupua-edits-steps Step 16), a throughput matter, not correctness.
+
+### A4. Rights derived write (decided: option C)
+
+The derived write is a **bodyless `POST set-from-usage-rights`** that recomputes Byline, Credit, Copyright and Image type together and rewrites the whole metadata override; the derived value overwrites the user's value whenever Rights produce one (`metadata-editor/app/controllers/EditsController.scala:177-195`). A field therefore cannot be excluded, and a manual edit of Byline, Credit or Image type is overwritten by the derived POST if it lands first. States (code: `metadata-editor-store.ts` ~294-330, 503-526; `grid-commands.ts` ~526-560; `edit-scheduler.ts` ~151-160; `metadata-edit-execution.ts` ~485-517): (a) queued; (b) admitted, Rights PUT unsent; (c) Rights PUT in flight; (d) Rights acknowledged, waiting for visibility (permit released); (e) derived queued with continuation permit; (f) derived POST in flight or uncertain (cannot be cancelled); (g) derived acknowledged, observing; (h) after reload with `derivedAfter`. Today a manual edit of the field only removes the `derivedOwners` entry (bookkeeping); it neither cancels nor orders against the derived POST. Options considered: **A** skip the whole derived POST for that image (instant, but other derived fields are not applied); **B** order that one field edit after the derived POST (correct, no extra write, but the edit waits seconds); **C** (chosen by the operator, 29 November) send the edit at once, let the derived POST overwrite it, then re-assert the user's value with one new write (no wait, a brief flicker, one extra write). Never cancel an already-sent mutation; journal and reload preserve the state (`derivedAfter` items resume the derived POST, never the Rights PUT; a pending re-assert is recorded so it is sent once).
+
+### A5. Library and persistence reasons (decided)
+
+`persisted.reasons` is computed by the server on read from: persistence identifier, exports, usages, `archived`, photographer/illustrator/commissioned-agency Rights category, any lease (even expired), qualifying collections, photoshoot, any label, and any metadata override that differs from the original, "edited" (`media-api/app/lib/ImagePersistenceReasons.scala`; `edited` goes away when every override field equals the original again). The single toggle is offered only when the image is not persisted or `archived` is the only reason, otherwise "Kept" (`kahuna/public/js/services/image-logic.js:21`). Kupua's `describeImageAction` (`src/lib/image-actions.ts`, library branch) already matches, including Kahuna's quirk that Remove from Library acts on every target whose `archived` flag is set even if the image stays Kept (harmless: the server never checks persistence reasons). No pending-awareness: predicting reasons would reimplement server logic (`edited` alone depends on comparing each pending value with the original). In-flight edits can add or remove reasons, so a pending-aware button would not be a no-op; the stored flag follows the explicit click. The only change from today: the button uses the last server-known `persisted` instead of "Image information is not ready" (`target.pending`).
+
+### A6. Multi-user effect
+
+Nothing in the plan makes Kupua worse for two users or tabs editing one image: rereading the image just before each write (the metadata write path already does) shrinks the clobber window compared with Kahuna's form copy; ordering, supersede and the fence concern only this tab's own writes; reload resume rereads before sending. Requiring an `edits` link for labels and collections was stricter than Grid and is removed (decision 9). Lost updates against another user between our reread and the PUT stay as naive as Kahuna (server whole-object replace), by decision not solved on the client.
+
+### A7. Kahuna vs Kupua on uncertainty
+
+Kahuna fires every edit immediately with no ordering and no uncertainty tracking; it computes the change from the form's copy of the image and sends the whole metadata object; its only check is polling afterwards for equality. A late-landing old write and a stale field both cause lost updates in Kahuna, rarely.
+
+### A8. Performance (researched 29 November)
+
+Current costs, from reading code, not measured: the gate's `reserve` is O(held actions × min(ids)) and `release` scans every held entry; scheduler `stop(imageIds)` is O(action items) and lane settlement uses `splice(indexOf)`; `saves` Maps are copied per state change, so an added per-item copy would multiply cost by 5,000; `editKey` is `JSON.stringify` and runs in pending lookups. **Fixed 29 November:** `useRetainedFieldAccess` called `hasPendingFields` from a store selector on every store update for every mounted editor, looping every selected image times its fields (about 5 ms per update for 20 editors on a 500-image selection with a batch pending, measured in a unit-test timer); the store now keeps images with pending work per field, so the same question costs about 0 ms in the same measurement. Still required: keep that index as the basis of the awareness API; subscribe narrowly.
+
+### A9. Parity: `edited` (decided)
+
+Kupua's `metadataChange` (`src/lib/grid-commands.ts`, `delete replacement[field]` when equal to the original) drops scalars and Location fields equal to the original, but compares keywords, people and subjects as **ordered** JSON, where Kahuna compares them as **sets** (`kahuna/public/js/edits/metadataDiff.js:15-19`). Removing a keyword and re-adding it lands it at the end of the list, the set equals the original, the override stays and the image stays `edited` and persisted. Required: compare these list fields as sets and drop the field from the override when the sets match; if the override ends up empty the PUT body is `{}`, so the server's `metadata != ImageMetadata.empty` test is false. The cheapest comparison is sorted copies of two short arrays, or a Set size check plus membership, only on the three list fields and only at write time. The server stores whatever override the client sends, so no server change is needed.
+
+### A10. Upload follow-ups (researched 29 November)
+
+Filename Description is submitted as `metadata_description` with action `if-empty`; `metadataChange` evaluates it against the **fresh** source read at send time (`command.action === "if-empty" && current ? current : command.value`, `grid-commands.ts` ~170), so a Description written earlier already turns the follow-up into a no-op. Preset labels are one `labels/add` per preset with no equivalent guard. Today a manual edit made earlier in the same page lifetime does **not** cancel a queued follow-up (`noteEditedSinceLoad` is only consulted when a journal resumes, `metadata-editor-store.ts` ~250-303); after a reload a same-field manual edit stops the recorded item. Follow-ups use `automatic` priority; no `superseded` state exists for them and the upload Activity report does not learn that a follow-up was stopped (`upload-jobs-store.ts` ~265-342). The Upload Form autosaves a changed field after a 600 ms debounce and on blur (`MetadataTextEditor.tsx` ~138-163).

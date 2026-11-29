@@ -173,8 +173,12 @@ export function createMetadataEditorStore(
   const keyFor = editKey;
   const latestSingle = new Map<string, number>();
   const pendingByField = new Map<string, Set<number>>();
-  const keysFor = (intent: MetadataIntent) => intent.targetIds.flatMap(id => (intent.fieldId === "location" && typeof intent.value === "object"
-    ? Object.keys(intent.value).map(component => `location_${component}`) : [intent.fieldId]).map(field => keyFor(id, field)));
+  /** Images with any pending work, per field id: lets an editor ask "is anything pending for my fields?" without scanning every selected image. */
+  const pendingImagesByField = new Map<string, Set<string>>();
+  const selectedIdSets = new WeakMap<readonly string[], Set<string>>();
+  const pairsFor = (intent: MetadataIntent): [string, string][] => intent.targetIds.flatMap(id => (intent.fieldId === "location" && typeof intent.value === "object"
+    ? Object.keys(intent.value).map(component => `location_${component}`) : [intent.fieldId]).map(field => [id, field] as [string, string]));
+  const keysFor = (intent: MetadataIntent) => pairsFor(intent).map(([id, field]) => keyFor(id, field));
   const journals = new Map<number, ReturnType<typeof createItemJournal>>();
   const resumes = new Map<number, { restored: ReadonlyMap<string, MetadataEditItem>; derivedAfter: ReadonlyMap<string, string> }>();
   const closeJournal = (id: number) => { journals.get(id)?.close(); journals.delete(id); resumes.delete(id); };
@@ -228,8 +232,17 @@ export function createMetadataEditorStore(
       return false;
     },
     hasPendingFields: (imageIds, fields) => {
-      if (!pendingByField.size) return false;
-      for (const field of fields) for (const imageId of imageIds) if (get().hasPendingField(imageId, field)) return true;
+      for (const field of fields) {
+        const pendingImages = pendingImagesByField.get(field);
+        if (!pendingImages?.size) continue;
+        if (pendingImages.size >= imageIds.length) {
+          for (const imageId of imageIds) if (pendingImages.has(imageId) && get().hasPendingField(imageId, field)) return true;
+        } else {
+          let wanted = selectedIdSets.get(imageIds);
+          if (!wanted) selectedIdSets.set(imageIds, wanted = new Set(imageIds));
+          for (const imageId of pendingImages) if (wanted.has(imageId) && get().hasPendingField(imageId, field)) return true;
+        }
+      }
       return false;
     },
     submitArrow(intent, key) {
@@ -292,21 +305,33 @@ export function createMetadataEditorStore(
           message: "Not sent: session editing capacity reached. Reload before starting this action." }) });
         return id;
       }
-      const keys = keysFor(intent);
+      const pairs = pairsFor(intent);
       if (intent.fieldId === "usageRights_category" && ["publisher-photography", "publisher-illustration"].includes(intent.value.category)) {
-        for (const imageId of targetIds) for (const field of publisherFields) keys.push(keyFor(imageId, field));
+        for (const imageId of targetIds) for (const field of publisherFields) pairs.push([imageId, field]);
       }
-      for (const key of keys) {
+      const keys = pairs.map(([imageId, field]) => keyFor(imageId, field));
+      pairs.forEach(([imageId, field], index) => {
+        const key = keys[index];
         const owners = pendingByField.get(key) ?? new Set<number>();
         owners.add(id); pendingByField.set(key, owners);
+        let images = pendingImagesByField.get(field);
+        if (!images) pendingImagesByField.set(field, images = new Set());
+        images.add(imageId);
         if (!resumed) noteEditedSinceLoad(key);
-      }
+      });
       reservations.set(id, () => {
         pillSources.delete(id); pillApplications.delete(id);
-        for (const key of keys) {
+        pairs.forEach(([imageId, field], index) => {
+          const key = keys[index];
           const owners = pendingByField.get(key);
-          owners?.delete(id); if (!owners?.size) pendingByField.delete(key);
-        }
+          owners?.delete(id);
+          if (!owners?.size) {
+            pendingByField.delete(key);
+            const images = pendingImagesByField.get(field);
+            images?.delete(imageId);
+            if (!images?.size) pendingImagesByField.delete(field);
+          }
+        });
         release();
         if (intent.fieldId === "archived") set(state => {
           const pendingArchiveIds = new Set(state.pendingArchiveIds);

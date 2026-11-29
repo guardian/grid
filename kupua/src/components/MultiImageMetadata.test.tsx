@@ -2010,6 +2010,20 @@ describe("disconnected label editing", () => {
     } finally { editor.getState().dispose(); }
   });
 
+  it("reports pending fields only for the targets and fields that have work", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const hang = () => new Promise<never>(() => {});
+    const editor = createMetadataEditorStore(vi.fn(hang), { readImages: vi.fn(hang), publishImages: vi.fn() });
+    try {
+      editor.getState().submit(metadataIntent("metadata_description", "overwrite", "x", ["a", "b"])!);
+      const { hasPendingFields } = editor.getState();
+      expect(hasPendingFields(["a"], ["metadata_description"])).toBe(true);
+      expect(hasPendingFields(["c", "a", "d", "e"], ["metadata_byline", "metadata_description"])).toBe(true);
+      expect(hasPendingFields(["c", "d", "e"], ["metadata_description"])).toBe(false);
+      expect(hasPendingFields(["a", "b"], ["metadata_byline"])).toBe(false);
+    } finally { editor.getState().dispose(); }
+  });
+
   it("keeps a buffered neighbour's lease and keyword layout when it becomes current", () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });

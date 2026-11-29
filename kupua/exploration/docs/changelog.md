@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 November 2026 - Index pending editor fields per image
+
+Editors ask the metadata editor store whether any selected image has queued or running work on their fields. That question scanned every selected image for every field on every store update for every mounted editor (about 5 ms per update for 20 editors on a 500-image selection while a batch ran, measured in a unit-test timer). The store now keeps the images with pending work per field, so a field with no pending work is answered in O(fields), and otherwise only the smaller of the pending and selected sets is walked; the selected-id set is cached per selection array. Answers are unchanged.
+
 ### 28 November 2026 - Shared editing scheduler, recorded work across reloads and field-level availability
 
 Metadata and label saves share one ordering gate and one tab-wide write pool ([scheduler](../../src/lib/edit-scheduler.ts)) in place of the single-active batch queue, following the [editing queue design](editing-queue-design.md). A save waits only for earlier unfinished saves that touch the same image (plus the photoshoot/Rights ordering); independent saves start at once, so a manual edit or an upload follow-up no longer waits for a 100-image group boundary. One-image user saves are interactive, upload follow-ups automatic and multi-image saves bulk, with a reserved interactive share and a guaranteed bulk share. A same-image successor starts once the earlier save has finished or its witnessed metadata writes are acknowledged, so fresh merges do not wait for indexing; a label save waits for a same-image metadata save to complete. Uncertain writes lock the image's lane for a bounded period and later conflicts stay unsent. The busy ceiling, group-boundary loans and turns, and the experimental filename turn are gone; up to 32 operations observe concurrently. Write-pool size, reserved permits and the batch policy are tuning constants.

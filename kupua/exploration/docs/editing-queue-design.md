@@ -108,7 +108,9 @@ writing (rejected, not sent or stopped).
   already have per-image crop locks (`beginCropSave`). Future **Delete** uses the
   lane as an exclusive terminal item. It waits for earlier items on that image.
   When it is acknowledged, later items become `not-sent: image deleted`. Restore
-  uses the same lane. **Download** is a read and never uses a lane or a write permit.
+  uses the same lane and, as in Grid, archives the image (Add to Library) before it
+  clears the soft-delete marker, so the reaper cannot take it straight back
+  ([inventory](01%20Research/01-kahuna-editing-inventory.md), Delete and Undelete). **Download** is a read and never uses a lane or a write permit.
 - **Photoshoot is a barrier.** Through syndication rights, it can affect images
   other than its targets (Step 16). A photoshoot action waits until every earlier
   Rights or photoshoot action has finished writing. Later Rights or photoshoot
@@ -251,7 +253,7 @@ Each phase leaves the app working and the full required suites green.
    *Superseded by the operator's decision of 28 November; see "Phase 4 as built".*
 5. **Reload journal** (Section 8), after operator confirmation. *Built 28 November; see "Phase 5 as built".*
 6. **Delete/restore and Download** join through their feature steps, using the
-   lane and the read path described in Section 3.2.
+   lane and the read path described in Section 3.2. Undelete archives first (Grid sets `archived` before clearing the marker).
 
 Phases 1–3 deliver the speed and responsiveness goals. Phases 4–6 are independent.
 
@@ -401,6 +403,7 @@ stored.
 | **B3 Failure injection** | A local proxy injects 401/419 mid-batch, 429 bursts, 5xx, responses dropped after the server applied the write, very slow indexing and a slow cropper. After a 401, reload the page, confirm halted work is reported not sent, then start new work. | A resent write after an uncertain or dropped response; halted work replayed after the reload; wrong outcome classes; throttling that never recovers; new work refused after re-authentication. |
 | **B4 Crops and uploads** | Full frame on 50 images while editing them; manual crops during the batch; a second Full frame (must be refused); 30 uploads with presets while a Rights batch runs. | Crop lock bypassed; a refused batch partly sent; upload follow-ups sent twice or lost. |
 | **B5 Soak** | 30 minutes of mixed scripted work across densities, Detail and navigation, with periodic reloads. | Growth in timers, listeners, permits held, gate reservations, `sessionStorage` journals or heap; any lane or permit that never frees. |
+| **B6 Last-edit-wins fuzz** | A 20-image cohort. A script issues several hundred random manual and batch edits across fields and families (metadata, Rights, labels, keywords, Location, leases, collections, photoshoot, Library) with random timing, some while a 100-image batch runs. A model replays the intents in submission order per image and field and predicts the final server state. Repeat with random reloads and a 429/5xx burst. | Any final value that is not the last submitted intent for its field; a lost update between fields of one image; a superseded item that reached the ledger; a sent write that was not the latest for its field; `edited` still set after every override was reverted to its original. |
 
 ### Measurement sessions
 
@@ -408,13 +411,16 @@ stored.
 |---|---|---|
 | **P1 Rights 100** | Matched bracket, reusing the Phase 3 cohort method | Completion, peak concurrent writes, request counts, values verified |
 | **P2 Bulk text 500** | Description on 500 images (Kahuna arms included) | Completion, requests per image, verified values |
-| **P3 Manual during batch** | One Description during P1 and P2 (Kahuna arms included), on an image inside the batch and on one outside it | Time from input to its PUT; time to visible; for each image kind separately |
+| **P3 Manual during batch** | One Description during P1 and P2 (Kahuna arms included), on an image inside the batch and on one outside it; a 5-image Description edit during P2; a label add on an image inside the P1 batch | Time from input to its PUT; time to visible; for each case separately. The 5-image case decides whether multi-image manual edits stay in the bulk class (see the supersede plan). |
 | **P4 Browsing during batch** | Kupua only: Grid, Justified and Table scrolling while P2 runs | rAF intervals over 33ms, long tasks; compare with the same scroll when idle |
 | **P5 Reload cost** | Kupua only: reload mid-P2 | Time to restored progress; total completion against an uninterrupted run |
+| **P6 Supersede saving** | Kupua only: Description on 500 images, then 50 of them re-edited mid-flight with a different value | Writes avoided, completion time, final values verified, superseded items absent from the ledger |
 
 Existing baselines are reused where the method matches (see the
 [evidence ledger](editing-performance-evidence.md)); a session repeats a
 measurement only to answer a named question.
+
+After the supersede plan, B1 also covers: a Byline edit while that image's Rights save is pending (the Rights category must still be stored and only the derived Byline cancelled), a label and a Library change on an image inside the batch (immediate, no refusal), and add-then-remove of a keyword (no override and no `edited` afterwards). Where Kahuna overwrites a field, as it can when two fields of one image are edited at once, record it as Kahuna being wrong, not as a regression target.
 
 ### Output
 
