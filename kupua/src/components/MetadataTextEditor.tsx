@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { FieldDefinition } from "@/lib/field-registry";
 import { MetadataBlock, MetadataRow } from "./metadata-primitives";
 import { PillActionButton } from "./SearchPill";
@@ -9,7 +9,7 @@ import { gridConfig } from "@/lib/grid-config";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { useStore } from "zustand";
 import { editIssue } from "./EditIssueDisclosure";
-import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, useRetainedFieldAccess, type FieldSaveState } from "./MetadataEditing";
+import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, type FieldSaveState } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
 
 export type MetadataLocationChange = Partial<Record<"subLocation" | "city" | "state" | "country", string>>;
@@ -95,23 +95,15 @@ export function MetadataTextInput({ field, value, onChange, placeholder, autoFoc
 
 const photoshootNotice = "Changing a photoshoot can change inherited syndication rights on other images.";
 
-export const MetadataFormField = memo(function MetadataFormField({ imageId, field, value, editable: granted, retainedGrant, pendingGrant = false, retainPresentation = false, required = false, editorialGuidance = false }: {
-  imageId: string; field: FieldDefinition; value: string; editable: boolean; retainedGrant?: boolean; pendingGrant?: boolean; retainPresentation?: boolean; required?: boolean; editorialGuidance?: boolean;
+export const MetadataFormField = memo(function MetadataFormField({ imageId, field, value, editable, retainPresentation = false, required = false, editorialGuidance = false }: {
+  imageId: string; field: FieldDefinition; value: string; editable: boolean; retainPresentation?: boolean; required?: boolean; editorialGuidance?: boolean;
 }) {
   const editor = useContext(MetadataEditorContext);
-  const retained = useRetainedFieldAccess(retainedGrant && field.id !== "photoshoot", [imageId], [field.id]);
-  const editable = granted || retained;
   const composing = useRef(false);
-  const [editingHere, setEditingHere] = useState(false);
-  useEffect(() => {
-    if (!pendingGrant && !composing.current) editor.getState().settleDraftGrant(imageId, field.id, editable);
-  }, [pendingGrant, editable, imageId, field.id, editor]);
   const draft = useMetadataDrafts(state => state.drafts.get(imageId)?.get(field.id));
   const baseline = field.id === "metadata_dateTaken" ? dateTimeDraft(value) : value;
   const derived = useDerivedFieldState([imageId], field.id);
   const owner = useStore(editor, state => state.derivedOwners.get(JSON.stringify([imageId, field.id])));
-  // GNM Rights write this field themselves; typing over the pending derived write would be lost or confusing.
-  const rightsWriting = useStore(editor, state => owner !== undefined && state.saves.get(owner)?.state !== "finished");
   const save = useStore(editor, state => state.latestSingle(imageId, field.id));
   const [dismissed, dismiss] = useState<number>();
   const fromRights = !draft && derived && owner !== undefined;
@@ -134,21 +126,19 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
   const caption = displayed.trim();
   const guidance = !caption && required ? "Description is required." : caption.length < 30 || caption.split(/\s+/).length < 5 ? shortHint : "";
   return <div ref={fieldRef} data-measured-field={field.id} data-metadata-field="" data-suggestion-width="" className="metadata-form-field"
-    onFocus={event => { if (editable && event.target.matches("input,textarea,select")) setEditingHere(true); }}
     onCompositionStart={() => { composing.current = true; editor.getState().pause(imageId, field.id); }}
-    onCompositionEnd={() => { composing.current = false; if (editable) editor.getState().schedule(imageId, field.id); else if (pendingGrant) editor.getState().deferDraft(imageId, field.id); }}
+    onCompositionEnd={() => { composing.current = false; if (editable) editor.getState().schedule(imageId, field.id); }}
     onBlur={event => {
       const leftField = !event.currentTarget.contains(event.relatedTarget);
-      if (leftField) setEditingHere(false);
       if ((leftField || field.id === "photoshoot" && event.target.matches("input")) && !composing.current && editable) editor.getState().flush(imageId, field.id);
     }}>
     <div className="flex items-baseline justify-between gap-2 text-xs text-grid-text-dim">
       <span>{field.label}{required && <span className="text-grid-error"> *</span>}</span>
     </div>
-    <div className="metadata-form-input" data-tool-slot={editor.getState().connected || undefined} data-field-state={state} data-grant-pending={pendingGrant || undefined}>
-    <MetadataTextInput field={field} value={displayed} placeholder={placeholder} describedBy={showGuidance && guidance ? hintId : undefined} autoFocus={false} natural required={required} readOnly={rightsWriting || !editable && !(editingHere && pendingGrant)}
+    <div className="metadata-form-input" data-tool-slot={editor.getState().connected || undefined} data-field-state={state}>
+    <MetadataTextInput field={field} value={displayed} placeholder={placeholder} describedBy={showGuidance && guidance ? hintId : undefined} autoFocus={false} natural required={required} readOnly={!editable}
       onChange={(next, chosen) => {
-      if (rightsWriting || !editable && !(editingHere && pendingGrant)) return;
+      if (!editable) return;
         const nextValue = field.id !== "metadata_dateTaken" || !next ? next
           : next === baseline.slice(0, 19) ? baseline : `${next}.000`;
         const pending = editor.getState().hasPendingField(imageId, field.id);
@@ -156,7 +146,6 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
           ? nextValue === baseline ? value : dateTimeIntent(nextValue, baseline ? new Date(value).getTimezoneOffset() : null)
           : undefined;
         useMetadataDrafts.getState().setDraft(imageId, field.id, baseline, nextValue, pending, dateInstant);
-        if (!editable && pendingGrant) editor.getState().deferDraft(imageId, field.id);
         if (!composing.current && editable) {
           if (chosen && field.id === "photoshoot") editor.getState().flush(imageId, field.id);
           else editor.getState().schedule(imageId, field.id);
@@ -177,7 +166,7 @@ function dateTimeIntent(value: string, originalOffset: number | null): string {
   return dateTimeDraft(alternate.toISOString()) === dateTimeDraft(date.toISOString()) ? alternate.toISOString() : date.toISOString();
 }
 
-export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint, reconciling, value, mixed = false, children, onPrepare, available: dataAvailable = true, furtherInstructions = false, editable: granted = true, retainedGrant, readOnly }: {
+export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint, reconciling, value, mixed = false, children, onPrepare, available: dataAvailable = true, furtherInstructions = false, editable: granted = true, readOnly }: {
   reconciling?: boolean;
   selectionKey?: string;
   retainHint?: boolean;
@@ -190,17 +179,14 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
   available?: boolean;
   furtherInstructions?: boolean;
   editable?: boolean;
-  /** Own-operation fence only: usable unless this field has pending work on a target. */
-  retainedGrant?: boolean;
   readOnly?: ReactNode;
 }) {
   const commit = useMetadataCommit();
   const pending = usePendingPanelIntent(selectionKey ?? labelTargetKey(targetIds), field.id, reconciling);
   const derived = useDerivedFieldState(targetIds, field.id);
-  const retained = useRetainedFieldAccess(retainedGrant && field.id !== "photoshoot", targetIds, [field.id]);
-  const editable = granted || retained;
+  const editable = granted;
   const settled = dataAvailable && granted && !pending;
-  const available = (dataAvailable && granted || retained) && !pending;
+  const available = dataAvailable && granted;
   type Mode = "overwrite" | "prepend" | "append";
   const { restored, update } = useDetailsDraft<{ initial: string; initialMixed: boolean; drafts: Record<Mode, string>;
     mode: Mode; overwriteEdited: boolean; inputValid: boolean; dateParts?: import("./MetadataDateInput").DateParts; typeTouched: boolean; originalOffset: number | null }>(field.id);

@@ -392,8 +392,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
         <div className="py-0.75 leading-snug">
           <dt className="text-xs font-bold text-grid-text-dim">Rights &amp; restrictions</dt>
           <dd className="text-xs text-grid-text mt-0.5">
-            <UsageRightsEditor key={image.id} ids={labelEditing?.targetIds ?? [image.id]} rights={[usageRights ?? {}]} form={Boolean(formFields)} pendingGrant={!!pendingForm || holding}
-              pendingPresentation={pendingFormPresentation} allowed={editDataReady} retainedGrant={retainedGrant} inactive={editingPending}>{categoryLabel(category)}</UsageRightsEditor>
+            <UsageRightsEditor key={image.id} ids={labelEditing?.targetIds ?? [image.id]} rights={[usageRights ?? {}]} form={Boolean(formFields)} allowed={editDataReady || retainedGrant || holding} inactive={editingPending}>{categoryLabel(category)}</UsageRightsEditor>
           </dd>
         </div>
       </MetadataSection>
@@ -403,7 +402,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
           render when raw ES lease data is present (after SOURCE_INCLUDES fix). */}
       {(hasLeases || formFields || showAdd) && (
         <MetadataSection>
-          <LeaseEditor key={image.id} ids={labelEditing?.targetIds ?? [image.id]} images={[image]} allowed={add} pendingGrant={showAdd && !add} form={!!formFields} canReplace={leaseGrant("replace-leases")} canClear={remove}>
+          <LeaseEditor key={image.id} ids={labelEditing?.targetIds ?? [image.id]} images={[image]} allowed={showAdd} form={!!formFields} canReplace={leaseGrant("replace-leases")} canClear={remove}>
           {allLeases.length > 0 ? (
             <ul className="lease-cards space-y-1 list-none">
               {[...allLeases].sort((a, b) => leaseSortKey(a, nowMs).localeCompare(leaseSortKey(b, nowMs))).map((lease) => {
@@ -467,6 +466,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
             const raw = field.accessor(image);
             const collectionGrants = field.id === "collections" ? collectionEligibility([image], () => import.meta.env.VITE_USE_MEDIA_API === "true" ? retainedGrant ? prior : enriched : undefined) : undefined;
             const pillEditable = collectionGrants ? collectionGrants.editable && !image.__availability && !enriched?.metadataStale : canEditMetadata;
+            const pillRetained = retainedGrant && (!collectionGrants || collectionGrants.editable);
             if (!formFields && field.id === "labels" && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <LabelEditor key={field.id} onSearch={onSearch} resolveContext={resolveLabelEditing} displayedImageId={image.id}
                 context={labelEditing ?? { targetIds: [image.id], targets: new Map() }}
@@ -488,13 +488,13 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
                     const component = LOCATION_COMPONENTS.find(component => component.key === key)!;
                     return <MetadataFormField key={component.key} imageId={image.id} field={FIELDS_BY_ID.get(component.fieldId)!}
                       value={image.metadata?.[component.key] ?? ""}
-                      pendingGrant={!!pendingForm} retainedGrant={retainedGrant} editable={canEditMetadata && !enriched?.metadataStale && !image.__availability} />;
+                      editable={(canEditMetadata || retainedGrant) && !enriched?.metadataStale && !image.__availability} />;
                   })}
                 </div>
               </div>;
               if (field.isList) return <div key={field.id} data-measured-field={field.id} className="form-batch-list">
                 <MetadataPillEditor form field={field} targetIds={[image.id]} onSearch={onSearch}
-                  editable={(field.id === "labels" ? !image.__availability : pillEditable && !enriched?.metadataStale && !image.__availability)} retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable)} retainPresentation={pendingFormPresentation} collectionGrants={collectionGrants} readOnly={readOnly}
+                  editable={(field.id === "labels" ? !image.__availability : pillEditable && !enriched?.metadataStale && !image.__availability) || pillRetained} retainPresentation={pendingFormPresentation} collectionGrants={collectionGrants} readOnly={readOnly}
                   values={Array.isArray(raw) ? raw.map(value => ({ value: String(value), count: 1 })) : []}
                   collectionPaths={field.id === "collections" ? new Map(image.collections?.flatMap(collection => collection.pathId ? [[collection.pathId, collection.path ?? collection.pathId.split("/")] as const] : [])) : undefined} />
                 <MetadataBatchArrow imageId={image.id} fieldId={field.id} label={field.label} value={Array.isArray(raw) ? raw.map(String) : []}
@@ -503,8 +503,8 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
               const control = METADATA_EDIT_CONTROLS.get(field.id);
               if (control && (field.id !== "metadata_copyright" || hasValue)) {
                 return <MetadataFormField key={field.id} imageId={image.id} field={field} value={typeof raw === "string" ? raw : ""}
-                  editable={canEditMetadata && !enriched?.metadataStale && !image.__availability}
-                  pendingGrant={!!pendingForm} retainedGrant={retainedGrant} retainPresentation={pendingFormPresentation} editorialGuidance
+                  editable={(canEditMetadata || retainedGrant) && !enriched?.metadataStale && !image.__availability}
+                  retainPresentation={pendingFormPresentation} editorialGuidance
                   required={field.id === "metadata_description" || field.id === "metadata_credit"} />;
               }
               return readOnly ? <div key={field.id} data-measured-field={field.id}>{readOnly}</div> : null;
@@ -512,24 +512,24 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
 
             if (field.id === "location" && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <MetadataLocationEditor key={`location:${image.id}`} targetIds={[image.id]}
-                editable={canEditMetadata || holding} retainedGrant={retainedGrant} retainReading={holding} readOnly={readOnly}
-                available={editDataReady}
+                editable={canEditMetadata || holding || retainedGrant} retainReading={holding} readOnly={readOnly}
+                available={editDataReady || retainedGrant}
                 fields={LOCATION_COMPONENTS.map(component => ({ ...component, value: image.metadata?.[component.key] ?? "", mixed: false }))}>
                 {hasValue ? <FieldValue field={field} image={image} onSearch={onSearch} /> : <Dash />}
               </MetadataLocationEditor>;
             }
             if (PILL_EDIT_FIELDS.has(field.id) && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <MetadataPillEditor key={`${field.id}:${image.id}`} field={field} targetIds={[image.id]} onSearch={onSearch}
-                editable={pillEditable || !collectionGrants && holding} retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable)} readOnly={readOnly} collectionGrants={collectionGrants} collectionPending={!!collectionGrants && collectionFenced} retainReading={!image.__availability}
-                available={collectionGrants ? pillEditable && !refreshing && !fenced : editDataReady}
+                editable={pillEditable || !collectionGrants && holding || pillRetained} readOnly={readOnly} collectionGrants={collectionGrants} collectionPending={!!collectionGrants && collectionFenced} retainReading={!image.__availability}
+                available={collectionGrants ? pillEditable && !refreshing && !fenced || pillRetained : editDataReady || pillRetained}
                 values={Array.isArray(raw) ? raw.map(value => ({ value: String(value), count: 1 })) : []}
                 collectionPaths={field.id === "collections" ? new Map(image.collections?.flatMap(collection => collection.pathId ? [[collection.pathId, collection.path ?? collection.pathId.split("/")] as const] : [])) : undefined} />;
             }
             if (METADATA_EDIT_CONTROLS.has(field.id) && import.meta.env.VITE_USE_MEDIA_API === "true") {
               return <MetadataTextEditor key={`${field.id}:${image.id}`} field={field} targetIds={[image.id]} value={typeof raw === "string" ? raw : ""}
-                editable={canEditMetadata || holding} retainedGrant={retainedGrant} retainHint={holding} readOnly={readOnly}
+                editable={canEditMetadata || holding || retainedGrant} retainHint={holding} readOnly={readOnly}
                 furtherInstructions={field.id === "metadata_specialInstructions" && Boolean(image.metadata?.usageInstructions)}
-                available={editDataReady}>
+                available={editDataReady || retainedGrant}>
                 {hasValue ? <FieldValue field={field} image={image} onSearch={onSearch} /> : <Dash />}
               </MetadataTextEditor>;
             }

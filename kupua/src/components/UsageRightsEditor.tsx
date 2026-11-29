@@ -10,7 +10,7 @@ import { useDetailsDraft } from "./DetailsDrafts";
 import { MetadataEditButton } from "./MetadataTextEditor";
 import { RightsCreatorInput } from "./RightsCreatorInput";
 import { MetadataFormActions } from "./MetadataFormActions";
-import { MetadataBatchArrow, MetadataEditorContext, MetadataSaveFeedback, useMetadataCommit, usePendingPanelIntent, useRetainedFieldAccess, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
+import { MetadataBatchArrow, MetadataEditorContext, MetadataSaveFeedback, useMetadataCommit, usePendingPanelIntent, FieldSaveNote, useSubmittedField } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
 
 const fieldId = "usageRights_category";
@@ -33,16 +33,14 @@ function initialDraft(category: RightsEditorCategory | undefined, rights: readon
   return { values, restricted: Boolean(values.restrictions || category?.properties.some(prop => prop.name === "restrictions" && prop.required)) };
 }
 
-export function UsageRightsEditor({ ids, rights, allowed: granted, retainedGrant, form = false, pendingGrant = false, pendingPresentation = false, inactive = false, children }: {
-  ids: readonly string[]; rights: readonly UsageRights[]; allowed: boolean; retainedGrant?: boolean; form?: boolean; pendingGrant?: boolean; pendingPresentation?: boolean; inactive?: boolean; children: ReactNode;
+export function UsageRightsEditor({ ids, rights, allowed, form = false, inactive = false, children }: {
+  ids: readonly string[]; rights: readonly UsageRights[]; allowed: boolean; form?: boolean; inactive?: boolean; children: ReactNode;
 }) {
   const editor = useContext(MetadataEditorContext);
   const uploadForm = useBrowsingContext().path === "/upload" && form;
   const connected = useStore(editor, state => state.connected);
   const tracking = useStore(editor, state => form ? state.formRightsSaves.get(ids[0]) : undefined);
   const retained = useMetadataDrafts(state => form ? state.drafts.get(ids[0])?.get(fieldId) : undefined);
-  const retainedAccess = useRetainedFieldAccess(retainedGrant, ids, [fieldId]);
-  const allowed = granted || retainedAccess;
   const enabled = connected && allowed && import.meta.env.VITE_USE_MEDIA_API === "true";
   const [categories, setCategories] = useState<RightsEditorCategory[] | undefined>(() => loadedCatalogue);
   useEffect(() => {
@@ -63,7 +61,7 @@ export function UsageRightsEditor({ ids, rights, allowed: granted, retainedGrant
   const common = rights.every(item => item.category === rights[0]?.category) ? rights[0]?.category ?? "" : "mixed";
   const initial = initialDraft(choices.find(category => category.value === common), rights);
   const draft = localDraft ?? (retained ? JSON.parse(retained.value) as Draft : undefined)
-    ?? (uploadForm && (enabled || pendingPresentation) && !dismissed && common === "" && initial.values.category === "" ? initial : undefined);
+    ?? (uploadForm && enabled && !dismissed && common === "" && initial.values.category === "" ? initial : undefined);
   const change = (next: Draft) => {
     submitted.track(undefined);
     setDraft(next);
@@ -83,7 +81,7 @@ export function UsageRightsEditor({ ids, rights, allowed: granted, retainedGrant
   const submitted = useSubmittedField(form ? () => {} : close, retained && tracking?.revision === retained.revision ? tracking.id : undefined);
   const guide = siteSettings().usageRightsHelpLink;
   const feedback = form && tracking && !tracking.superseded && <MetadataSaveFeedback fieldId={fieldId} targetIds={ids} saveId={tracking.id} />;
-  const showEdit = enabled || connected && pendingGrant && import.meta.env.VITE_USE_MEDIA_API === "true";
+  const showEdit = enabled;
   if (!draft || !modern) return <>{!form && pending ? <><div className="metadata-saving" data-field-state="Saving…"><div aria-busy="true">{children}</div></div><span className={`metadata-edit-tool absolute top-2 ${showEdit && modern ? "right-10" : "right-0"}`}><FieldSaveNote label="rights" state="Saving…" /></span></> : children}{showEdit && modern && <span className="absolute right-0 top-2 inline-flex items-center gap-1">
     <span className="inline-flex text-grid-text-dim"><MetadataEditButton label={label} editing={false} disabled={!enabled} onClick={() => setDraft(initial)} /></span>
     {form && choices.some(category => category.value === common) && <MetadataBatchArrow fieldId={fieldId} imageId={ids[0]} label={label} value={initial.values} disabled={!allowed} />}
@@ -94,7 +92,7 @@ export function UsageRightsEditor({ ids, rights, allowed: granted, retainedGrant
     if (value) next[name] = value; else delete next[name];
     change({ ...draft, values: next });
   };
-  return <><fieldset className="min-w-0" disabled={submitted.locked || pendingPresentation && !enabled}><form aria-label="Image usage rights" className="usage-rights-form text-xs" data-field-state={submitted.state} data-unknown={selected?.value === "" || undefined} onKeyDown={event => {
+  return <><fieldset className="min-w-0" disabled={submitted.locked}><form aria-label="Image usage rights" className="usage-rights-form text-xs" data-field-state={submitted.state} data-unknown={selected?.value === "" || undefined} onKeyDown={event => {
     if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); close(); }
   }} onSubmit={event => {
     event.preventDefault();

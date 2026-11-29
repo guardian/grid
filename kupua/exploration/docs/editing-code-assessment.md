@@ -1,6 +1,6 @@
 # Editing code assessment: reuse, adapt, rewrite or delete (29 November 2026)
 
-Status: **planning assessment, nothing implemented.** Answers: before implementing [editing-supersede-plan.md](editing-supersede-plan.md), which editing and mutation code is kept, adapted, rewritten, collapsed or deleted, and in what order. The plan's decisions (§2), Grid rules (§3) and target model (§4) are taken as given. Line numbers are from the working tree on 29 November 2026; sizes are `wc -l` physical lines. Caller counts are production reference lines outside the owning file and its tests unless stated. No tests were run.
+Status: **planning assessment; implemented 29 November 2026 except where [editing-supersede-plan.md](editing-supersede-plan.md#implementation-status-29-november-2026) records a deviation (notably the freshness exports `isEditGrantRetained` and `isPendingFormGrant` were kept).** The verdicts below describe the code as it was before implementation. Answers: before implementing [editing-supersede-plan.md](editing-supersede-plan.md), which editing and mutation code is kept, adapted, rewritten, collapsed or deleted, and in what order. The plan's decisions (§2), Grid rules (§3) and target model (§4) are taken as given. Line numbers are from the working tree on 29 November 2026; sizes are `wc -l` physical lines. Caller counts are production reference lines outside the owning file and its tests unless stated. No tests were run.
 
 ## 1. Summary
 

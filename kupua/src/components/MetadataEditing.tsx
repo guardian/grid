@@ -53,7 +53,7 @@ export function useSubmittedField(onConfirmed: () => void, retainedId?: number) 
     : save.items.every(item => editIssue(item.imageId, "", item).notSaved) ? "Not saved" : "Not confirmed";
   useEffect(() => { if (confirmed) { track(undefined); onConfirmed(); } }, [confirmed, onConfirmed]);
   const reload = !!save && (save.settled?.reload || save.items.some(item => editIssue(item.imageId, "", item).reload));
-  return { track, state, reload, locked: state === "Saving…" || state === "Not confirmed" || reload };
+  return { track, state, reload, locked: reload };
 }
 export function FieldSaveNote({ state, label = "changes" }: { state?: FieldSaveState; label?: string }) {
   const visible = useDelayedBusy(state === "Saving…" ? label : undefined);
@@ -227,14 +227,6 @@ export function useMetadataCommit(form = false, panelTargetKey?: string) {
     if (!form && id !== undefined && !store.getState().panelSaves.some(item => item.id === id)) store.setState(state => ({ panelSaves: [{ id, targetKey: input.panelTargetKey ?? panelTargetKey ?? labelTargetKey(input.targetIds), returnFocus: returnFocus ? new WeakRef(returnFocus) : undefined }, ...state.panelSaves] }));
     return id === undefined ? undefined : store.getState().saves.get(id);
   };
-}
-
-/**
- * While this tab's own operation withholds an image's edit grant, a field is still editable if nothing
- * is pending for that field on any target. The save re-reads and re-checks the grant before sending.
- */
-export function useRetainedFieldAccess(retainedGrant: boolean | undefined, targetIds: readonly string[], fieldIds: readonly string[]): boolean {
-  return useStore(useContext(MetadataEditorContext), state => Boolean(retainedGrant) && !state.hasPendingFields(targetIds, fieldIds));
 }
 
 const finishedSuccess = new WeakMap<MetadataSave, boolean>();

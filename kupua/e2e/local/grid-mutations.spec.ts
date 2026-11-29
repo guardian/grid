@@ -287,7 +287,7 @@ test.describe("U3 isolated uploads", () => {
         acceptImageOverlay(id, attachedEnrichment(confirmation));
         publishImage(membership, attachedEnrichment(membership));
       }, ids[0]);
-      await expect(first.locator('[data-measured-field="metadata_description"] [data-grant-pending]')).toBeVisible();
+      await expect(description).toBeEditable();
       await expect(first.getByRole("button", { name: "Saving Description", exact: true })).toBeVisible();
       await expect(first.getByRole("button", { name: /^Apply Description/ }).and(page.locator(":enabled"))).toHaveCount(0);
       await expect(creditInput).toHaveCSS("border-top-color", requiredBorder);
@@ -568,8 +568,8 @@ test.describe("U3 isolated uploads", () => {
       expect(await rightsGeometry()).toEqual(before);
       for (const field of ["Byline", "Credit"]) await expect(first.getByRole("button", { name: `Saving ${field}`, exact: true })).toBeVisible();
       await expect(first.getByRole("button", { name: "Saving Description", exact: true })).toHaveCount(0);
-      await expect(creditInput).toHaveAttribute("readonly", "");
-      await expect(first.getByLabel("Byline", { exact: true })).toHaveAttribute("readonly", "");
+      await expect(creditInput).not.toHaveAttribute("readonly", "");
+      await expect(first.getByLabel("Byline", { exact: true })).not.toHaveAttribute("readonly", "");
       await (await getDensityChangeButton(page, "grid"))?.click();
       await expect(form).toHaveCount(0);
       await (await getDensityChangeButton(page, "form"))?.click();
@@ -4816,8 +4816,8 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
       await page.route(archivePath, async route => { await removing; await route.continue(); }, { times: 1 });
       try {
         await Promise.all([page.waitForRequest(archivePath), rowRemove.click()]);
-        await expect(rowRemove).toBeDisabled();
-        await expect(rowRemove).toHaveAttribute("aria-busy", "true");
+        await expect(rowRemove).toBeEnabled();
+        await expect(rowRemove).not.toHaveAttribute("aria-busy", "true");
       } finally { releaseRemove(); }
       await expect(rowAdd).toBeVisible();
       await page.evaluate(() => (window as CommandWindow).editorFixture.select(["other"]));

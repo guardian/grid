@@ -1,6 +1,21 @@
 # Last edit wins: field-level supersede plan (draft, 29 November 2026)
 
-Status: **planning draft, not approved, nothing implemented.** Written for independent challenge and detail-filling by other agents. The stress sessions in [editing-queue-design.md](editing-queue-design.md) §11 run after this plan is implemented. Grid's rules come from the code-cited [Kahuna editing inventory](01%20Research/01-kahuna-editing-inventory.md); Kahuna is the source of business rules, not of the mechanism. Evidence for the decisions is kept in Appendix A of this file.
+Status: **implemented in the working tree (29 November 2026), checkpoints A-F done; see "Implementation status" below for what differs from this plan.** Originally written for independent challenge and detail-filling by other agents. The stress sessions in [editing-queue-design.md](editing-queue-design.md) §11 and the measurements in §8 still run after the implementation and have not been done. Grid's rules come from the code-cited [Kahuna editing inventory](01%20Research/01-kahuna-editing-inventory.md); Kahuna is the source of business rules, not of the mechanism. Evidence for the decisions is kept in Appendix A of this file.
+
+## Implementation status (29 November 2026)
+
+Done: field-level supersede, per-image and per-family ordering and lanes, queue-jump, uncertainty windows (`uncertainUntil`), the freshness operation set, labels collapsed into the metadata editor store (decisions 9 and 17; the separate label store and writer are deleted), Rights option C (decision 5), Photoshoot and Library per image, and the editors no longer locking a field for its own pending save (decision 1). Slice 6 (explicit Retry, attributable repair) was not built.
+
+Deviations from this plan and its brief:
+
+- **Freshness exports kept.** The plan and assessment (§4.3) said `isEditGrantRetained` and `isPendingFormGrant` would be deleted with the fence props. They remain in `image-read-freshness.ts`: the Details and Form parents (`ImageMetadata`, `MultiImageMetadata`) still use them to derive one retained-grant boolean, because the freshness layer still withholds an image's grant while this tab's own operation is newer than the last read. Removing them needs a freshness redesign, not done.
+- **Editors lose the props, parents keep the retention.** Editors take plain `editable` and `available`; the parent folds the retained grant (and the saving-selection add allowance) into them. Presentation props `retainReading`, `retainHint`, `retainPresentation` and `retainedTotal` stay; they carry display, not authority.
+- **`target.pending` guard in `image-actions.ts` kept.** It also covers selection hydration, not only this tab's own work; only the own-work Library disables were removed.
+- **Lease additions keep a replay lock** after a partly confirmed or uncertain addition (an additive write is not an overwrite, so decision 10 does not apply). A reload-required state also still locks any editor.
+- **Typed drafts are no longer deferred until a grant arrives** (`deferDraft`, `settleDraftGrant` deleted); a field without a grant is read-only, a real denial.
+- **Adding or removing a pill while a selection save runs is allowed**; the earlier add-only exception (`allowQueuedAdd`) is gone.
+- **Rights re-assert** is journaled and skipped for a stopped edit; its window is inherited when a Rights save replaces an earlier unfinished one.
+- **Not measured:** the §8 benchmarks after the label and Rights changes, the stress sessions and any real-server run.
 
 ## 1. Problem and scope
 
@@ -9,7 +24,7 @@ On the search page, in image detail and on the Upload Form, a manual edit is blo
 1. **Authority fence** (`src/lib/image-read-freshness.ts`). Admitting an operation marks the image `command: "submitted"` and withholds its edit grant until a newer read arrives. Every editor for that image disables with it. Labels also refuse with `conflict` while the image's own command is in flight (`hasImageCommandConflict`, `admitLabelObservation`).
 2. **Whole-action ordering** (the gate, `createEditGate` in `src/lib/edit-scheduler.ts`). A later save touching any image of an earlier action waits for the whole earlier action, not for that image's item. The per-image lanes of [editing-queue-design.md](editing-queue-design.md) §3.2 exist in the scheduler but the metadata store does not order through them.
 
-A stepping-stone already committed (`isEditGrantRetained`, `useRetainedFieldAccess`, `hasPendingFields`) keeps metadata editors usable while only the fence withholds the grant, locking only fields with pending work. It does not change queueing and is superseded by §4 and slice 2.
+A stepping-stone committed earlier (`isEditGrantRetained`, `useRetainedFieldAccess`, `hasPendingFields`) kept metadata editors usable while only the fence withholds the grant. `useRetainedFieldAccess` is gone; the retained grant is now folded into each editor's props by its parent, and the editors lock nothing for their own pending save.
 
 **Non-goals.** No server changes. No client-side replacement of server logic (for example predicting persistence reasons). No multi-user conflict resolution beyond what Kupua's own ordering and fresh rereads already give (§A6). No UI design for pending-edit indication (deferred to the messaging and Activity rework). No syndication-rights editor.
 

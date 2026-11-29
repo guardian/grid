@@ -288,7 +288,6 @@ interface TableBodyProps {
   focusedImageId: string | null;
   inSelectionMode: boolean;
   inlineLibrary: boolean;
-  pendingLibrary?: ReadonlySet<string>;
   /** Number of visible columns — used to bust memo when column visibility changes. */
   visibleColumnCount: number;
   /** Look up the image at a global index (may be undefined if not loaded). */
@@ -301,7 +300,6 @@ interface TableBodyProps {
 
 const TableBody = memo(function TableBody({
   inlineLibrary,
-  pendingLibrary,
   virtualItems,
   rows,
   columns,
@@ -405,7 +403,7 @@ const TableBody = memo(function TableBody({
 
         return (
           <EnrichedTableRow
-            inlineLibrary={pendingLibrary?.has(image.id) ? "busy" : inlineLibrary}
+            inlineLibrary={inlineLibrary}
             key={row.id}
             columns={columns}
             image={image}
@@ -1460,7 +1458,6 @@ export function ImageTable({ handleRange }: ImageTableProps = {}) {
             are cached in refs during resize so props stay stable. */}
         <TableBody
           inlineLibrary={library.enabled}
-          pendingLibrary={library.pending}
           columns={visibleColumns}
           virtualItems={cachedVirtualItemsRef.current}
           rows={cachedRowsRef.current}

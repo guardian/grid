@@ -1,6 +1,9 @@
 # Editing Queue Design (28 November 2026)
 
-**Status:** proposed design, not implemented. It owns the target architecture for
+**Status:** design; the scheduler, per-image lanes, queue-jump and uncertainty windows are
+implemented (29 November 2026, see the
+[supersede plan](editing-supersede-plan.md#implementation-status-29-november-2026)); the
+stress sessions in §11 have not been run on the implementation. It owns the target architecture for
 Kupua's mutation scheduling. Evidence stays in the
 [evidence ledger](editing-performance-evidence.md); feature scope and prerequisites
 stay in the [editing steps plan](gradually-growing-teeth.kupua-edits-steps.md).

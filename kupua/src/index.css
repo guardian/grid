@@ -187,9 +187,8 @@
 
 .metadata-form-field textarea { resize: vertical; }
 .metadata-form-field select { width: min(100%, 240px); }
-.metadata-form-field :is(input, textarea):read-only:not([data-grant-pending] *) { border-color: transparent; }
-.metadata-form-input input[type="datetime-local"]:read-write,
-.metadata-form-input[data-grant-pending] input[type="datetime-local"]:read-only {
+.metadata-form-field :is(input, textarea):read-only { border-color: transparent; }
+.metadata-form-input input[type="datetime-local"]:read-write {
   position: relative;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23999'%3E%3Crect x='2' y='3' width='12' height='11' rx='1'/%3E%3Cpath d='M2 6.5h12M5 1v4M11 1v4'/%3E%3C/svg%3E");
   background-position: right 8px center;
@@ -207,8 +206,7 @@
   padding: 0;
   opacity: 0;
 }
-.metadata-form-field :is(input, textarea):required:invalid,
-.metadata-form-input[data-grant-pending] :is(input, textarea):required:placeholder-shown { border-color: var(--color-grid-error); }
+.metadata-form-field :is(input, textarea):required:invalid { border-color: var(--color-grid-error); }
 .metadata-form-field :is(input, textarea, select):focus-visible { outline: 2px solid var(--color-grid-accent); outline-offset: 1px; }
 
 @container form-results (max-width: 679px) {

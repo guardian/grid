@@ -277,7 +277,6 @@ describe("StatusBar AI totals", () => {
       expect(add.querySelector('[data-library-icon="add"]')).not.toBeNull();
       fireEvent.click(add);
       expect(submit.mock.calls[0]?.[0]).toMatchObject({ fieldId: "archived", value: "archive", targetIds: ["new"] });
-      act(() => editor.setState({ pendingArchiveIds: new Set(["new"]) }));
       expect(add.hasAttribute("disabled")).toBe(false);
       expect(add.getAttribute("aria-busy")).toBeNull();
       fireEvent.click(add);

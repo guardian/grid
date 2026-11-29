@@ -213,7 +213,6 @@ export function createMetadataEditorStore(
   const userSingles = new WeakSet<MetadataIntent>();
   let detailsPreflight: { id: number; controller: AbortController } | undefined;
   const submittedDrafts = new Map<string, number>();
-  const deferredDrafts = new Map<string, number>();
   const running = new Map<number, Set<ReturnType<typeof createMetadataOperation>>>();
   const stopped = new Set<number>();
   /** Images whose item in an earlier save was replaced by a later explicit edit before it was sent. */
@@ -255,7 +254,6 @@ export function createMetadataEditorStore(
   });
   const store = createStore<{
     connected: boolean;
-    pendingArchiveIds: ReadonlySet<string>;
     latestSingle: (imageId: string, field: string) => MetadataSave | undefined;
     hasPendingField: (imageId: string, field: string) => boolean;
     hasPendingFields: (imageIds: readonly string[], fields: readonly string[]) => boolean;
@@ -276,14 +274,12 @@ export function createMetadataEditorStore(
     /** Continues a save recorded before a reload; `journal` is undefined when another tab owns it. */
     resumeWork: (record: JournalRecord, journal: WorkJournal | undefined) => void;
     schedule: (imageId: string, fieldId: string) => void;
-    deferDraft: (imageId: string, fieldId: string) => void;
-    settleDraftGrant: (imageId: string, fieldId: string, granted: boolean) => void;
     flush: (imageId: string, fieldId: string) => void;
     pause: (imageId: string, fieldId: string) => void;
     stop: (id: number) => void;
     dispose: () => void;
   }>((set, get) => ({
-    connected: Boolean(execute && observation), pendingArchiveIds: new Set(), saves: new Map(), derivedOwners: new Map(), panelSaves: [], arrowSaves: new Map(),
+    connected: Boolean(execute && observation), saves: new Map(), derivedOwners: new Map(), panelSaves: [], arrowSaves: new Map(),
     formRightsSaves: new Map(), formLeaseSaves: new Map(), removedPills: new Map(),
     trackFormLease(imageId, id, revision) { set(state => ({ formLeaseSaves: new Map(state.formLeaseSaves).set(imageId, { id, revision }) })); },
     trackFormRights(imageId, id, revision) { set(state => ({ formRightsSaves: new Map(state.formRightsSaves).set(imageId, { id, revision }) })); },
@@ -448,11 +444,6 @@ export function createMetadataEditorStore(
           }
         });
         release();
-        if (intent.fieldId === "archived") set(state => {
-          const pendingArchiveIds = new Set(state.pendingArchiveIds);
-          for (const imageId of targetIds) if (!pendingByField.has(keyFor(imageId, "archived"))) pendingArchiveIds.delete(imageId);
-          return { pendingArchiveIds };
-        });
       });
       if (pillSource) pillSources.set(id, pillSource);
       if (!resumed) captureReassert(intent, targetIds, id);
@@ -474,8 +465,7 @@ export function createMetadataEditorStore(
       }
       if (family) for (const imageId of targetIds) pendingByLane.set(laneKey(imageId, family), (pendingByLane.get(laneKey(imageId, family)) ?? 0) + 1);
       if (origin === "details-scalar" && targetIds.length === 1 && scalarFields.has(intent.fieldId)) detailsSingles.add(intent);
-      set({ saves: new Map(get().saves).set(id, { id, intent, sequence, draftRevision, state: "queued", items: [], excluded: 0 }),
-        ...(intent.fieldId === "archived" && { pendingArchiveIds: new Set([...get().pendingArchiveIds, ...targetIds]) }) });
+      set({ saves: new Map(get().saves).set(id, { id, intent, sequence, draftRevision, state: "queued", items: [], excluded: 0 }) });
       if (userSingles.has(intent)) pump();
       else queueMicrotask(pump);
       return id;
@@ -485,27 +475,14 @@ export function createMetadataEditorStore(
       clearTimeout(timers.get(key));
       timers.delete(key);
     },
-    deferDraft(imageId, fieldId) {
-      get().pause(imageId, fieldId);
-      const revision = useMetadataDrafts.getState().drafts.get(imageId)?.get(fieldId)?.revision;
-      if (revision !== undefined) deferredDrafts.set(keyFor(imageId, fieldId), revision);
-    },
-    settleDraftGrant(imageId, fieldId, granted) {
-      const key = keyFor(imageId, fieldId), revision = deferredDrafts.get(key);
-      if (revision === undefined) return;
-      deferredDrafts.delete(key);
-      if (granted && useMetadataDrafts.getState().drafts.get(imageId)?.get(fieldId)?.revision === revision) get().schedule(imageId, fieldId);
-    },
     schedule(imageId, fieldId) {
       get().pause(imageId, fieldId);
       const key = keyFor(imageId, fieldId);
-      deferredDrafts.delete(key);
       if (get().connected && fieldId !== "photoshoot") timers.set(key, setTimeout(() => get().flush(imageId, fieldId), 600));
     },
     flush(imageId, fieldId) {
       get().pause(imageId, fieldId);
       const key = keyFor(imageId, fieldId);
-      deferredDrafts.delete(key);
       const draft = useMetadataDrafts.getState().drafts.get(imageId)?.get(fieldId);
       if (!draft) return;
       if (submittedDrafts.get(key) === draft.revision) return;

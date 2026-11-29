@@ -2,7 +2,6 @@ import { createElement, useCallback, useContext, useEffect, useRef, useState, us
 import { ResultLabelEntry, canAddResultLabel } from "@/components/ResultLabelEntry";
 import { useLabelDrafts } from "@/stores/label-drafts-store";
 import { labelTargetKey } from "@/lib/target-key";
-import { useStore } from "zustand";
 import { MetadataEditorContext, useMetadataCommit } from "@/components/MetadataEditing";
 import { serviceLink, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
 import { describeImageAction } from "@/lib/image-actions";
@@ -42,7 +41,6 @@ export function useResultLibrary(search: boolean) {
     const button = inlineButton(target), id = button?.dataset.resultLabelAdd;
     if (id && button) button.title = useLabelDrafts.getState().drafts.get(labelTargetKey([id]))?.value ? "Resume label entry for this image" : "Add labels to this image";
   };
-  const pending = useStore(editor, state => enabled ? state.pendingArchiveIds : undefined);
   const press = useRef<{ button: HTMLButtonElement; intent?: string; touch: boolean } | null>(null);
   function activate(event: ReactMouseEvent) {
     const button = inlineButton(event.target);
@@ -70,7 +68,7 @@ export function useResultLibrary(search: boolean) {
       commit({ fieldId: "archived", action: "overwrite", value: action.operation, targetIds: [id] }, button);
     }
   }
-  return { enabled, pending, labelEditing: active, entry: active && entry ? createElement(ResultLabelEntry, { key: entry.id, ...entry, close }) : null, events: active ? {
+  return { enabled, labelEditing: active, entry: active && entry ? createElement(ResultLabelEntry, { key: entry.id, ...entry, close }) : null, events: active ? {
     onFocusCapture(event: React.FocusEvent) { draftTitle(event.target); },
     onPointerOverCapture(event: React.PointerEvent) { draftTitle(event.target); },
     onClickCapture: activate,

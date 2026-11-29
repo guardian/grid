@@ -363,8 +363,8 @@ Disconnected previews and single-label simulated executors retain their existing
 Receipts distinguish submitted, accepted-awaiting-visibility,
 rejected, unknown and blocked/not-started; only matching explicit canonical evidence
 can establish observed state. [LabelEditor](../../components/LabelEditor.tsx) and
-its [in-memory store](../../stores/label-editor-store.ts) prepare these operations,
-retaining target-bound input and receipts across SPA navigation. They never import
+the [metadata editor store](../../stores/metadata-editor-store.ts) prepare these operations,
+retaining target-bound input in the label drafts store across SPA navigation. They never import
 or invoke the production executor. Selection-panel editing uses current membership
 and pending metadata, not the retained completed display; detail uses its owned
 overlay. Default-off editing dispatches no command or observation read. Enabled single-label

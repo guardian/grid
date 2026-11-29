@@ -1299,7 +1299,7 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
 
                   const thumbnail = (
                     <GridCell
-                      inlineLibrary={image && library.pending?.has(image.id) ? "busy" : library.enabled}
+                      inlineLibrary={library.enabled}
                       key={measuredCells && image ? image.id : variableLayout ? imageIdx : getItemColumn(fixedGeometry, imageIdx)}
                       image={image}
                       openOnly={!!measuredCells}

@@ -123,7 +123,7 @@ describe("metadata field preparation", () => {
       expect([...editor.getState().saves.values()].map(save => save.intent.targetIds)).toEqual([targets]);
       expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
       expect(within(fieldRow("Credit")).queryByRole("button", { name: "Saving Credit" })).toBeNull();
-      expect(screen.getByRole("button", { name: "Commit Credit" }).matches(":disabled")).toBe(true);
+      expect(screen.getByRole("button", { name: "Commit Credit" }).matches(":disabled")).toBe(false);
       expect(within(fieldRow("Credit")).queryByText(/Queued:|Saving:|Finished:/)).toBeNull();
       expect(screen.queryByRole("complementary", { name: "Image activity" })).toBeNull();
       expect(screen.queryByRole("progressbar", { name: "Updating selected images" })).toBeNull();
@@ -654,10 +654,8 @@ describe("metadata field preparation", () => {
     };
     try {
       change("First draft");
-      editor.getState().deferDraft(images[0].id, "metadata_credit");
       editor.getState().schedule(images[0].id, "metadata_credit");
       await vi.advanceTimersByTimeAsync(550);
-      editor.getState().settleDraftGrant(images[0].id, "metadata_credit", true);
       await vi.advanceTimersByTimeAsync(50);
       change("Replacement draft");
       editor.getState().flush(images[0].id, "metadata_credit");
@@ -1156,12 +1154,12 @@ describe("metadata field preparation", () => {
       expect(fieldRow("Credit").querySelector('form[data-field-state="Saving…"]')).toBeTruthy();
       const submitted = screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement;
       expect(submitted.value).toBe("New");
-      expect(submitted.matches(":disabled")).toBe(true);
+      expect(submitted.matches(":disabled")).toBe(false);
       expect(reading()).toEqual(initialReading);
       expect(fieldRow("Description").textContent).toContain("A longer caption");
       expect(screen.getByRole("button", { name: "Edit Description" }).hasAttribute("disabled")).toBe(true);
       expect(screen.getByRole("button", { name: "Add keyword" }).hasAttribute("disabled")).toBe(false);
-      expect(screen.getByRole("button", { name: "Remove City from all selected images" }).hasAttribute("disabled")).toBe(true);
+      expect(screen.getByRole("button", { name: "Remove City from all selected images" }).hasAttribute("disabled")).toBe(false);
       fireEvent.click(screen.getByRole("button", { name: "Apply City to all selected images" }));
       expect([...editor.getState().saves.values()].at(-1)?.intent).toMatchObject({ fieldId: "metadata_keywords", action: "add", value: "City", targetIds: ids });
       expect(screen.getByRole("button", { name: "Add label" }).hasAttribute("disabled")).toBe(false);
@@ -1767,7 +1765,8 @@ describe("label editing", () => {
       expect(credit.isConnected && credit.matches(":enabled")).toBe(true);
       expect(rights.isConnected && rights.matches(":enabled")).toBe(true);
       act(() => { editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Pending", targetIds: ids }); });
-      expect((screen.queryByRole("button", { name: "Edit Credit" }) as HTMLButtonElement | null)?.disabled ?? true).toBe(true);
+      // A pending save never disables its own field: a later edit supersedes or follows it.
+      expect((screen.getByRole("button", { name: "Edit Credit" }) as HTMLButtonElement).disabled).toBe(false);
       expect(screen.getByRole("button", { name: "Edit Rights & restrictions" }).matches(":enabled")).toBe(true);
       expect(screen.getByRole("button", { name: "Add lease" }).matches(":enabled")).toBe(true);
       act(() => publish(false));
@@ -1776,7 +1775,7 @@ describe("label editing", () => {
     } finally { editor.getState().dispose(); }
   });
 
-  it("locks only a pending Rights save's own fields while it withholds the image's grant", async () => {
+  it("keeps a pending Rights save's own fields editable while it withholds the image's grant", async () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.spyOn(await import("@/lib/usage-rights-catalogue"), "readRightsEditorCatalogue").mockResolvedValue([
       { value: "", name: "Unknown Rights", description: "", properties: [] },
@@ -1797,9 +1796,8 @@ describe("label editing", () => {
       view.rerender(panel());
       const enabled = (name: string) => (screen.queryByRole("button", { name }) as HTMLButtonElement | null)?.disabled === false;
       expect(enabled("Edit Description")).toBe(true);
-      expect(enabled("Edit Credit")).toBe(false);
-      expect(enabled("Edit Byline")).toBe(false);
-      expect(enabled("Edit Rights & restrictions")).toBe(false);
+      expect(enabled("Edit Credit")).toBe(true);
+      expect(enabled("Edit Rights & restrictions")).toBe(true);
     } finally { editor.getState().dispose(); }
   });
 
@@ -2076,7 +2074,6 @@ describe("label editing", () => {
       expect(document.activeElement).toBe(field);
       expect(date.readOnly).toBe(false);
       expect(date.closest("[inert]")).toBeNull();
-      expect(date.closest("[data-grant-pending]")).not.toBeNull();
       expect(warningOrder()).toEqual(initialOrder);
       expect((screen.queryByRole("button", arrowName) as HTMLButtonElement | null)?.disabled).toBe(false);
       act(() => publish(response("Before", 1000, true)));

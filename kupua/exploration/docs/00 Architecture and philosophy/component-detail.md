@@ -1397,21 +1397,15 @@ Input validation uses the field's native/ARIA state rather than a separate messa
 No backend, mapping, paging
 or catalogue change is part of this implementation.
 
-`label-editor-store` keeps target-set-bound input and immutable operation receipts in
-memory, independently of selection clearing or route unmounts. Root-mounted
-`LabelOperationReceipts` shows bounded, newest-first receipt previews and retains
-the complete target set internally. Expanded compact selection sheets host the same
-receipt state inside their focus scope; the root display serves other states.
-Native pill/disclosure activation keys do not bubble into grid navigation. Pending
-cohorts retain searchable values without stale coverage fractions. Repeated gestures
-reopen their existing receipt and complete input preparation without resubmission.
-Unfinished input and in-flight/uncertain outcomes install a document-exit warning,
-not reload recovery. Labels connects to the existing bounded executor only with the
-startup-captured editing preference and authoritative admission; otherwise it prepares
-disconnected intent. Connected submissions accept one label, not comma-separated
-execution. Transport outcomes and observation remain separate; closing an observer
-does not cancel or replay a command. There is no extra confirmation or undo, and
-pending/unknown gestures remain protected from replay. The
+Labels have no store of their own. `LabelEditor` and the pill editor submit label adds and
+removes through the metadata editor store (below); unsent input lives per selection in
+[label-drafts-store](../../../src/stores/label-drafts-store.ts), independently of selection
+clearing or route unmounts. Labels need only a signed-in session, so their controls do not
+depend on the image's edit grant, and only operations on the same label of one image are
+ordered. Native pill/disclosure activation keys do not bubble into grid navigation. Pending
+cohorts retain searchable values without stale coverage fractions. Transport outcomes and
+observation remain separate; closing an observer does not cancel or replay a command. There
+is no extra confirmation or undo. The
 [command contract](../../../src/dal/grid-api/README.md#step-6-bounded-label-execution)
 owns scheduling, outcomes and readback rather than these presentation components.
 
@@ -1428,9 +1422,12 @@ a reload continues unsent work and never resends a write that may have been sent
 writes use keepalive so a sent write survives the reload. Full frame crops run on their
 own plane and neither wait for nor hold up this work. The
 [editing queue design](../editing-queue-design.md) owns the model and its measurements.
-While only this tab's own operation withholds an image's edit grant, a field stays
-editable unless a target has queued or running work on that field
-(`isEditGrantRetained`, `useRetainedFieldAccess`); each save still rereads the image and
+A field is never locked for its own pending save: a later edit of it supersedes the earlier
+one if that has not been sent and otherwise follows it, and a manual edit of Byline, Credit
+or Image type during a Rights save is sent at once and re-set once after the derived write.
+While only this tab's own operation withholds an image's edit grant, the Details and Form
+parents keep the field editable (`isEditGrantRetained` in the freshness layer, folded into
+the editor's `editable` and `available`); each save still rereads the image and
 rechecks the grant when it is sent. Form has revisioned
 pause/blur autosave outside row lifetimes; panels retain explicit Commit. Upper-Form
 arrows receive explicit batch provenance and retain captured receipts by operation ID.

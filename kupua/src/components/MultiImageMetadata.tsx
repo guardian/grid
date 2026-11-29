@@ -145,7 +145,7 @@ function renderLocationGroup(
       return kind === "all-same" || kind === "mixed" || kind === "all-empty";
     });
     return <MetadataLocationEditor key={`location:${labelTargetKey(editing.targetIds)}`} fields={fields} targetIds={editing.targetIds}
-      available={editing.available && settled} retainReading={editing.retainReading && settled} editable={editing.editable} retainedGrant={editing.retainedGrant && settled} readOnly={readOnly}>
+      available={(editing.available || !!editing.retainedGrant) && settled} retainReading={editing.retainReading && settled} editable={editing.editable || !!editing.retainedGrant && settled} readOnly={readOnly}>
       {((editing.available && settled) || editing.retainReading) && parts.length ? content : <Dash />}
     </MetadataLocationEditor>;
   }
@@ -509,7 +509,7 @@ function RightsAndLeasesSection({ images, reconciledView, total, ids, editable, 
       <MetadataSection rights>
         {categoryField && categoryRec && (
           <MetadataBlock label="Rights & restrictions">
-            <UsageRightsEditor ids={ids} rights={images.map(image => image.usageRights ?? {})} allowed={editable} retainedGrant={retainedGrant} pendingGrant={holding}>
+            <UsageRightsEditor ids={ids} rights={images.map(image => image.usageRights ?? {})} allowed={editable || retainedGrant || holding}>
             {categoryRec.kind === "all-same" ? (() => {
               const raw = String((categoryRec as { value: unknown }).value);
               return (
@@ -535,7 +535,7 @@ function RightsAndLeasesSection({ images, reconciledView, total, ids, editable, 
 
       {/* Leases — compact card rows, use before syndication, deny before allow, active before pending */}
       <MetadataSection>
-        <LeaseEditor ids={ids} images={images} allowed={addLease} pendingGrant={holdLease} />
+        <LeaseEditor ids={ids} images={images} allowed={addLease || holdLease} />
         {(hasAnyActive || hasAnyPending || imagesWithAnyExpired > 0) && (
           <div className="space-y-0.5">
             {LEASE_ROW_ORDER.map(({ key, access, label, isAllow, state }) => (
@@ -638,23 +638,27 @@ export function MultiImageMetadata({ images, reconciledView: publishedView, tota
                 if (!overlay || overlay !== stored && overlay !== attached) unresolvedCollectionGrant = true;
                 return overlay;
               }) : undefined;
+              const pillKind = rec?.kind === "chip-array" || rec?.kind === "all-empty";
+              const pillRetained = retainedGrant && (!collectionGrants || collectionGrants.editable) && pillKind;
+              const pillQueuedAdd = !collectionGrants && allowQueuedAdd && pillKind;
               return <MetadataPillEditor key={`${field.id}:${targetKey}`} field={field} targetIds={ids} onSearch={onSearch}
-                retainedGrant={retainedGrant && (!collectionGrants || collectionGrants.editable) && (rec?.kind === "chip-array" || rec?.kind === "all-empty")} collectionGrants={collectionGrants} collectionPending={unresolvedCollectionGrant && sameImages && !images.some(image => image.__availability || getImageAvailability(image.id)) && (!complete || savingSelection || collectionFenced)} editable={collectionGrants ? collectionGrants.editable : canEditMetadata || holdingSelection}
+                collectionGrants={collectionGrants} collectionPending={unresolvedCollectionGrant && sameImages && !images.some(image => image.__availability || getImageAvailability(image.id)) && (!complete || savingSelection || collectionFenced)} editable={(collectionGrants ? collectionGrants.editable : canEditMetadata || holdingSelection) || pillRetained}
                 retainReading={sameImages && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
                 retainedTotal={retainedSnapshot ? total : undefined}
-                allowQueuedAdd={!collectionGrants && allowQueuedAdd && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
                 readOnly={collectionGrants && !rec ? null : renderChipField(field, rec, onSearch, expandedFields.has(field.id), (expanded) => toggleField(field.id, expanded))}
-                available={(collectionGrants ? collectionGrants.editable && !collectionFenced : canEditMetadata) && complete && (rec?.kind === "chip-array" || rec?.kind === "all-empty")}
+                available={(collectionGrants ? collectionGrants.editable && !collectionFenced : canEditMetadata) && complete && pillKind || pillRetained || pillQueuedAdd}
                 values={rec?.kind === "chip-array" ? rec.chips : []}
                 collectionPaths={field.id === "collections" ? collectionPaths : undefined} />;
             }
             const hideExtraInstructions = field.id === "metadata_specialInstructions" && rec?.kind === "all-empty"
               && images.some(image => Boolean(image.metadata?.usageInstructions));
             if (METADATA_EDIT_CONTROLS.has(field.id) && import.meta.env.VITE_USE_MEDIA_API === "true") {
+              const textKind = rec?.kind === "all-same" || rec?.kind === "mixed" || rec?.kind === "all-empty";
+              const textRetained = retainedGrant && textKind;
               return <MetadataTextEditor key={`${field.id}:${targetKey}`} field={field} targetIds={ids} selectionKey={targetKey} retainHint={retainReading && (rec?.kind === "all-same" || rec?.kind === "all-empty" || rec?.kind === "mixed")} reconciling={labelEditing?.pending}
-                editable={canEditMetadata || holdingSelection} retainedGrant={retainedGrant && (rec?.kind === "all-same" || rec?.kind === "mixed" || rec?.kind === "all-empty")} readOnly={hideExtraInstructions ? null : renderField(field, rec, onSearch, total)}
+                editable={canEditMetadata || holdingSelection || textRetained} readOnly={hideExtraInstructions ? null : renderField(field, rec, onSearch, total)}
                 furtherInstructions={field.id === "metadata_specialInstructions" && images.some(image => Boolean(image.metadata?.usageInstructions))}
-                available={canEditMetadata && complete && (rec?.kind === "all-same" || rec?.kind === "mixed" || rec?.kind === "all-empty")}
+                available={canEditMetadata && complete && textKind || textRetained}
                 value={rec?.kind === "all-same" && typeof rec.value === "string" ? rec.value : ""} mixed={rec?.kind === "mixed"}>
                 {rec?.kind === "mixed" ? <MultiValue field={field} topValues={rec.topValues} total={total} />
                   : rec?.kind === "all-same" ? renderScalarAllSame(field, rec.value, onSearch) : <Dash />}

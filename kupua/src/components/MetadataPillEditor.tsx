@@ -7,7 +7,7 @@ import { FieldDisclosure } from "./FieldDisclosure";
 import { Dash, MetadataBlock } from "./metadata-primitives";
 import { MetadataSuggestionInput } from "./MetadataSuggestionInput";
 import type { MetadataEditIntent } from "./MetadataTextEditor";
-import { MetadataSaveFeedback, panelSaveAdmitted, useMetadataCommit, usePendingPillIntents, useRetainedFieldAccess, SubjectSaveStatus } from "./MetadataEditing";
+import { MetadataSaveFeedback, panelSaveAdmitted, useMetadataCommit, usePendingPillIntents, SubjectSaveStatus } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
 import { addressableLabel, parseLabelEntry } from "@/lib/grid-mutation-policy";
 
@@ -16,7 +16,7 @@ import type { collectionEligibility } from "@/lib/collection-eligibility";
 
 export const PILL_EDIT_FIELDS = new Set(["keywords", "collections", "people", "subjects"]);
 
-export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepare, collectionPaths, collectionGrants, collectionPending = false, available: dataAvailable = true, editable: granted = true, retainedGrant, retainReading = false, retainPresentation = false, retainedTotal, allowQueuedAdd = false, readOnly, form = false }: {
+export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepare, collectionPaths, collectionGrants, collectionPending = false, available: dataAvailable = true, editable: granted = true, retainReading = false, retainPresentation = false, retainedTotal, readOnly, form = false }: {
   form?: boolean;
   field: FieldDefinition;
   targetIds: readonly string[];
@@ -30,21 +30,17 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
   retainReading?: boolean;
   retainPresentation?: boolean;
   retainedTotal?: number;
-  allowQueuedAdd?: boolean;
   editable?: boolean;
-  /** Own-operation fence only: usable unless this field has pending work on a target. */
-  retainedGrant?: boolean;
   readOnly?: ReactNode;
 }) {
   const panelTargetKey = labelTargetKey(targetIds);
   const commit = useMetadataCommit(form, panelTargetKey);
   const pending = usePendingPillIntents(panelTargetKey, pillCommandField(field.id), form ? targetIds[0] : undefined);
   const bounded = field.id === "subjects";
-  const retained = useRetainedFieldAccess(retainedGrant, targetIds, [pillCommandField(field.id)]);
-  const editable = granted || retained;
-  const available = dataAvailable && granted || retained;
+  const editable = granted;
+  const available = dataAvailable && granted;
   const ordered = useOrderedEditorPills(values);
-  const canAdd = (available || allowQueuedAdd) && (collectionGrants?.add ?? true);
+  const canAdd = available && (collectionGrants?.add ?? true);
   const { restored, update } = useDetailsDraft<string | Record<string, boolean>>(field.id);
   const [adding, setAdding] = useState(Boolean(restored));
   const [draft, setDraft] = useState(typeof restored === "string" ? restored : "");
@@ -80,7 +76,7 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
       setDraft(""); setAdding(false); setNotice(save ? "" : "Not sent - Add labels prepared for this image.");
     }
   };
-  const canCommit = dirty && canAdd && (available || Object.values(changes).every(Boolean)) && pending.length === 0;
+  const canCommit = dirty && canAdd && (available || Object.values(changes).every(Boolean));
   const commitChooser = () => {
     if (!canCommit) return;
     const value = SUBJECTS.filter(subject => changes[subject] === true);

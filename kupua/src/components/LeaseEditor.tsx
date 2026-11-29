@@ -36,9 +36,9 @@ export function RemoveLease({ lease, imageId, form, disabled = false }: { lease:
   }}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13" /></svg>{label}</button>;
 }
 
-export function LeaseEditor({ ids, images, allowed, pendingGrant = false, form = false, canReplace = false, canClear = false, children }: {
+export function LeaseEditor({ ids, images, allowed, form = false, canReplace = false, canClear = false, children }: {
   children?: ReactNode;
-  ids: readonly string[]; images: readonly Image[]; allowed: boolean; pendingGrant?: boolean; form?: boolean; canReplace?: boolean; canClear?: boolean;
+  ids: readonly string[]; images: readonly Image[]; allowed: boolean; form?: boolean; canReplace?: boolean; canClear?: boolean;
 }) {
   const store = useContext(MetadataEditorContext);
   const connected = useStore(store, state => state.connected);
@@ -73,7 +73,7 @@ export function LeaseEditor({ ids, images, allowed, pendingGrant = false, form =
   const ready = allowed && !busy && ids.length > 0 && ids.length === images.length && images.every(image => Array.isArray(image.leases?.leases));
   return <div className="lease-editor"><div className="lease-header flex items-center justify-between gap-1 text-xs font-bold text-grid-text-dim pb-1">
     <span className="lease-heading flex flex-1 items-center justify-between gap-1">Leases
-      {connected && (allowed || pendingGrant) && !draft && <FieldAddButton ref={add} iconOnly label="Add lease" disabled={!ready} onClick={() => { focus.current = "access"; setDraft({ ...blank }); }} />}
+      {connected && allowed && !draft && <FieldAddButton ref={add} iconOnly label="Add lease" disabled={!ready} onClick={() => { focus.current = "access"; setDraft({ ...blank }); }} />}
     </span>
     {connected && form && <div className="lease-header-actions flex items-center gap-1">
       {form && records && (records.length ? canReplace : canClear) && <MetadataBatchArrow imageId={ids[0]} fieldId="leases" label="leases" value={{ kind: "replace", leases: records.map(leaseTerms) }} disabled={busy || !!draft} />}
@@ -85,7 +85,7 @@ export function LeaseEditor({ ids, images, allowed, pendingGrant = false, form =
     if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); if (submitted.state !== "Saving…") close(); }
   }} onSubmit={event => {
     event.preventDefault();
-    if (!ready || submitted.locked || !draft.access) return;
+    if (!ready || submitted.locked || submitted.state === "Not confirmed" || !draft.access) return;
     const syndication = draft.access.endsWith("-syndication");
     const replacements = syndication ? images.flatMap(image => {
       const existing = image.leases?.leases?.find(item => item.access.endsWith("-syndication"));
@@ -102,7 +102,7 @@ export function LeaseEditor({ ids, images, allowed, pendingGrant = false, form =
     else submitted.track(save.id);
   }}>
     {submitted.state !== "Saving…" && <FieldSaveNote state={submitted.state} />}
-    <fieldset className="grid min-w-0 gap-2.5" disabled={submitted.locked}>
+    <fieldset className="grid min-w-0 gap-2.5" disabled={submitted.locked || submitted.state === "Not confirmed"}>
     <label>Access<select ref={accessInput} value={draft.access} onChange={event => { const access = event.target.value as LeaseAccess;
       const delay = !!access && access !== "deny-syndication" && draft.delay;
       const expires = access.endsWith("-use") && (!draft.access.endsWith("-use") || draft.expires);
@@ -118,6 +118,6 @@ export function LeaseEditor({ ids, images, allowed, pendingGrant = false, form =
     {draft.access === "allow-syndication" && <div className="flex flex-wrap gap-x-5"><label className="lease-option"><input type="checkbox" checked={draft.call} onChange={event => change({ ...draft, call: event.target.checked })} /> Call agency</label><label className="lease-option"><input type="checkbox" checked={draft.premium} onChange={event => change({ ...draft, premium: event.target.checked })} /> Premium</label></div>}
     <label>Notes<input type="text" placeholder="Optional notes" value={draft.notes} onChange={event => change({ ...draft, notes: event.target.value })} /></label></>}
     </fieldset>
-    <MetadataFormActions count={ids.length} cancel={close} saving={submitted.state === "Saving…" ? "lease" : undefined} cancelDisabled={submitted.state === "Saving…"} cancelLabel={submitted.state ? "Discard draft" : "Cancel"} saveLabel="Save lease" disabled={!ready || submitted.locked || !draft.access || draft.delay && !draft.start || draft.expires && !draft.end || !!draft.start && !!draft.end && Date.parse(draft.start) >= Date.parse(draft.end)} />
+    <MetadataFormActions count={ids.length} cancel={close} saving={submitted.state === "Saving…" ? "lease" : undefined} cancelDisabled={submitted.state === "Saving…"} cancelLabel={submitted.state ? "Discard draft" : "Cancel"} saveLabel="Save lease" disabled={!ready || submitted.locked || submitted.state === "Not confirmed" || !draft.access || draft.delay && !draft.start || draft.expires && !draft.end || !!draft.start && !!draft.end && Date.parse(draft.start) >= Date.parse(draft.end)} />
   </form>}{children}</div>;
 }
