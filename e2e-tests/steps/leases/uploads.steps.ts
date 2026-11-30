@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { E2E_LEASE_TEMPLATES } from '../../setup/config.ts';
 import { Given, Then, When, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
-import { uniqueImage, uploadAsAnotherUser, uploadImages, uploadPage } from '../upload/setup.ts';
+import { uniqueImage, uploadAsAnotherUser, uploadImages, uploadPage } from '../upload/helpers.ts';
 import { pauseClock } from '../utils/clock.ts';
 import { chooseMetadataTemplate } from '../utils/metadata-templates.ts';
 import {
@@ -18,7 +18,7 @@ import {
   leaseItems,
   pollLeasesOf,
   removeAllLeasesButton,
-} from './leases.ts';
+} from './helpers.ts';
 
 /** The remove all leases prompt reverts this long after it is shown (LeasesCtrl.batchApplyLeases). */
 const PROMPT_WINDOW_MS = 5_000;

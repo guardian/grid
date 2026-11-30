@@ -24,9 +24,9 @@ import {
   rightsSurfaceName,
   uniqueUploadFileName,
   useRightsSurface,
-} from "./surfaces.ts";
-import type { OpenedImage, RightsSurfaceName } from "./surfaces.ts";
-import { usageRightsCategories } from "../utils/api/metadata-editor.queries.ts";
+} from "./helpers.ts";
+import type { OpenedImage, RightsSurfaceName } from "./helpers.ts";
+import { usageRightsCategories } from "../utils/api/metadata-editor.ts";
 import { setTestClientConfig } from "../utils/test-config.ts";
 import { TEST_ACCOUNTS } from "../../setup/constants.ts";
 import {
@@ -42,7 +42,7 @@ import {
   expectEditPermissionForImage,
   expectUsageRightsCategory,
   expectUsageRightsSaveAccepted,
-} from "../utils/api/media-api.assertions.ts";
+} from "../utils/api/media-api.ts";
 import { E2E_RIGHTS_TEMPLATE } from "../../setup/config.ts";
 
 /** An image seeded into Elasticsearch from fixtures/elasticsearch/images.json. */
@@ -51,7 +51,7 @@ const IMAGE_WITHOUT_RIGHTS = findSeededImage(
   hasNoUsageRights,
 );
 
-/** The rights and restrictions section on the scenario's surface (see surfaces.ts). */
+/** The rights and restrictions section on the scenario's surface (see helpers.ts). */
 const rightsAndRestrictions = (page: Page) => rightsSurface(page).section(page);
 const usageSummary = (page: Page) =>
   rightsAndRestrictions(page).locator("usage-rights-summary");

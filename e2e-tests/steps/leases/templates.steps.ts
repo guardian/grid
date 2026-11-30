@@ -18,7 +18,7 @@ import {
   leaseItems,
   leasesRegion,
   pollImageLeases,
-} from './leases.ts';
+} from './helpers.ts';
 
 function chooseTemplate(testContext: TestContext, access: string, replace: boolean): void {
   const template = E2E_LEASE_TEMPLATES.find(

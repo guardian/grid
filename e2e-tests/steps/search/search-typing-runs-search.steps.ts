@@ -1,5 +1,5 @@
 import { Then, When, expect } from '../setup.ts';
-import { editSearchBox, recordSearches } from './search-box.ts';
+import { editSearchBox, recordSearches } from './helpers.ts';
 
 // Kahuna waits 500 ms after the last change before searching; allow time for the request to go out.
 const SEARCH_SETTLE_MS = 1_500;

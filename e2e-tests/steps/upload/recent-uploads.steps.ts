@@ -2,8 +2,8 @@ import * as path from 'node:path';
 import { Given, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
-import { expectInUploadHistory } from '../utils/api/media-api.assertions.ts';
-import { PAST_UPLOADS, holdPastUploads, uniqueImage, uploadPage } from './setup.ts';
+import { expectInUploadHistory } from '../utils/api/media-api.ts';
+import { PAST_UPLOADS, holdPastUploads, uniqueImage, uploadPage } from './helpers.ts';
 
 const LOADING_MESSAGE = 'Loading…';
 

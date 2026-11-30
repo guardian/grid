@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { E2E_IMAGE_TYPES, E2E_METADATA_TEMPLATE, E2E_USAGE_INSTRUCTIONS } from '../../setup/config.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { E2E_COLLECTION } from '../../setup/seed-collections.ts';
-import { expectNoEditPermission, waitForMetadataSave } from '../utils/api/media-api.assertions.ts';
+import { expectNoEditPermission, waitForMetadataSave } from '../utils/api/media-api.ts';
 import { chooseMetadataTemplate } from '../utils/metadata-templates.ts';
 import {
   batchJobs,
@@ -16,7 +16,7 @@ import {
   uploadAsAnotherUser,
   uploadImages,
   uploadPage,
-} from './setup.ts';
+} from './helpers.ts';
 
 /** Upload an image (a unique one by default) and wait for its required-metadata editor. */
 async function uploadAndOpenEditor(page: Page, imagePath = uniqueImage().path): Promise<void> {

@@ -27,8 +27,8 @@ import {
   usagesTab,
   usagesTabInput,
   usageWithStatus,
-} from './usages.ts';
-import type { ChildUsageStatus, SeedUsage, UsagePlatform, UsageReferenceType, UsageStatus } from './usages.ts';
+} from './helpers.ts';
+import type { ChildUsageStatus, SeedUsage, UsagePlatform, UsageReferenceType, UsageStatus } from './helpers.ts';
 
 interface SeedFixtures {
   page: Page;
