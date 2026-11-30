@@ -117,7 +117,7 @@ export function createStackDiagnostics(
     }
 
     function group<Result>(name: string, run: () => Promise<Result>): Promise<Result> {
-        return progress ? progress.step(redact(name), run) : run();
+        return progress ? progress.step(name, run) : run();
     }
 
     function capture(category: "builds" | "containers", name: string, stream: Readable): void {

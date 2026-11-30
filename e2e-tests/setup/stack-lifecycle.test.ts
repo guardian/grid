@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { createStackResources, settleAll } from './stack-lifecycle.ts';
+import { createStackResources, runInParallel } from './stack-lifecycle.ts';
 
 const reporter = {
   step<T>(_name: string, run: () => Promise<T>) { return run(); },
@@ -11,7 +11,7 @@ test('startup failure keeps the first error and cleans up successful and failed 
   const resources = createStackResources(reporter);
   const stops: string[] = [];
   const failure = new Error('failed to build image');
-  const startup = settleAll([
+  const startup = runInParallel([
     () => resources.startContainer('slow', async () => {
       await setImmediate();
       return { async stop() { stops.push('slow'); } };
@@ -32,7 +32,7 @@ test('interruption preserves the reason when an in-flight check throws AbortErro
   const startup = new AbortController();
   const exited = new Error('Grid services container exited with status 1');
   const poll = Promise.withResolvers<void>();
-  const result = settleAll([() => poll.promise], startup);
+  const result = runInParallel([() => poll.promise], startup);
 
   startup.abort(exited);
   poll.reject(new DOMException('The operation was aborted', 'AbortError'));

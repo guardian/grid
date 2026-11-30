@@ -1,5 +1,5 @@
-/** Finish in-flight work before the caller starts cleanup, keeping the original failure. */
-export async function settleAll<Results extends unknown[]>(
+/** Run actions in parallel and wait for outstanding work before propagating the original failure. */
+export async function runInParallel<Results extends unknown[]>(
   actions: { [Index in keyof Results]: () => Promise<Results[Index]> },
   startup?: AbortController,
 ): Promise<Results> {
