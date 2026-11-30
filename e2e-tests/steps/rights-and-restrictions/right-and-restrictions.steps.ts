@@ -24,9 +24,9 @@ import {
   rightsSurfaceName,
   uniqueUploadFileName,
   useRightsSurface,
-} from "./surfaces.ts";
-import type { OpenedImage, RightsSurfaceName } from "./surfaces.ts";
-import { usageRightsCategories } from "../utils/api/metadata-editor.queries.ts";
+} from "./helpers.ts";
+import type { OpenedImage, RightsSurfaceName } from "./helpers.ts";
+import { usageRightsCategories } from "../utils/api/metadata-editor.ts";
 import { setTestClientConfig } from "../utils/test-config.ts";
 import { TEST_ACCOUNTS } from "../../setup/constants.ts";
 import {
@@ -42,7 +42,7 @@ import {
   expectEditPermissionForImage,
   expectUsageRightsCategory,
   expectUsageRightsSaveAccepted,
-} from "../utils/api/media-api.assertions.ts";
+} from "../utils/api/media-api.ts";
 import { E2E_RIGHTS_TEMPLATE } from "../../setup/config.ts";
 
 /** An image seeded into Elasticsearch from fixtures/elasticsearch/images.json. */
@@ -51,7 +51,7 @@ const IMAGE_WITHOUT_RIGHTS = findSeededImage(
   hasNoUsageRights,
 );
 
-/** The rights and restrictions section on the scenario's surface (see surfaces.ts). */
+/** The rights and restrictions section on the scenario's surface (see helpers.ts). */
 const rightsAndRestrictions = (page: Page) => rightsSurface(page).section(page);
 const usageSummary = (page: Page) =>
   rightsAndRestrictions(page).locator("usage-rights-summary");
@@ -265,7 +265,7 @@ Given("the image was uploaded by me", async ({ page, testContext }) => {
     (source) => source.uploadedBy === TEST_ACCOUNTS.restricted,
   );
   await openImage(page, imageId);
-  testContext.permissionImages = [
+  testContext.rightsAndRestrictions.permissionImages = [
     { id: imageId, uploadedBy: TEST_ACCOUNTS.restricted },
   ];
 });
@@ -294,7 +294,7 @@ Then(
       await expect(rightsEditor(page)).toBeHidden();
       return;
     }
-    const images = testContext.permissionImages;
+    const images = testContext.rightsAndRestrictions.permissionImages;
     if (!images?.length)
       throw new Error("No image was selected by an earlier ownership step");
     for (const image of images) {
@@ -476,7 +476,7 @@ When(
     for (const [property, value] of Object.entries(values)) {
       await setProperty(page, property, value);
     }
-    testContext.rightsProperties = values;
+    testContext.rightsAndRestrictions.rightsProperties = values;
   },
 );
 
@@ -579,7 +579,7 @@ Then(
 Then(
   "the rights editor shows the configured fields",
   async ({ page, testContext }) => {
-    const values = testContext.rightsProperties;
+    const values = testContext.rightsAndRestrictions.rightsProperties;
     if (!values)
       throw new Error("No property values were set by an earlier step");
     for (const [property, value] of Object.entries(values)) {
@@ -653,7 +653,7 @@ Given(
   async ({ page, testContext }) => {
     const { id, uploadedBy } = imageUploadedBySomeoneElse();
     await openImage(page, id);
-    testContext.permissionImages = [{ id, uploadedBy }];
+    testContext.rightsAndRestrictions.permissionImages = [{ id, uploadedBy }];
   },
 );
 
@@ -726,7 +726,7 @@ Given(
   "the image has the {string} usage rights category",
   async ({ page, request, seedImage, testContext }, category: string) => {
     const { code, source } = await imageInCategory(request, category);
-    testContext.usageRightsCategory = code;
+    testContext.rightsAndRestrictions.usageRightsCategory = code;
     // A copy, as some scenarios save new rights on it.
     await openCopies(page, seedImage, [{ source }]);
   },
@@ -735,7 +735,7 @@ Given(
 Given(
   "the usage rights suppliers is {string}",
   async ({ page, testContext }, suppliers: string) => {
-    const category = testContext.usageRightsCategory;
+    const category = testContext.rightsAndRestrictions.usageRightsCategory;
     expect(
       category,
       "no usage rights category was chosen by an earlier step",
@@ -953,7 +953,7 @@ Given(
         overrides: { uploadedBy },
       })),
     );
-    testContext.permissionImages = images.map(({ id }, index) => ({
+    testContext.rightsAndRestrictions.permissionImages = images.map(({ id }, index) => ({
       id,
       uploadedBy: uploaders[index],
     }));

@@ -1,5 +1,5 @@
 import { Then, When, expect } from '../setup.ts';
-import { editSearchBox, recordSearches } from './search-box.ts';
+import { editSearchBox, recordSearches } from './helpers.ts';
 
 // Kahuna waits 500 ms after the last change before searching; allow time for the request to go out.
 const SEARCH_SETTLE_MS = 1_500;
@@ -19,7 +19,7 @@ Then('the page address should have the query {string}', async ({ page }, query: 
 });
 
 Then('a single search should be run for {string}', async ({ testContext }, query: string) => {
-    const searchesRun = testContext.searchesRun ?? [];
+    const searchesRun = testContext.search.searchesRun ?? [];
     await expect.poll(() => searchesRun.filter((q) => q === query).length).toBe(1);
     expect(searchesRun.filter((q) => q !== '')).toEqual([query]);
 });
@@ -27,7 +27,7 @@ Then('a single search should be run for {string}', async ({ testContext }, query
 Then('the search should not be run again', async ({ page, testContext }) => {
     // Proving a search didn't happen needs a fixed wait past Kahuna's debounce.
     await page.waitForTimeout(SEARCH_SETTLE_MS);
-    expect(testContext.searchesRun ?? []).toEqual([]);
+    expect(testContext.search.searchesRun ?? []).toEqual([]);
 });
 
 When('I pause typing', async ({ page }) => {

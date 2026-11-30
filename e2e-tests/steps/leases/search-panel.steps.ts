@@ -3,7 +3,6 @@ import type { Page } from '@playwright/test';
 import type { SeedLease } from '../../setup/seed-leases.ts';
 import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
-import { answerDialogs } from '../utils/dialogs.ts';
 import {
   accessOfLabel,
   addLease,
@@ -11,7 +10,7 @@ import {
   leaseItems,
   pollLeasesOf,
   seedLeasedImage,
-} from './leases.ts';
+} from './helpers.ts';
 
 const results = (page: Page) => page.getByRole('region', { name: 'Matched image search results' });
 
@@ -34,8 +33,8 @@ const infoPanelRegion = (page: Page, name: string) =>
 const infoPanelLeases = (page: Page) => infoPanelRegion(page, 'Leases');
 
 const searchImageIds = (testContext: TestContext): string[] => {
-  expect(testContext.surfaceImageIds, 'no images were shown in search results by an earlier step').toBeDefined();
-  return testContext.surfaceImageIds!;
+  expect(testContext.leases.surfaceImageIds, 'no images were shown in search results by an earlier step').toBeDefined();
+  return testContext.leases.surfaceImageIds!;
 };
 
 /** Seed an image for each entry of `leasesPerImage`, and search for exactly those images. */
@@ -44,8 +43,7 @@ async function showInSearch(
   leasesPerImage: SeedLease[][],
 ): Promise<void> {
   const ids = await Promise.all(leasesPerImage.map((leases) => seedLeasedImage(seedImage, leases)));
-  testContext.surfaceImageIds = ids;
-  answerDialogs(page, testContext);
+  testContext.leases.surfaceImageIds = ids;
   // The copies have no usage rights, which the default free-only search leaves out.
   await page.goto(`${KAHUNA_APP_URL}/search?ids=${ids.join(',')}&nonFree=true`);
   await expect(resultCards(page)).toHaveCount(ids.length);
@@ -102,15 +100,15 @@ Given('I( have) select(ed) the/both image(s)', async ({ page, testContext }) => 
   await selectImages(page, searchImageIds(testContext));
 });
 
-When('I add a(n) {string} lease from the info panel', async ({ page, testContext }, access: string) => {
-  await addLease(page, testContext, infoPanelLeases(page), access);
+When('I add a(n) {string} lease from the info panel', async ({ page, dialogs, testContext }, access: string) => {
+  await addLease(dialogs, testContext, infoPanelLeases(page), access);
 });
 
 When(
   'I select both images and add a(n) {string} lease',
-  async ({ page, testContext }, access: string) => {
+  async ({ page, dialogs, testContext }, access: string) => {
     await selectImages(page, searchImageIds(testContext));
-    await addLease(page, testContext, infoPanelLeases(page), access);
+    await addLease(dialogs, testContext, infoPanelLeases(page), access);
   },
 );
 

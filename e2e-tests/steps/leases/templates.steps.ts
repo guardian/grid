@@ -18,20 +18,20 @@ import {
   leaseItems,
   leasesRegion,
   pollImageLeases,
-} from './leases.ts';
+} from './helpers.ts';
 
 function chooseTemplate(testContext: TestContext, access: string, replace: boolean): void {
   const template = E2E_LEASE_TEMPLATES.find(
     (t) => t.leaseType === leaseAccess(access) && t.replace === replace,
   );
   expect(template, `a template that ${replace ? 'replaces existing leases with' : 'adds'} a "${access}" lease`).toBeDefined();
-  testContext.metadataTemplate = template!.templateName;
+  testContext.leases.metadataTemplate = template!.templateName;
 }
 
 async function selectTemplate(page: Page, testContext: TestContext): Promise<void> {
-  expect(testContext.metadataTemplate, 'no metadata template was chosen by an earlier step').toBeDefined();
-  await expectMetadataTemplate(page, testContext.metadataTemplate!);
-  await chooseMetadataTemplate(page, testContext.metadataTemplate!);
+  expect(testContext.leases.metadataTemplate, 'no metadata template was chosen by an earlier step').toBeDefined();
+  await expectMetadataTemplate(page, testContext.leases.metadataTemplate!);
+  await chooseMetadataTemplate(page, testContext.leases.metadataTemplate!);
 }
 
 Given(
@@ -79,7 +79,7 @@ Then(
   'the existing lease should be shown alongside the {string} lease, highlighted as a preview',
   async ({ page, testContext }, existing: string) => {
     const region = leasesRegion(page);
-    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.metadataTemplate)!;
+    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.leases.metadataTemplate)!;
     await expect(leaseItem(region, labelOfAccess(leaseType))).toHaveAccessibleDescription(
       LEASE_PREVIEW_DESCRIPTION,
     );
@@ -94,7 +94,7 @@ Then(
   'the add lease control shows {string} until the leases are saved',
   async ({ page, testContext }, text: string) => {
     await expectShownDuringSave(page, testContext, text);
-    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.metadataTemplate)!;
+    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.leases.metadataTemplate)!;
     await pollImageLeases(testContext).toContainEqual(expect.objectContaining({ access: leaseType }));
   },
 );

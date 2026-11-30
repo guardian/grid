@@ -3,9 +3,8 @@ import type { Page } from '@playwright/test';
 import { API_KEY_NAME, TEST_ACCOUNTS } from '../../setup/constants.ts';
 import type { SeedLease } from '../../setup/seed-leases.ts';
 import { imageLeases } from '../../setup/seed-leases.ts';
-import { After, Before, Given, Then, When, expect } from '../setup.ts';
+import { Before, Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
-import { answerHeldConfirm } from '../utils/dialogs.ts';
 import { pauseClock } from '../utils/clock.ts';
 import {
   MONTHS,
@@ -30,7 +29,7 @@ import {
   saveLeaseButton,
   seedLeasedImage,
   storedImageLeases,
-} from './leases.ts';
+} from './helpers.ts';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -157,7 +156,7 @@ Then('the leases start and end data range is shown', async ({ page }) => {
 
 Then('the end date defaults to the end of the day after tomorrow', async ({ page, testContext }) => {
   // Kahuna computes the default when the access is chosen, so either side of midnight is right.
-  const candidates = [testContext.accessChosenAt!, new Date()].map((date) =>
+  const candidates = [testContext.leases.accessChosenAt!, new Date()].map((date) =>
     guDateDisplay(endOfDayAfterTomorrow(date)),
   );
   await expect(datePickerButton(leasesRegion(page), 'to')).toContainText(
@@ -180,17 +179,21 @@ Then('dates before tomorrow cannot be chosen', async ({ page }) => {
   await datePickerButton(region, 'after').click();
   // Pikaday, a third-party date picker, marks the days before its minimum date `is-disabled`
   // and only with that class: they have no disabled attribute or ARIA state for a role-based
-  // locator to use. It opens on the minimum date's month, so the first choosable day it shows
-  // is the earliest one.
+  // locator to use. It opens on the current month, not the minimum date's, so this step needs a
+  // `@mid-month` scenario: then tomorrow is in the month shown and is the first choosable day.
   const firstChoosableDay = region
     .locator('.pika-table td:not(.is-disabled):not(.is-empty)')
     .first()
     .getByRole('button');
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  await expect(firstChoosableDay).toHaveAttribute('data-pika-year', String(tomorrow.getFullYear()));
-  await expect(firstChoosableDay).toHaveAttribute('data-pika-month', String(tomorrow.getMonth()));
-  await expect(firstChoosableDay).toHaveAttribute('data-pika-day', String(tomorrow.getDate()));
+  // From the page's clock, which `@mid-month` froze, not the test runner's.
+  const tomorrow = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    return { year: date.getFullYear(), month: date.getMonth(), day: date.getDate() };
+  });
+  await expect(firstChoosableDay).toHaveAttribute('data-pika-year', String(tomorrow.year));
+  await expect(firstChoosableDay).toHaveAttribute('data-pika-month', String(tomorrow.month));
+  await expect(firstChoosableDay).toHaveAttribute('data-pika-day', String(tomorrow.day));
 });
 
 Then('{string} and {string} options are shown', async ({ page }, first: string, second: string) => {
@@ -203,34 +206,34 @@ Given('saving leases will fail', async ({ page }) => {
   await failLeaseRequests(page, 'POST');
 });
 
-When('I add a(n) {string} lease', async ({ page, testContext }, access: string) => {
-  await addLease(page, testContext, leasesRegion(page), access);
+When('I add a(n) {string} lease', async ({ page, dialogs, testContext }, access: string) => {
+  await addLease(dialogs, testContext, leasesRegion(page), access);
 });
 
 When(
   'I add a(n) {string} lease with the notes {string}',
-  async ({ page, testContext }, access: string, notes: string) => {
-    await addLease(page, testContext, leasesRegion(page), access, { notes });
+  async ({ page, dialogs, testContext }, access: string, notes: string) => {
+    await addLease(dialogs, testContext, leasesRegion(page), access, { notes });
   },
 );
 
 When(
   'I add a(n) {string} lease with {string} and {string} ticked and the notes {string}',
-  async ({ page, testContext }, access: string, first: string, second: string, notes: string) => {
-    await addLease(page, testContext, leasesRegion(page), access, { ticked: [first, second], notes });
+  async ({ page, dialogs, testContext }, access: string, first: string, second: string, notes: string) => {
+    await addLease(dialogs, testContext, leasesRegion(page), access, { ticked: [first, second], notes });
   },
 );
 
 When(
   'I add a(n) {string} lease and decline the overwrite confirmation',
-  async ({ page, testContext }, access: string) => {
-    await addLease(page, testContext, leasesRegion(page), access);
-    await answerHeldConfirm(testContext, false);
+  async ({ page, dialogs, testContext }, access: string) => {
+    await addLease(dialogs, testContext, leasesRegion(page), access);
+    await dialogs.answerHeldConfirm(false);
   },
 );
 
-When('I accept the confirmation', async ({ testContext }) => {
-  await answerHeldConfirm(testContext, true);
+When('I accept the confirmation', async ({ dialogs }) => {
+  await dialogs.answerHeldConfirm(true);
 });
 
 // Delete lease steps
@@ -391,9 +394,4 @@ Then('the {string} lease is no longer shown', async ({ page, testContext }, labe
 Then('the {string} region shows a(n) {string} lease', async ({ page, testContext }, region: string, label: string) => {
   await expect(leaseItem(page.getByRole('region', { name: region, exact: true }), label)).toBeVisible();
   await pollImageLeases(testContext).toContainEqual(expect.objectContaining({ access: accessOfLabel(label) }));
-});
-
-// A confirm left unanswered stalls the page, and with it the fixtures' teardown.
-After(async ({ testContext }) => {
-  await testContext.heldConfirm?.dismiss().catch(() => {});
 });

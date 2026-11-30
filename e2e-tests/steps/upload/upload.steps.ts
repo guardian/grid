@@ -4,8 +4,7 @@ import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { E2E_UPLOAD_SUPPORT_EMAIL } from '../../setup/config.ts';
 import { switchAccount } from '../utils/auth.ts';
-import { expectNoUploadPermission, expectUploadPermission } from '../utils/api/media-api.assertions.ts';
-import { expectDialog } from '../utils/dialogs.ts';
+import { expectNoUploadPermission, expectUploadPermission } from '../utils/api/media-api.ts';
 import {
   batchJobs,
   filesToUpload,
@@ -15,7 +14,7 @@ import {
   uniqueBatch,
   uploadImages,
   uploadPage,
-} from './setup.ts';
+} from './helpers.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 
 /**
@@ -79,7 +78,7 @@ Given(
   async ({ page, testContext }, query: string) => {
     await page.goto(`${KAHUNA_APP_URL}/search?query=${encodeURIComponent(query)}`);
     await expect(page.getByRole('main', { name: 'Image search results' })).toBeVisible();
-    testContext.previousSearchQuery = query;
+    testContext.upload.previousSearchQuery = query;
 
     await page.getByRole('banner').getByRole('link', { name: 'My recent uploads' }).click();
     await page.waitForURL('**/upload');
@@ -98,7 +97,7 @@ Then('my previous search should be intact', async ({ page, testContext }) => {
   // The `search` state is a deep-state redirect, so entering it without params sends us
   // back to the `search.results` params we left behind.
   await expect(page).toHaveURL(
-    (url) => url.searchParams.get('query') === testContext.previousSearchQuery,
+    (url) => url.searchParams.get('query') === testContext.upload.previousSearchQuery,
   );
 });
 
@@ -127,12 +126,12 @@ Then('I should be taken to a search filtered to images I uploaded', async ({ pag
 
 When(
   'I try to navigate away from the upload page via the following buttons:',
-  async ({ page, testContext }, buttons: DataTable) => {
+  async ({ page, dialogs }, buttons: DataTable) => {
     for (const [label] of buttons.raw()) {
-      const dialogsBefore = testContext.dialogs.length;
+      const dialogsBefore = dialogs.messages.length;
       await uploadPage(page).leaveLink(label).click();
       await expect
-        .poll(() => testContext.dialogs.length, { message: label, timeout: 5_000 })
+        .poll(() => dialogs.messages.length, { message: label, timeout: 5_000 })
         .toBe(dialogsBefore + 1);
       // Dismissing the confirm answers "no", so each button leaves us here for the next one.
       await expect(page, label).toHaveURL(/\/upload/);
@@ -140,9 +139,9 @@ When(
   },
 );
 
-Then('I should be warned that uploads are in progress and asked to confirm', async ({ testContext }) => {
-  expect(testContext.dialogs.length).toBeGreaterThan(0);
-  for (const message of testContext.dialogs) {
+Then('I should be warned that uploads are in progress and asked to confirm', async ({ dialogs }) => {
+  expect(dialogs.messages.length).toBeGreaterThan(0);
+  for (const message of dialogs.messages) {
     expect(message).toBe('You have uploads in progress. Are you sure you want to leave this page?');
   }
 });
@@ -184,8 +183,8 @@ async function addPresetLabels(page: Page, labels: string[]): Promise<void> {
 When(
   'I add a preset label via the "Add label to all uploads" button',
   async ({ page, testContext }) => {
-    testContext.presetLabels = ['e2e-preset-label'];
-    await addPresetLabels(page, testContext.presetLabels);
+    testContext.upload.presetLabels = ['e2e-preset-label'];
+    await addPresetLabels(page, testContext.upload.presetLabels);
   },
 );
 
@@ -196,22 +195,22 @@ When('I upload more than one image', async ({ page }) => {
 
 Then('that label should be applied to all my uploads', async ({ page, testContext }) => {
   for (const job of await batchJobs(page)) {
-    for (const label of testContext.presetLabels!) {
+    for (const label of testContext.upload.presetLabels!) {
       await expect(grouping(job).getByRole('link', { name: label, exact: true })).toBeVisible();
     }
   }
 });
 
 When('I add preset label\\(s) in the prompt', async ({ page, testContext }) => {
-  testContext.presetLabels = ['e2e-preset-a', 'e2e-preset-b'];
-  await addPresetLabels(page, testContext.presetLabels);
+  testContext.upload.presetLabels = ['e2e-preset-a', 'e2e-preset-b'];
+  await addPresetLabels(page, testContext.upload.presetLabels);
 });
 
 Then(
   'those label\\(s) should already be selected when I reload the page',
   async ({ page, testContext }) => {
     await page.reload();
-    for (const label of testContext.presetLabels!) {
+    for (const label of testContext.upload.presetLabels!) {
       await expect(uploadPage(page).presetLabel(label)).toBeVisible();
     }
   },
@@ -222,12 +221,12 @@ Then(
  */
 
 When('I click the {string} button', async ({ page, testContext }, label: string) => {
-  testContext.fileChooser = page.waitForEvent('filechooser');
+  testContext.upload.fileChooser = page.waitForEvent('filechooser');
   await uploadPage(page).uploadButton(label).click();
 });
 
 Then('the system file picker should open', async ({ testContext }) => {
-  const fileChooser = await testContext.fileChooser;
+  const fileChooser = await testContext.upload.fileChooser;
 
   expect(fileChooser?.isMultiple()).toBe(true);
 });
@@ -255,9 +254,9 @@ When('I select a file that is larger than the size limit', async ({ page }) => {
   await uploadPage(page).fileInput.setInputFiles(filesToUpload.map(({ path }) => path));
 });
 
-Then('I should be warned that the oversized file will be skipped', async ({ testContext }) => {
-  await expectDialog(testContext, 'are above the size limit');
-  expect(testContext.dialogs.join('\n')).toContain(testImages.larger.fileName);
+Then('I should be warned that the oversized file will be skipped', async ({ dialogs }) => {
+  await dialogs.expect('are above the size limit');
+  expect(dialogs.messages.join('\n')).toContain(testImages.larger.fileName);
 });
 
 Then('only the files within the limit should be queued for upload', async ({ page }) => {

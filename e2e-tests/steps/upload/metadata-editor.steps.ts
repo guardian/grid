@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { E2E_IMAGE_TYPES, E2E_METADATA_TEMPLATE, E2E_USAGE_INSTRUCTIONS } from '../../setup/config.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { E2E_COLLECTION } from '../../setup/seed-collections.ts';
-import { expectNoEditPermission, waitForMetadataSave } from '../utils/api/media-api.assertions.ts';
+import { expectNoEditPermission, waitForMetadataSave } from '../utils/api/media-api.ts';
 import { chooseMetadataTemplate } from '../utils/metadata-templates.ts';
 import {
   batchJobs,
@@ -16,7 +16,7 @@ import {
   uploadAsAnotherUser,
   uploadImages,
   uploadPage,
-} from './setup.ts';
+} from './helpers.ts';
 
 /** Upload an image (a unique one by default) and wait for its required-metadata editor. */
 async function uploadAndOpenEditor(page: Page, imagePath = uniqueImage().path): Promise<void> {
@@ -142,7 +142,7 @@ Given('an uploaded image with no description', async ({ page }) => {
 Given(
   'an uploaded image with the following embedded metadata:',
   async ({ page, testContext }, table: DataTable) => {
-    testContext.expectedMetadata = Object.fromEntries(
+    testContext.upload.expectedMetadata = Object.fromEntries(
       table.hashes().map((row) => [row.field, row.value]),
     );
     // A unique copy of the fixture that carries the embedded IPTC (metadata lives up front,
@@ -179,7 +179,7 @@ Then(
 
 Then('I should see the metadata values in the appropriate fields', async ({ page, testContext }) => {
   const fields = uploadPage(page).metadataField;
-  for (const [field, value] of Object.entries(testContext.expectedMetadata!)) {
+  for (const [field, value] of Object.entries(testContext.upload.expectedMetadata!)) {
     await expect(fields[field as keyof typeof fields], `field "${field}"`).toHaveValue(value);
   }
 });
@@ -187,7 +187,7 @@ Then('I should see the metadata values in the appropriate fields', async ({ page
 When('I fill in the description, byline and credit', async ({ page, testContext }) => {
   const editor = uploadPage(page);
   // Capture the debounced save before triggering it so the Then step can await it.
-  testContext.mediaApiResponse = waitForMetadataSave(page);
+  testContext.upload.mediaApiResponse = waitForMetadataSave(page);
   await editor.metadataField.description.fill('An e2e description');
   await editor.metadataField.byline.fill('An e2e byline');
   await editor.metadataField.credit.fill('An e2e credit');
@@ -195,7 +195,7 @@ When('I fill in the description, byline and credit', async ({ page, testContext 
 });
 
 Then('the metadata should be saved automatically', async ({ testContext }) => {
-  const response = await testContext.mediaApiResponse!;
+  const response = await testContext.upload.mediaApiResponse!;
   expect(response.ok()).toBeTruthy();
 });
 
@@ -245,8 +245,8 @@ Then('the affected fields should be populated and made read-only', async ({ page
 });
 
 Given('a field is edited', async ({ page, testContext }) => {
-  testContext.editedByline = 'Edited byline before template';
-  await uploadPage(page).metadataField.byline.fill(testContext.editedByline);
+  testContext.upload.editedByline = 'Edited byline before template';
+  await uploadPage(page).metadataField.byline.fill(testContext.upload.editedByline);
   await uploadPage(page).metadataField.byline.blur();
 });
 
@@ -259,7 +259,7 @@ When('a metadata template is selected and then removed', async ({ page }) => {
 Then('the previously overridden fields are restored', async ({ page, testContext }) => {
   const byline = uploadPage(page).metadataField.byline;
   await expect(byline).toHaveJSProperty('readOnly', false);
-  await expect(byline).toHaveValue(testContext.editedByline!);
+  await expect(byline).toHaveValue(testContext.upload.editedByline!);
 });
 
 Then('I should see the existing usage instructions', async ({ page }) => {
@@ -276,7 +276,7 @@ Given(
   'I am not permitted to edit the image, as it has been uploaded by another user and I do not have edit_metadata permission',
   async ({ page, testContext }) => {
     const imagePath = uniqueImage().path;
-    testContext.uploadedImagePath = imagePath;
+    testContext.upload.uploadedImagePath = imagePath;
     await uploadAsAnotherUser(page, imagePath);
 
     // The fields start disabled until canUserEdit resolves, so prove the API really denies edits.
@@ -286,7 +286,7 @@ Given(
 
 When('I view the metadata editor for an image I did not upload', async ({ page, testContext }) => {
   // Re-uploading the same bytes surfaces the existing image, which keeps its original uploader.
-  await uploadAndOpenEditor(page, testContext.uploadedImagePath!);
+  await uploadAndOpenEditor(page, testContext.upload.uploadedImagePath!);
 });
 
 Then('the metadata fields should be disabled', async ({ page }) => {
@@ -313,7 +313,7 @@ When(
     for (const job of jobs) {
       await expect(metadataFields(metadataEditorOf(job)).description).not.toHaveValue('');
     }
-    testContext.batchApplied = {};
+    testContext.upload.batchApplied = {};
     const [first] = jobs;
     for (const [label] of table.raw()) {
       const field = BATCH_FIELDS[label];
@@ -323,7 +323,7 @@ When(
       const apply = field.applyButton(first);
       await expect(apply).toBeVisible();
       await apply.click();
-      testContext.batchApplied[label] = field.value;
+      testContext.upload.batchApplied[label] = field.value;
       await expectOnEveryJob(page, field, field.value);
     }
   },
@@ -332,7 +332,7 @@ When(
 Then(
   'that value should be applied to the same field on every current upload',
   async ({ page, testContext }) => {
-    for (const [label, value] of Object.entries(testContext.batchApplied!)) {
+    for (const [label, value] of Object.entries(testContext.upload.batchApplied!)) {
       await expectOnEveryJob(page, BATCH_FIELDS[label], value);
     }
   },
