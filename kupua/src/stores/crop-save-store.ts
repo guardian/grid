@@ -9,6 +9,8 @@ import { hasNewerImageCopy, publishImages, tagStandalonePublication } from "@/li
 import type { CropRequest } from "@/lib/crop/crop-request";
 import type { CropDraft } from "@/lib/crop/crop-draft";
 import { addToast } from "./toast-store";
+import { clearCropIssue, recordCropIssue, type CropIssue } from "@/lib/operation-issues";
+import { continuesRecordedWork } from "@/lib/work-journal";
 import { CROP_SAVE_TIMEOUT_MS, CROP_UNCERTAIN_LOCK_MS } from "@/constants/tuning";
 
 const STORAGE_KEY = "kupua.crop.saving";
@@ -100,6 +102,7 @@ export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft
   }
   void (async () => {
     let uncertain = false;
+    const issue = (outcome: CropIssue, receiptId?: string) => recordCropIssue({ imageId, outcome, expectedId, receiptId });
     try {
       const result = await executeGridCommand({ operation: "create-crop", imageId, request });
       uncertain = result.outcome === "unknown";
@@ -107,14 +110,17 @@ export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft
         put(imageId, { phase: "saving", manual: { ...manual, receipt: result.crop } });
         const receipt = result.crop;
         const readback = tagStandalonePublication(await observeSavedCrop(imageId, receipt));
-        if (!readback || !land(imageId, readback, result.crop.id)) addToast({ category: "warning", message: "Crop saved but not yet visible" });
+        if (!readback || !land(imageId, readback, result.crop.id)) { addToast({ category: "warning", message: "Crop saved but not yet visible" }); issue("not-visible", receipt.id); }
+        else clearCropIssue(imageId);
       } else {
         addToast({ category: "warning", message: uncertain ? "Could not confirm whether the crop was saved"
           : result.outcome === "rejected" ? "Grid rejected the crop" : "Crop was not sent" });
+        issue(uncertain ? "uncertain" : result.outcome === "rejected" ? "rejected" : "not-sent");
       }
     } catch {
       uncertain = true;
       addToast({ category: "warning", message: "Could not confirm whether the crop was saved" });
+      issue("uncertain");
     } finally {
       finishCropSave(imageId, uncertain);
     }
@@ -137,6 +143,12 @@ async function editorMounted(imageId: string) {
   for (let waited = 0; !landed.has(imageId) && waited < 10_000; waited += 250) await new Promise(resolve => setTimeout(resolve, 250));
 }
 
+/** A recovered crop that never showed: with a receipt Grid accepted it, without one nothing is known. A copied tab did not submit it, so it records nothing. */
+function recordUnconfirmed(save: Manual) {
+  if (!continuesRecordedWork()) return;
+  recordCropIssue({ imageId: save.imageId, outcome: save.receipt ? "not-visible" : "uncertain", expectedId: save.expectedId, receiptId: save.receipt?.id });
+}
+
 async function resume(save: Manual) {
   const deadline = save.startedAt + CROP_RESUME_MS;
   for (let attempt = 0; Date.now() < deadline && !isGridSessionInvalidated(); attempt++) {
@@ -146,17 +158,19 @@ async function resume(save: Manual) {
       const receipt = result && matches(result, save);
       if (result && receipt) {
         await editorMounted(save.imageId);
-        if (land(save.imageId, result, receipt.id)) { finishCropSave(save.imageId, false); return; }
+        if (land(save.imageId, result, receipt.id)) { clearCropIssue(save.imageId); finishCropSave(save.imageId, false); return; }
       }
     } catch (error) {
       if (error instanceof SearchAfterApiError && (error.status === 401 || error.status === 419)) {
         invalidateGridSession();
+        recordUnconfirmed(save);
         finishCropSave(save.imageId, false);
         return;
       }
     }
   }
   addToast({ category: "warning", message: "Could not confirm whether the crop was saved" });
+  recordUnconfirmed(save);
   finishCropSave(save.imageId, false);
 }
 
@@ -178,7 +192,7 @@ export function resumeCropSaves() {
       }
       continue;
     }
-    if (Date.now() >= save.startedAt + CROP_RESUME_MS) continue;
+    if (Date.now() >= save.startedAt + CROP_RESUME_MS) { recordUnconfirmed(save); continue; }
     put(save.imageId, { phase: "saving", manual: save });
     void resume(save);
   }

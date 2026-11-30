@@ -3,6 +3,7 @@ import { fetchCollectionTree, useCollectionStore, type CollectionNode } from "@/
 import { editingAllowedAtStartup } from "./editing-preference";
 import { getGridServiceOrigin, getGridSessionPermissions, invalidateGridSession, isGridSessionInvalidated, serviceLink } from "./grid-api-instance";
 import { collectionNameError, isCollectionTreeWrite } from "./collection-tree-policy";
+import { recordCollectionIssue } from "./operation-issues";
 
 const enabled = () => import.meta.env.VITE_USE_MEDIA_API === "true" && editingAllowedAtStartup && !isGridSessionInvalidated();
 const options = () => ({ credentials: "include", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) }) as const;
@@ -42,7 +43,9 @@ export async function changeCollectionTree(path: readonly string[], name: string
   const fail = (message: string) => ({ observed: false, message });
   if (!enabled() || busy) return fail("Collection editing is unavailable.");
   busy = true;
-  let sent = false, acknowledged = false;
+  let sent = false, acknowledged = false, sentAt = 0;
+  const issue = (outcome: "rejected" | "uncertain" | "not-visible") =>
+    recordCollectionIssue({ operation: name === null ? "delete" : "create", path: name === null ? path : [...path, name.trim()], outcome, sentAt });
   try {
     const deleting = name === null, privileged = deleting ? path.length === 1 : !path.length;
     const origin = await getGridServiceOrigin("collections");
@@ -57,17 +60,25 @@ export async function changeCollectionTree(path: readonly string[], name: string
     const url = gridServiceUrl("collections", action?.href, expectedPath, origin);
     if (!url || !isCollectionTreeWrite(method, expectedPath) || !enabled()) return fail("Action unavailable. Nothing sent.");
     sent = true;
+    sentAt = Date.now();
     const res = await fetch(url, { ...options(), method, ...(name !== null && { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: name.trim() }) }) });
     if (res.status === 401 || res.status === 419) invalidateGridSession();
-    if (!res.ok) return fail([400,401,403,404,409,419,422].includes(res.status) ? `Grid rejected the change (${res.status}).` : "Submission uncertain. Check Browse before trying again.");
+    if (!res.ok) {
+      const refused = [400,401,403,404,409,419,422].includes(res.status);
+      issue(refused ? "rejected" : "uncertain");
+      return fail(refused ? `Grid rejected the change (${res.status}).` : "Submission uncertain. Check Browse before trying again.");
+    }
     acknowledged = true;
     const after = await fetchCollectionTree(origin, true);
-    if (!after || origin !== useCollectionStore.getState().countServiceUri) return fail("Grid accepted the change. Reload the page to refresh Browse.");
+    if (!after || origin !== useCollectionStore.getState().countServiceUri) { issue("not-visible"); return fail("Grid accepted the change. Reload the page to refresh Browse."); }
     useCollectionStore.setState({ tree: after, status: "ready" });
     const actualPath = name === null ? path : [...path, name.trim()];
     const parent = locate(after, actualPath.slice(0,-1));
     const observed = deleting ? !!parent && !parent.data.children.some(child => child.data.basename.toLowerCase() === actualPath.at(-1)?.toLowerCase()) : !!locate(after, actualPath);
-    return observed ? { observed, message: `${deleting ? "Deleted" : "Created"} ${actualPath.join(" / ")}.` } : fail("Grid accepted the change; Browse has not confirmed it.");
-  } catch { return fail(acknowledged ? "Grid accepted the change. Could not refresh Browse." : sent ? "Submission uncertain. Check Browse before trying again." : "Could not check the collection. Nothing sent."); }
+    return observed ? { observed, message: `${deleting ? "Deleted" : "Created"} ${actualPath.join(" / ")}.` } : (issue("not-visible"), fail("Grid accepted the change; Browse has not confirmed it."));
+  } catch {
+    if (acknowledged) issue("not-visible"); else if (sent) issue("uncertain");
+    return fail(acknowledged ? "Grid accepted the change. Could not refresh Browse." : sent ? "Submission uncertain. Check Browse before trying again." : "Could not check the collection. Nothing sent.");
+  }
   finally { busy = false; }
 }

@@ -24,6 +24,18 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 30 November 2026 - Crop, Full frame and collection outcomes recorded as Activity entries
+
+`lib/operation-issues.ts` adds three producers to the Activity store; nothing renders the entries yet. Receipts hold only validated identifiers and counts, never request values or raw error text.
+
+- A6: a manual crop that is rejected, not sent, uncertain or accepted but not yet visible records one `crop` entry per image, with the expected and receipt crop ids. A later successful crop of that image clears it. A recovery after reload records the same when its read is refused (401 or 419), at the give-up deadline, or when the stored save is already past the resume window; a copied tab records nothing.
+- A5: a finished Full frame batch records one `full-frame` entry listing rejected, unsent, uncertain and acknowledged-but-never-seen images ("not visible"), with counts. Skipped and saved images record nothing.
+- A17: a collection create or delete (`lib/collection-tree-command.ts`, shared by the popup and Admin) records a `collection` entry when Grid refuses it, the response is lost, or Browse does not show the result, with `sentAt` and the path when every segment is short and printable. Nothing-sent refusals record nothing.
+
+The Activity store now remembers an entry resolved or dismissed before the idle restore, so the stored copy does not come back. The e2e collection journey also checks the three stored outcomes.
+
+From review: recovery success now clears a stale crop entry; the expired-crop receipt is recorded only after a real reload; the crop and collection tests were strengthened so they cannot pass on a leftover entry.
+
 ### 30 November 2026 - Recovery failures and discards recorded as Activity entries
 
 `lib/recovery-issues.ts` turns journal events into `recovery` entries on the `journal` plane; nothing renders them yet. Receipts never hold request values, only `fieldId` and counts.

@@ -95,6 +95,9 @@ test.describe("U3 isolated uploads", () => {
       await expect(page.locator(".collection-actions-shell")).toHaveCount(0);
       expect(writes).toBe(previous + 1);
     }
+    // Each unconfirmed outcome outlives its popup as a stored receipt.
+    await expect.poll(() => page.evaluate(() => (JSON.parse(sessionStorage.getItem("kupua:activity:v1") ?? "{}").entries ?? [])
+      .filter((entry: { kind: string }) => entry.kind === "collection").map((entry: { outcomeClass: string }) => entry.outcomeClass).sort())).toEqual(["not-visible", "rejected", "uncertain"]);
   });
 
   test("selection draft follows the open panel and protects the last selected body double-click", async ({ page }) => {

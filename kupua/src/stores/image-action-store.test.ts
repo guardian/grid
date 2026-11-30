@@ -8,6 +8,7 @@ import { createImageActionStore, resumeFullFrameWork } from "./image-action-stor
 import { isCropBusy, resetCropSavesForTests } from "./crop-save-store";
 import { activityIssues } from "@/lib/activity-issues";
 
+const fullFrameIssues = () => [...activityIssues.getState().entries.values()].filter(entry => entry.kind === "full-frame");
 const receipt = (id: string) => ({ id: "0_0_1200_800", date: `2026-11-26T12:34:5${id.length}.000Z` });
 const intent = (ids: string[], skipped: PreparedImageAction["skipped"] = []): PreparedImageAction => ({
   operation: "full-frame", label: "Crop full frame", targetIds: [...ids, ...skipped.map(item => item.id)], eligibleIds: ids, skipped,
@@ -37,6 +38,7 @@ it("keeps dispatching while acknowledged full frames await one batched visibilit
     return { outcome: "acknowledged", crop: receipt(imageId) };
   });
   const store = createImageActionStore(execute, read);
+  activityIssues.setState({ entries: new Map(), imageIds: new Set() });
 
   expect(store.getState().submitFullFrame(intent(ids, [{ id: "existing", reason: "Already has a full frame" }]))).toBe(true);
   await vi.waitFor(() => expect(store.getState().fullFrameBatches[0].receipts[2].status).toBe("acknowledged"));
@@ -46,6 +48,7 @@ it("keeps dispatching while acknowledged full frames await one batched visibilit
   await vi.waitFor(() => expect(store.getState().fullFrameBatches[0].active).toBe(false));
   expect(read.mock.calls.flatMap(([requested]) => requested).sort()).toEqual(ids);
   expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["saved", "saved", "saved", "skipped"]);
+  expect(fullFrameIssues()).toEqual([]);
 });
 
 it("after a reload sends only unsent full frames, observes acknowledged ones and locks one sent without an answer", async () => {
@@ -73,6 +76,7 @@ it("after a reload sends only unsent full frames, observes acknowledged ones and
 
     const sent: string[] = [];
     vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
+    activityIssues.setState({ entries: new Map(), imageIds: new Set() });
     const second = createImageActionStore(async command => {
       const { imageId } = command as { imageId: string };
       sent.push(imageId);
@@ -85,11 +89,30 @@ it("after a reload sends only unsent full frames, observes acknowledged ones and
     // The unanswered POST is watched for its visibility window, then the batch ends.
     await vi.advanceTimersByTimeAsync(70_000);
     expect(second.getState().fullFrameBatches[0].active).toBe(false);
+    expect(fullFrameIssues()).toMatchObject([{ kind: "full-frame", outcomeClass: "uncertain", imageIds: ["b"], count: 1 }]);
     // The unanswered POST can run for the whole crop timeout, so the image stays locked beyond the shorter uncertainty window.
     await vi.advanceTimersByTimeAsync(CROP_UNCERTAIN_LOCK_MS);
     expect(isCropBusy("b")).toBe(true);
     expect([...storage.keys()].filter(key => key.startsWith("kupua:workJournal:"))).toEqual([]);
   } finally { resetCropSavesForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it("remembers a finished batch's rejected, unsent and never-visible crops, and nothing for the saved ones", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
+  try {
+    activityIssues.setState({ entries: new Map(), imageIds: new Set() });
+    const store = createImageActionStore(async command => {
+      const { imageId } = command as { imageId: string };
+      return imageId === "a" ? { outcome: "rejected", status: 403, errorKey: "private" } : imageId === "b" ? { outcome: "blocked", reason: "unavailable" }
+        : { outcome: "acknowledged", crop: receipt(imageId) };
+    }, async requested => requested.filter(id => id === "d").map(visible));
+    expect(store.getState().submitFullFrame(intent(["a", "b", "c", "d"]))).toBe(true);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["rejected", "unsent", "acknowledged", "saved"]);
+    expect(fullFrameIssues()).toMatchObject([{ kind: "full-frame", plane: "full-frame", outcomeClass: "partial", imageIds: ["a", "b", "c"], count: 3,
+      payload: { rejected: 1, notSent: 1, uncertain: 0, notVisible: 1, total: 4 } }]);
+    expect(JSON.stringify(fullFrameIssues())).not.toContain("private");
+  } finally { resetCropSavesForTests(); vi.useRealTimers(); }
 });
 
 it("after a reload never sends a full frame the record has no entry for", async () => {

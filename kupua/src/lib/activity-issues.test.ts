@@ -52,6 +52,19 @@ describe("activity issues", () => {
     expect(second.getState().dropped).toBe(0);
   });
 
+  it("does not bring back a stored entry that was resolved before the restore ran", () => {
+    const first = create();
+    first.getState().recordIssue(issue("stale"));
+    first.getState().recordIssue(issue("kept"));
+    first.getState().flush();
+    const second = create();
+    second.getState().expectRestore();
+    second.getState().resolveIssue("stale");
+    vi.advanceTimersByTime(300);
+    expect(JSON.parse(data.get(ACTIVITY_KEY)!).entries.map((entry: { id: string }) => entry.id)).toEqual(["kept"]);
+    expect(second.getState().restore().map(entry => entry.id)).toEqual(["kept"]);
+  });
+
   it("removes the key once nothing is left to remember", () => {
     const store = create();
     store.getState().recordIssue(issue("a"));

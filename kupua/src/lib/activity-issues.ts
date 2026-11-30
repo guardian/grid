@@ -78,6 +78,8 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
   let expecting = false;
   /** Entries a write restored on the caller's behalf, handed to the next `restore` call. */
   let unclaimed: ActivityEntry[] = [];
+  /** Resolved or dismissed before the restore ran: the stored copy of these must not come back. */
+  const resolvedEarly = new Set<string>();
 
   const idsOf = (entries: ReadonlyMap<string, ActivityEntry>) => new Set([...entries.values()].flatMap(entry => entry.imageIds));
 
@@ -124,7 +126,10 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
       schedule();
     },
     resolveIssue(id) {
-      if (!get().entries.has(id)) return;
+      if (!get().entries.has(id)) {
+        if (expecting && !restored) { resolvedEarly.add(id); schedule(); }
+        return;
+      }
       const entries = new Map(get().entries);
       entries.delete(id);
       set({ entries, imageIds: idsOf(entries) });
@@ -147,7 +152,7 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
         const entry = entrySchema.safeParse(raw);
         if (!entry.success || entry.data.expiresAt <= now()) { dropped++; continue; }
         const value = entry.data as ActivityEntry;
-        if (entries.has(value.id)) continue;
+        if (entries.has(value.id) || resolvedEarly.has(value.id)) continue;
         entries.set(value.id, value);
         restoredEntries.push(value);
       }

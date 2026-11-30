@@ -5,7 +5,7 @@ type Activity = typeof activityIssues;
 
 // Records can be old, corrupt or foreign, so nothing read from one is kept unless it has the plain shape of an identifier.
 const PLAIN = /^[\w.:-]{1,128}$/;
-const plain = (value: unknown): value is string => typeof value === "string" && PLAIN.test(value);
+export const plain = (value: unknown): value is string => typeof value === "string" && PLAIN.test(value);
 
 /** The recovery record for running work could not be written, so a reload will not continue it. */
 export function recordAbandonment(info: JournalAbandonment, activity: Activity = activityIssues): void {
