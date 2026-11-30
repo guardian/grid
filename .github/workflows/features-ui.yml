@@ -152,12 +152,15 @@ jobs:
     - name: Export feature library data
       id: feature-library
       if: ${{ !cancelled() && (steps.feature-recordings-coverage.outcome == 'success' || steps.feature-recordings-coverage.outcome == 'failure') }}
-      uses: guardian/editorial-tools-migration/feature-library@9dcd39ba810f08a54dd92320679dd3c67433a0c6
+      uses: guardian/editorial-tools-migration/feature-library@4c513e7fc426bbc418cd1ec7dd56a4c2019759bc
       with:
         features-directory: e2e-tests/features
         report-directory: e2e-tests/playwright-report
-        artifact-name: feature-library-grid
-        retention-days: '2'
+        project-name: deploy::grid-features-ui
+        app-name: grid
+        role-arn: ${{ secrets.GU_RIFF_RAFF_ROLE_ARN }}
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        dry-run: 'true'
 
     - name: Build features UI
       if: false
