@@ -3,10 +3,11 @@ import { defineParameterType } from 'playwright-bdd';
 import { E2E_USAGE_INSTRUCTIONS } from '../../setup/config.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { updateImageCopy } from '../../setup/seed-image.ts';
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 import { Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
-import { expectSpecialInstructions, imageMetadata, waitForMetadataSave } from '../utils/api/media-api.ts';
+import { expectSpecialInstructions, imageMetadata } from '../utils/api/media-api.ts';
+import { selectImages, showInSearch } from '../utils/search-selection.ts';
 import { openSeededImage } from '../utils/single-image.ts';
 import { oneOf } from '../utils/parameter-types.ts';
 import {
@@ -62,6 +63,19 @@ Given(
     await seedImages({ seedImage, testContext }, [{ ...owner, withUsageInstructions: true }]);
   },
 );
+
+Given(
+  'two images( uploaded by someone else) have the special instructions {string} and {string}',
+  async ({ seedImage, testContext }, first: string, second: string) => {
+    await seedImages({ seedImage, testContext }, [{ specialInstructions: first }, { specialInstructions: second }]);
+  },
+);
+
+Given('I have selected both images on the search page', async ({ page, testContext }) => {
+  const ids = seededImageIds(testContext);
+  await showInSearch(page, ids);
+  await selectImages(page, ids);
+});
 
 // A partial update merges into the copy's metadata, so its other fields are kept.
 Given('the image has the special instructions {string}', async ({ testContext }, specialInstructions: string) => {
@@ -132,10 +146,26 @@ async function openEditor(page: Page): Promise<void> {
   await expect(editorTextbox(region)).toBeVisible();
 }
 
-/** Run `save` and check the metadata editor accepted the special instructions it sends. */
-async function expectSaveAccepted(page: Page, save: () => Promise<void>): Promise<void> {
-  const [response] = await Promise.all([waitForMetadataSave(page), save()]);
-  expect(response.ok(), `saving the special instructions: ${await response.text()}`).toBeTruthy();
+const seededImageIds = (testContext: TestContext): string[] => {
+  expect(testContext.specialInstructions.imageIds, 'no images were seeded by an earlier step').toBeDefined();
+  return testContext.specialInstructions.imageIds!;
+};
+
+/**
+ * Run `save` and check the metadata editor accepted the metadata it sends for each of the seeded
+ * images. This confirms the requests succeeded, not what was stored.
+ */
+async function expectSaveAccepted(page: Page, testContext: TestContext, save: () => Promise<void>): Promise<void> {
+  const isSave = (id: string) => (response: Response) =>
+    response.request().method() === 'PUT' && new URL(response.url()).pathname === `/metadata/${id}/metadata`;
+  const ids = seededImageIds(testContext);
+  const [responses] = await Promise.all([
+    Promise.all(ids.map((id) => page.waitForResponse(isSave(id)))),
+    save(),
+  ]);
+  for (const [index, response] of responses.entries()) {
+    expect(response.ok(), `saving the special instructions of ${ids[index]}: ${await response.text()}`).toBeTruthy();
+  }
 }
 
 Given('I have opened the special instructions editor on that image', async ({ page, testContext }) => {
@@ -147,10 +177,17 @@ When('I choose to edit the special instructions', async ({ page }) => {
   await openEditor(page);
 });
 
-When('I enter {string} and save the special instructions', async ({ page }, text: string) => {
+When('I enter {string} and save the special instructions', async ({ page, testContext }, text: string) => {
   const region = specialInstructionsRegion(page);
   await editorTextbox(region).fill(text);
-  await expectSaveAccepted(page, () => saveButton(region).click());
+  await expectSaveAccepted(page, testContext, () => saveButton(region).click());
+});
+
+When('I edit the special instructions to {string} and save', async ({ page, testContext }, text: string) => {
+  await openEditor(page);
+  const region = specialInstructionsRegion(page);
+  await editorTextbox(region).fill(text);
+  await expectSaveAccepted(page, testContext, () => saveButton(region).click());
 });
 
 When('I enter {string} and cancel the special instructions editor', async ({ page }, text: string) => {
@@ -167,11 +204,11 @@ defineParameterType({
   regexp: oneOf([...SAVE_SHORTCUTS, 'Escape', 'Enter']),
 });
 
-When('I enter {string} and press {editorKey}', async ({ page }, text: string, key: string) => {
+When('I enter {string} and press {editorKey}', async ({ page, testContext }, text: string, key: string) => {
   const textbox = editorTextbox(specialInstructionsRegion(page));
   await textbox.fill(text);
   if (SAVE_SHORTCUTS.includes(key)) {
-    await expectSaveAccepted(page, () => textbox.press(key));
+    await expectSaveAccepted(page, testContext, () => textbox.press(key));
   } else {
     await textbox.press(key);
   }
@@ -220,3 +257,10 @@ Then(
     await expect(specialInstructionsRegion(page).getByText(text, { exact: true })).toBeVisible();
   },
 );
+
+// Thrall indexes each image's save asynchronously, so poll media-api for each.
+Then('both images have the special instructions {string}', async ({ page, testContext }, text: string) => {
+  for (const id of seededImageIds(testContext)) {
+    await expectSpecialInstructions(page, id, text);
+  }
+});

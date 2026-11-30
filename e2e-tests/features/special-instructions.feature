@@ -49,7 +49,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: media-api/app/lib/ImageResponse.scala lines 125, 349-358
   # Evidence: e2e-tests/setup/config.ts lines 75-82, 123-129
 
-  @todo
   Scenario: A user without edit permission sees that selected images have different special instructions
     Given I am signed in without edit metadata permission
     And two images uploaded by someone else have the special instructions "Do not crop" and "Credit required"
@@ -93,7 +92,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 277-279, 306-310
   # Evidence: media-api/app/lib/ImageResponse.scala lines 349-358
 
-  @todo
   Scenario: A user with edit permission is invited to edit all of the selected images' special instructions
     Given I am signed in with edit metadata permission
     And two images have the special instructions "Do not crop" and "Credit required"
@@ -182,7 +180,6 @@ Feature: Viewing and editing an image's special instructions
     And the special instructions text box contains a new line after "Credit required"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 94-110
 
-  @todo
   Scenario: Saving special instructions for multiple selected images overwrites all of them
     Given I am signed in with edit metadata permission
     And two images have the special instructions "Do not crop" and "Credit required"
