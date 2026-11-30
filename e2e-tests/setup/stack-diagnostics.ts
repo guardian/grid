@@ -72,12 +72,12 @@ export function createStackDiagnostics(
         }
     }
 
-    function log(message: string, terminal?: "plain" | "new-line"): void {
+    function log(message: string, { plainOnly = false } = {}): void {
         const safe = redact(message);
 
         append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${safe}\n`);
-        if (!progress || terminal !== "plain") {
-            console.log(progress && terminal === "new-line" ? `\n${safe}` : safe);
+        if (!progress || !plainOnly) {
+            console.log(safe);
         }
     }
 
@@ -99,13 +99,13 @@ export function createStackDiagnostics(
         const started = performance.now();
         const label = name.padEnd(24);
 
-        log(`${label} STARTED`, "plain");
+        log(`${label} STARTED`, { plainOnly: true });
 
         try {
             const result = await (progress ? progress.step(redact(name), run) : run());
             const duration = (performance.now() - started) / 1000;
 
-            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`, "plain");
+            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`, { plainOnly: true });
 
             return result;
         } catch (failure) {

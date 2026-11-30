@@ -24,7 +24,7 @@ async function dev(): Promise<void> {
     const exitCode = signal === 'SIGINT' ? 130 : 143;
     if (shutdown.signal.aborted) process.exit(exitCode);
     if (!environment) process.exitCode = exitCode;
-    diagnostics.log(`Received ${signal}, stopping Grid`, signal === 'SIGINT' ? 'new-line' : undefined);
+    diagnostics.log(`Received ${signal}, stopping Grid`);
     shutdown.abort(new Error(`Grid interrupted by ${signal}`));
     stopped.resolve();
   };

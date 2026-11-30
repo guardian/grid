@@ -111,7 +111,7 @@ export async function startStack(
   async function cleanupStack(): Promise<void> {
     const label = 'cleanup'.padEnd(24);
     const started = performance.now();
-    diagnostics.log(`${label} STARTED`, 'plain');
+    diagnostics.log(`${label} STARTED`, { plainOnly: true });
     let failures = await resources.stopAll();
     if (removeConfigDirectory) {
       try {
@@ -122,7 +122,7 @@ export async function startStack(
     }
     const duration = formatDuration((performance.now() - started) / 1000);
     const status = failures ? 'FAILED' : 'DONE';
-    diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`, 'plain');
+    diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`, { plainOnly: true });
     diagnostics.log(`diagnostics retained: ${diagnostics.directory}`);
 
     if (failures) {
