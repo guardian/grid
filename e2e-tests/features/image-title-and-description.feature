@@ -1,4 +1,3 @@
-@image-title-and-description
 Feature: Viewing and editing an image's title and description
   This lets a user see an image's title and description, search by its title, and lets
   users who may edit the image change the title and description of one or several images,
