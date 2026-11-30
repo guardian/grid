@@ -18,6 +18,7 @@ jobs:
         working-directory: e2e-tests
     steps:
     - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.0
+
     - uses: actions/setup-node@v7
       with:
         node-version: lts/*
@@ -27,6 +28,7 @@ jobs:
         cache-dependency-path: |
           e2e-tests/package-lock.json
           kahuna/package-lock.json
+
     - name: Install dependencies
       run: npm ci
     # Persist the sbt ivy/coursier caches across runs. The grid-e2e-ci container
@@ -36,6 +38,7 @@ jobs:
     # Central every run, which trips Central's 429 rate limiting. Keyed on the sbt
     # build files, with a prefix restore-key so an unrelated build change only
     # fetches the delta rather than everything.
+
     - name: Cache sbt dependencies (ivy/coursier)
       uses: actions/cache@v6
       with:
@@ -45,6 +48,7 @@ jobs:
         key: ${{ runner.os }}-sbt-${{ hashFiles('build.sbt', 'project/plugins.sbt', 'project/build.properties') }}
         restore-keys: |
           ${{ runner.os }}-sbt-
+
     - name: Ensure sbt cache dirs exist
       # cacheBindMounts() only mounts these into the container when the host dir
       # exists; create them so a cache miss still gets a writable rw mount that
@@ -57,6 +61,7 @@ jobs:
     # run. Keyed on the Scala/sbt sources: an exact match means nothing to
     # recompile, and the prefix restore-key seeds an incremental build from the
     # most recent cache when sources have changed.
+
     - name: Cache sbt compile output (incremental)
       uses: actions/cache@v6
       with:
@@ -68,6 +73,7 @@ jobs:
           ${{ runner.os }}-sbt-build-
     # Cache the downloaded Playwright browser binaries. The cache key is tied to
     # the resolved Playwright version in the lockfile, so a version bump busts it.
+
     - name: Cache Playwright browsers
       id: playwright-cache
       uses: actions/cache@v6
@@ -76,6 +82,7 @@ jobs:
         key: ${{ runner.os }}-playwright-${{ hashFiles('e2e-tests/package-lock.json') }}
         restore-keys: |
           ${{ runner.os }}-playwright-
+
     - name: Install Playwright Browsers
       # Browser binaries are restored from the cache above, so only download them
       # on a cache miss. We deliberately skip `playwright install-deps` (~20s of
@@ -84,16 +91,19 @@ jobs:
       # `--with-deps` back here (and it will only run on cache misses).
       if: steps.playwright-cache.outputs.cache-hit != 'true'
       run: npx playwright install chromium
+
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v4
     # Authenticate so buildx can pull the registry layer cache. Only pushes to
     # main write it back; manual runs only read the cache.
+
     - name: Log in to GHCR
       uses: docker/login-action@v4
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+
     - name: Build CI image
       uses: docker/build-push-action@v7
       with:
@@ -108,6 +118,7 @@ jobs:
         # intermediate layers too, so the mise toolchain layer is reused).
         cache-from: type=registry,ref=ghcr.io/guardian/grid/e2e-ci-cache:main
         cache-to: ${{ github.event_name == 'push' && 'type=registry,ref=ghcr.io/guardian/grid/e2e-ci-cache:main,mode=max' || '' }}
+
     - name: Set up local CA for devcontainer-nginx
       id: local-ca
       run: |
@@ -116,16 +127,20 @@ jobs:
         export CAROOT="$HOME/.local/share/mkcert"
         mkcert -install
         echo "certificate=$CAROOT/rootCA.pem" >> "$GITHUB_OUTPUT"
+
     - name: Capture screen recordings and coverage
+      id: feature-recordings-coverage
       env:
         NODE_EXTRA_CA_CERTS: ${{ steps.local-ca.outputs.certificate }}
       run: npm run test:video:coverage
+
     - uses: actions/upload-artifact@v7
       if: ${{ !cancelled() }}
       with:
         name: playwright-report
         path: e2e-tests/playwright-report/
         retention-days: 30
+
     - uses: actions/upload-artifact@v7
       if: ${{ !cancelled() }}
       with:
@@ -133,13 +148,29 @@ jobs:
         path: e2e-tests/coverage-reports/
         retention-days: 30
         if-no-files-found: ignore
+
+    - name: Export feature library data
+      id: feature-library
+      if: ${{ !cancelled() && (steps.feature-recordings-coverage.outcome == 'success' || steps.feature-recordings-coverage.outcome == 'failure') }}
+      uses: guardian/editorial-tools-migration/feature-library@9dcd39ba810f08a54dd92320679dd3c67433a0c6
+      with:
+        features-directory: e2e-tests/features
+        report-directory: e2e-tests/playwright-report
+        artifact-name: feature-library-grid
+        retention-days: '2'
+
     - name: Build features UI
+      if: false
       run: npm run features:build
+
     - uses: actions/upload-artifact@v7
+      if: false
       with:
         name: stats-site
         path: e2e-tests/dist/feature-library
+
     - uses: guardian/actions-static-site@v3
+      if: false
       with:
         app: grid-features-ui
         domain: grid-features-ui.gutools.co.uk
