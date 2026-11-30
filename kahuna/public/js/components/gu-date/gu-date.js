@@ -59,9 +59,17 @@ guDate.directive('guDate', [function () {
                 autoClose: false
             });
 
+            // Pikaday opens on today's month and doesn't move when its minimum date changes, so
+            // with no date selected it can open on a month where no day can be chosen.
+            function gotoEarliestChoosableDate() {
+                const today = new Date();
+                const minDate = $scope.minDate && new Date($scope.minDate);
+                pika.gotoDate(minDate && minDate > today ? minDate : today);
+            }
+
             $scope.clear = () => {
                 pika.setDate();
-                pika.gotoToday();
+                gotoEarliestChoosableDate();
             };
 
             $scope.closeOverlay = () => $scope.showingOverlay = false;
@@ -71,6 +79,9 @@ guDate.directive('guDate', [function () {
                 $scope.$watch('minDate', value => {
                     const dateValue = value ? new Date(value) : new Date();
                     pika.setMinDate(dateValue);
+                    if (!pika.getDate()) {
+                        gotoEarliestChoosableDate();
+                    }
                 });
             }
 

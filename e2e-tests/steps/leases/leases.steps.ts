@@ -180,13 +180,13 @@ Then('dates before tomorrow cannot be chosen', async ({ page }) => {
   await datePickerButton(region, 'after').click();
   // Pikaday, a third-party date picker, marks the days before its minimum date `is-disabled`
   // and only with that class: they have no disabled attribute or ARIA state for a role-based
-  // locator to use. It opens on the current month, not the minimum date's, so this step needs a
-  // `@mid-month` scenario: then tomorrow is in the month shown and is the first choosable day.
+  // locator to use. It opens on the minimum date's month, so the first choosable day it shows
+  // is the earliest one.
   const firstChoosableDay = region
     .locator('.pika-table td:not(.is-disabled):not(.is-empty)')
     .first()
     .getByRole('button');
-  // From the page's clock, which `@mid-month` froze, not the test runner's.
+  // From the page's clock, which sets the minimum date, not the test runner's.
   const tomorrow = await page.evaluate(() => {
     const date = new Date();
     date.setDate(date.getDate() + 1);
