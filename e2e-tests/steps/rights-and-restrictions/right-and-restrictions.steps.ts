@@ -799,16 +799,6 @@ Then("the Metadata tab is selected", async ({ page }) => {
   await expect(metadataTab).toBeChecked();
 });
 
-Then("it is headed {string}", async ({ testContext }, heading: string) => {
-  expect(
-    testContext.region,
-    "no region was found by an earlier step",
-  ).toBeDefined();
-  // Kahuna heads metadata regions with the key (<dt>) of their description list.
-  await expect(testContext.region!.getByRole("term").first()).toHaveText(
-    heading,
-  );
-});
 // ---------------------------------------------------------------------------
 // Metadata templates driving the rights editor
 // ---------------------------------------------------------------------------
