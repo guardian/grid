@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { describeImageAction, prepareImageAction, selectionImageActionContext, type ImageActionContext, type ImageActionTarget } from "./image-actions";
+import { describeImageAction, downloadItems, prepareImageAction, selectionImageActionContext, type ImageActionContext, type ImageActionTarget } from "./image-actions";
 import { attachEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
 import { _resetMetadataCache, useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
@@ -169,10 +169,32 @@ describe("image action preparation", () => {
     expect(describeImageAction("delete", context(denied)).reason).toBe("This image cannot be deleted");
     expect(describeImageAction("delete", context(target("ready"), denied)).reason).toBe("Not all selected images can be deleted");
     expect(describeImageAction("download", context(denied)).reason).toBe("This image is not available to download");
-    expect(describeImageAction("download", context(target("ready"), denied)).reason).toBe("Not all selected images are available to download");
     denied.image!.__availability = "deleted";
     expect(describeImageAction("delete", context(denied)).reason).toBe("This image is unavailable or deleted");
     expect(describeImageAction("delete", context(target("ready"), denied)).reason).toBe("One or more selected images are unavailable or deleted");
+  });
+
+  it("downloads the images it can and lists the ones it can't, as Kahuna does", () => {
+    const denied = target("denied");
+    denied.overlay!.resource!.links = [];
+    const gone = target("gone");
+    gone.image!.__availability = "deleted";
+    const mixed = describeImageAction("download", context(target("a"), denied, gone, target("b")));
+    expect(mixed).toMatchObject({ eligibleIds: ["a", "b"], skipped: [{ id: "denied", reason: "Not available to download" }, { id: "gone", reason: "Image unavailable" }] });
+    expect(mixed.reason).toBeUndefined();
+    expect(describeImageAction("download", context(denied, gone)).reason).toBe("None of the selected images are available to download");
+    expect(downloadItems(context(target("a"), denied, target("b")), ["a", "b"]).map(entry => [entry.id, entry.href, entry.name]))
+      .toEqual([["a", "https://api.example.test/images/a/download", "a.jpg"], ["b", "https://api.example.test/images/b/download", "b.jpg"]]);
+  });
+
+  it("stops a ZIP that is too big, but never a single image", () => {
+    const big = (id: string) => { const entry = target(id); entry.image!.source.size = 3 * 1024 ** 3; return entry; };
+    expect(describeImageAction("download", context(big("a"), big("b"))).reason)
+      .toBe("Selected images total 6 GB; the limit for one download is 500 MB");
+    expect(describeImageAction("download", context(big("a"))).reason).toBeUndefined();
+    vi.stubGlobal("showSaveFilePicker", () => undefined);
+    expect(describeImageAction("download", context(big("a"), big("b"))).reason).toBe("Selected images total 6 GB; the limit for one download is 4 GB");
+    vi.unstubAllGlobals();
   });
 
   it("rejects cached service authority after session invalidation but still allows Share", () => {

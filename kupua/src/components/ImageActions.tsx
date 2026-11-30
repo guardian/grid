@@ -13,9 +13,11 @@ import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useActionPopupPlacement } from "@/hooks/useActionPopupPlacement";
 import { Chevron } from "./Chevron";
 import { useCropSettings } from "@/hooks/useCropSettings";
-import { describeImageAction, IMAGE_ACTIONS, selectionImageActionContext, SHARE_IMAGE_LIMIT, type ImageAction, type ImageActionContext } from "@/lib/image-actions";
+import { describeImageAction, downloadItems, IMAGE_ACTIONS, selectionImageActionContext, SHARE_IMAGE_LIMIT, type ImageAction, type ImageActionContext } from "@/lib/image-actions";
+import { startDownload } from "@/lib/image-download";
 
 import { LibraryIcon } from "./LibraryIcon";
+import { WarningIcon } from "./CostBadge";
 
 function ImageActionIcon({ action }: { action: Exclude<ImageAction, "library"> }) {
   const paths = {
@@ -187,6 +189,11 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
         || description.eligibleIds.some((id, index) => id !== shown.eligibleIds[index])) return;
     }
     if (action === "delete" && armedDelete !== latestKey) { setArmedDelete(latestKey); return; }
+    if (action === "download") {
+      void startDownload(downloadItems(latest, description.eligibleIds), description.skipped);
+      onPrepared?.();
+      return;
+    }
     if (action === "full-frame") {
       const latestFullFrameKey = JSON.stringify([latestKey, description.eligibleIds, description.skipped]);
       if (latestFullFrameKey !== fullFrameKey) { setArmedFullFrame(null); return; }
@@ -219,9 +226,11 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
         : confirmingDelete ? `Confirm delete ${current.targets.length} ${current.targets.length === 1 ? "image" : "images"}` : retained?.label ?? description.label;
       const visibleLabel = confirmingFullFrame ? `Confirm (${count})` : presentation === "floaty" ? confirmingDelete ? "Confirm delete" : action === "library" ? label : description.shortLabel : label;
       const skipSummary = confirmingFullFrame && description.skipped.length ? `${description.skipped.length} skipped` : undefined;
+      const partialDownload = action === "download" && !description.reason && description.skipped.length > 0
+        ? "Not all selected images are available to download" : undefined;
       const softDisabled = shareOverLimit || (action === "full-frame" || action === "library") && Boolean(description.reason)
         && !description.pending;
-      const tooltip = action === "full-frame" && !confirmingFullFrame && !description.reason ? `${label} (${count})` : skipSummary ? `${label}; ${skipSummary}` : label;
+      const tooltip = partialDownload ? partialDownload : action === "full-frame" && !confirmingFullFrame && !description.reason ? `${label} (${count})` : skipSummary ? `${label}; ${skipSummary}` : label;
       const alternateLabel = action === "full-frame" ? confirmingFullFrame ? description.label : `Confirm (${count})` : undefined;
       const stacked = (shown: string, other?: string) => other === undefined ? shown
         : <span className="inline-grid"><span className="col-start-1 row-start-1">{shown}</span><span aria-hidden="true" className="invisible col-start-1 row-start-1">{other}</span></span>;
@@ -229,7 +238,7 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
         onKeyDown={event => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
         aria-busy={description.pending || undefined}
         style={description.pending ? { opacity: settledOpacity.current.get(action) ?? 0.4, visibility: settlingLibrary && !retained ? "hidden" : undefined } : undefined}
-        aria-description={description.reason ?? skipSummary}
+        aria-description={description.reason ?? skipSummary ?? partialDownload}
         title={settlingLibrary ? undefined : description.reason ?? tooltip}
         className={`image-action group/action flex shrink-0 items-center justify-center gap-1.5 px-2 text-sm hover:bg-grid-hover disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed cursor-pointer ${softDisabled ? `${shareOverLimit ? "relative " : ""}text-grid-text-muted/60` : confirmingDelete ? "bg-grid-error text-white hover:bg-grid-error" : "text-grid-text-muted"}`}>
         {action !== "library" ? <ImageActionIcon action={action} /> : uploadForm && icon === "remove" ? description.reason ? <LibraryIcon variant="added" /> : <>
@@ -240,6 +249,7 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
           {expanded && ((showReasons && presentation !== "floaty") || shareOverLimit) && description.reason && <span className="block text-xs font-normal">{description.reason}</span>}
         </span>}
         {!iconOnly && !expanded && <span className="image-action-short">{confirmingFullFrame ? stacked(visibleLabel, description.shortLabel) : confirming ? "Confirm" : stacked(description.shortLabel, alternateLabel)}</span>}
+        {partialDownload && <span data-download-warning className="shrink-0 text-grid-warning" aria-hidden="true"><WarningIcon size={14} /></span>}
         {shareOverLimit && !expanded && <span aria-hidden="true" className="pointer-events-none absolute top-full right-0 z-50 mt-1 hidden w-52 whitespace-normal rounded border border-grid-separator bg-grid-bg p-2 text-left text-xs text-grid-text shadow-lg group-focus-visible/action:block">{description.reason}</span>}
       </button>;
   };

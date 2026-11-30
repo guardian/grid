@@ -60,6 +60,7 @@
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.14.13",
     "@tanstack/router-zod-adapter": "^1.81.5",
+    "client-zip": "^2.5.1",
     "cropperjs": "^2.3.1",
     "date-fns": "^4.1.0",
     "react": "^19.3.1",

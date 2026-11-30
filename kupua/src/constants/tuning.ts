@@ -409,6 +409,15 @@ export const CROP_CONCURRENCY = 2;
 /** Images per Full frame batch; one batch saves at a time. */
 export const FULL_FRAME_TARGET_LIMIT = 50;
 
+/** Largest ZIP streamed straight to disk (browsers with a save-file picker); limited by disk, not memory. */
+export const DOWNLOAD_ZIP_STREAMED_LIMIT_BYTES = 4 * 1024 ** 3;
+
+/** Largest ZIP assembled in memory (browsers without a save-file picker, e.g. Firefox). Provisional until measured. */
+export const DOWNLOAD_ZIP_IN_MEMORY_LIMIT_BYTES = 500 * 1024 ** 2;
+
+/** Image downloads in flight while building one ZIP; the server may copy and rewrite each original first. */
+export const DOWNLOAD_CONCURRENCY = 3;
+
 /** How long an acknowledged full frame is polled for before it is left unconfirmed. */
 export const CROP_VISIBILITY_MS = 65_000;
 

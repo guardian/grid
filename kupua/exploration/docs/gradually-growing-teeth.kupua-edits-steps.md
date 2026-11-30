@@ -87,7 +87,7 @@ own the Upload-specific evidence and remaining work.
 | Step 9 / U6b | Manual add, individual removal, selection Add and upper-batch replace/clear; date-based badges and canonical readback. | Target-deployment acceptance. No removal from aggregate rows. |
 | Step 11 / U6c | No template execution. | Deferred for Upload, not passed or required for its acceptance. |
 | Step 13 | Saved-crop browsing, connected rectangular and bounded full-frame saves, export readback and publication; see the [crop checkpoint](#step-13-save-crops-create-full-frame-exports-and-browse-their-results). | Composer delivery and target-deployment acceptance. |
-| Steps 12, 14, 16, 17, 20 | Collection add/remove, same-tab tree drops and hover controls; Photoshoot membership; original and saved-crop drag payloads; Share with URL. | Tree CRUD; file/ZIP delivery; syndication and Photo Sales; soft delete/restore; embedding and external consumer acceptance. |
+| Steps 12, 14, 16, 17, 20 | Collection add/remove, same-tab tree drops and hover controls; Download of original images (single file or ZIP); Photoshoot membership; original and saved-crop drag payloads; Share with URL. | Tree CRUD; crop download; syndication and Photo Sales; soft delete/restore; embedding and external consumer acceptance. |
 | Step 15 / Upload | Ingestion, local batches, Form, navigation, ordinary metadata, upload follow-ups, Guardian Rights, manual Leases, batch pill fields, Photoshoot, collection membership and per-image Library. | U7 crop creation and delete/restore; U8 integrated and target-deployment acceptance. |
 | Steps 18-19, 21 | Not done. | Privileged cleanup and takedown need separate destructive-operation decisions. Full replacement and rollout need deployment-owner acceptance. |
 | Step 22 | Beyond Kahuna. | Optional follow-ons, not parity gates. |
@@ -1031,7 +1031,7 @@ their operation implementations or authorizing activation.
 | 8: Ordinary/configured metadata | U5 connects ordinary fields through fresh override merges, readback and publication. KUP-051 adds bounded Subjects. Changed Details drafts follow the open editor; Form autosaves per image and field. | Configured-domain schema and editors. Replacing Taken on works; clearing an embedded date remains disabled (GRID-025). |
 | 12: Collection removal/tree | Exact memberships, root/subcollection creation and permitted leaf deletion are connected. | No cascade, rename or move; GRID-011 accepted for the single-operator prototype. |
 | 13: Full frame / Crop entry | Saved-export rail/preview and replace-only crop URLs; shared ratio restrictions; demand-driven mobile lists; enriched eligibility/source/notices in normal, direct and fullscreen editor. Full-frame preparation skips existing/known-ineligible targets with count feedback. All preparation remains Not sent. | Cropper submission/outcomes, returned export identity/readback/publication and canonical result delivery. |
-| 14: Download | Advertised download relation retained; single/selection action prepares Not sent intent. | File delivery, names, ZIP generation, resource limits, failures and usage publication. |
+| 14: Download | Connected for original images: one image downloads directly, several as a store-only ZIP; images without an advertised download link are left out and reported. | Crop download; target-deployment acceptance; Firefox in-memory limit still provisional. |
 | 16: Photoshoots and syndication | Photoshoot assignment and clearing connected; readback confirms target membership only. | Syndication and Photo Sales workflows. |
 | 17: Delete | Target-bound red second-activation confirmation prepares Not sent intent. | Command lifecycle, authoritative confirmation, search gap closure and detail-to-search position preservation. |
 | 20: Share and drag | Captured-ID link preparation; original and saved-crop drag payloads with canonical grants. | Clipboard delivery and feedback, embedding and external consumer acceptance. |
@@ -1047,7 +1047,7 @@ document authorizes a later command or live trial.
 The checkpoint above predates the connected Share action. See Step 20 for its current behavior.
 
 The UI is complete at its disconnected scope, not "99% connected". Share still needs
-clipboard handling; Download needs actual file/ZIP work; Full frame, Delete and Library
+clipboard handling; Download is connected (see Step 14); Full frame, Delete and Library
 need their real command, outcome, observation and publication paths. Connect and accept
 them individually in a separately selected testing session. Existing bounded Labels
 execution is a working precedent, not permission to send other operation names through it.
@@ -1459,13 +1459,22 @@ and double-click cases dispatch correctly. Amend existing crop tests and browser
 Refresh expiring source/delivery information on demand without discarding the crop draft; do
 not require a general background URL-renewal service before unrelated editing can ship.
 
-### Step 14. Original, Optimised and Crop Downloads, Including ZIP
+### Step 14. Original and Crop Downloads, Including ZIP
 
 **Depends on:** steps 1-5; step 13 for crop-result UI. Ordinary downloads can move earlier.
 
-**UI checkpoint:** Download currently prepares Not sent intent only. Initial hookup follows
-Kahuna's basic single-file/multi-image ZIP workflow, not a new rendition-choice UI. No
-download endpoint has been invoked merely to rehearse the control.
+**Connected for original images (30 November 2026):** the Download action in Search selections and Detail follows Kahuna's behaviour, with the fixes below.
+
+- **Optimised download dropped.** Media-api's `downloadOptimised` link is advertised but Kahuna's UI never calls it (both buttons use `downloadUri`), so it is not built. Re-adding it would need a rendition choice and a usage-recording decision.
+- **Eligibility is the advertised `download` link only.** The server decides it from cost, rights, leases and quota, with the uploader or an `edit_metadata` holder overriding ([GRID PR 3873](https://github.com/guardian/grid/pull/3873)), and withholds the link only when `restrictDownload` is on. Images without the link, and known unavailable or deleted images, are left out. The rest download, the button shows the warning icon with Kahuna's tooltip, and a toast reports how many were not downloaded with a button that selects exactly those images.
+- **One image downloads directly** in its own tab, so the server's Content-Disposition names it (`name (id).ext`, or the shortened form if the server is configured to). **Several images become one store-only ZIP** (`client-zip`), named inside by Kahuna's client rule (`zipEntryName`; path separators in an uploaded filename are replaced so an entry cannot nest). Images are fetched three at a time, with one body being written and the others waiting.
+- **Where the ZIP goes.** Chromium streams it straight to a file chosen in the save dialog, so memory stays flat and the limit is disk (4 GiB). Browsers without the file picker (Firefox) build it in memory (500 MiB, provisional until measured there) and the building stops with a message if it grows past that, because a size the server did not report cannot be checked beforehand. The button is greyed with the total and the limit when the selection exceeds the limit; a single image has no limit.
+- **Failures are never silent.** A refused or failed image is left out and counted in the toast. If every image fails, nothing is saved. A body that fails part-way discards the file and says so. Dismissing the save dialog says no ZIP was saved. A second ZIP cannot start while one is running.
+- **Usage.** The server records the usage on each download request, so single and ZIP downloads behave as in Kahuna. After a single download Kupua re-reads the image until the new download usage by the signed-in user appears (four reads over 15 seconds, shorter than Kahuna's), as Kahuna does.
+
+**Still open:** downloading a saved crop (Kahuna's separate "Download selected crop"), deployment acceptance, and the Firefox memory limit. Constants are in [tuning.ts](../../src/constants/tuning.ts); the code is in [image-download.ts](../../src/lib/image-download.ts).
+
+**Known gap, reauth (30 November):** ZIP image fetches are credentialed `fetch` calls, so [silent reauth and the sign-in popup](00%20Architecture%20and%20philosophy/reauth.md) cover them. A single-image download is an anchor navigation, which bypasses that layer: with an expired session the new tab shows the auth service's error or login page. Fix by fetching it like the ZIP path and reading `Content-Disposition` for the filename. Any new feature should use credentialed `fetch` for Grid calls, not navigations or `<a download>`.
 
 Retain authoritative download links, configured restrictions and crop-download settings.
 Downloadability is not image/crop validity: Grid's download checks do not include the same
@@ -1473,7 +1482,7 @@ missing-credit/description checks. Do not disable downloads solely because `vali
 or grant them from cost/persistence. Preserve the server's distinct advertised decision.
 Use actual download endpoints for downloads, not raw secure assets: usage recording is an
 intentional side effect. Keep preview/prefetch paths separate. Preserve names, original format,
-optimised choices, crop asset size choices and selected-image ZIP behavior.
+crop asset size choices and selected-image ZIP behavior.
 
 Give downloads their own admitted count/byte/concurrency limits rather than assuming 100 large
 originals fit memory. Show partial download failures; clean up blobs and object URLs. A retry
@@ -1487,7 +1496,7 @@ fresh links for long-lived tabs, without requiring a reload that loses editing w
 [image URL owner](../../src/lib/image-urls.ts),
 [delivery/side-effect evidence](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p25-delivery-satellites.md#f7-downloads-and-cropper-must-remain-semantically-intact).
 
-**Done when:** original/optimised/crop choices produce the correct file and intended usage
+**Done when:** original and crop choices produce the correct file and intended usage
 behavior in isolated tests; previews produce no download usage. Configuration and capability
 absence block the action. No live download used as a supposedly read-only probe.
 
@@ -1811,7 +1820,7 @@ operation is not a deployment sign-off; a preview is not a connected operation.
 | Collection membership removal and tree create/delete | 12 | Membership removal and bounded tree create/delete connected; GRID-011 concurrency limitation accepted |
 | Crop creation, ratio constraints, existing crop selection | 13 | KUP-044 image facts and KUP-047 read-only UI done; canonical source, creation and export identity remain |
 | Full-frame export, single and batch | 13 | Separate crop creation, not original download |
-| Original/optimised/crop download and selected ZIP | 14 | Download policy, usage side effects, byte bounds |
+| Original and crop download, selected ZIP | 14 | Original image and ZIP connected (optimised download deliberately not built); crop download and deployment acceptance remain |
 | File uploads, retained batches, other uploads, jobs and required editing | 15 | Upload workplan applicability and U4.5 scope; configured upload mode; GRID-018 disposition; URL import excluded |
 | Photoshoot assignment/removal and syndication workflow | 16 | Fan-out; GRID-009/013; configured exposure |
 | Send to Photo Sales | 16 | Partner side effects; no fire-and-forget success |

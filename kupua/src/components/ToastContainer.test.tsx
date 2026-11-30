@@ -174,6 +174,15 @@ describe("ToastContainer", () => {
     expect(useToastStore.getState().queue).toHaveLength(0);
   });
 
+  it("a toast action runs once and closes the toast", () => {
+    const run = vi.fn();
+    addToast({ category: "warning", message: "2 weren't downloaded.", lifespan: "session", action: { label: "Select the 2", run } });
+    render(<ToastContainer />);
+    fireEvent.click(screen.getByRole("button", { name: "Select the 2" }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(useToastStore.getState().queue).toHaveLength(0);
+  });
+
   it("auto-dismisses a transient toast after durationMs", () => {
     addToast({ category: "information", message: "auto", durationMs: 3000 });
     render(<ToastContainer />);

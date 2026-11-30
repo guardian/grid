@@ -8,6 +8,7 @@ import { humanisePersistedReasons } from "./image-persistence";
 import { isGridSessionInvalidated } from "./grid-api-instance";
 import { getCropSettings, type CropSettings } from "./crop/crop-options";
 import { cropEditingEnabled, imageHasFullFrame } from "./crop/crop-policy";
+import { downloadZipLimit, formatBytes, zipEntryName, type DownloadItem } from "./image-download";
 
 export type ImageAction = "share" | "full-frame" | "download" | "delete" | "library";
 export const IMAGE_ACTIONS: readonly ImageAction[] = ["share", "full-frame", "download", "delete", "library"];
@@ -56,7 +57,7 @@ export interface PreparedImageAction {
   readonly commands: readonly Readonly<{
     imageId: string;
     method: "GET" | "POST" | "PUT" | "DELETE";
-    resource: "crop" | "download" | "delete" | "archived";
+    resource: "crop" | "delete" | "archived";
     href?: string;
     body?: Readonly<Record<string, string | boolean>>;
   }>[];
@@ -74,8 +75,6 @@ export function prepareImageAction(action: ImageAction, context: ImageActionCont
     const imageId = target.id;
     if (action === "full-frame") commands.push(Object.freeze({ imageId, method: "POST", resource: "crop",
       body: Object.freeze({ type: "full", source: target.overlay!.resource!.uri! }) }));
-    else if (action === "download") commands.push(Object.freeze({ imageId, method: "GET", resource: "download",
-      href: target.overlay!.resource!.links.find(link => link.rel === "download")!.href }));
     else if (action === "delete") commands.push(Object.freeze({ imageId, method: "DELETE", resource: "delete",
       href: target.overlay!.actions!.find(command => command.name === "delete" && command.method === "DELETE")!.href }));
     else if (action === "library") commands.push(Object.freeze({ imageId, method: "PUT", resource: "archived",
@@ -85,6 +84,14 @@ export function prepareImageAction(action: ImageAction, context: ImageActionCont
     targetIds: Object.freeze(context.targets.map(target => target.id)),
     eligibleIds: Object.freeze([...description.eligibleIds]), skipped: Object.freeze(description.skipped.map(item => Object.freeze({ ...item }))),
     commands: Object.freeze(commands) });
+}
+
+/** What to fetch, and what to call each file, for the images Download described as eligible. */
+export function downloadItems(context: ImageActionContext, eligibleIds: readonly string[]): DownloadItem[] {
+  const eligible = new Set(eligibleIds);
+  return context.targets.filter(target => eligible.has(target.id)).map(target => ({ id: target.id,
+    href: target.overlay!.resource!.links.find(link => link.rel === "download")!.href,
+    name: zipEntryName(target.image!), bytes: target.image!.source?.size ?? 0 }));
 }
 
 /** A pending edit can't change crop facts the crop command doesn't reread and cropper doesn't validate itself. */
@@ -143,9 +150,10 @@ export function describeImageAction(action: ImageAction, context: ImageActionCon
     if (targets.every(target => target.image?.softDeletedMetadata || target.image?.__availability === "deleted")) result.libraryIcon = "locked";
     return blocked(targets.length === 1 ? "This image is unavailable or deleted" : "One or more selected images are unavailable or deleted");
   }
-  if (targets.some(target => !(action === "full-frame" && knownUnavailable(target))
+  const tolerant = action === "full-frame" || action === "download";
+  if (targets.some(target => !(tolerant && knownUnavailable(target))
     && (target.pending || !target.image || !target.overlay))) return blocked("Image information is not ready",
-      targets.some(target => target.pending && !(action === "full-frame" && knownUnavailable(target))));
+      targets.some(target => target.pending && !(tolerant && knownUnavailable(target))));
   if (action === "full-frame" && targets.length > FULL_FRAME_TARGET_LIMIT) return blocked(`Select at most ${FULL_FRAME_TARGET_LIMIT} images`);
   if ((action === "library" || action === "delete") && targets.length > SELECTION_CAP) return blocked(`Select at most ${SELECTION_CAP} images`);
   const unavailable = targets.some(target => target.image!.__availability || target.image!.softDeletedMetadata);
@@ -164,6 +172,22 @@ export function describeImageAction(action: ImageAction, context: ImageActionCon
       .map(reason => `${reason} (${skipped.filter(item => item.reason === reason).length})`).join("; ");
     return { ...result, eligibleIds, skipped, ...(!eligibleIds.length && { reason: skipSummary }) };
   }
+  if (action === "download") {
+    const skipped: { id: string; reason: string }[] = [];
+    const eligible = targets.filter(target => {
+      const reason = knownUnavailable(target) ? "Image unavailable"
+        : !target.overlay!.resource?.links.some(link => link.rel === "download") ? "Not available to download" : undefined;
+      if (reason) skipped.push({ id: target.id, reason });
+      return !reason;
+    });
+    if (!eligible.length) return blocked(targets.length > 1 ? "None of the selected images are available to download"
+      : knownUnavailable(targets[0]) ? "This image is unavailable or deleted" : "This image is not available to download");
+    const bytes = eligible.reduce((sum, target) => sum + (target.image!.source?.size ?? 0), 0);
+    if (eligible.length > 1 && bytes > downloadZipLimit()) {
+      return blocked(`Selected images total ${formatBytes(bytes)}; the limit for one download is ${formatBytes(downloadZipLimit())}`);
+    }
+    return { ...result, eligibleIds: eligible.map(target => target.id), skipped };
+  }
   if (unavailable) {
     return blocked(targets.length === 1 ? "This image is unavailable or deleted" : "One or more selected images are unavailable or deleted");
   }
@@ -171,9 +195,6 @@ export function describeImageAction(action: ImageAction, context: ImageActionCon
     if (targets.some(target => !target.overlay!.actions?.some(command => command.name === "delete" && command.method === "DELETE"))) {
       return blocked(targets.length === 1 ? "This image cannot be deleted" : "Not all selected images can be deleted");
     }
-  }
-  if (action === "download" && targets.some(target => !target.overlay!.resource?.links.some(link => link.rel === "download"))) {
-    return blocked(targets.length === 1 ? "This image is not available to download" : "Not all selected images are available to download");
   }
   if (action === "library") {
     if (targets.some(target => !target.overlay!.persisted)) return blocked("Library information is not ready");

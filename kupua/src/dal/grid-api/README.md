@@ -58,9 +58,11 @@ raw-envelope cache is introduced. An optional singleton URI is never manufacture
 `ui:image`. The `crops` relation is a list, not the crop-creation endpoint. Capability
 absence is not permission to construct a write URL, and capabilities do not enable writes.
 
-Share, full-frame, Download and Delete still prepare disconnected descriptions in the
-selection/detail toolbar. Retaining a download link neither fetches its file nor records
-usage. Library can set the explicit archive flag when editing is enabled and the root
+Delete still prepares a disconnected description in the selection/detail toolbar; Share,
+full-frame, Download and Library are connected. Download fetches only the advertised
+`download` relation (after checking its origin), and the server records usage on that
+request; see [image-download.ts](../../lib/image-download.ts). Library can set the
+explicit archive flag when editing is enabled and the root
 and per-image archive resources agree. Other retention reasons are independent of that flag.
 
 ## Discovery and transport

@@ -51,6 +51,8 @@ export interface ToastItem {
   message: string;
   link?: { href: string; label: string };
   interaction?: "share";
+  /** A button on the toast; the toast stays until dismissed or used. */
+  action?: { label: string; run: () => void };
   /** Default 'transient'. */
   lifespan: ToastLifespan;
   /**
@@ -63,7 +65,7 @@ export interface ToastItem {
 interface ToastState {
   /** Ordered oldest-first. ToastContainer renders newest-first. */
   queue: ToastItem[];
-  add: (item: Omit<ToastItem, "id">) => void;
+  add: (item: Omit<ToastItem, "id">) => string;
   dismiss: (id: string) => void;
   _clearAll: () => void;
 }
@@ -75,15 +77,18 @@ interface ToastState {
 export const useToastStore = create<ToastState>()((set) => ({
   queue: [],
 
-  add: (item) =>
+  add: (item) => {
+    const id = crypto.randomUUID();
     set((state) => {
-      const toast: ToastItem = { ...item, id: crypto.randomUUID() };
+      const toast: ToastItem = { ...item, id };
       const next = [...state.queue.filter(queued => !toast.interaction || queued.interaction !== toast.interaction), toast];
       // Drop the oldest ordinary toasts when over capacity; Share has its own slot.
       const ordinary = next.filter(queued => queued.interaction !== "share");
       const evicted = new Set(ordinary.slice(0, Math.max(0, ordinary.length - TOAST_QUEUE_MAX)));
       return { queue: next.filter(queued => !evicted.has(queued)) };
-    }),
+    });
+    return id;
+  },
 
   dismiss: (id) =>
     set((state) => ({ queue: state.queue.filter((t) => t.id !== id) })),
@@ -103,9 +108,9 @@ export const useToastStore = create<ToastState>()((set) => ({
  */
 export function addToast(
   item: Pick<ToastItem, "category" | "message"> &
-    Partial<Pick<ToastItem, "lifespan" | "durationMs" | "link" | "interaction">>,
-): void {
-  useToastStore.getState().add({
+    Partial<Pick<ToastItem, "lifespan" | "durationMs" | "link" | "interaction" | "action">>,
+): string {
+  return useToastStore.getState().add({
     ...item,
     lifespan: item.lifespan ?? "transient",
     durationMs: item.durationMs ?? TOAST_DEFAULT_DURATION_MS,

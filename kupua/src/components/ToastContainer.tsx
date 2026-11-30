@@ -102,7 +102,9 @@ function Toast({ toast }: { toast: ToastItem }) {
     onClick={toast.interaction === "share" ? () => dismiss(toast.id) : undefined}
     onAuxClick={event => { if (event.button === 1 && toast.interaction === "share") dismiss(toast.id); }}
   >{toast.link.label}</a></> : toast.message;
-  return <ToastNotice category={toast.category} message={message} onDismiss={() => dismiss(toast.id)} animate={false} />;
+  const withAction = toast.action ? <>{message}{" "}<button type="button" className="underline underline-offset-2 cursor-pointer"
+    onClick={() => { toast.action!.run(); dismiss(toast.id); }}>{toast.action.label}</button></> : message;
+  return <ToastNotice category={toast.category} message={withAction} onDismiss={() => dismiss(toast.id)} animate={false} />;
 }
 
 export function ToastNotice({ category, message, icon, onDismiss, animate = true, className = "max-w-sm w-full", dismissible = true }: {

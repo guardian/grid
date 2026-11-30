@@ -14,6 +14,7 @@ vi.mock("@/lib/editing-preference", async importOriginal => ({
   editingAllowedAtStartup: true,
 }));
 vi.mock("@/hooks/useShell", () => ({ useIsCompact: () => shell.compact, isCompactNow: () => shell.compact }));
+vi.mock("@/lib/image-download", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/image-download")>(), startDownload: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({ useSearch: () => ({}) }));
 vi.mock("@/hooks/useUrlSearchSync", () => ({ useUpdateSearchParams: () => vi.fn() }));
 vi.mock("date-fns", async (importOriginal) => {
@@ -41,6 +42,7 @@ import { ToastContainer } from "./ToastContainer";
 import { useToastStore } from "@/stores/toast-store";
 import { useImageActionStore } from "@/stores/image-action-store";
 import { useEnrichmentStore } from "@/stores/enrichment-store";
+import { startDownload } from "@/lib/image-download";
 import * as gridApi from "@/lib/grid-api-instance";
 
 const ticker = gridConfig.tickerDefinitions[0];
@@ -361,6 +363,23 @@ describe("StatusBar AI totals", () => {
       fireEvent.click(confirm);
       expect(useImageActionStore.getState().prepare).toHaveLastReturnedWith(expect.objectContaining({ targetIds: ["detail"] }));
     } finally { useEnrichmentStore.setState(enrichment, true); }
+  });
+
+  it("downloads only the images that can be, flagging the rest with Kahuna's warning", () => {
+    vi.mocked(startDownload).mockClear();
+    const target = (id: string, download: boolean) => ({ id, image: { id, uploadTime: "", uploadedBy: "", metadata: {}, uploadInfo: { filename: `${id}.jpg` },
+      source: { mimeType: "image/jpeg", size: 10, dimensions: { width: 1, height: 1 } } },
+    overlay: { resource: { links: download ? [{ rel: "download", href: `https://api.media.local.dev-gutools.co.uk/images/${id}/download` }] : [] } } });
+    const view = render(<ImageActions actions={["download"]} context={{ targets: [target("a", true), target("denied", false), target("b", true)], api: true, archive: true }} />);
+    const button = screen.getByRole("button", { name: "Download" });
+    expect(button.getAttribute("title")).toBe("Not all selected images are available to download");
+    expect(button.querySelector("[data-download-warning] svg")).not.toBeNull();
+    fireEvent.click(button);
+    expect(startDownload).toHaveBeenCalledExactlyOnceWith(
+      [expect.objectContaining({ id: "a", name: "a (a).jpg" }), expect.objectContaining({ id: "b", name: "b (b).jpg" })],
+      [{ id: "denied", reason: "Not available to download" }]);
+    view.rerender(<ImageActions actions={["download"]} context={{ targets: [target("a", true), target("b", true)], api: true, archive: true }} />);
+    expect(screen.getByRole("button", { name: "Download" }).querySelector("[data-download-warning]")).toBeNull();
   });
 
   it("keeps selection actions live and rechecks membership at activation", () => {
