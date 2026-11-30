@@ -10,7 +10,7 @@ import {
   leaseItems,
   pollLeasesOf,
   seedLeasedImage,
-} from './leases.ts';
+} from './helpers.ts';
 
 const results = (page: Page) => page.getByRole('region', { name: 'Matched image search results' });
 

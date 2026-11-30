@@ -1,5 +1,5 @@
 import { Then, When, expect } from '../setup.ts';
-import { editSearchBox, recordSearches, searchBoxEditable } from './search-box.ts';
+import { editSearchBox, recordSearches, searchBoxEditable } from './helpers.ts';
 
 When('I delete all the text in the search box', async ({ page, testContext }) => {
     recordSearches(page, testContext);

@@ -75,7 +75,7 @@ input and its `use-cql-chips` feature switch are being removed, so they aren't
 tested.
 
 Step definitions live in `e2e-tests/steps/search/`. Shared search-box locators
-are in `search-box.ts`.
+are in `helpers.ts`.
 
 ### Free text search
 

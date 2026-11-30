@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { Given, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
-import { expectNoDeletePermission } from '../utils/api/media-api.assertions.ts';
+import { expectNoDeletePermission } from '../utils/api/media-api.ts';
 import {
   failDelete,
   failIngest,
@@ -13,7 +13,7 @@ import {
   testImages,
   uniqueImage,
   uploadPage,
-} from './setup.ts';
+} from './helpers.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 const { fileName: uploadingFile } = testImages.smaller;
 

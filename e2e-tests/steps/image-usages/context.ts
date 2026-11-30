@@ -1,4 +1,4 @@
-import type { SeedUsage, UsageStatus } from './usages.ts';
+import type { SeedUsage, UsageStatus } from './helpers.ts';
 
 export interface ImageUsagesContext {
   /** The usages seeded on the image a scenario opened. */
