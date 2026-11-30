@@ -3,7 +3,6 @@ import { TEST_ACCOUNTS } from '../setup/constants.ts';
 import type { TestAccount } from '../setup/constants.ts';
 import type { Page } from '@playwright/test';
 import { switchAccount } from './utils/auth.ts';
-import { answerDialogs, expectDialog } from './utils/dialogs.ts';
 
 // Before any page loads, so steps can pause the clock and run on Kahuna's timers (see pauseClock)
 // instead of waiting for them. Time passes as normal until a step pauses it.
@@ -50,9 +49,8 @@ Then('I do not see a(n) {string} button', async ({ page }, name: string) => {
   await expect(page.getByRole('button', { name, exact: true })).toBeHidden();
 });
 
-// Only sees dialogs on a page an earlier step called answerDialogs on.
-Then('I am alerted/asked {string}', async ({ testContext }, message: string) => {
-  await expectDialog(testContext, message);
+Then('I am alerted/asked {string}', async ({ dialogs }, message: string) => {
+  await dialogs.expect(message);
 });
 
 /** From the search page, go to the upload page. */
@@ -77,7 +75,6 @@ export async function openUploadPageAs(page: Page, account: TestAccount): Promis
   await openUploadPage(page);
 }
 
-Given('I have opened the image upload page', async ({ page, testContext }) => {
-  answerDialogs(page, testContext);
+Given('I have opened the image upload page', async ({ page }) => {
   await openUploadPage(page);
 });

@@ -3,9 +3,8 @@ import type { Page } from '@playwright/test';
 import { API_KEY_NAME, TEST_ACCOUNTS } from '../../setup/constants.ts';
 import type { SeedLease } from '../../setup/seed-leases.ts';
 import { imageLeases } from '../../setup/seed-leases.ts';
-import { After, Before, Given, Then, When, expect } from '../setup.ts';
+import { Before, Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
-import { answerHeldConfirm } from '../utils/dialogs.ts';
 import { pauseClock } from '../utils/clock.ts';
 import {
   MONTHS,
@@ -207,34 +206,34 @@ Given('saving leases will fail', async ({ page }) => {
   await failLeaseRequests(page, 'POST');
 });
 
-When('I add a(n) {string} lease', async ({ page, testContext }, access: string) => {
-  await addLease(page, testContext, leasesRegion(page), access);
+When('I add a(n) {string} lease', async ({ page, dialogs, testContext }, access: string) => {
+  await addLease(dialogs, testContext, leasesRegion(page), access);
 });
 
 When(
   'I add a(n) {string} lease with the notes {string}',
-  async ({ page, testContext }, access: string, notes: string) => {
-    await addLease(page, testContext, leasesRegion(page), access, { notes });
+  async ({ page, dialogs, testContext }, access: string, notes: string) => {
+    await addLease(dialogs, testContext, leasesRegion(page), access, { notes });
   },
 );
 
 When(
   'I add a(n) {string} lease with {string} and {string} ticked and the notes {string}',
-  async ({ page, testContext }, access: string, first: string, second: string, notes: string) => {
-    await addLease(page, testContext, leasesRegion(page), access, { ticked: [first, second], notes });
+  async ({ page, dialogs, testContext }, access: string, first: string, second: string, notes: string) => {
+    await addLease(dialogs, testContext, leasesRegion(page), access, { ticked: [first, second], notes });
   },
 );
 
 When(
   'I add a(n) {string} lease and decline the overwrite confirmation',
-  async ({ page, testContext }, access: string) => {
-    await addLease(page, testContext, leasesRegion(page), access);
-    await answerHeldConfirm(testContext, false);
+  async ({ page, dialogs, testContext }, access: string) => {
+    await addLease(dialogs, testContext, leasesRegion(page), access);
+    await dialogs.answerHeldConfirm(false);
   },
 );
 
-When('I accept the confirmation', async ({ testContext }) => {
-  await answerHeldConfirm(testContext, true);
+When('I accept the confirmation', async ({ dialogs }) => {
+  await dialogs.answerHeldConfirm(true);
 });
 
 // Delete lease steps
@@ -395,9 +394,4 @@ Then('the {string} lease is no longer shown', async ({ page, testContext }, labe
 Then('the {string} region shows a(n) {string} lease', async ({ page, testContext }, region: string, label: string) => {
   await expect(leaseItem(page.getByRole('region', { name: region, exact: true }), label)).toBeVisible();
   await pollImageLeases(testContext).toContainEqual(expect.objectContaining({ access: accessOfLabel(label) }));
-});
-
-// A confirm left unanswered stalls the page, and with it the fixtures' teardown.
-After(async ({ testContext }) => {
-  await testContext.heldConfirm?.dismiss().catch(() => {});
 });

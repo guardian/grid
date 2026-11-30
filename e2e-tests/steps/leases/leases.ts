@@ -7,7 +7,7 @@ import type { Locator, Page } from '@playwright/test';
 import { imageLeases, isLeaseAccess, seedLeases, storedLeases } from '../../setup/seed-leases.ts';
 import type { LeaseAccess, SeedLease } from '../../setup/seed-leases.ts';
 import { expect } from '../setup.ts';
-import { holdingConfirms } from '../utils/dialogs.ts';
+import type { Dialogs } from '../utils/dialogs.ts';
 import { failRequests, holdRequests } from '../utils/routes.ts';
 import type { RequestMatch } from '../utils/routes.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
@@ -165,10 +165,10 @@ export async function chooseAccess(testContext: TestContext, scope: Locator, acc
 
 /**
  * Add a lease through the form of the lease widget in `scope`. A syndication lease on an image
- * that has one raises a confirm, which is held for a later step to answer (see holdingConfirms).
+ * that has one raises a confirm, which is held for a later step to answer (see Dialogs.holdingConfirms).
  */
 export async function addLease(
-  page: Page,
+  dialogs: Dialogs,
   testContext: TestContext,
   scope: Locator,
   access: string,
@@ -181,7 +181,7 @@ export async function addLease(
     await scope.getByRole('checkbox', { name: checkbox, exact: true }).check();
   }
   if (notes !== undefined) await notesField(scope).fill(notes);
-  await holdingConfirms(page, testContext, () => saveLeaseButton(scope).click());
+  await dialogs.holdingConfirms(() => saveLeaseButton(scope).click());
 }
 
 /** The label Kahuna shows for an access type, e.g. "Allow use" for "allow-use". */

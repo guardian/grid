@@ -5,7 +5,6 @@ import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { E2E_UPLOAD_SUPPORT_EMAIL } from '../../setup/config.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { expectNoUploadPermission, expectUploadPermission } from '../utils/api/media-api.assertions.ts';
-import { expectDialog } from '../utils/dialogs.ts';
 import {
   batchJobs,
   filesToUpload,
@@ -127,12 +126,12 @@ Then('I should be taken to a search filtered to images I uploaded', async ({ pag
 
 When(
   'I try to navigate away from the upload page via the following buttons:',
-  async ({ page, testContext }, buttons: DataTable) => {
+  async ({ page, dialogs }, buttons: DataTable) => {
     for (const [label] of buttons.raw()) {
-      const dialogsBefore = testContext.dialogs.length;
+      const dialogsBefore = dialogs.messages.length;
       await uploadPage(page).leaveLink(label).click();
       await expect
-        .poll(() => testContext.dialogs.length, { message: label, timeout: 5_000 })
+        .poll(() => dialogs.messages.length, { message: label, timeout: 5_000 })
         .toBe(dialogsBefore + 1);
       // Dismissing the confirm answers "no", so each button leaves us here for the next one.
       await expect(page, label).toHaveURL(/\/upload/);
@@ -140,9 +139,9 @@ When(
   },
 );
 
-Then('I should be warned that uploads are in progress and asked to confirm', async ({ testContext }) => {
-  expect(testContext.dialogs.length).toBeGreaterThan(0);
-  for (const message of testContext.dialogs) {
+Then('I should be warned that uploads are in progress and asked to confirm', async ({ dialogs }) => {
+  expect(dialogs.messages.length).toBeGreaterThan(0);
+  for (const message of dialogs.messages) {
     expect(message).toBe('You have uploads in progress. Are you sure you want to leave this page?');
   }
 });
@@ -255,9 +254,9 @@ When('I select a file that is larger than the size limit', async ({ page }) => {
   await uploadPage(page).fileInput.setInputFiles(filesToUpload.map(({ path }) => path));
 });
 
-Then('I should be warned that the oversized file will be skipped', async ({ testContext }) => {
-  await expectDialog(testContext, 'are above the size limit');
-  expect(testContext.dialogs.join('\n')).toContain(testImages.larger.fileName);
+Then('I should be warned that the oversized file will be skipped', async ({ dialogs }) => {
+  await dialogs.expect('are above the size limit');
+  expect(dialogs.messages.join('\n')).toContain(testImages.larger.fileName);
 });
 
 Then('only the files within the limit should be queued for upload', async ({ page }) => {

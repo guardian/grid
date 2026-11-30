@@ -3,19 +3,19 @@ import { Given, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
 import { expectInUploadHistory } from '../utils/api/media-api.assertions.ts';
-import { holdPastUploads, uniqueImage, uploadPage } from './setup.ts';
+import { PAST_UPLOADS, holdPastUploads, uniqueImage, uploadPage } from './setup.ts';
 
 const LOADING_MESSAGE = 'Loading…';
 
-When('my past uploads have not yet loaded', async ({ page, testContext }) => {
-  testContext.releasePastUploads = await holdPastUploads(page);
+When('my past uploads have not yet loaded', async ({ page, heldRequests }) => {
+  await holdPastUploads(heldRequests);
   await page.reload();
 });
 
-Then('I should see a loading message', async ({ page, testContext }) => {
+Then('I should see a loading message', async ({ page, heldRequests }) => {
   const loading = uploadPage(page).pastUploads.getByText(LOADING_MESSAGE);
   await expect(loading).toBeVisible();
-  testContext.releasePastUploads!();
+  heldRequests.release(PAST_UPLOADS);
   await expect(loading).toBeHidden();
 });
 

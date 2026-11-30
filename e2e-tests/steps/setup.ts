@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import type { APIResponse, Dialog, FileChooser, Locator, Response } from '@playwright/test';
+import type { APIResponse, FileChooser, Locator, Response } from '@playwright/test';
 import { test as base, createBdd } from 'playwright-bdd';
 import { DOMAIN } from '../setup/constants.ts';
 import type { ImageSource } from '../setup/image-fixtures.ts';
@@ -9,6 +9,8 @@ import coverageOptions from '../setup/mcr.config';
 import type { ImageOverrides } from '../setup/seed-image.ts';
 import type { SeedUsage, UsageStatus } from './image-usages/usages.ts';
 import { addCoverage } from '../setup/mcr.config.ts';
+import { Dialogs } from './utils/dialogs.ts';
+import { HeldRequests } from './utils/routes.ts';
 
 export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
 
@@ -19,20 +21,10 @@ export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
 export interface TestContext {
   response?: APIResponse;
   mediaApiResponse?: Promise<Response>;
-  /** Messages from alerts and confirms, in the order the page raised them (see answerDialogs). */
-  dialogs: string[];
-  /** How answerDialogs answers the page's alerts and confirms. Dismisses when unset. */
-  dialogAnswer?: 'accept' | 'dismiss';
   /** The disposable image copy that "the image" steps refer to. */
   imageId?: string;
   /** When a lease access type was chosen in the add lease form. */
   accessChosenAt?: Date;
-  /** Whether answerDialogs leaves confirms unanswered (see holdingConfirms). */
-  holdingConfirms?: boolean;
-  /** A confirm left unanswered for a later step to answer. */
-  heldConfirm?: Dialog;
-  /** The action that raised `heldConfirm`, which finishes once it is answered. */
-  heldAction?: Promise<unknown>;
   /** What `watchDuringWrites` showed while each lease write was in flight (see recordShownDuringSaves). */
   shownDuringWrites?: string[];
   /** The element recordShownDuringSaves reads during each lease write; the add lease control by default. */
@@ -56,8 +48,6 @@ export interface TestContext {
   batchApplied?: Record<string, string>;
   /** Labels added in the upload prompt to apply to every upload. */
   presetLabels?: string[];
-  /** Lets a held past-uploads search through (see holdPastUploads). */
-  releasePastUploads?: () => void;
   /** The page region a `Then` found, for later steps to assert on its contents. */
   region?: Locator;
   /** The usage rights category code a `Given` chose the opened image by. */
@@ -68,8 +58,6 @@ export interface TestContext {
   searchesRun?: string[];
   /** Rights editor property values a step filled in, keyed by property label. */
   rightsProperties?: Record<string, string>;
-  /** Ids of the image copies `seedImage` indexed, deleted by the `After` hook. */
-  seededImageIds: string[];
   /** The usages seeded on the image a scenario opened. */
   usages?: SeedUsage[];
   /** The id of the image copy the usages were seeded on. */
@@ -94,7 +82,14 @@ export interface TestImage {
  * domain (required for the services' CORS origins to match). API-level `request` tests
  * use `baseURL` from the Playwright config, which points at Kahuna's fixed host port.
  */
-export const test = base.extend<{ testContext: TestContext; seedImage: SeedImage; coverage: void }>({
+export const test = base.extend<{
+  testContext: TestContext;
+  /** Indexes disposable image copies, deleted once the scenario ends, even if it failed. */
+  seedImage: SeedImage;
+  dialogs: Dialogs;
+  heldRequests: HeldRequests;
+  coverage: void;
+}>({
   page: async ({ page }, use) => {
     await use(page);
     if (page.video() && !page.isClosed()) {
@@ -102,14 +97,29 @@ export const test = base.extend<{ testContext: TestContext; seedImage: SeedImage
     }
   },
   testContext: async ({ }, use) => {
-    await use({ dialogs: [], seededImageIds: [] });
+    await use({});
   },
-  seedImage: async ({ testContext }, use) => {
-    await use(async (source, overrides) => {
-      const id = await indexImageCopy(source, overrides);
-      testContext.seededImageIds.push(id);
-      return id;
-    });
+  seedImage: async ({ }, use) => {
+    const ids: string[] = [];
+    try {
+      await use(async (source, overrides) => {
+        const id = await indexImageCopy(source, overrides);
+        ids.push(id);
+        return id;
+      });
+    } finally {
+      await deleteImageCopies(ids);
+    }
+  },
+  dialogs: async ({ page }, use) => {
+    const dialogs = new Dialogs(page);
+    await use(dialogs);
+    await dialogs.release();
+  },
+  heldRequests: async ({ page }, use) => {
+    const held = new HeldRequests(page);
+    await use(held);
+    held.releaseAll();
   },
   coverage: [async ({ page, browserName }, use, testInfo) => {
     if (process.env.GRID_ENABLE_COVERAGE !== 'true') {
@@ -146,8 +156,3 @@ export const test = base.extend<{ testContext: TestContext; seedImage: SeedImage
 
 export const { Given, When, Then, Before, After } = createBdd(test);
 export { expect };
-
-// Runs after failed scenarios too, so copies never outlive their scenario or its retries.
-After(async ({ testContext }) => {
-  await deleteImageCopies(testContext.seededImageIds);
-});

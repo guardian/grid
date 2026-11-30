@@ -4,7 +4,6 @@ import { Given, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
 import { expectNoDeletePermission } from '../utils/api/media-api.assertions.ts';
-import { expectDialog } from '../utils/dialogs.ts';
 import {
   failDelete,
   failIngest,
@@ -220,6 +219,6 @@ When('deleting the image fails', async ({ page, testContext }) => {
   await remove.click(); // confirms
 });
 
-Then('I should see an alert explaining the deletion failed', async ({ testContext }) => {
-  await expectDialog(testContext, 'Failed to delete image');
+Then('I should see an alert explaining the deletion failed', async ({ dialogs }) => {
+  await dialogs.expect('Failed to delete image');
 });

@@ -57,8 +57,8 @@ When('I upload an image that another user has already uploaded', async ({ page, 
   testContext.surfaceImageIds = await uploadImages(page, [path]);
 });
 
-When('I add a(n) {string} lease to the upload', async ({ page, testContext }, access: string) => {
-  await addLease(page, testContext, nthUploadLeases(page, 'first'), access);
+When('I add a(n) {string} lease to the upload', async ({ page, dialogs, testContext }, access: string) => {
+  await addLease(dialogs, testContext, nthUploadLeases(page, 'first'), access);
 });
 
 Then('the upload shows a(n) {string} lease', async ({ page, testContext }, label: string) => {
@@ -72,9 +72,9 @@ Then("the upload's leases have a(n) {string} button", async ({ page }, name: str
   await expect(nthUploadLeases(page, 'first').getByRole('button', { name, exact: true })).toBeVisible();
 });
 
-Given('the {word} upload has a(n) {string} lease', async ({ page, testContext }, word: string, access: string) => {
+Given('the {word} upload has a(n) {string} lease', async ({ page, dialogs, testContext }, word: string, access: string) => {
   const label = labelOfAccess(access);
-  await addLease(page, testContext, nthUploadLeases(page, word), label);
+  await addLease(dialogs, testContext, nthUploadLeases(page, word), label);
   await expect(leaseItem(nthUploadLeases(page, word), label)).toBeVisible();
   await pollLeasesOf(uploadIds(testContext)[ordinal(word)]).toContainEqual(
     expect.objectContaining({ access: accessOfLabel(label) }),
