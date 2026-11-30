@@ -12,7 +12,6 @@ import scala.concurrent.ExecutionContext
 class KeyStore(bucket: String, config: CommonConfig)(implicit ec: ExecutionContext)
   extends BaseStore[String, ApiAccessor](bucket, config)(ec) {
 
-  private val telemetry = new Telemetry(config, new HMACClient(SecretsManager.getSecret(config.telemtryHmacSecretArn).getOrElse("")), HttpClient.newHttpClient())
   def lookupIdentity(key: String): Option[ApiAccessor] = store.get().get(key)
 
   def findKey(prefix: String): Option[String] = s3.syncFindKey(bucket, prefix)
@@ -20,7 +19,6 @@ class KeyStore(bucket: String, config: CommonConfig)(implicit ec: ExecutionConte
   def update(): Unit = {
     val newStore = fetchAll
     store.set(newStore)
-    telemetry.sendTelemetryEvent("keystore-update", Map("bucket" -> bucket))
   }
 
   private def fetchAll: Map[String, ApiAccessor] = {

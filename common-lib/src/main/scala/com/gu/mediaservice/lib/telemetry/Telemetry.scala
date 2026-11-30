@@ -4,7 +4,7 @@ import com.gu.hmac.HMACHeaders
 import com.gu.mediaservice.lib.config.CommonConfig
 import com.gu.mediaservice.lib.logging.GridLogging
 import com.gu.pandahmac.HMACHeaderNames
-import software.amazon.awssdk.auth.credentials.{DefaultCredentialsProvider, ProfileCredentialsProvider}
+import software.amazon.awssdk.auth.credentials.{AwsCredentialsProvider, AwsCredentialsProviderChain, DefaultCredentialsProvider, InstanceProfileCredentialsProvider, ProfileCredentialsProvider}
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient
 import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRequest
 import play.api.libs.json.{Json, OWrites}
@@ -32,15 +32,25 @@ object SecretsManager {
   val secretsManagerClient = SecretsManagerClient
     .builder()
     .credentialsProvider(
-      ProfileCredentialsProvider.create("media-service")
-    )
+      AwsCredentialsProviderChain.of(
+        ProfileCredentialsProvider.create("media-service"),
+        InstanceProfileCredentialsProvider.create()
+      ))
     .build()
 
   def getSecret(secretId: String) = {
     val secretValueRequest =
       GetSecretValueRequest.builder().secretId(secretId).build()
     Try(secretsManagerClient.getSecretValue(secretValueRequest))
-      .map(_.secretString())
+      .map(_.secretString()).fold(
+        e => {
+          throw new RuntimeException(
+            s"Failed to retrieve secret $secretId from Secrets Manager",
+            e
+          )
+        },
+        secretString => Option(secretString)
+      )
 
   }
 }

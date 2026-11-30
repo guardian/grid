@@ -5,6 +5,7 @@ import com.gu.mediaservice.lib.auth.Authentication.{InnerServicePrincipal, Princ
 import com.gu.mediaservice.lib.auth.Authorisation
 import com.gu.mediaservice.lib.auth.provider.AuthenticationProvider.RedirectUri
 import com.gu.mediaservice.lib.config.{CommonConfig, Provider}
+import com.gu.mediaservice.lib.telemetry.Telemetry
 import play.api.libs.crypto.CookieSigner
 import play.api.libs.ws.{WSClient, WSRequest}
 import play.api.mvc.{ControllerComponents, RequestHeader, Result}
@@ -24,7 +25,8 @@ case class AuthenticationProviderResources(
   actorSystem: ActorSystem,
   wsClient: WSClient,
   controllerComponents: ControllerComponents,
-  authorisation: Authorisation
+  authorisation: Authorisation,
+  telemetry: Telemetry
 )
 
 sealed trait LoginLink
