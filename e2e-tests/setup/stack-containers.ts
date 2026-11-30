@@ -221,13 +221,12 @@ export async function startStack(
   }
 
   async function startGrid(network: StartedNetwork) {
-    return diagnostics.runAfter({
-      name: 'Grid prerequisites (parallel)',
-      run: () => settleAll([
-        () => diagnostics.group('LocalStack and config', () => prepareGrid(network)),
-        () => startContainer('elasticsearch', elasticsearchContainer(network)),
-      ], startup),
-    }, 'Grid services', async ([config]) => {
+    const [config] = await diagnostics.group('Grid prerequisites (parallel)', () => settleAll([
+      () => diagnostics.group('LocalStack and config', () => prepareGrid(network)),
+      () => startContainer('elasticsearch', elasticsearchContainer(network)),
+    ], startup));
+
+    return diagnostics.group('Grid services', async () => {
       const grid = await startContainer('grid', gridContainer(network, config.configDir, config.proxyHosts));
 
       void watchGridExit(grid, startup);

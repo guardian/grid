@@ -102,7 +102,7 @@ export function createStackDiagnostics(
         log(`${label} STARTED`, { plainOnly: true });
 
         try {
-            const result = await (progress ? progress.step(redact(name), run) : run());
+            const result = await group(name, run);
             const duration = (performance.now() - started) / 1000;
 
             log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`, { plainOnly: true });
@@ -118,15 +118,6 @@ export function createStackDiagnostics(
 
     function group<Result>(name: string, run: () => Promise<Result>): Promise<Result> {
         return progress ? progress.step(redact(name), run) : run();
-    }
-
-    function runAfter<Input, Result>(
-        prerequisite: { name: string; run: () => Promise<Input> },
-        taskName: string,
-        runTask: (input: Input) => Promise<Result>,
-    ): Promise<Result> {
-        const ready = group(prerequisite.name, prerequisite.run);
-        return progress ? progress.stepAfter({ name: prerequisite.name, ready }, taskName, runTask) : ready.then(runTask);
     }
 
     function capture(category: "builds" | "containers", name: string, stream: Readable): void {
@@ -179,5 +170,5 @@ export function createStackDiagnostics(
     }
 
     log(`diagnostics: ${directory}`);
-    return { runId, directory, log, error, step, group, runAfter, capture, addSecrets, flush };
+    return { runId, directory, log, error, step, group, capture, addSecrets, flush };
 }
