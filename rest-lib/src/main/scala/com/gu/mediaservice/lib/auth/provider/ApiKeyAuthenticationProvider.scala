@@ -27,6 +27,7 @@ class ApiKeyAuthenticationProvider(configuration: Configuration, resources: Auth
 
     val daily = new DailyTelemetryScheduler(
       bucket,
+      resources.commonConfig,
       resources.telemetry,
     )(resources.controllerComponents.executionContext)
     daily.start(resources.actorSystem.scheduler)
