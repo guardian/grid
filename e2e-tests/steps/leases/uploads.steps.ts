@@ -43,22 +43,22 @@ const nthUploadLeases = (page: Page, word: string) => uploadLeases(nthUpload(pag
 const removeAllPrompt = (scope: Locator) => removeAllLeasesButton(scope);
 
 const uploadIds = (testContext: TestContext): string[] => {
-  expect(testContext.surfaceImageIds, 'no images were uploaded by an earlier step').toBeDefined();
-  return testContext.surfaceImageIds!;
+  expect(testContext.leases.surfaceImageIds, 'no images were uploaded by an earlier step').toBeDefined();
+  return testContext.leases.surfaceImageIds!;
 };
 
 Given('I( have) upload(ed) {int} image(s)', async ({ page, testContext }, count: number) => {
-  testContext.surfaceImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
+  testContext.leases.surfaceImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
 });
 
 When('I upload an image that another user has already uploaded', async ({ page, testContext }) => {
   const { path } = uniqueImage();
   await uploadAsAnotherUser(page, path);
-  testContext.surfaceImageIds = await uploadImages(page, [path]);
+  testContext.leases.surfaceImageIds = await uploadImages(page, [path]);
 });
 
-When('I add a(n) {string} lease to the upload', async ({ page, testContext }, access: string) => {
-  await addLease(page, testContext, nthUploadLeases(page, 'first'), access);
+When('I add a(n) {string} lease to the upload', async ({ page, dialogs, testContext }, access: string) => {
+  await addLease(dialogs, testContext, nthUploadLeases(page, 'first'), access);
 });
 
 Then('the upload shows a(n) {string} lease', async ({ page, testContext }, label: string) => {
@@ -72,9 +72,9 @@ Then("the upload's leases have a(n) {string} button", async ({ page }, name: str
   await expect(nthUploadLeases(page, 'first').getByRole('button', { name, exact: true })).toBeVisible();
 });
 
-Given('the {word} upload has a(n) {string} lease', async ({ page, testContext }, word: string, access: string) => {
+Given('the {word} upload has a(n) {string} lease', async ({ page, dialogs, testContext }, word: string, access: string) => {
   const label = labelOfAccess(access);
-  await addLease(page, testContext, nthUploadLeases(page, word), label);
+  await addLease(dialogs, testContext, nthUploadLeases(page, word), label);
   await expect(leaseItem(nthUploadLeases(page, word), label)).toBeVisible();
   await pollLeasesOf(uploadIds(testContext)[ordinal(word)]).toContainEqual(
     expect.objectContaining({ access: accessOfLabel(label) }),
@@ -91,7 +91,7 @@ When(
   "I apply the first upload's leases to all current uploads",
   async ({ page, testContext }) => {
     // The other upload's widget is what shows the leases being replaced.
-    testContext.watchDuringWrites = nthUploadLeases(page, 'other');
+    testContext.leases.watchDuringWrites = nthUploadLeases(page, 'other');
     await applyLeasesToAllButton(nthUploadLeases(page, 'first')).click();
   },
 );

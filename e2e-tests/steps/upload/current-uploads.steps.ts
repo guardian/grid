@@ -4,7 +4,6 @@ import { Given, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
 import { expectNoDeletePermission } from '../utils/api/media-api.assertions.ts';
-import { expectDialog } from '../utils/dialogs.ts';
 import {
   failDelete,
   failIngest,
@@ -44,7 +43,7 @@ Given('an upload has completed', async ({ page }) => {
 Given('an uploaded image has no description', async ({ page, testContext }) => {
   // The fixture carries no embedded description, so the app falls back to the file name.
   const image = uniqueImage();
-  testContext.uploadedImagePath = image.path;
+  testContext.upload.uploadedImagePath = image.path;
   await uploadPage(page).fileInput.setInputFiles(image.path);
 });
 
@@ -53,7 +52,7 @@ When('the upload completes', async ({ page }) => {
 });
 
 Then('the description should default to the file name without its extension', async ({ page, testContext }) => {
-  const fileName = path.basename(testContext.uploadedImagePath!);
+  const fileName = path.basename(testContext.upload.uploadedImagePath!);
   const expected = fileName.substring(0, fileName.lastIndexOf('.')).replace(/_/g, ' ');
   await expect(uploadPage(page).metadataField.description).toHaveValue(expected);
 });
@@ -62,7 +61,7 @@ Given('an uploaded image is shown in my current uploads', async ({ page, testCon
   // A unique image so deleting it can't affect other scenarios or re-runs.
   await uploadPage(page).fileInput.setInputFiles(uniqueImage().path);
   await expect(uploadPage(page).deleteJobButton).toBeVisible();
-  testContext.deleteButton = uploadPage(page).deleteJobButton;
+  testContext.upload.deleteButton = uploadPage(page).deleteJobButton;
 });
 
 When('I view my current uploads', async ({ page }) => {
@@ -90,7 +89,7 @@ Then('the job should be marked as an upload error with the error message', async
 
 When('I upload a file that is not a JPG, PNG or TIFF', async ({ page, testContext }) => {
   const gif = gifImage();
-  testContext.uploadedImagePath = gif.path;
+  testContext.upload.uploadedImagePath = gif.path;
   await setTestClientConfig(page, {
     shouldUploadStraightToBucket: false,
   });
@@ -102,7 +101,7 @@ Then(
   async ({ page, testContext }) => {
     const systemName = await page.evaluate(() => window._clientConfig.systemName);
     const capitalised = systemName.charAt(0).toUpperCase() + systemName.slice(1);
-    const status = uploadPage(page).jobStatus(path.basename(testContext.uploadedImagePath!));
+    const status = uploadPage(page).jobStatus(path.basename(testContext.upload.uploadedImagePath!));
 
     await expect(status).toContainText('upload error');
     await expect(status).toContainText(
@@ -136,7 +135,7 @@ Then('it should be removed from my current uploads', async ({ page }) => {
 
 Given('an image is uploaded', async ({ page, testContext }) => {
   const image = uniqueImage();
-  testContext.uploadedImagePath = image.path;
+  testContext.upload.uploadedImagePath = image.path;
   await uploadPage(page).fileInput.setInputFiles(image.path);
   await expect(uploadPage(page).deleteJobButton).toBeVisible();
 });
@@ -155,7 +154,7 @@ Given('then deleted using the delete button at the bottom of the job form', asyn
 });
 
 Given('the same image is uploaded again', async ({ page, testContext }) => {
-  await uploadPage(page).fileInput.setInputFiles(testContext.uploadedImagePath!);
+  await uploadPage(page).fileInput.setInputFiles(testContext.upload.uploadedImagePath!);
 });
 
 Given('I have delete permission', async () => {
@@ -169,7 +168,7 @@ Then('it should be present in (my )current uploads', async ({ page }) => {
 Given('an image is uploaded by a user that is not me', async ({ page, testContext }) => {
   // Uploaded as the full-access account; the scenario switches to the restricted one after.
   const image = uniqueImage();
-  testContext.uploadedImagePath = image.path;
+  testContext.upload.uploadedImagePath = image.path;
   await uploadPage(page).fileInput.setInputFiles(image.path);
   await expect(uploadPage(page).deleteJobButton).toBeVisible();
 });
@@ -180,11 +179,11 @@ Given('then deleted', async ({ page }) => {
 
 Given('the same image is uploaded again by me', async ({ page, testContext }) => {
   await openUploadPageAs(page, TEST_ACCOUNTS.restricted);
-  await uploadPage(page).fileInput.setInputFiles(testContext.uploadedImagePath!);
+  await uploadPage(page).fileInput.setInputFiles(testContext.upload.uploadedImagePath!);
 });
 
 Given('I do not have delete permissions', async ({ page, testContext }) => {
-  await expectNoDeletePermission(page, testContext.uploadedImagePath!, TEST_ACCOUNTS.fullAccess);
+  await expectNoDeletePermission(page, testContext.upload.uploadedImagePath!, TEST_ACCOUNTS.fullAccess);
 });
 
 Then('I should see the undelete button', async ({ page }) => {
@@ -215,11 +214,11 @@ Then('I should be able to undelete it', async ({ page }) => {
 When('deleting the image fails', async ({ page, testContext }) => {
   await failDelete(page);
   // The delete control is chosen by whichever Given set up the image under test.
-  const remove = testContext.deleteButton!;
+  const remove = testContext.upload.deleteButton!;
   await remove.click(); // arms the confirm
   await remove.click(); // confirms
 });
 
-Then('I should see an alert explaining the deletion failed', async ({ testContext }) => {
-  await expectDialog(testContext, 'Failed to delete image');
+Then('I should see an alert explaining the deletion failed', async ({ dialogs }) => {
+  await dialogs.expect('Failed to delete image');
 });

@@ -1,6 +1,7 @@
 import type { Keyboard, Locator, Page, Request } from '@playwright/test';
 import { DOMAIN } from '../../setup/constants.ts';
 import { expect } from '../setup.ts';
+import type { TestContext } from '../setup.ts';
 
 /** The top bar region holding the search box and its filters (kahuna/public/js/search/view.html). */
 export const searchRegion = (page: Page): Locator =>
@@ -56,11 +57,11 @@ export function isSearchRun(request: Request): boolean {
   );
 }
 
-/** Start recording the `q` of every search run into `searchesRun`. Safe to call more than once. */
-export function recordSearches(page: Page, testContext: { searchesRun?: string[] }): void {
-  if (testContext.searchesRun) return;
+/** Start recording the `q` of every search run into `testContext.search.searchesRun`. Safe to call more than once. */
+export function recordSearches(page: Page, testContext: TestContext): void {
+  if (testContext.search.searchesRun) return;
   const searchesRun: string[] = [];
-  testContext.searchesRun = searchesRun;
+  testContext.search.searchesRun = searchesRun;
   page.on('request', (request) => {
     if (isSearchRun(request)) {
       searchesRun.push(new URL(request.url()).searchParams.get('q') ?? '');
