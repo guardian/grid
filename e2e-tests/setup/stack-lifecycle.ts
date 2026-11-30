@@ -1,83 +1,35 @@
-/** Finish in-flight work before the caller starts cleanup, keeping the original failure. */
-export async function settleAll<Results extends unknown[]>(
-  actions: { [Index in keyof Results]: () => Promise<Results[Index]> },
-  startup?: AbortController,
-): Promise<Results> {
-  startup?.signal.throwIfAborted();
-  const pending = actions.map(async (action) => action());
+import { getContainerRuntimeClient } from 'testcontainers';
+
+const STACK_LABEL = 'uk.co.guardian.grid.e2e.stack';
+const SERVICE_LABEL = 'uk.co.guardian.grid.e2e.service';
+
+export interface StackContainer {
+  id: string;
+  service: string;
+}
+
+/** Labels that let cleanup find a container, including one Docker created but never started. */
+export function stackLabels(stackId: string, service: string): Record<string, string> {
+  return { [STACK_LABEL]: stackId, [SERVICE_LABEL]: service };
+}
+
+export async function findStackContainers(stackId: string): Promise<StackContainer[]> {
+  const { container } = await getContainerRuntimeClient();
+  const found = await container.dockerode.listContainers({
+    all: true,
+    filters: { label: [`${STACK_LABEL}=${stackId}`] },
+  });
+
+  return found.map(({ Id, Labels }) => ({ id: Id, service: Labels[SERVICE_LABEL] ?? Id }));
+}
+
+export async function removeContainer(id: string): Promise<void> {
+  const { container } = await getContainerRuntimeClient();
 
   try {
-    const results = await Promise.all(pending);
-    startup?.signal.throwIfAborted();
-    return results as Results;
+    await container.getById(id).remove({ force: true, v: true });
   } catch (error) {
-    startup?.abort(error);
-    await Promise.allSettled(pending);
-    throw startup ? startup.signal.reason : error;
+    const alreadyRemoved = error instanceof Error && 'statusCode' in error && error.statusCode === 404;
+    if (!alreadyRemoved) throw error;
   }
-}
-
-interface Stoppable {
-  stop(): Promise<unknown>;
-}
-
-interface StackReporter {
-  step<T>(name: string, run: () => Promise<T>): Promise<T>;
-}
-
-/** Settle outstanding starts before calling stopAll, so each attempt has the right cleanup. */
-export function createStackResources(reporter: StackReporter) {
-  const containers: { name: string; stop: () => Promise<unknown> }[] = [];
-  let network: Stoppable | undefined;
-  let cleanup: Promise<number> | undefined;
-
-  function startNetwork<Network extends Stoppable>(start: () => Promise<Network>): Promise<Network> {
-    return reporter.step('create:network', async () => {
-      const started = await start();
-      network = started;
-
-      return started;
-    });
-  }
-
-  function startContainer<Container extends Stoppable>(
-    name: string,
-    start: () => Promise<Container>,
-    removeFailedStart: () => Promise<unknown>,
-  ): Promise<Container> {
-    return reporter.step(`start:${name}`, async () => {
-      const resource = { name, stop: removeFailedStart };
-      containers.push(resource);
-      const container = await start();
-      resource.stop = () => container.stop();
-
-      return container;
-    });
-  }
-
-  async function stopResources(): Promise<number> {
-    let failures = 0;
-
-    async function attempt(label: string, work: () => Promise<unknown>): Promise<void> {
-      try {
-        await reporter.step(label, work);
-      } catch {
-        // The step reports the failure. Continue so every owned resource gets a stop attempt.
-        failures++;
-      }
-    }
-
-    await Promise.all(containers.map(({ name, stop }) => attempt(`stop:${name}`, stop)));
-
-    const ownedNetwork = network;
-    if (ownedNetwork) await attempt('remove:network', () => ownedNetwork.stop());
-
-    return failures;
-  }
-
-  function stopAll(): Promise<number> {
-    return cleanup ??= stopResources();
-  }
-
-  return { startNetwork, startContainer, stopAll };
 }

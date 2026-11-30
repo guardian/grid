@@ -8,6 +8,7 @@ import { seedElasticsearch } from './seed-elasticsearch.ts';
 import { seedImageFiles } from './seed-image-files.ts';
 import { startStack, type StartStackOptions } from './stack-containers.ts';
 import type { StackDiagnostics } from './stack-diagnostics.ts';
+import { failFastTasks, sequence } from './stack-tasks.ts';
 import type { GridEnvironment } from './state.ts';
 
 const endpoints: [number, string][] = [
@@ -87,12 +88,18 @@ export async function ensureStack(
   }
   diagnostics.log(`Reusing the healthy Grid stack at ${KAHUNA_URL}`);
   if (options.seed === true || process.env.GRID_RESEED === 'true') {
-    await diagnostics.step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, 60_000, signal));
-    await diagnostics.step('seed:images', async () => {
-      const { cfn, s3 } = provisioningClients(LOCALSTACK_URL);
-      await seedImageFiles(s3, await describeCoreStack(cfn, signal), signal);
-    });
-    await diagnostics.step('seed:collections', () => seedCollections(signal));
+    const { step, run } = failFastTasks(diagnostics, new AbortController());
+
+    await run([
+      sequence('Reseed', [
+        step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, 60_000, signal)),
+        step('seed:images', async () => {
+          const { cfn, s3 } = provisioningClients(LOCALSTACK_URL);
+          await seedImageFiles(s3, await describeCoreStack(cfn, signal), signal);
+        }),
+        step('seed:collections', () => seedCollections(signal)),
+      ]),
+    ], {});
   }
   return { baseUrl: KAHUNA_URL, mediaApiUrl: MEDIA_API_URL, stop: async () => { } };
 }

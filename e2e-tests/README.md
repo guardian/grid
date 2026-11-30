@@ -220,14 +220,17 @@ start. It provisions LocalStack and generates Grid's config before starting the
 Grid services. With Chekov enabled, it checks the LocalStack routes before launch
 and the remaining HTTPS routes once the services are ready.
 
-[Stack startup](setup/stack-containers.ts) coordinates the
+[Stack startup](setup/stack-containers.ts) declares startup and cleanup as
+[listr2 task trees](setup/stack-tasks.ts). It coordinates the
 [container definitions](setup/stack/containers.ts),
 [cleanup](setup/stack-lifecycle.ts), and [logging](setup/stack-diagnostics.ts).
 
-If startup fails or you press Ctrl-C, Grid waits for containers that are still
-starting. It stops the containers it started, removes the network, and deletes
-its generated config. From `e2e-tests`, `npm run test:stack` exercises failures
-such as interrupted startup and failed cleanup without running Docker.
+If startup fails or you press Ctrl-C, Grid removes every container labelled with
+this stack's ID, then the network, then its generated config. A container that was
+still starting can appear after that sweep. Testcontainers' Ryuk removes it about
+10 seconds after the process exits, so a restart straight after a failure may
+briefly report that the ports are in use. From `e2e-tests`, `npm run test:stack`
+exercises failures such as interrupted startup and failed cleanup without running Docker.
 
 ### Running the tests against a stack you already started
 
