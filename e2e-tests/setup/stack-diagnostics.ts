@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { inspect, stripVTControlCharacters } from "node:util";
+import { createStackProgress } from "./stack-progress.ts";
 
 const OWNER_READ_WRITE = 0o600;
 const OWNER_READ_WRITE_EXECUTE = 0o700;
@@ -26,6 +27,9 @@ export function createStackDiagnostics(
     const secrets = new Set<string>();
     const reportedErrors = new Set<unknown>();
     const flushers = new Set<() => void>();
+    const interactive = process.stdout.isTTY && process.stdout.columns > 0 && process.stdout.rows > 0;
+    const plainOutput = debug || process.env.CI || process.env.TERM === "dumb" || process.env.E2E_PROGRESS === "plain";
+    const progress = interactive && !plainOutput ? createStackProgress(formatDuration) : undefined;
     let writeFailed = false;
 
     function addSecrets(values: readonly string[]): void {
@@ -68,11 +72,16 @@ export function createStackDiagnostics(
         }
     }
 
-    function log(message: string): void {
+    function log(message: string, terminal?: "plain" | "after-tree" | "new-line"): void {
         const safe = redact(message);
 
         append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${safe}\n`);
-        console.log(safe);
+        if (!progress) {
+            console.log(safe);
+        } else if (terminal !== "plain") {
+            const text = terminal === "new-line" ? `\n${safe}` : safe;
+            progress.print(text, terminal === "after-tree");
+        }
     }
 
     function error(
@@ -93,13 +102,13 @@ export function createStackDiagnostics(
         const started = performance.now();
         const label = name.padEnd(24);
 
-        log(`${label} STARTED`);
+        log(`${label} STARTED`, "plain");
 
         try {
-            const result = await run();
+            const result = await (progress ? progress.step(redact(name), run) : run());
             const duration = (performance.now() - started) / 1000;
 
-            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`);
+            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`, "plain");
 
             return result;
         } catch (failure) {
@@ -108,6 +117,19 @@ export function createStackDiagnostics(
             error(name, failure, duration);
             throw failure;
         }
+    }
+
+    function group<Result>(name: string, run: () => Promise<Result>): Promise<Result> {
+        return progress ? progress.step(redact(name), run) : run();
+    }
+
+    function runAfter<Input, Result>(
+        prerequisite: { name: string; run: () => Promise<Input> },
+        taskName: string,
+        runTask: (input: Input) => Promise<Result>,
+    ): Promise<Result> {
+        const ready = group(prerequisite.name, prerequisite.run);
+        return progress ? progress.after(redact(taskName), redact(prerequisite.name), ready, runTask) : ready.then(runTask);
     }
 
     function capture(category: "builds" | "containers", name: string, stream: Readable): void {
@@ -160,5 +182,5 @@ export function createStackDiagnostics(
     }
 
     log(`diagnostics: ${directory}`);
-    return { runId, directory, log, error, step, capture, addSecrets, flush };
+    return { runId, directory, log, error, step, group, runAfter, capture, addSecrets, flush };
 }

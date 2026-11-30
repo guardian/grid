@@ -111,7 +111,7 @@ export async function startStack(
   async function cleanupStack(): Promise<void> {
     const label = 'cleanup'.padEnd(24);
     const started = performance.now();
-    diagnostics.log(`${label} STARTED`);
+    diagnostics.log(`${label} STARTED`, 'plain');
     let failures = await resources.stopAll();
     if (removeConfigDirectory) {
       try {
@@ -122,8 +122,8 @@ export async function startStack(
     }
     const duration = formatDuration((performance.now() - started) / 1000);
     const status = failures ? 'FAILED' : 'DONE';
-    diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`);
-    diagnostics.log(`diagnostics retained: ${diagnostics.directory}`);
+    diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`, 'plain');
+    diagnostics.log(`diagnostics retained: ${diagnostics.directory}`, 'after-tree');
 
     if (failures) {
       throw new Error(`Grid e2e cleanup failed. See ${diagnostics.directory}/stack.log`);
@@ -131,7 +131,7 @@ export async function startStack(
   }
 
   function stop(): Promise<void> {
-    return cleanup ??= cleanupStack();
+    return cleanup ??= diagnostics.group('Cleanup', cleanupStack);
   }
 
   function step<T>(name: string, run: () => Promise<T>): Promise<T> {
@@ -221,24 +221,28 @@ export async function startStack(
   }
 
   async function startGrid(network: StartedNetwork) {
-    const [config] = await settleAll([
-      () => prepareGrid(network),
-      () => startContainer('elasticsearch', elasticsearchContainer(network)),
-    ], startup);
-    const grid = await startContainer('grid', gridContainer(network, config.configDir, config.proxyHosts));
+    return diagnostics.runAfter({
+      name: 'Grid prerequisites (parallel)',
+      run: () => settleAll([
+        () => diagnostics.group('LocalStack and config', () => prepareGrid(network)),
+        () => startContainer('elasticsearch', elasticsearchContainer(network)),
+      ], startup),
+    }, 'Grid services', async ([config]) => {
+      const grid = await startContainer('grid', gridContainer(network, config.configDir, config.proxyHosts));
 
-    void watchGridExit(grid, startup);
+      void watchGridExit(grid, startup);
 
-    const checks = Object.entries(SERVICE_CONFIGS).map(([name, { port }]) => () => checkService(name, port));
+      const checks = Object.entries(SERVICE_CONFIGS).map(([name, { port }]) => () => checkService(name, port));
 
-    if (seed) {
-      // Media API creates Images_Current as it boots. Other services can still be coming up.
-      checks.push(() => step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, timeoutMs, signal)));
-    }
+      if (seed) {
+        // Media API creates Images_Current as it boots. Other services can still be coming up.
+        checks.push(() => step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, timeoutMs, signal)));
+      }
 
-    await settleAll(checks, startup);
+      await diagnostics.group('Service readiness (parallel)', () => settleAll(checks, startup));
 
-    return config;
+      return config;
+    });
   }
 
   try {
@@ -246,9 +250,9 @@ export async function startStack(
       const network = await resources.startNetwork(() => new Network().start());
       signal.throwIfAborted();
       const buildOptions = { diagnostics, signal, env: await dockerBuildEnvironment() };
-      const [gridConfig] = await settleAll([
-        () => startGrid(network),
-        async () => {
+      const [gridConfig] = await diagnostics.group('Stack components (parallel)', () => settleAll([
+        () => diagnostics.group('Grid startup', () => startGrid(network)),
+        () => diagnostics.group('imgops', async () => {
           const image = await buildImage({
             ...buildOptions,
             name: 'imgops',
@@ -256,8 +260,8 @@ export async function startStack(
             tag: IMGOPS_IMAGE,
           });
           await startContainer('imgops', imgopsContainer(image, network, proxy));
-        },
-        async () => {
+        }),
+        () => diagnostics.group('OIDC provider', async () => {
           const image = await buildImage({
             ...buildOptions,
             name: 'oidc',
@@ -265,8 +269,8 @@ export async function startStack(
             tag: OIDC_IMAGE,
           });
           await startContainer('oidc', oidcContainer(image, network, proxy));
-        },
-      ], startup);
+        }),
+      ], startup));
 
       const { chekov, configDir } = gridConfig;
 
