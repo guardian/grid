@@ -33,8 +33,8 @@ const infoPanelRegion = (page: Page, name: string) =>
 const infoPanelLeases = (page: Page) => infoPanelRegion(page, 'Leases');
 
 const searchImageIds = (testContext: TestContext): string[] => {
-  expect(testContext.surfaceImageIds, 'no images were shown in search results by an earlier step').toBeDefined();
-  return testContext.surfaceImageIds!;
+  expect(testContext.leases.surfaceImageIds, 'no images were shown in search results by an earlier step').toBeDefined();
+  return testContext.leases.surfaceImageIds!;
 };
 
 /** Seed an image for each entry of `leasesPerImage`, and search for exactly those images. */
@@ -43,7 +43,7 @@ async function showInSearch(
   leasesPerImage: SeedLease[][],
 ): Promise<void> {
   const ids = await Promise.all(leasesPerImage.map((leases) => seedLeasedImage(seedImage, leases)));
-  testContext.surfaceImageIds = ids;
+  testContext.leases.surfaceImageIds = ids;
   // The copies have no usage rights, which the default free-only search leaves out.
   await page.goto(`${KAHUNA_APP_URL}/search?ids=${ids.join(',')}&nonFree=true`);
   await expect(resultCards(page)).toHaveCount(ids.length);

@@ -26,7 +26,7 @@ Given('I have never uploaded an image', async ({ page }) => {
 
 Given('I have uploaded images before', async ({ page, testContext }) => {
   const image = uniqueImage();
-  testContext.uploadedImagePath = image.path;
+  testContext.upload.uploadedImagePath = image.path;
   await uploadPage(page).fileInput.setInputFiles(image.path);
   await expect(uploadPage(page).metadataEditor).toBeVisible();
 
@@ -48,12 +48,12 @@ Then("I should see a message that I haven't uploaded anything yet", async ({ pag
 });
 
 Then('I should see each of my past uploaded images', async ({ page, testContext }) => {
-  const fileName = path.basename(testContext.uploadedImagePath!);
+  const fileName = path.basename(testContext.upload.uploadedImagePath!);
   await expect(uploadPage(page).pastUpload(fileName)).toBeVisible();
 });
 
 Then('I should be able to delete an image I am permitted to delete', async ({ page, testContext }) => {
-  const pastUpload = uploadPage(page).pastUpload(path.basename(testContext.uploadedImagePath!));
+  const pastUpload = uploadPage(page).pastUpload(path.basename(testContext.upload.uploadedImagePath!));
   const remove = pastUpload.getByRole('button', { name: 'Delete image' });
   await remove.click(); // arms the confirm
   await remove.click(); // confirms
@@ -62,7 +62,7 @@ Then('I should be able to delete an image I am permitted to delete', async ({ pa
 
 Given('a past uploaded image is listed', async ({ page, testContext }) => {
   const image = uniqueImage();
-  testContext.uploadedImagePath = image.path;
+  testContext.upload.uploadedImagePath = image.path;
   await uploadPage(page).fileInput.setInputFiles(image.path);
   await expect(uploadPage(page).metadataEditor).toBeVisible();
 
@@ -71,5 +71,5 @@ Given('a past uploaded image is listed', async ({ page, testContext }) => {
   await page.reload();
   const pastUpload = uploadPage(page).pastUpload(path.basename(image.path));
   await expect(pastUpload).toBeVisible();
-  testContext.deleteButton = pastUpload.getByRole('button', { name: 'Delete image' });
+  testContext.upload.deleteButton = pastUpload.getByRole('button', { name: 'Delete image' });
 });

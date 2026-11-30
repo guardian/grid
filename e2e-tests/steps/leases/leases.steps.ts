@@ -156,7 +156,7 @@ Then('the leases start and end data range is shown', async ({ page }) => {
 
 Then('the end date defaults to the end of the day after tomorrow', async ({ page, testContext }) => {
   // Kahuna computes the default when the access is chosen, so either side of midnight is right.
-  const candidates = [testContext.accessChosenAt!, new Date()].map((date) =>
+  const candidates = [testContext.leases.accessChosenAt!, new Date()].map((date) =>
     guDateDisplay(endOfDayAfterTomorrow(date)),
   );
   await expect(datePickerButton(leasesRegion(page), 'to')).toContainText(

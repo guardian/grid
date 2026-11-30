@@ -43,18 +43,18 @@ const nthUploadLeases = (page: Page, word: string) => uploadLeases(nthUpload(pag
 const removeAllPrompt = (scope: Locator) => removeAllLeasesButton(scope);
 
 const uploadIds = (testContext: TestContext): string[] => {
-  expect(testContext.surfaceImageIds, 'no images were uploaded by an earlier step').toBeDefined();
-  return testContext.surfaceImageIds!;
+  expect(testContext.leases.surfaceImageIds, 'no images were uploaded by an earlier step').toBeDefined();
+  return testContext.leases.surfaceImageIds!;
 };
 
 Given('I( have) upload(ed) {int} image(s)', async ({ page, testContext }, count: number) => {
-  testContext.surfaceImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
+  testContext.leases.surfaceImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
 });
 
 When('I upload an image that another user has already uploaded', async ({ page, testContext }) => {
   const { path } = uniqueImage();
   await uploadAsAnotherUser(page, path);
-  testContext.surfaceImageIds = await uploadImages(page, [path]);
+  testContext.leases.surfaceImageIds = await uploadImages(page, [path]);
 });
 
 When('I add a(n) {string} lease to the upload', async ({ page, dialogs, testContext }, access: string) => {
@@ -91,7 +91,7 @@ When(
   "I apply the first upload's leases to all current uploads",
   async ({ page, testContext }) => {
     // The other upload's widget is what shows the leases being replaced.
-    testContext.watchDuringWrites = nthUploadLeases(page, 'other');
+    testContext.leases.watchDuringWrites = nthUploadLeases(page, 'other');
     await applyLeasesToAllButton(nthUploadLeases(page, 'first')).click();
   },
 );

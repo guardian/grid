@@ -13,6 +13,6 @@ When('I delete all the text in the search box', async ({ page, testContext }) =>
 });
 
 Then('a single search should be run with no search text', async ({ testContext }) => {
-    const searchesRun = testContext.searchesRun ?? [];
+    const searchesRun = testContext.search.searchesRun ?? [];
     await expect.poll(() => searchesRun).toEqual(['']);
 });

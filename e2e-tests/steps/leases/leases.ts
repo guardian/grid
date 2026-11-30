@@ -85,17 +85,17 @@ const leasesService = (methods?: string[]): RequestMatch => ({
 const LEASE_WRITES = ['POST', 'PUT', 'DELETE'];
 
 /**
- * Record what `testContext.watchDuringWrites` (by default the single image view's add lease
- * control) showed while each lease save was in flight in `testContext.shownDuringWrites`, so
+ * Record what `testContext.leases.watchDuringWrites` (by default the single image view's add lease
+ * control) showed while each lease save was in flight in `testContext.leases.shownDuringWrites`, so
  * steps can check what it showed during a save without racing it. The lease features' Before
  * hook calls this for every scenario.
  */
 export async function recordShownDuringSaves(page: Page, testContext: TestContext): Promise<void> {
-  testContext.shownDuringWrites = [];
+  testContext.leases.shownDuringWrites = [];
   // The request is held until this resolves, so this reads the control mid-save.
   await holdRequests(page, leasesService(LEASE_WRITES), async () => {
-    const watched = testContext.watchDuringWrites ?? addLeaseButton(leasesRegion(page));
-    testContext.shownDuringWrites!.push(await watched.innerText({ timeout: 1_000 }).catch(() => ''));
+    const watched = testContext.leases.watchDuringWrites ?? addLeaseButton(leasesRegion(page));
+    testContext.leases.shownDuringWrites!.push(await watched.innerText({ timeout: 1_000 }).catch(() => ''));
   });
 }
 
@@ -144,7 +144,7 @@ export async function expectShownDuringSave(
 ): Promise<void> {
   // Kahuna refreshes the image before it sends the save, so wait for the save to be sent.
   await expect
-    .poll(() => testContext.shownDuringWrites, { message: 'what was shown while saving' })
+    .poll(() => testContext.leases.shownDuringWrites, { message: 'what was shown while saving' })
     .toContainEqual(expect.stringContaining(text));
   // Kahuna hides "Updating..." with ng-show or ng-if; innerText leaves out either.
   await expect(watched).not.toContainText(text, { useInnerText: true });
@@ -159,7 +159,7 @@ export async function openAddLeaseForm(scope: Locator): Promise<void> {
 }
 
 export async function chooseAccess(testContext: TestContext, scope: Locator, access: string): Promise<void> {
-  testContext.accessChosenAt = new Date();
+  testContext.leases.accessChosenAt = new Date();
   await accessSelect(scope).selectOption({ label: access });
 }
 
@@ -176,7 +176,7 @@ export async function addLease(
 ): Promise<void> {
   await openAddLeaseForm(scope);
   await chooseAccess(testContext, scope, access);
-  testContext.watchDuringWrites = addLeaseButton(scope);
+  testContext.leases.watchDuringWrites = addLeaseButton(scope);
   for (const checkbox of ticked) {
     await scope.getByRole('checkbox', { name: checkbox, exact: true }).check();
   }
