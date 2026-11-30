@@ -9,7 +9,6 @@ Feature: Viewing and editing an image's special instructions
   # ---------------------------------------------------------------------------
   # Section shell
   # ---------------------------------------------------------------------------
-  @todo
   Scenario: The special instructions section is shown on the Metadata tab
     Given I am signed in with edit metadata permission
     And I have opened the single image view of an image
@@ -21,7 +20,6 @@ Feature: Viewing and editing an image's special instructions
   # ---------------------------------------------------------------------------
   # Read-only display (without edit permission)
   # ---------------------------------------------------------------------------
-  @todo
   Scenario: A user without edit permission sees the image's special instructions
     Given I am signed in without edit metadata permission
     And an image uploaded by someone else has the special instructions "Do not crop"
@@ -32,7 +30,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/image/controller.js lines 180-181
   # Evidence: kahuna/public/js/edits/service.js lines 245-248
 
-  @todo
   Scenario: A user without edit permission sees Unknown when there are no instructions
     Given I am signed in without edit metadata permission
     And an image uploaded by someone else has no special instructions or usage instructions
@@ -41,7 +38,6 @@ Feature: Viewing and editing an image's special instructions
     And the special instructions section does not invite me to add instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 313-314, 325-329
 
-  @todo
   Scenario: A user without edit permission sees only the usage instructions when there are no special instructions
     Given I am signed in without edit metadata permission
     And an image uploaded by someone else has usage instructions from its usage rights category
@@ -68,7 +64,6 @@ Feature: Viewing and editing an image's special instructions
   # ---------------------------------------------------------------------------
   # Editable display (with edit permission)
   # ---------------------------------------------------------------------------
-  @todo
   Scenario: A user with edit permission is invited to add missing special instructions
     Given I am signed in with edit metadata permission
     And an image has no special instructions or usage instructions
@@ -77,7 +72,6 @@ Feature: Viewing and editing an image's special instructions
     And the edit special instructions button is shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 285-289, 294, 300-304
 
-  @todo
   Scenario: A user with edit permission is invited to add instructions beyond the usage instructions
     Given I am signed in with edit metadata permission
     And an image has usage instructions from its usage rights category
@@ -89,7 +83,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: media-api/app/lib/ImageResponse.scala lines 125, 349-358
   # Evidence: e2e-tests/setup/config.ts lines 75-82, 123-129
 
-  @todo
   Scenario: Usage instructions and special instructions are shown together
     Given I am signed in with edit metadata permission
     And an image has usage instructions from its usage rights category
@@ -111,7 +104,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 79-80, 180-184, 502-524
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 54-59
 
-  @todo
   Scenario: The uploader can edit their own image's special instructions without edit permission
     Given I am signed in without edit metadata permission
     And an image uploaded by me has no special instructions

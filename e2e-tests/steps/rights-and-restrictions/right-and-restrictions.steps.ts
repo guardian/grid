@@ -270,12 +270,6 @@ Given("the image was uploaded by me", async ({ page, testContext }) => {
   ];
 });
 
-defineParameterType({
-  name: "shownOrNot",
-  regexp: /shown|not shown/,
-  transformer: (v) => v === "shown",
-});
-
 /** Hover the section, which would reveal the edit button, and check it stays hidden. */
 async function expectEditButtonHidden(page: Page): Promise<void> {
   await revealEditButton(page);
