@@ -24,6 +24,17 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 30 November 2026 - Activity issue store: persisted retry needs and bulk-save receipts
+
+`lib/activity-issues.ts` is a shared, tab-scoped store of unresolved outcomes, kept under one versioned sessionStorage key (`kupua:activity:v1`). Writes are coalesced to one per 250 ms and flushed at `pagehide`. It holds at most 200 entries, 256 KiB and 500 ids per entry, entries expire after 24 hours, and anything dropped is counted. Restore runs only after a real reload, in idle time. `plane` and `kind` are open strings, so a new owner such as deletion needs no change here. Nothing renders these entries yet.
+
+Producers push at terminal points. Retry needs are recorded and closed by the metadata editor, and `main.tsx` reopens them after a reload under negative synthetic save ids. A finished bulk save with rejected, never-sent or excluded images records one `batch-issue` entry. Failed or partial ZIP downloads record entries beside their unchanged toasts.
+
+Slice 0: the selection indicator reads the `retries` map identity and uses a `Set` instead of re-spreading and scanning on every editor update, and `closeRetries` returns early when no needs are open. Resumed saves use the journal's `checkpointAt` as the send time, so the retry window errs late, never early.
+
+Validated: 4,250 unit tests, app and e2e typechecks, and 603 e2e tests. Not done: showing restored entries, and auto-resolving a `batch-issue` entry on a later successful edit.
+
+
 ### 30 November 2026 - ZIP download: one path for every browser
 
 The Chromium save-file picker path is removed: a picker write registers nothing in Chrome's downloads toast and offers no native "open". Every browser now assembles the ZIP as a Blob (`new Response(stream).blob()`, so the browser may spill to disk rather than the page holding every chunk) and hands it to a normal download. One limit, `DOWNLOAD_ZIP_LIMIT_BYTES` (500 MB, the former non-Chromium value), replaces the 4 GB and 500 MB pair; a counting `TransformStream` still stops a ZIP that outgrows it when the server reported no sizes. With no dialog there is no dismissal, so the "cancelled" outcome and its tests are gone. Validated by the image-download and image-actions unit tests.

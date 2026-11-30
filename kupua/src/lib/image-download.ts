@@ -8,6 +8,7 @@ import { getGridSessionIdentity } from "./grid-api-instance";
 import { hasNewerImageCopy, publishImages, tagStandalonePublication } from "./image-publication";
 import { addToast, useToastStore } from "@/stores/toast-store";
 import { useSelectionStore } from "@/stores/selection-store";
+import { activityIssues } from "./activity-issues";
 
 export interface DownloadItem { id: string; href: string; name: string; bytes: number }
 type Skipped = readonly { id: string; reason: string }[];
@@ -204,11 +205,23 @@ async function downloadAsZip(items: readonly DownloadItem[], skipped: Skipped, d
   catch (error) {
     useToastStore.getState().dismiss(progress);
     addToast({ category: "error", message: `Download failed and no ZIP was saved: ${error instanceof Error ? error.message : "unknown error"}`, lifespan: "session" });
+    recordDownloadIssue("zip-failed", "failed", [...items.map(item => item.id), ...skipped.map(entry => entry.id)], total);
     return;
   }
   useToastStore.getState().dismiss(progress);
-  if (!outcome.saved.length) { addToast({ category: "error", message: `None of the ${total} images could be downloaded.`, lifespan: "session" }); return; }
+  if (!outcome.saved.length) {
+    addToast({ category: "error", message: `None of the ${total} images could be downloaded.`, lifespan: "session" });
+    recordDownloadIssue("zip-failed", "failed", [...skipped, ...outcome.failed].map(entry => entry.id), total);
+    return;
+  }
   reportLeftOut(skipped.map(entry => entry.id), outcome.failed.map(entry => entry.id), total);
+}
+
+/** Failures only: a download that worked leaves nothing behind. */
+function recordDownloadIssue(kind: string, outcomeClass: "failed" | "partial", imageIds: readonly string[], total: number) {
+  const createdAt = Date.now();
+  activityIssues.getState().recordIssue({ id: `download:${createdAt.toString(36)}:${kind}`, kind, plane: "download", createdAt, outcomeClass, imageIds, count: imageIds.length,
+    payload: { total } });
 }
 
 /** Names how many images were not downloaded and offers to select exactly those. */
@@ -216,6 +229,7 @@ function reportLeftOut(skippedIds: readonly string[], failedIds: readonly string
   const left = [...skippedIds, ...failedIds];
   if (!left.length) return;
   const reasons = [skippedIds.length && `${skippedIds.length} not available to download`, failedIds.length && `${failedIds.length} failed`].filter(Boolean).join(", ");
+  recordDownloadIssue("left-out", "partial", left, total);
   addToast({ category: "warning", message: `${left.length} of ${total} images weren't downloaded (${reasons}).`, lifespan: "session",
     action: { label: `Select the ${left.length}`, run: () => { const selection = useSelectionStore.getState(); selection.clear(); selection.add(left); } } });
 }

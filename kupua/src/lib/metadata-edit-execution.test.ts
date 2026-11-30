@@ -11,6 +11,7 @@ import { createEditingCoordination, createMetadataEditorStore, metadataSaveStatu
 import { leaseSetKey } from "./lease-change";
 import { BATCH_POLICY } from "./batch-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals } from "./work-journal";
+import { createActivityStore } from "./activity-issues";
 
 const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/first" }] };
 const intent = { action: "add" as const, label: "news", targetIds: ["first"] };
@@ -240,8 +241,30 @@ describe("metadata edit execution", () => {
     } finally { release(); }
   });
 
+  it("records a finished bulk save's rejected and unsent images as one activity entry, and nothing for a clean save", async () => {
+    vi.useFakeTimers();
+    const activity = createActivityStore({ storage: () => undefined });
+    const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); image.userMetadata = { ...image.userMetadata, metadata: { description: "x" } }; attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+    const execute = async (command: { imageId: string }, ...rest: unknown[]): Promise<GridCommandResult> => {
+      (rest[3] as (() => boolean) | undefined)?.();
+      return command.imageId === "b" ? { outcome: "rejected", status: 403, errorKey: "forbidden" } : { outcome: "acknowledged", expected: { description: "x" } };
+    };
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }), activity);
+    try {
+      editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "x", targetIds: ["a", "b", "c"] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(15_000);
+      const batchIssues = () => [...activity.getState().entries.values()].filter(entry => entry.kind === "batch-issue");
+      expect(batchIssues()).toMatchObject([{ kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds: ["b"], count: 1,
+        payload: { fieldId: "metadata_description", rejected: 1, notSent: 0, total: 3 } }]);
+      activity.getState().dismissIssue(batchIssues()[0].id);
+      editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "y", targetIds: ["a", "c"] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(batchIssues()).toEqual([]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
   describe("explicit Retry", () => {
-    const retryRig = (field: string) => {
+    const retryRig = (field: string, activity = createActivityStore({ storage: () => undefined })) => {
       const sent: string[] = [];
       let version = 0;
       const observation = { readImages: async (requested: string[]) => requested.map(id => {
@@ -256,8 +279,31 @@ describe("metadata edit execution", () => {
         sent.push(`${command.action}:${command.value}`);
         return sent.length === 1 ? { outcome: "unknown" } : { outcome: "acknowledged", expected: { [field]: "x" } };
       };
-      return { sent, editor: createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 })) };
+      return { sent, activity, editor: createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }), activity) };
     };
+
+    it("records the need as an activity entry, closes it on a later edit, and reopens a recorded one after a reload under its own id", async () => {
+      vi.useFakeTimers();
+      const { editor, activity } = retryRig("keywords");
+      try {
+        editor.getState().submit({ fieldId: "metadata_keywords", action: "add", value: "Late", targetIds: ["a"] }, false, undefined, "user");
+        await vi.advanceTimersByTimeAsync(12_000);
+        const [entry] = [...activity.getState().entries.values()];
+        expect(entry).toMatchObject({ kind: "retry", plane: "metadata", outcomeClass: "uncertain", imageIds: ["a"] });
+        resetImageFreshnessForTests();
+        const other = retryRig("keywords");
+        other.editor.getState().restoreRetries([entry]);
+        const [restored] = other.editor.getState().retryNeeds();
+        expect(restored).toMatchObject({ imageId: "a", fieldId: "metadata_keywords", safe: true });
+        expect(restored.saveId).toBeLessThan(0);
+        expect(restored.safe).toBe(true);
+        other.editor.getState().restoreRetries([entry]);
+        expect(other.editor.getState().retryNeeds()).toHaveLength(1);
+        editor.getState().submit({ fieldId: "metadata_keywords", action: "overwrite", value: "Newer", targetIds: ["a"] }, false, undefined, "user");
+        expect(activity.getState().entries.size).toBe(0);
+        other.editor.getState().dispose();
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
 
     it("records the need after an uncertain write and retries it as a new edit once its window has passed", async () => {
       vi.useFakeTimers();
@@ -562,6 +608,30 @@ describe("metadata edit execution", () => {
       await resumeMetadataWork(second);
       return second;
     }
+
+    it("measures a resumed write's retry window from the recorded checkpoint, not from the reload", async () => {
+      const hung = new Promise<GridCommandResult>(() => {});
+      const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+      const sentFirst = async (_command: unknown, ...rest: unknown[]) => { (rest[3] as (() => boolean) | undefined)?.(); return hung; };
+      const first = createMetadataEditorStore(sentFirst as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }), createActivityStore({ storage: () => undefined }));
+      first.getState().submit({ fieldId: "metadata_keywords", action: "add", value: "Late", targetIds: ["a"] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(0);
+      const sentAtCheckpoint = Date.now();
+      await vi.advanceTimersByTimeAsync(5_000);
+      const kept = new Map(storage);
+      first.getState().dispose();
+      storage.clear(); kept.forEach((value, key) => storage.set(key, value));
+      locked.clear();
+      const second = createMetadataEditorStore((async (_command: unknown, ...rest: unknown[]) => { (rest[3] as (() => boolean) | undefined)?.(); return { outcome: "unknown" } as GridCommandResult; }) as never, observation,
+        createEditingCoordination({ permits: 4, reserved: 0 }), createActivityStore({ storage: () => undefined }));
+      await resumeMetadataWork(second);
+      try {
+        await vi.advanceTimersByTimeAsync(15_000);
+        const [need] = second.getState().retryNeeds();
+        expect(need.availableAt).toBeLessThanOrEqual(sentAtCheckpoint + 1_000 + BATCH_POLICY.commandTimeoutMs * 2);
+        expect(need.availableAt).toBeGreaterThanOrEqual(sentAtCheckpoint + BATCH_POLICY.commandTimeoutMs * 2);
+      } finally { second.getState().dispose(); }
+    });
 
     it("does not revive a stopped Byline edit that was recorded for a later re-assert", async () => {
       const one = rightsRig();

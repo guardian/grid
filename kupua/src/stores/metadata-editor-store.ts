@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import { z } from "zod";
 import { pillCommandField, SUBJECTS } from "@/lib/metadata-pill-fields";
 import { BATCH_POLICY } from "@/lib/batch-execution";
 import { createEditGate, createEditScheduler, ALL_LABELS_KEY, type EditFamily, type EditGate, type EditPriority, type EditReservation, type EditScheduler } from "@/lib/edit-scheduler";
@@ -15,6 +16,7 @@ import { acceptImageRead, captureImageRead, editKey, ensureImageRead, getMetadat
 import { useMetadataDrafts } from "./metadata-drafts-store";
 import { invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
 import { labelTargetKey } from "@/lib/target-key";
+import { activityIssues, type ActivityEntry } from "@/lib/activity-issues";
 
 const publisherFields = ["metadata_byline", "metadata_credit", "metadata_imageType"];
 const scalarFields = new Set(["metadata_title", "metadata_description", "metadata_specialInstructions", "metadata_byline", "metadata_credit",
@@ -197,10 +199,16 @@ export function createEditingCoordination(options?: Parameters<typeof createEdit
     limitReads: observation => ({ ...observation, readImages: (ids, signal) => budget(signal, () => observation.readImages(ids, signal)) }) };
 }
 
+const retryEntryId = (need: RetryNeed) => `retry:${need.imageId}:${need.fieldId}${need.fieldId === "location" && typeof need.intent.value === "object" ? ":" + Object.keys(need.intent.value).sort().join(",") : ""}`;
+const safeToRepeat = (intent: MetadataIntent) => intent.action !== "append" && intent.action !== "prepend" && !(intent.fieldId === "leases" && intent.value.kind === "add");
+const retryPayload = z.object({ fieldId: z.string(), intent: z.object({ fieldId: z.string(), action: z.string(), targetIds: z.array(z.string()) }).passthrough(),
+  reason: z.enum(["uncertain", "not-visible"]), safe: z.boolean(), availableAt: z.number() });
+
 export function createMetadataEditorStore(
   execute?: import("@/lib/metadata-operation").EditorCommandExecutor,
   unlimitedObservation?: MetadataEditObservation,
   shared?: EditingCoordination,
+  activity: typeof activityIssues = activityIssues,
 ) {
   const { gate, scheduler, limitReads } = shared ?? createEditingCoordination();
   const observation = unlimitedObservation && limitReads(unlimitedObservation);
@@ -212,6 +220,7 @@ export function createMetadataEditorStore(
   const rightsReadback = observation && createRightsReadback(observation.readImages, sessionReadError);
   let disposed = false;
   let nextId = 0;
+  let restoredId = 0;
   const pending: number[] = [];
   const gates = new Map<number, EditReservation>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -277,6 +286,8 @@ export function createMetadataEditorStore(
     /** Repeats one image's unconfirmed edit as a new explicit edit; undefined while unavailable or when the need is not safe to repeat. */
     retry: (saveId: number, imageId: string) => number | undefined;
     dismissRetry: (saveId: number, imageId: string) => void;
+    /** Reopens retry needs recorded before a reload, under synthetic ids that cannot collide with this page's saves. */
+    restoreRetries: (entries: readonly ActivityEntry[]) => void;
     derivedOwners: ReadonlyMap<string, number>;
     formRightsSaves: ReadonlyMap<string, { id: number; revision: number; superseded?: boolean }>;
     formLeaseSaves: ReadonlyMap<string, { id: number; revision: number }>;
@@ -304,6 +315,21 @@ export function createMetadataEditorStore(
       return get().submit({ ...need.intent, targetIds: [imageId] }, false, undefined, "user");
     },
     dismissRetry(saveId, imageId) { closeRetries(need => need.saveId === saveId && need.imageId === imageId); },
+    restoreRetries(entries) {
+      const added = new Map<string, RetryNeed>();
+      for (const entry of entries) {
+        const payload = entry.kind === "retry" && entry.restorable !== false ? retryPayload.safeParse(entry.payload) : undefined;
+        if (!payload?.success || entry.imageIds.length !== 1) continue;
+        const intent = payload.data.intent as unknown as MetadataIntent;
+        const need: RetryNeed = { saveId: --restoredId, imageId: entry.imageIds[0], fieldId: payload.data.fieldId, intent,
+          reason: payload.data.reason, safe: safeToRepeat(intent), availableAt: payload.data.availableAt };
+        // A stored need never outlives an edit of the same field made since this page loaded.
+        if (retryEntryId(need) !== entry.id || keysFor(intent).some(wasEditedSinceLoad)) { restoredId++; continue; }
+        if ([...get().retries.values(), ...added.values()].some(open => retryEntryId(open) === entry.id)) { restoredId++; continue; }
+        added.set(`${need.saveId}\0${need.imageId}`, need);
+      }
+      if (added.size) set(state => ({ retries: new Map([...state.retries, ...added]) }));
+    },
     trackFormLease(imageId, id, revision) { set(state => ({ formLeaseSaves: new Map(state.formLeaseSaves).set(imageId, { id, revision }) })); },
     trackFormRights(imageId, id, revision) { set(state => ({ formRightsSaves: new Map(state.formRightsSaves).set(imageId, { id, revision }) })); },
     latestSingle: (imageId, field) => get().saves.get(latestSingle.get(keyFor(imageId, field)) ?? -1),
@@ -368,6 +394,8 @@ export function createMetadataEditorStore(
       try { id = get().submit(intent, true, undefined, payload.origin); } finally { resuming = undefined; }
       // A save refused at admission is finished; its record must not run on a later reload.
       if (id === undefined || !journals.has(id)) { journal.close(); return; }
+      // Items the record shows as sent take the last checkpoint as their send time, an upper bound, so the retry window errs late and never early.
+      for (const [imageId, item] of restored) if (item.state === "unknown" || item.state === "accepted-awaiting-visibility") sentAt.set(`${id}\0${imageId}`, record.checkpointAt ?? record.createdAt);
       // A reload between the derived write and its re-assert: send the re-assert now, once.
       for (const [imageId, item] of restored) if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged") derivedWritten(id, imageId);
       // The restored selection's panel shows the resumed save's progress, as before the reload.
@@ -679,8 +707,11 @@ export function createMetadataEditorStore(
 
   function closeRetries(matches: (need: RetryNeed) => boolean) {
     const open = store.getState().retries;
-    if (![...open.values()].some(matches)) return;
-    store.setState({ retries: new Map([...open].filter(([, need]) => !matches(need))) });
+    if (!open.size) return;
+    const closing = [...open.values()].filter(matches);
+    if (!closing.length) return;
+    store.setState({ retries: new Map([...open].filter(([, need]) => !closing.includes(need))) });
+    for (const need of closing) activity.getState().resolveIssue(retryEntryId(need));
   }
 
   /** Opens a retry need for each sent item of a finished save that is not confirmed, unless a later edit of that field exists. */
@@ -688,7 +719,7 @@ export function createMetadataEditorStore(
     const save = store.getState().saves.get(saveId);
     if (!save || save.state !== "finished") return;
     const { intent } = save;
-    const safe = intent.action !== "append" && intent.action !== "prepend" && !(intent.fieldId === "leases" && intent.value.kind === "add");
+    const safe = safeToRepeat(intent);
     const added = new Map<string, RetryNeed>();
     for (const item of save.items) {
       const derivedUnknown = item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "unknown";
@@ -700,7 +731,36 @@ export function createMetadataEditorStore(
         reason: item.state === "unknown" || derivedUnknown ? "uncertain" : "not-visible", safe,
         availableAt: (sentAt.get(`${saveId}\0${item.imageId}`) ?? Date.now()) + BATCH_POLICY.commandTimeoutMs * 2 });
     }
-    if (added.size) store.setState(state => ({ retries: new Map([...state.retries, ...added]) }));
+    if (!added.size) return;
+    store.setState(state => ({ retries: new Map([...state.retries, ...added]) }));
+    for (const need of added.values()) {
+      activity.getState().recordIssue({ id: retryEntryId(need), kind: "retry", plane: "metadata", outcomeClass: need.reason, imageIds: [need.imageId],
+        sentAt: need.availableAt - BATCH_POLICY.commandTimeoutMs * 2,
+        payload: { fieldId: need.fieldId, intent: need.intent, reason: need.reason, safe: need.safe, availableAt: need.availableAt } });
+    }
+  }
+
+  /** A finished bulk save that left rejected or never-sent images becomes one persistent receipt; uncertain ones are retry needs instead. */
+  function recordBatchIssue(saveId: number) {
+    const save = store.getState().saves.get(saveId);
+    if (!save || save.state !== "finished" || save.intent.targetIds.length < 2) return;
+    const rejected: string[] = [];
+    const unsent: string[] = [];
+    let reload = false;
+    for (const item of save.items) {
+      if (item.observation === "superseded") continue;
+      const derived = item.result?.outcome === "acknowledged" ? item.result.metadataFromRights : undefined;
+      if (item.state === "rejected" || item.state === "partial" || item.result?.outcome === "rejected" || item.result?.outcome === "partial" || derived === "rejected" || derived === "not-sent") rejected.push(item.imageId);
+      else if (item.state === "not-started") unsent.push(item.imageId);
+      else continue;
+      reload ||= !!item.reloadRequired || (item.result as { reason?: string } | undefined)?.reason === "reload-required";
+    }
+    if (!rejected.length && !unsent.length && !save.excluded) return;
+    const createdAt = Date.now();
+    activity.getState().recordIssue({ id: `batch:${createdAt.toString(36)}:${saveId}`, kind: "batch-issue", plane: "metadata", createdAt,
+      outcomeClass: rejected.length && !unsent.length && !save.excluded ? "rejected" : !rejected.length ? "not-sent" : "partial",
+      ...(reload && { cause: "session-lost" as const }), imageIds: [...rejected, ...unsent], count: rejected.length + unsent.length + save.excluded,
+      payload: { fieldId: save.intent.fieldId, action: save.intent.action, rejected: rejected.length, notSent: unsent.length, excluded: save.excluded, total: save.intent.targetIds.length } });
   }
 
   function privateHead() {
@@ -1045,7 +1105,7 @@ export function createMetadataEditorStore(
         update(member.id, { state: "finished", items, settled: undefined, ...(!groupedAction && { message: "Save unavailable; no automatic retry" }) });
       }
     } finally {
-      for (const member of group) { recordRetries(member.id); reservations.get(member.id)?.(); reservations.delete(member.id); closeJournal(member.id); }
+      for (const member of group) { recordRetries(member.id); recordBatchIssue(member.id); reservations.get(member.id)?.(); reservations.delete(member.id); closeJournal(member.id); }
       releaseGates();
     }
   }

@@ -382,8 +382,9 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
     return [...[...fields.values()].flatMap(items => [...items.values()]), ...labelIssues.details(), ...extra?.issues ?? []];
   }, [finished, inspection, detailImageId, extra?.issues]);
   const issues = useMemo(() => [...new Set(details.map(issue => issue.imageId))], [details]);
-  const needs = useStore(editor, useShallow(state => [...state.retries.values()]));
-  const retries = needs.filter(need => need.safe && issues.includes(need.imageId) && (!detailImageId || need.imageId === detailImageId)).slice(0, 10).map(need => ({
+  const issueSet = useMemo(() => new Set(issues), [issues]);
+  const openRetries = useStore(editor, state => state.retries);
+  const retries = [...openRetries.values()].filter(need => need.safe && issueSet.has(need.imageId) && (!detailImageId || need.imageId === detailImageId)).slice(0, 10).map(need => ({
     key: `${need.saveId}\0${need.imageId}`, imageId: need.imageId, disabled: Date.now() < need.availableAt, availableAt: need.availableAt,
     label: FIELDS_BY_ID.get(pillDisplayField(need.fieldId))?.label ?? (need.fieldId === "archived" ? "Library" : need.fieldId === "location" ? "Location" : "Metadata"),
     run: () => { editor.getState().retry(need.saveId, need.imageId); },

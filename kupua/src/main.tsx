@@ -15,6 +15,7 @@ import { MetadataEditorContext } from "./components/MetadataEditing";
 import { configureUploadFollowups, resumeUploadWork } from "./stores/upload-jobs-store";
 import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-store";
 import { continuesRecordedWork, discardRecordedWork } from "./lib/work-journal";
+import { activityIssues } from "./lib/activity-issues";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
 import { gridUploadsEnabled } from "./lib/upload-commands";
@@ -113,6 +114,11 @@ else {
   void resumeFullFrameWork(useImageActionStore);
 }
 if (reloaded) void resumeUploadWork();
+// Earlier issues come back only after a real reload and off the startup path; a copied or history-restored tab restores nothing.
+if (reloaded) (window.requestIdleCallback ?? ((callback: () => void) => setTimeout(callback, 200)))(() => {
+  const entries = activityIssues.getState().restore();
+  if (gridLabelEditingEnabled()) metadataEditor.getState().restoreRetries(entries);
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

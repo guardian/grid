@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useToastStore } from "@/stores/toast-store";
 import { useSelectionStore } from "@/stores/selection-store";
+import { activityIssues } from "./activity-issues";
 import type { Image } from "@/types/image";
 import { apiGetImage } from "@/dal/grid-api-search-adapter";
 import { gridConfig } from "./grid-config";
@@ -32,7 +33,7 @@ function memorySink() {
   return sink satisfies ZipSink;
 }
 
-afterEach(() => { useToastStore.getState()._clearAll(); useSelectionStore.setState({ selectedIds: new Set() }); vi.unstubAllGlobals(); });
+afterEach(() => { activityIssues.setState({ entries: new Map(), imageIds: new Set() }); useToastStore.getState()._clearAll(); useSelectionStore.setState({ selectedIds: new Set() }); vi.unstubAllGlobals(); });
 
 describe("zipEntryName", () => {
   it("names files like Kahuna: basename (id).ext, with its extension rules", () => {
@@ -188,6 +189,7 @@ describe("startDownload", () => {
   it("says nothing when every image was saved", async () => {
     await startDownload([item("a"), item("b")], [], deps());
     expect(toasts()).toHaveLength(0);
+    expect(activityIssues.getState().entries.size).toBe(0);
   });
 
   it("warns with the number left out and offers to select exactly those images", async () => {
@@ -197,12 +199,14 @@ describe("startDownload", () => {
     expect(toast).toMatchObject({ category: "warning", message: "2 of 4 images weren't downloaded (1 not available to download, 1 failed).", lifespan: "session" });
     toast.action!.run();
     expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(["down", "skipped"]);
+    expect([...activityIssues.getState().entries.values()]).toMatchObject([{ plane: "download", kind: "left-out", outcomeClass: "partial", imageIds: ["skipped", "down"] }]);
   });
 
   it("explains when a transfer breaks", async () => {
     const broken = new Response(new ReadableStream({ pull(controller) { controller.error(new Error("connection reset")); } }));
     await startDownload([item("a"), item("b")], [], deps({ fetchItem: async () => broken }));
     expect(toasts().at(-1)).toMatchObject({ category: "error", message: "Download failed and no ZIP was saved: connection reset" });
+    expect([...activityIssues.getState().entries.values()]).toMatchObject([{ kind: "zip-failed", outcomeClass: "failed", imageIds: ["a", "b"] }]);
   });
 
   it("reports when nothing could be downloaded", async () => {

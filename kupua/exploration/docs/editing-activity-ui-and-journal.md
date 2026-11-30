@@ -337,6 +337,17 @@ Persistence: `kupua:activity:v1`, `{ v: 1, entries: ActivityEntry[], dropped: nu
 
 Slice 1 is the smallest that proves persistence end to end; slices 2 onward only add producers.
 
+**Revised order (operator and agent, 30 November 2026), superseding "one commit for all slices".** One commit per session; every commit keeps the tree green and runs only the relevant tests, with the full suites before a risky commit.
+
+| Session | Content | Status |
+|---|---|---|
+| 1 | Slices 0, 1, 2 and the download producer | Built in `lib/activity-issues.ts` (store, one key, bounds, idle restore after reload), the metadata editor (retry needs persisted and restored under negative synthetic save ids, `batch-issue` entries at save finish, resumed send time from `checkpointAt`) and `image-download.ts`. No UI reads the entries yet |
+| 2 | Slice 3 (A12 to A14, A13 recovery failures and discards, O9 classes), then slice 4 (A6, A5, A17 crops, Full frame, collections) | Planned. Check first that a crop entry adds something the crop button does not already show |
+| 3 | Slices 5 and 6 (upload follow-ups and storage warnings; session-loss cause per operation) | Planned. Slice 6 records `session-lost` only when work ends unsent or uncertain: silent renewal plus resend (reauth.md) records nothing |
+| 4 | Slice 7 (Details drafts) | Planned: different rules (high-frequency data, own key, typing-latency check) |
+
+Decisions from session 1: downloads and a future deletion owner are producers like the others, and `plane` and `kind` are open strings. Success never records an entry. Reload restore skips any need whose field was edited since the page loaded, and recomputes `safe` from the intent rather than trusting the stored flag. Known gaps: nothing displays stored entries (the disclosure joins on live saves); a `batch-issue` entry clears only on dismissal or the 24-hour expiry, not on a later successful edit; an entry that expires does not close the editor's open need; an all-excluded save records a count with no selectable ids; restore does not enforce the size bounds on stored entries.
+
 ## 15. Receipt rebuild cost for very large saves
 
 The unbounded `runSave` progress path repeatedly rebuilds accumulated receipts for large non-scalar saves; grouped and large scalar saves already have a bounded path. Existing measurements and their limits are in "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](editing-performance-evidence.md); the related code finding is P3 in [editing-cost-ledger.md](zz%20Archive/2026-11-23-editing-audit/editing-cost-ledger.md). Receipt cost alone has not been measured in a real browser.
