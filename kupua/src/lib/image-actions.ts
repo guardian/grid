@@ -3,12 +3,12 @@ import { attachedEnrichment, useEnrichmentStore, type EnrichmentFields } from "@
 import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
 import { getImageAvailability, getImageReadSequence, isActionAuthorityPending, isImageMetadataCurrent, resolveImageOverlay } from "./image-read-freshness";
-import { FULL_FRAME_TARGET_LIMIT, SELECTION_CAP } from "@/constants/tuning";
+import { DOWNLOAD_ZIP_LIMIT_BYTES, FULL_FRAME_TARGET_LIMIT, SELECTION_CAP } from "@/constants/tuning";
 import { humanisePersistedReasons } from "./image-persistence";
 import { isGridSessionInvalidated } from "./grid-api-instance";
 import { getCropSettings, type CropSettings } from "./crop/crop-options";
 import { cropEditingEnabled, imageHasFullFrame } from "./crop/crop-policy";
-import { downloadZipLimit, formatBytes, zipEntryName, type DownloadItem } from "./image-download";
+import { formatBytes, zipEntryName, type DownloadItem } from "./image-download";
 
 export type ImageAction = "share" | "full-frame" | "download" | "delete" | "library";
 export const IMAGE_ACTIONS: readonly ImageAction[] = ["share", "full-frame", "download", "delete", "library"];
@@ -183,8 +183,8 @@ export function describeImageAction(action: ImageAction, context: ImageActionCon
     if (!eligible.length) return blocked(targets.length > 1 ? "None of the selected images are available to download"
       : knownUnavailable(targets[0]) ? "This image is unavailable or deleted" : "This image is not available to download");
     const bytes = eligible.reduce((sum, target) => sum + (target.image!.source?.size ?? 0), 0);
-    if (eligible.length > 1 && bytes > downloadZipLimit()) {
-      return blocked(`Selected images total ${formatBytes(bytes)}; the limit for one download is ${formatBytes(downloadZipLimit())}`);
+    if (eligible.length > 1 && bytes > DOWNLOAD_ZIP_LIMIT_BYTES) {
+      return blocked(`Selected images total ${formatBytes(bytes)}; the limit for one download is ${formatBytes(DOWNLOAD_ZIP_LIMIT_BYTES)}`);
     }
     return { ...result, eligibleIds: eligible.map(target => target.id), skipped };
   }

@@ -1,6 +1,6 @@
 import { makeZip } from "client-zip";
 import type { Image } from "@/types/image";
-import { DOWNLOAD_CONCURRENCY, DOWNLOAD_ZIP_IN_MEMORY_LIMIT_BYTES, DOWNLOAD_ZIP_STREAMED_LIMIT_BYTES } from "@/constants/tuning";
+import { DOWNLOAD_CONCURRENCY, DOWNLOAD_ZIP_LIMIT_BYTES } from "@/constants/tuning";
 import { LOCAL_MEDIA_API_BASE_URL, LOCAL_MEDIA_API_ORIGIN, mediaApiUrl } from "@/dal/grid-api/proxy-target";
 import { apiGetImage } from "@/dal/grid-api-search-adapter";
 import { gridConfig } from "./grid-config";
@@ -36,13 +36,6 @@ export function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / MB))} MB`;
 }
 
-const canStreamToFile = () => typeof (globalThis as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function";
-
-/** Total image size one ZIP may hold: bounded by memory unless the browser can stream it to a file. */
-export function downloadZipLimit(): number {
-  return canStreamToFile() ? DOWNLOAD_ZIP_STREAMED_LIMIT_BYTES : DOWNLOAD_ZIP_IN_MEMORY_LIMIT_BYTES;
-}
-
 /** The download link as a URL this page may send credentials to, or undefined for any other address. */
 export function resolveDownloadUrl(href: string): string | undefined {
   let url: URL;
@@ -66,7 +59,6 @@ function triggerBrowserDownload(url: string, { filename, newTab }: { filename?: 
   link.remove();
 }
 
-const isDismissal = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
 class NothingToZip extends Error {}
 const failureReason = (error: unknown) => error instanceof TypeError ? "Network error" : error instanceof Error ? error.message : "Unknown error";
 
@@ -86,12 +78,7 @@ export function zipFilename(now = new Date()) {
 export async function buildZip(items: readonly DownloadItem[], deps: BuildDeps, zipName = zipFilename()) {
   const saved: string[] = [];
   const failed: Failure[] = [];
-  let sink: ZipSink;
-  try { sink = await deps.openSink(zipName); }
-  catch (error) {
-    if (isDismissal(error)) return { cancelled: true as const, saved, failed };
-    throw error;
-  }
+  const sink = await deps.openSink(zipName);
   const controller = new AbortController();
   const concurrency = deps.concurrency ?? DOWNLOAD_CONCURRENCY;
   type Outcome = { item: DownloadItem; response?: Response; reason?: string };
@@ -131,43 +118,27 @@ export async function buildZip(items: readonly DownloadItem[], deps: BuildDeps, 
   return { saved, failed };
 }
 
-type FilePickerWindow = { showSaveFilePicker(options: unknown): Promise<{ createWritable(): Promise<WritableStream<Uint8Array> & { abort(): Promise<void> }> }> };
-
-/** Streams to a file the user picks (Chromium): memory stays flat. Must be called straight from the click. */
-async function openFileSink(name: string): Promise<ZipSink> {
-  const handle = await (window as unknown as FilePickerWindow).showSaveFilePicker({
-    suggestedName: name, types: [{ description: "ZIP archive", accept: { "application/zip": [".zip"] } }] });
-  const writable = await handle.createWritable();
-  return { write: stream => stream.pipeTo(writable), abort: () => writable.abort() };
-}
-
-/** Holds the finished ZIP in memory, then hands it to the browser's normal download. */
-async function openMemorySink(name: string): Promise<ZipSink> {
+/** Hands the finished ZIP to the browser's normal download; the Blob lets the browser spill to disk. */
+export async function openSink(name: string): Promise<ZipSink> {
   return {
     async write(stream) {
-      const chunks: Uint8Array[] = [];
       let total = 0;
-      const reader = stream.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        // Sizes the server didn't report can't be checked up front, so stop here rather than exhaust memory.
-        if (total > DOWNLOAD_ZIP_IN_MEMORY_LIMIT_BYTES) {
-          await reader.cancel().catch(() => {});
-          throw new Error(`the ZIP grew beyond ${formatBytes(DOWNLOAD_ZIP_IN_MEMORY_LIMIT_BYTES)}, the most this browser can build`);
-        }
-        chunks.push(value);
-      }
-      const url = URL.createObjectURL(new Blob(chunks as BlobPart[], { type: "application/zip" }));
+      const guard = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          total += chunk.byteLength;
+          // Sizes the server didn't report can't be checked up front, so stop here rather than exhaust memory.
+          if (total > DOWNLOAD_ZIP_LIMIT_BYTES) throw new Error(`the ZIP grew beyond ${formatBytes(DOWNLOAD_ZIP_LIMIT_BYTES)}, the most this browser can build`);
+          controller.enqueue(chunk);
+        },
+      });
+      const blob = await new Response(stream.pipeThrough(guard), { headers: { "Content-Type": "application/zip" } }).blob();
+      const url = URL.createObjectURL(blob);
       triggerBrowserDownload(url, { filename: name });
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     },
     async abort() {},
   };
 }
-
-const openSink = (name: string) => canStreamToFile() ? openFileSink(name) : openMemorySink(name);
 
 const fetchDownload = (item: DownloadItem, signal: AbortSignal) => {
   const url = resolveDownloadUrl(item.href);
@@ -208,7 +179,7 @@ let zipRunning = false;
 
 /**
  * One image downloads directly, so the server names the file; several become one ZIP.
- * Call from the click handler: the save dialog needs the user's activation.
+ * Call from the click handler.
  */
 export async function startDownload(items: readonly DownloadItem[], skipped: Skipped, deps: StartDownloadDeps = defaultDeps): Promise<void> {
   if (!items.length) return;
@@ -236,7 +207,6 @@ async function downloadAsZip(items: readonly DownloadItem[], skipped: Skipped, d
     return;
   }
   useToastStore.getState().dismiss(progress);
-  if (outcome.cancelled) { addToast({ category: "information", message: "Download cancelled; no ZIP was saved." }); return; }
   if (!outcome.saved.length) { addToast({ category: "error", message: `None of the ${total} images could be downloaded.`, lifespan: "session" }); return; }
   reportLeftOut(skipped.map(entry => entry.id), outcome.failed.map(entry => entry.id), total);
 }

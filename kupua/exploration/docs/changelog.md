@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 30 November 2026 - ZIP download: one path for every browser
+
+The Chromium save-file picker path is removed: a picker write registers nothing in Chrome's downloads toast and offers no native "open". Every browser now assembles the ZIP as a Blob (`new Response(stream).blob()`, so the browser may spill to disk rather than the page holding every chunk) and hands it to a normal download. One limit, `DOWNLOAD_ZIP_LIMIT_BYTES` (500 MB, the former non-Chromium value), replaces the 4 GB and 500 MB pair; a counting `TransformStream` still stops a ZIP that outgrows it when the server reported no sizes. With no dialog there is no dismissal, so the "cancelled" outcome and its tests are gone. Validated by the image-download and image-actions unit tests.
+
 ### 30 November 2026 - Download connected: single files and store-only ZIPs
 
 The Download action only prepared a "Not sent" description. It now downloads, with Kahuna's eligibility and naming and the large-selection problems of its ZIP fixed. A mixed selection no longer blocks the action: images with an advertised `download` link (and not known unavailable) are downloaded, the button shows the existing warning icon (now exported from `CostBadge.tsx`) with Kahuna's tooltip, and afterwards a toast gives the count of images left out (skipped or failed) with a "Select the N" button. `ToastItem` gained an optional `action`, and `addToast` returns the toast id so a progress toast can be dismissed.

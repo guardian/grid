@@ -6,7 +6,7 @@ import type { Image } from "@/types/image";
 import { apiGetImage } from "@/dal/grid-api-search-adapter";
 import { gridConfig } from "./grid-config";
 import { publishImages } from "./image-publication";
-import { buildZip, formatBytes, refreshUsageAfterDownload, resolveDownloadUrl, startDownload, zipEntryName, zipFilename, type DownloadItem, type ZipSink } from "./image-download";
+import { buildZip, formatBytes, openSink, refreshUsageAfterDownload, resolveDownloadUrl, startDownload, zipEntryName, zipFilename, type DownloadItem, type ZipSink } from "./image-download";
 
 describe("zipFilename", () => {
   it("sorts by name in time order, across digit-width boundaries", () => {
@@ -18,6 +18,7 @@ describe("zipFilename", () => {
 
 vi.mock("@/dal/grid-api-search-adapter", async importOriginal => ({ ...await importOriginal<typeof import("@/dal/grid-api-search-adapter")>(), apiGetImage: vi.fn() }));
 vi.mock("./grid-api-instance", async importOriginal => ({ ...await importOriginal<typeof import("./grid-api-instance")>(), getGridSessionIdentity: async () => "me@example.test" }));
+vi.mock("@/constants/tuning", async importOriginal => ({ ...await importOriginal<typeof import("@/constants/tuning")>(), DOWNLOAD_ZIP_LIMIT_BYTES: 100 }));
 vi.mock("./image-publication", () => ({ hasNewerImageCopy: () => false, publishImages: vi.fn(), tagStandalonePublication: (result: unknown) => result }));
 
 const image = (id: string, mimeType: string, filename?: string) => ({ id, source: { mimeType }, uploadInfo: filename ? { filename } : {} }) as unknown as Image;
@@ -96,19 +97,26 @@ describe("buildZip", () => {
     expect(sink.aborted).toBe(true);
   });
 
-  it("returns cancelled without fetching when the save dialog is dismissed", async () => {
-    const fetchItem = vi.fn();
-    const result = await buildZip([item("a")], { fetchItem, openSink: async () => { throw new DOMException("dismissed", "AbortError"); } });
-    expect(result).toEqual({ cancelled: true, saved: [], failed: [] });
-    expect(fetchItem).not.toHaveBeenCalled();
-  });
-
   it("discards the file when a body fails after some of it was written", async () => {
     const sink = memorySink();
     let sent = false;
     const broken = new Response(new ReadableStream({ pull(controller) { if (sent) controller.error(new Error("connection reset")); else { sent = true; controller.enqueue(new TextEncoder().encode("partial")); } } }));
     await expect(buildZip([item("a")], { fetchItem: async () => broken, openSink: async () => sink })).rejects.toThrow("connection reset");
     expect(sink.aborted).toBe(true);
+  });
+});
+
+describe("openSink", () => {
+  it("refuses a ZIP that outgrows the limit and saves nothing", async () => {
+    const createObjectURL = vi.fn(() => "blob:x");
+    Object.assign(URL, { createObjectURL });
+    let signal: AbortSignal | undefined;
+    try {
+      await expect(buildZip([item("a")], { fetchItem: async (_entry, s) => { signal = s; return new Response("x".repeat(500)); }, openSink }))
+        .rejects.toThrow("grew beyond");
+      expect(signal!.aborted).toBe(true);
+      expect(createObjectURL).not.toHaveBeenCalled();
+    } finally { delete (URL as { createObjectURL?: unknown }).createObjectURL; }
   });
 });
 
@@ -191,9 +199,7 @@ describe("startDownload", () => {
     expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(["down", "skipped"]);
   });
 
-  it("explains when the save dialog is dismissed and when a transfer breaks", async () => {
-    await startDownload([item("a"), item("b")], [], deps({ openSink: async () => { throw new DOMException("dismissed", "AbortError"); } }));
-    expect(toasts().at(-1)).toMatchObject({ category: "information", message: "Download cancelled; no ZIP was saved." });
+  it("explains when a transfer breaks", async () => {
     const broken = new Response(new ReadableStream({ pull(controller) { controller.error(new Error("connection reset")); } }));
     await startDownload([item("a"), item("b")], [], deps({ fetchItem: async () => broken }));
     expect(toasts().at(-1)).toMatchObject({ category: "error", message: "Download failed and no ZIP was saved: connection reset" });

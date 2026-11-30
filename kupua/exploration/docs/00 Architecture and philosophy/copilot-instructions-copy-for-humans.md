@@ -219,6 +219,3 @@ Existing display defaults and calculations on already-returned data are not ES
 fallbacks; this rule does not authorize a wholesale rewrite of read callers.
 
 Mutation outcomes must distinguish acknowledgement, rejection and uncertainty.
-Never automatically replay a mutation after authentication or transport failure.
-Server acknowledgement does not prove search visibility. This policy does not
-enable editing in direct-ES mode or authorize any live mutation.

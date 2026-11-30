@@ -192,9 +192,6 @@ describe("image action preparation", () => {
     expect(describeImageAction("download", context(big("a"), big("b"))).reason)
       .toBe("Selected images total 6 GB; the limit for one download is 500 MB");
     expect(describeImageAction("download", context(big("a"))).reason).toBeUndefined();
-    vi.stubGlobal("showSaveFilePicker", () => undefined);
-    expect(describeImageAction("download", context(big("a"), big("b"))).reason).toBe("Selected images total 6 GB; the limit for one download is 4 GB");
-    vi.unstubAllGlobals();
   });
 
   it("rejects cached service authority after session invalidation but still allows Share", () => {

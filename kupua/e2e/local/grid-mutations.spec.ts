@@ -2816,7 +2816,6 @@ test.describe("Unit B isolated continuation", () => {
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
     await expect(actions.getByRole("button", { name: "Crop full frame", exact: true })).toBeDisabled();
     await page.route(`${origin}/api/images/*/download`, route => route.fulfill({ body: "image bytes", contentType: "image/jpeg" }));
-    await page.evaluate(() => { (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined; });
     const [zip] = await Promise.all([page.waitForEvent("download"), actions.getByRole("button", { name: "Download", exact: true }).click()]);
     expect(zip.suggestedFilename()).toMatch(/^grid-images-\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.zip$/);
     await actions.getByRole("button", { name: "Delete", exact: true }).click();

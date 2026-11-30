@@ -254,7 +254,8 @@ startup. Both await the same in-flight root read; failure leaves links unavailab
 Discovery does not load runtime client configuration. Shared Argo helpers,
 API types and the distinct auth/session/server/write-guard vocabulary remain explicitly reserved
 (see the [DAL README](../../../src/dal/grid-api/README.md)).
-Signed-rendition renewal, downloads and editing remain separate authorized work.
+Editing and Download use their own authorized command boundaries; see the
+[metadata field owners](#metadata-field-owners) and [Download implementation](../../../src/lib/image-download.ts).
 
 **User-session permissions:** `getGridSessionPermissions()` in
 [grid-api-instance.ts](../../../src/lib/grid-api-instance.ts) follows the discovered auth `session`
@@ -268,19 +269,18 @@ Direct-ES mode issues no request.
 This snapshot is separate from per-image capabilities: it neither grants edit access nor removes
 an uploader's advertised edit access. It is not fresh authorization for a save. Its discovered
 session URI must match the configured auth origin and exact path; local requests use the auth
-proxy. `invalidateGridSession()` clears and latches the snapshot until full reload, including
-pending responses. Expiry/reauthentication and account changes require reload, with no automatic
-replay or cross-tab identity detection.
+proxy. On authentication refusal, session renewal first attempts a quiet same-account recovery;
+only failure latches the session unavailable and fences work. Successful same-account sign-in
+clears the latch and notifies consumers without a page reload. Refused changes can be held and
+resent after sign-in; a different or unconfirmable account requires reload. There is no cross-tab
+account-change detection. See the [reauthentication guide](reauth.md) for behavior and limits.
 
-**Command boundary:** `lib/grid-commands.ts` admits only configured `add-labels`, using the
-image's edits relation and the owning resource's concrete labels URI. It validates origin and
-resource identity, uses fixed POST, and returns explicit outcomes without retries or UI callers.
-Vite's local `/api` keeps the eight exact read-POST exceptions; `/grid-metadata` admits only
-the selected label POST plus metadata reads, and `/grid-auth` only session GET. Hosted calls
-bypass Vite and use the same frontend command gate with Kahuna-injected rollout and origins.
-Both global and per-operation enablement are required; an in-page stop or observed expiry blocks
-new submissions until reload. Server authorization remains separate and mandatory. See the
-[API contract](../../../src/dal/grid-api/README.md#step-2-command-boundary) for outcomes and limits.
+**Command boundary:** `lib/grid-commands.ts` handles connected metadata, rights, labels, leases,
+collections, photoshoot, Library and crop commands. It checks the configured editing gate, session,
+validated resource and origin, and returns outcomes that distinguish acknowledgement, refusal and
+uncertainty. Server authorization remains separate and mandatory. See the
+[metadata field owners](#metadata-field-owners) for editing ownership and the
+[reauthentication guide](reauth.md) for authentication-refused requests.
 
 ## Enrichment System (`lib/cost/`, `stores/enrichment-store.ts`, `lib/derive-enriched-image.ts`)
 
