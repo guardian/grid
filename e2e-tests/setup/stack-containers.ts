@@ -123,7 +123,7 @@ export async function startStack(
     const duration = formatDuration((performance.now() - started) / 1000);
     const status = failures ? 'FAILED' : 'DONE';
     diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`, 'plain');
-    diagnostics.log(`diagnostics retained: ${diagnostics.directory}`, 'after-tree');
+    diagnostics.log(`diagnostics retained: ${diagnostics.directory}`);
 
     if (failures) {
       throw new Error(`Grid e2e cleanup failed. See ${diagnostics.directory}/stack.log`);

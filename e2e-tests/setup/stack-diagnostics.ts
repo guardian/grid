@@ -29,7 +29,7 @@ export function createStackDiagnostics(
     const flushers = new Set<() => void>();
     const interactive = process.stdout.isTTY && process.stdout.columns > 0 && process.stdout.rows > 0;
     const plainOutput = debug || process.env.CI || process.env.TERM === "dumb" || process.env.E2E_PROGRESS === "plain";
-    const progress = interactive && !plainOutput ? createStackProgress(formatDuration) : undefined;
+    const progress = interactive && !plainOutput ? createStackProgress() : undefined;
     let writeFailed = false;
 
     function addSecrets(values: readonly string[]): void {
@@ -72,15 +72,12 @@ export function createStackDiagnostics(
         }
     }
 
-    function log(message: string, terminal?: "plain" | "after-tree" | "new-line"): void {
+    function log(message: string, terminal?: "plain" | "new-line"): void {
         const safe = redact(message);
 
         append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${safe}\n`);
-        if (!progress) {
-            console.log(safe);
-        } else if (terminal !== "plain") {
-            const text = terminal === "new-line" ? `\n${safe}` : safe;
-            progress.print(text, terminal === "after-tree");
+        if (!progress || terminal !== "plain") {
+            console.log(progress && terminal === "new-line" ? `\n${safe}` : safe);
         }
     }
 
@@ -129,7 +126,7 @@ export function createStackDiagnostics(
         runTask: (input: Input) => Promise<Result>,
     ): Promise<Result> {
         const ready = group(prerequisite.name, prerequisite.run);
-        return progress ? progress.after(redact(taskName), redact(prerequisite.name), ready, runTask) : ready.then(runTask);
+        return progress ? progress.stepAfter({ name: prerequisite.name, ready }, taskName, runTask) : ready.then(runTask);
     }
 
     function capture(category: "builds" | "containers", name: string, stream: Readable): void {

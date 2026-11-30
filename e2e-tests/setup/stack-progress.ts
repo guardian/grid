@@ -1,113 +1,61 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { styleText } from 'node:util';
-import { createLogUpdate } from 'log-update';
+import task, { type Task } from 'tasuku';
 
-type Task = {
-  name: string;
-  children: Task[];
-  waitingFor?: string;
-  started?: number;
-  finished?: number;
-  failed?: boolean;
-};
+type Outcome<Result> = { value: Result } | { error: unknown };
 
-export function createStackProgress(formatDuration: (seconds: number) => string) {
-  const scope = new AsyncLocalStorage<Task>();
-  const update = createLogUpdate(process.stdout, { showCursor: true });
-  const roots: Task[] = [];
-  const messagesAfterTree: string[] = [];
-  let active = 0;
-  let timer: NodeJS.Timeout | undefined;
-
-  function frame(): string {
-    const now = performance.now();
-    const lines: string[] = [];
-
-    function row(task: Task, depth: number): void {
-      const indent = '  '.repeat(depth);
-      if (task.started === undefined) {
-        const state = task.failed ? 'skipped' : `waiting for ${task.waitingFor}`;
-        lines.push(`${indent}${styleText('gray', '○')} ${task.name} · ${styleText('dim', state)}`);
-        return;
-      }
-
-      const icon = task.failed
-        ? styleText('red', '✗')
-        : task.finished === undefined ? styleText('yellow', '▸') : styleText('green', '✓');
-      const duration = formatDuration(((task.finished ?? now) - task.started) / 1000);
-      lines.push(`${indent}${icon} ${task.name} ${styleText('dim', `[${duration}]`)}`);
-      for (const child of task.children) row(child, depth + 1);
-    }
-
-    for (const root of roots) row(root, 0);
-    return lines.join('\n');
-  }
-
-  function refresh(): void {
-    if (active) update(frame());
-  }
+export function createStackProgress() {
+  const scope = new AsyncLocalStorage<{ task: Task; hasChildren: boolean }>();
 
   async function track<Result>(
     name: string,
     run: (start: () => void) => Promise<Result>,
     waitingFor?: string,
   ): Promise<Result> {
-    const task: Task = { name, children: [], waitingFor };
-    (scope.getStore()?.children ?? roots).push(task);
-    if (active++ === 0) timer = setInterval(refresh, 250).unref();
+    const parent = scope.getStore();
+    if (parent) parent.hasChildren = true;
+    const show = parent?.task ?? task;
+    const { result } = await show<Outcome<Result>>(name, async (controls) => {
+      const current = { task: controls.task, hasChildren: false };
+      let waiting = waitingFor !== undefined;
+      if (waiting) controls.setStatus(`waiting for ${waitingFor}`);
 
-    function start(): void {
-      task.started = performance.now();
-      refresh();
-    }
-
-    if (waitingFor === undefined) start();
-    else refresh();
-
-    try {
-      return await scope.run(task, () => run(start));
-    } catch (error) {
-      task.failed = true;
-      throw error;
-    } finally {
-      task.finished = performance.now();
-      if (--active === 0) {
-        clearInterval(timer);
-        timer = undefined;
-        update.persist([frame(), ...messagesAfterTree].join('\n'));
-        roots.length = 0;
-        messagesAfterTree.length = 0;
-      } else {
-        refresh();
+      try {
+        const value = await scope.run(current, () => run(() => {
+          waiting = false;
+          controls.setStatus();
+          controls.startTime();
+        }));
+        if (current.hasChildren) controls.setStatus(styleText(['bold', 'green'], 'DONE'));
+        return { value };
+      } catch (error) {
+        // Diagnostics prints the original error after redacting it.
+        if (waiting) {
+          controls.setStatus('skipped');
+          controls.setWarning('Prerequisite failed');
+        } else {
+          controls.setError(new Error());
+        }
+        return { error };
       }
-    }
+    }, { showTime: waitingFor === undefined });
+
+    if ('error' in result) throw result.error;
+    return result.value;
   }
 
   return {
     step: <Result>(name: string, run: () => Promise<Result>) => track(name, run),
-    after<Input, Result>(
+    stepAfter<Input, Result>(
+      prerequisite: { name: string; ready: Promise<Input> },
       name: string,
-      waitingFor: string,
-      prerequisite: Promise<Input>,
       run: (input: Input) => Promise<Result>,
     ): Promise<Result> {
       return track(name, async (start) => {
-        const input = await prerequisite;
+        const input = await prerequisite.ready;
         start();
         return run(input);
-      }, waitingFor);
-    },
-    print(message: string, afterTree = false): void {
-      if (!active) {
-        console.log(message);
-        return;
-      }
-      if (afterTree) {
-        messagesAfterTree.push(message);
-        return;
-      }
-      update.persist(message);
-      refresh();
+      }, prerequisite.name);
     },
   };
 }
