@@ -112,7 +112,36 @@ it("remembers a finished batch's rejected, unsent and never-visible crops, and n
     expect(fullFrameIssues()).toMatchObject([{ kind: "full-frame", plane: "full-frame", outcomeClass: "partial", imageIds: ["a", "b", "c"], count: 3,
       payload: { rejected: 1, notSent: 1, uncertain: 0, notVisible: 1, total: 4 } }]);
     expect(JSON.stringify(fullFrameIssues())).not.toContain("private");
+    expect(fullFrameIssues()[0]).not.toHaveProperty("cause");
   } finally { resetCropSavesForTests(); vi.useRealTimers(); }
+});
+
+it("names a session lost during the batch as the cause of the crops it left unsent", async () => {
+  const { invalidateGridSession, restoreGridSession } = await import("@/lib/grid-api-instance");
+  vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
+  try {
+    activityIssues.setState({ entries: new Map(), imageIds: new Set() });
+    const store = createImageActionStore(async command => {
+      if ((command as { imageId: string }).imageId === "a") invalidateGridSession(419);
+      return { outcome: "blocked", reason: "reload-required" };
+    }, async () => []);
+    expect(store.getState().submitFullFrame(intent(["a", "b"]))).toBe(true);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["unsent", "unsent"]);
+    expect(fullFrameIssues()).toMatchObject([{ outcomeClass: "not-sent", cause: "session-lost", lostAt: expect.any(Number), count: 2 }]);
+  } finally { restoreGridSession({ permissions: {}, identity: null }); resetCropSavesForTests(); vi.useRealTimers(); }
+});
+
+it("names the session as the cause when the only crop came back refused as unauthenticated", async () => {
+  const { invalidateGridSession, restoreGridSession } = await import("@/lib/grid-api-instance");
+  vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
+  try {
+    activityIssues.setState({ entries: new Map(), imageIds: new Set() });
+    const store = createImageActionStore(async () => { invalidateGridSession(419); return { outcome: "rejected", status: 419, errorKey: "expired" }; }, async () => []);
+    expect(store.getState().submitFullFrame(intent(["a"]))).toBe(true);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(fullFrameIssues()).toMatchObject([{ outcomeClass: "rejected", cause: "session-lost", lostAt: expect.any(Number) }]);
+  } finally { restoreGridSession({ permissions: {}, identity: null }); resetCropSavesForTests(); vi.useRealTimers(); }
 });
 
 it("after a reload never sends a full frame the record has no entry for", async () => {

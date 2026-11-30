@@ -16,6 +16,8 @@ export type UploadSubmission = {
   queued?: UploadWriteOutcome;
   reason?: string;
   failureKind?: UploadFailureKind;
+  /** When the session was lost, for a `session` failure; set by the upload store, which knows the page's loss. */
+  lostAt?: number;
   maxFileBytes?: number;
   httpStatus?: number;
 };

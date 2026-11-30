@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Image } from "@/types/image";
 import { activityIssues } from "@/lib/activity-issues";
 
-vi.mock("@/lib/grid-api-instance", () => ({ isGridSessionInvalidated: () => false, invalidateGridSession: vi.fn() }));
+const session = vi.hoisted(() => ({ loss: null as { lostAt: number } | null }));
+vi.mock("@/lib/grid-api-instance", () => ({ isGridSessionInvalidated: () => false, invalidateGridSession: vi.fn(), getLastGridSessionLoss: () => session.loss }));
 const commands = vi.hoisted(() => ({ execute: vi.fn(), observe: vi.fn() }));
 vi.mock("@/lib/grid-commands", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/grid-commands")>(), executeGridCommand: commands.execute, observeSavedCrop: commands.observe }));
 vi.mock("@/lib/image-publication", () => ({ publishImages: vi.fn(), hasNewerImageCopy: () => false, tagStandalonePublication: <T,>(result: T) => result }));
@@ -12,7 +13,7 @@ const reloaded = vi.hoisted(() => ({ value: true }));
 vi.mock("@/lib/work-journal", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/work-journal")>(), continuesRecordedWork: () => reloaded.value }));
 vi.mock("@/dal/grid-api-search-adapter", () => ({ apiGetImage: read, SearchAfterApiError: class extends Error {} }));
 
-afterEach(() => { vi.useRealTimers(); read.mockReset(); commands.execute.mockReset(); commands.observe.mockReset(); activityIssues.setState({ entries: new Map(), imageIds: new Set() }); });
+afterEach(() => { vi.useRealTimers(); session.loss = null; read.mockReset(); commands.execute.mockReset(); commands.observe.mockReset(); activityIssues.setState({ entries: new Map(), imageIds: new Set() }); });
 const issues = () => [...activityIssues.getState().entries.values()];
 
 const frame = { version: 1 as const, imageId: "A", size: { width: 1200, height: 800 }, cropKey: "freeform", ratio: null,
@@ -111,8 +112,27 @@ it("remembers a reloaded crop that is too old to wait for, and one whose recover
 
   sessionStorage.setItem("kupua.crop.saving", JSON.stringify([saved(Date.now())]));
   read.mockRejectedValue(Object.assign(new SearchAfterApiError("unavailable"), { status: 401 }));
+  const lostAt = Date.now() + 1;
+  session.loss = { lostAt };
   store.resumeCropSaves();
   await vi.advanceTimersByTimeAsync(10);
   expect(store.isCropBusy("A")).toBe(false);
-  expect(issues()).toMatchObject([{ id: "crop:A", outcomeClass: "uncertain" }]);
+  expect(issues()).toMatchObject([{ id: "crop:A", outcomeClass: "uncertain", cause: "session-lost", lostAt }]);
+});
+
+it("names a session loss as the cause of a crop that was not sent or not confirmed, never of a plain rejection", async () => {
+  const store = await import("./crop-save-store");
+  const request = { x: 0, y: 0, width: 600, height: 400 } as never;
+  const save = async () => { activityIssues.setState({ entries: new Map(), imageIds: new Set() }); store.resetCropSavesForTests(); store.saveCrop("A", request, frame, null); await vi.waitFor(() => expect(store.useCropSaveStore.getState().saves.get("A")?.phase).not.toBe("saving")); return issues()[0]; };
+  const lostAt = Date.now() + 60_000;
+  session.loss = { lostAt };
+  commands.execute.mockResolvedValueOnce({ outcome: "blocked", reason: "reload-required" });
+  expect(await save()).toMatchObject({ outcomeClass: "not-sent", cause: "session-lost", lostAt });
+  commands.execute.mockResolvedValueOnce({ outcome: "unknown" });
+  expect(await save()).toMatchObject({ outcomeClass: "uncertain", cause: "session-lost", lostAt });
+  commands.execute.mockResolvedValueOnce({ outcome: "rejected", status: 403, errorKey: "no" });
+  expect(await save()).not.toHaveProperty("cause");
+  session.loss = { lostAt: 1 };
+  commands.execute.mockResolvedValueOnce({ outcome: "blocked", reason: "unavailable" });
+  expect(await save()).not.toHaveProperty("cause");
 });

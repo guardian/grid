@@ -24,6 +24,17 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 30 November 2026 - Session-loss cause on Activity entries, upload follow-up needs, history warning clears
+
+Session 3 of the activity plan (slices 5 and 6). Still no UI; entries and descriptor data only.
+
+- O8: `lib/grid-api-instance.ts` keeps the last loss (`getLastGridSessionLoss`) after restoration, and `sessionCause` (`lib/operation-issues.ts`) turns it into `cause: "session-lost"` and `lostAt` only when work ended unsent, uncertain or not visible after the loss began (a refusal needs an explicit 401 or 419). Quiet renewal never latches a loss, so work it resent records nothing. Producers: metadata batch-issue and retry entries, manual crops, Full frame batches, collection create and delete. The metadata `batch-issue` producer now also records a single image left unsent or refused by the session, which it skipped before. `reloadRequired` is read to set the cause, never stored. Downloads got no cause: they never observe the session, so any attribution would be a guess.
+- No separate "review and submit a new edit" function: a `batch-issue` entry keeps the unsent ids and true count (O6), so a later UI can offer "Select only these" and the user re-applies the edit through the normal editor under fresh grants. Unsent work is still not resent after sign-in (decision in section 16 of the plan).
+- A7: an upload attempt's descriptor gains `followupNeeds` (description and labels; not sent, in flight at the reload, or unconfirmed; with `editing-off` or `session-lost` cause and `lostAt`) and `submission.lostAt` for transfers that ended unsent or unconfirmed after a loss. Rows carry `kind` and `notSent` from `reportUploadFollowups`. The existing row text, attention rules and the generic "Check the image" flag are unchanged; with editing off the row stays quiet and only the data records what was wanted. No added key scan or import-time work.
+- A8: a failed history write now keeps the `historyIssue` warning until every key that failed to store has been stored, deleted or evicted. It never cleared before. No second history is written.
+
+From review: upload session attribution covers authentication refusals that surface as server or failed outcomes (size refusals excluded); a follow-up halted before it sent is reported not sent; a need keeps the cause it was first given; labels in different outcomes are counted per outcome and the in-flight need carries no count, so progress does not rewrite the descriptor per label; a lone rejected 401/419 and a Full frame refusal keep their cause.
+
 ### 30 November 2026 - Crop, Full frame and collection outcomes recorded as Activity entries
 
 `lib/operation-issues.ts` adds three producers to the Activity store; nothing renders the entries yet. Receipts hold only validated identifiers and counts, never request values or raw error text.

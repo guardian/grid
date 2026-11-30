@@ -112,6 +112,22 @@ describe("SessionStorageSnapshotStore", () => {
     } finally { write.mockRestore(); }
     expect(new SessionStorageSnapshotStore().get("older")).toEqual(makeSnap());
     expect(new SessionStorageSnapshotStore().get("latest")).toBeUndefined();
+    // The warning stands while anything newer is held only in the page, and ends once storage has it.
+    store.set("unrelated", makeSnap());
+    expect(useLocalPersistenceStore.getState().historyIssue).toBeTruthy();
+    store.set("latest", latest);
+    expect(useLocalPersistenceStore.getState().historyIssue).toBeNull();
+    expect(new SessionStorageSnapshotStore().get("latest")).toEqual(latest);
+  });
+
+  it("ends the warning when the snapshot it describes is evicted", () => {
+    store.set("kept", makeSnap());
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Quota", "QuotaExceededError"); });
+    try { store.set("kept", makeSnap({ anchorImageId: "newer" })); } finally { write.mockRestore(); }
+    expect(useLocalPersistenceStore.getState().historyIssue).toBeTruthy();
+    for (let index = 0; index < 60; index++) store.set(`other-${index}`, makeSnap());
+    expect(store.get("kept")).toBeUndefined();
+    expect(useLocalPersistenceStore.getState().historyIssue).toBeNull();
   });
 
   it("refuses an over-budget snapshot without erasing retained history or batch descriptors", () => {

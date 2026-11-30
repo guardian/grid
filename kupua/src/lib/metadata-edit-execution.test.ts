@@ -12,6 +12,7 @@ import { leaseSetKey } from "./lease-change";
 import { BATCH_POLICY } from "./batch-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals } from "./work-journal";
 import { createActivityStore } from "./activity-issues";
+import { getLastGridSessionLoss, invalidateGridSession, isGridSessionInvalidated, resetGridSessionForTests, setGridSessionRenewer } from "./grid-api-instance";
 
 const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/first" }] };
 const intent = { action: "add" as const, label: "news", targetIds: ["first"] };
@@ -1958,5 +1959,84 @@ describe("metadata edit execution", () => {
     expect((await submit(["over-capacity"]))?.blocked).toBe("freshness-capacity");
     expect(executor).toHaveBeenCalledTimes(BATCH_POLICY.maxTouchedImages);
     expect(readImages).not.toHaveBeenCalled();
+  });
+
+  describe("when the session is lost", () => {
+    const rig = (lose: "before-send" | "after-send" | "renewed" | "never", result: GridCommandResult = { outcome: "acknowledged", expected: { description: "x" } }) => {
+      const activity = createActivityStore({ storage: () => undefined });
+      const observation = { readImages: async (requested: string[]) => {
+        if (lose === "before-send") invalidateGridSession(419);
+        return requested.map(id => { const image = observedImage(id); image.userMetadata = { ...image.userMetadata, metadata: { description: lose === "renewed" ? "x" : "y" } }; attachEnrichment(image, { resource }); return image; });
+      }, publishImages: vi.fn() };
+      const execute = async (_command: unknown, ...rest: unknown[]): Promise<GridCommandResult> => {
+        (rest[3] as (() => boolean) | undefined)?.();
+        if (lose === "after-send" || lose === "renewed") invalidateGridSession(419);
+        return result;
+      };
+      const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }), activity);
+      const entries = (kind: string) => [...activity.getState().entries.values()].filter(entry => entry.kind === kind);
+      return { editor, entries, submit: async (targetIds: string[]) => {
+        editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "x", targetIds }, false, undefined, "user");
+        await vi.advanceTimersByTimeAsync(15_000);
+      } };
+    };
+    const at = (year: number) => { vi.useFakeTimers(); vi.setSystemTime(Date.UTC(year, 0, 1)); };
+    afterEach(() => { setGridSessionRenewer(undefined); resetGridSessionForTests(); vi.useRealTimers(); });
+
+    it.each([["one image", ["a"]], ["a bulk save", ["a", "b", "c"]]])("records %s that was never sent, with when the session was lost", async (_label, ids) => {
+      at(2030);
+      const { editor, entries, submit } = rig("before-send");
+      try {
+        await submit(ids);
+        expect(entries("batch-issue")).toMatchObject([{ outcomeClass: "not-sent", cause: "session-lost", imageIds: ids, count: ids.length }]);
+        expect(entries("batch-issue")[0].lostAt).toBe(Date.UTC(2030, 0, 1));
+        expect(JSON.stringify(entries("batch-issue"))).not.toContain("reload");
+      } finally { editor.getState().dispose(); }
+    });
+
+    it("records an edit left unconfirmed by the loss as a retry need that names the cause", async () => {
+      at(2031);
+      const { editor, entries, submit } = rig("after-send", { outcome: "unknown" });
+      try {
+        await submit(["a"]);
+        expect(entries("retry")).toMatchObject([{ outcomeClass: "uncertain", cause: "session-lost", lostAt: Date.UTC(2031, 0, 1) }]);
+      } finally { editor.getState().dispose(); }
+    });
+
+    it("records nothing for a single image refused for another reason, and no cause when the session was fine", async () => {
+      at(2032);
+      const refused = rig("never", { outcome: "rejected", status: 403, errorKey: "forbidden" });
+      try {
+        await refused.submit(["a"]);
+        expect(refused.entries("batch-issue")).toEqual([]);
+        const unconfirmed = rig("never", { outcome: "unknown" });
+        await unconfirmed.submit(["a"]);
+        expect(unconfirmed.entries("retry")).toHaveLength(1);
+        expect(unconfirmed.entries("retry")[0]).not.toHaveProperty("cause");
+        unconfirmed.editor.getState().dispose();
+      } finally { refused.editor.getState().dispose(); }
+    });
+
+    it("records nothing when quiet renewal made the loss invisible and the edit was resent", async () => {
+      at(2033);
+      setGridSessionRenewer(async () => true);
+      const { editor, entries, submit } = rig("renewed");
+      try {
+        await submit(["a", "b", "c"]);
+        expect(isGridSessionInvalidated()).toBe(false);
+        expect(getLastGridSessionLoss()).toBeNull();
+        expect(entries("batch-issue")).toEqual([]);
+        expect(entries("retry").filter(entry => entry.cause)).toEqual([]);
+      } finally { editor.getState().dispose(); }
+    });
+
+    it("records a lone image whose only request came back refused as unauthenticated", async () => {
+      at(2034);
+      const { editor, entries, submit } = rig("after-send", { outcome: "rejected", status: 419, errorKey: "expired" });
+      try {
+        await submit(["a"]);
+        expect(entries("batch-issue")).toMatchObject([{ outcomeClass: "rejected", cause: "session-lost", lostAt: Date.UTC(2034, 0, 1), imageIds: ["a"] }]);
+      } finally { editor.getState().dispose(); }
+    });
   });
 });

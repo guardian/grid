@@ -4,11 +4,15 @@ import { uploadBatchMembership } from "@/lib/browsing-context";
 import { BATCH_STORAGE_PREFIX, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { mintKupuaKey } from "@/lib/orchestration/history-key";
 import { observeGridUpload, observeUploadedImage, submitGridUpload, type UploadSubmission } from "@/lib/upload-commands";
+import { getLastGridSessionLoss } from "@/lib/grid-api-instance";
+import { sessionCause } from "@/lib/operation-issues";
 import { redactUploadError } from "@/lib/upload-error";
 import { claimWork, continuesRecordedWork, holdWork } from "@/lib/work-journal";
 
 export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "failed" | "blocked" | "uncertain" | "interrupted";
-export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean };
+export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean; kind?: FollowupNeed["kind"]; notSent?: true };
+/** What a follow-up still owes the image, kept in the descriptor so a reload can say it; a copy only displays it. */
+export type FollowupNeed = { kind: "description" | "labels"; outcome: "not-sent" | "unconfirmed" | "interrupted"; count?: number; cause?: "editing-off" | "session-lost"; lostAt?: number };
 export type UploadAttempt = {
   id: string;
   name: string;
@@ -25,12 +29,15 @@ export type UploadAttempt = {
   presets?: readonly string[];
   serverError?: string;
   followups?: readonly UploadFollowup[];
+  followupNeeds?: readonly FollowupNeed[];
 };
 export type UploadBatch = { id: string; createdAt: number; restored?: boolean; attempts: readonly UploadAttempt[] };
 export const activeUploadPhases = new Set<UploadPhase>(["waiting", "preparing", "transferring", "processing", "visibility"]);
 export const attentionUploadPhases = new Set<UploadPhase>(["failed", "blocked", "uncertain", "interrupted"]);
 export const useUploadJobsStore = create<{ batches: readonly UploadBatch[]; activityAttemptIds: ReadonlySet<string> }>(() => ({ batches: [], activityAttemptIds: new Set() }));
 const reportedProblems = new Map<string, Set<string>>();
+/** When each attempt's follow-ups began, so a session loss can be told from an older one. */
+const followupStarted = new Map<string, number>();
 export const useUploadPresets = create<{ labels: readonly string[] }>(() => ({ labels: [] }));
 let runFollowups: ((imageId: string, filename: string | undefined, labels: readonly string[], report: (results: readonly UploadFollowup[]) => void) => void) | undefined;
 
@@ -49,7 +56,7 @@ function dropBatches(drop: (batch: UploadBatch) => boolean): void {
   const ids = new Set(dropped.map(batch => batch.id));
   const attemptIds = new Set(dropped.flatMap(batch => batch.attempts.map(attempt => attempt.id)));
   for (const id of ids) { try { sessionStorage.removeItem(BATCH_STORAGE_PREFIX + id); } catch { /* storage unavailable */ } }
-  for (const id of attemptIds) reportedProblems.delete(id);
+  for (const id of attemptIds) { reportedProblems.delete(id); followupStarted.delete(id); }
   uploadBatchMembership.setState(state => ({ batches: new Map([...state.batches].filter(([id]) => !ids.has(id))) }));
   useUploadJobsStore.setState(state => ({ batches: state.batches.filter(batch => !ids.has(batch.id)),
     activityAttemptIds: new Set([...state.activityAttemptIds].filter(id => !attemptIds.has(id))) }));
@@ -81,6 +88,25 @@ function update(id: string, patch: Partial<UploadAttempt>, unchangedDescriptor =
   refreshLifecycle();
 }
 
+function needsOf(rows: readonly UploadFollowup[], since: number | undefined, prior: readonly FollowupNeed[] = []): FollowupNeed[] {
+  const rank = { "not-sent": 0, unconfirmed: 1, interrupted: 2 } as const;
+  const tally = new Map<FollowupNeed["kind"], Map<FollowupNeed["outcome"], number>>();
+  for (const row of rows) {
+    const outcome = row.notSent ? "not-sent" : row.pending ? "interrupted" : row.attention ? "unconfirmed" : undefined;
+    if (!row.kind || !outcome) continue;
+    const outcomes = tally.get(row.kind) ?? tally.set(row.kind, new Map()).get(row.kind)!;
+    outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+  }
+  return [...tally].map(([kind, outcomes]) => {
+    const outcome = [...outcomes.keys()].sort((a, b) => rank[a] - rank[b])[0];
+    // A need keeps the cause it was first given, so a later loss is not read back onto it.
+    const earlier = prior.find(need => need.kind === kind && need.outcome === outcome);
+    const cause = earlier ? { ...(earlier.cause && { cause: earlier.cause }), ...(earlier.lostAt !== undefined && { lostAt: earlier.lostAt }) }
+      : outcome !== "interrupted" && since !== undefined ? sessionCause(outcome === "unconfirmed" ? "uncertain" : "not-sent", since) : {};
+    return { kind, outcome, ...(kind === "labels" && outcome !== "interrupted" && { count: outcomes.get(outcome) }), ...cause };
+  });
+}
+
 function updateFollowups(id: string, followups: readonly UploadFollowup[]): void {
   const attempt = attemptById(id);
   if (!attempt) return;
@@ -91,7 +117,9 @@ function updateFollowups(id: string, followups: readonly UploadFollowup[]): void
       && result.pending === prior.pending && result.attention === prior.attention;
   })) return;
   const needsAttentionOnReload = (items?: readonly UploadFollowup[]) => items?.some(item => item.pending || item.attention) ?? false;
-  update(id, { followups }, needsAttentionOnReload(previous) === needsAttentionOnReload(followups));
+  const needs = needsOf(followups, followupStarted.get(id), attempt.followupNeeds);
+  const sameNeeds = JSON.stringify(needs) === JSON.stringify(attempt.followupNeeds ?? []);
+  update(id, { followups, followupNeeds: needs.length ? needs : undefined }, needsAttentionOnReload(previous) === needsAttentionOnReload(followups) && sameNeeds);
 }
 
 function reportProblem(attempt: UploadAttempt): void {
@@ -205,13 +233,17 @@ async function transferNext(): Promise<void> {
       update(id, { phase: "preparing" }, true);
       try {
         let reportedStatusId: string | undefined;
+        const startedAt = Date.now();
         const submission = await submitGridUpload(file, (stage, statusId) => {
           if (controller.signal.aborted) return;
           update(id, { phase: stage === "preparation" ? "preparing" : stage === "transfer" ? "transferring" : "processing",
             ...(statusId ? { statusId } : {}) }, !statusId || statusId === reportedStatusId);
           if (statusId) reportedStatusId = statusId;
         }, controller.signal);
-        update(id, { submission, statusId: submission.imageId ?? attemptById(id)?.statusId,
+        // Authentication refusals reach here as server or failed outcomes too, so a loss during the transfer counts unless the file was refused for its size.
+        const lostAt = submission.failureKind === "session" ? getLastGridSessionLoss()?.lostAt
+          : (submission.outcome !== "accepted" || submission.queued && submission.queued !== "acknowledged") && submission.failureKind !== "size" ? sessionCause("not-sent", startedAt).lostAt : undefined;
+        update(id, { submission: lostAt === undefined ? submission : { ...submission, lostAt }, statusId: submission.imageId ?? attemptById(id)?.statusId,
           message: controller.signal.reason === "stop-transfer" ? "Transfer stopped; its outcome is not confirmed. No automatic retry." : controller.signal.aborted ? "This page was interrupted. Check status before taking further action." : submission.reason,
           phase: controller.signal.aborted ? "uncertain" : submission.outcome === "accepted" ? "processing" : submission.outcome });
         if (submission.outcome === "accepted" && submission.imageId && !controller.signal.aborted) {
@@ -268,13 +300,18 @@ async function observeAttempt(id: string): Promise<void> {
       update(id, { phase: "complete", imageId: attempt.statusId, message: undefined, ...(presets && { presets: undefined }) });
       observation.delete(id);
       if (presets) {
+        const { hasDescription } = result;
+        followupStarted.set(id, Date.now());
         if (runFollowups) {
-          const { hasDescription } = result;
           const preserved: UploadFollowup = { label: "Filename description", summary: "Existing description preserved", pending: false, attention: false };
           const report = (followups: readonly UploadFollowup[]) => updateFollowups(id, hasDescription ? [preserved, ...followups] : followups);
           if (hasDescription && !presets.length) report([]);
           else runFollowups(attempt.statusId, hasDescription ? undefined : attempt.name, presets, report);
-        } else update(id, { followups: [{ label: "Metadata", summary: "Not sent: editing disabled", pending: false, attention: false }] });
+        } else {
+          const wanted: FollowupNeed[] = [...hasDescription ? [] : [{ kind: "description" as const, outcome: "not-sent" as const, cause: "editing-off" as const }],
+            ...presets.length ? [{ kind: "labels" as const, outcome: "not-sent" as const, count: presets.length, cause: "editing-off" as const }] : []];
+          update(id, { followups: [{ label: "Metadata", summary: "Not sent: editing disabled", pending: false, attention: false }], ...(wanted.length && { followupNeeds: wanted }) });
+        }
       }
     } else if (result.outcome === "failed") {
       update(id, { phase: "failed", message: "The loader reports processing failed.", serverError: result.errorMessage });

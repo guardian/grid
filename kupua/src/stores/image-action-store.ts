@@ -48,6 +48,8 @@ export function createImageActionStore(execute = executeGridCommand,
   return create<ImageActionState>((set, get) => {
   function run(commands: readonly FullFrameCommand[], skipped: PreparedImageAction["skipped"], journal: WorkJournal, restored = new Map<string, Restored>()) {
     const batchId = ++batches;
+    const startedAt = Date.now();
+    let authRefused = false;
     const skippedReasons = new Map(skipped.map(item => [item.id, item.reason]));
     const receipts = [...commands.map(command => command.imageId), ...skipped.map(item => item.id)].map((id): FullFrameReceipt => {
       const prior = restored.get(id);
@@ -134,7 +136,7 @@ export function createImageActionStore(execute = executeGridCommand,
             void observe();
           } else if (result.outcome === "unchanged") settle("unchanged");
           else if (result.outcome === "blocked") settle("unsent");
-          else if (result.outcome === "rejected") settle("rejected");
+          else if (result.outcome === "rejected") { settle("rejected"); authRefused ||= result.status === 401 || result.status === 419; }
           else {
             settle("uncertain");
             uncertain = true;
@@ -156,7 +158,7 @@ export function createImageActionStore(execute = executeGridCommand,
       execution.start();
       await execution.done;
       while (observing) await observing.catch(() => {});
-      recordFullFrameIssues(get().fullFrameBatches.find(batch => batch.id === batchId)?.receipts ?? []);
+      recordFullFrameIssues(get().fullFrameBatches.find(batch => batch.id === batchId)?.receipts ?? [], startedAt, authRefused);
       journal.close();
       set(state => ({ fullFrameBatches: state.fullFrameBatches.map(batch => batch.id === batchId ? { ...batch, active: false } : batch) }));
     })();

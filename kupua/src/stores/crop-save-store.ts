@@ -102,7 +102,7 @@ export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft
   }
   void (async () => {
     let uncertain = false;
-    const issue = (outcome: CropIssue, receiptId?: string) => recordCropIssue({ imageId, outcome, expectedId, receiptId });
+    const issue = (outcome: CropIssue, receiptId?: string, status?: number) => recordCropIssue({ imageId, outcome, expectedId, receiptId, since: manual.startedAt, status });
     try {
       const result = await executeGridCommand({ operation: "create-crop", imageId, request });
       uncertain = result.outcome === "unknown";
@@ -115,7 +115,7 @@ export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft
       } else {
         addToast({ category: "warning", message: uncertain ? "Could not confirm whether the crop was saved"
           : result.outcome === "rejected" ? "Grid rejected the crop" : "Crop was not sent" });
-        issue(uncertain ? "uncertain" : result.outcome === "rejected" ? "rejected" : "not-sent");
+        issue(uncertain ? "uncertain" : result.outcome === "rejected" ? "rejected" : "not-sent", undefined, "status" in result ? result.status : undefined);
       }
     } catch {
       uncertain = true;
@@ -146,7 +146,7 @@ async function editorMounted(imageId: string) {
 /** A recovered crop that never showed: with a receipt Grid accepted it, without one nothing is known. A copied tab did not submit it, so it records nothing. */
 function recordUnconfirmed(save: Manual) {
   if (!continuesRecordedWork()) return;
-  recordCropIssue({ imageId: save.imageId, outcome: save.receipt ? "not-visible" : "uncertain", expectedId: save.expectedId, receiptId: save.receipt?.id });
+  recordCropIssue({ imageId: save.imageId, outcome: save.receipt ? "not-visible" : "uncertain", expectedId: save.expectedId, receiptId: save.receipt?.id, since: save.startedAt });
 }
 
 async function resume(save: Manual) {

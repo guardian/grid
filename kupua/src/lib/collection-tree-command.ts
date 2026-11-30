@@ -44,8 +44,9 @@ export async function changeCollectionTree(path: readonly string[], name: string
   if (!enabled() || busy) return fail("Collection editing is unavailable.");
   busy = true;
   let sent = false, acknowledged = false, sentAt = 0;
+  let status: number | undefined;
   const issue = (outcome: "rejected" | "uncertain" | "not-visible") =>
-    recordCollectionIssue({ operation: name === null ? "delete" : "create", path: name === null ? path : [...path, name.trim()], outcome, sentAt });
+    recordCollectionIssue({ operation: name === null ? "delete" : "create", path: name === null ? path : [...path, name.trim()], outcome, sentAt, status });
   try {
     const deleting = name === null, privileged = deleting ? path.length === 1 : !path.length;
     const origin = await getGridServiceOrigin("collections");
@@ -63,6 +64,7 @@ export async function changeCollectionTree(path: readonly string[], name: string
     sentAt = Date.now();
     const res = await fetch(url, { ...options(), method, ...(name !== null && { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: name.trim() }) }) });
     if (res.status === 401 || res.status === 419) invalidateGridSession();
+    status = res.status;
     if (!res.ok) {
       const refused = [400,401,403,404,409,419,422].includes(res.status);
       issue(refused ? "rejected" : "uncertain");

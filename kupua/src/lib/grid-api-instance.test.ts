@@ -84,6 +84,7 @@ describe("getGridSessionPermissions", () => {
     if (probe.kind === "ok") session.restoreGridSession(probe.session);
     expect(session.isGridSessionInvalidated()).toBe(false);
     expect(session.getGridSessionLoss()).toBeNull();
+    expect(session.getLastGridSessionLoss()).toMatchObject({ status: 419, lostAt: expect.any(Number) });
     expect(await session.getGridSessionPermissions()).toEqual({ canUpload: true });
     expect(events).toEqual(["lost", "changed", "restored", "changed"]);
   });

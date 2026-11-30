@@ -55,7 +55,7 @@ vi.mock("@/lib/grid-api-instance", () => {
     return () => { fixture.sessionListeners.delete(listener); };
   };
   return { serviceLink: async () => "https://example.invalid/images/{id}", isGridSessionInvalidated: () => fixture.invalidated,
-    subscribeGridSessionChange: subscribe, subscribeGridSessionInvalidation: subscribe, subscribeGridSessionRestoration: subscribe };
+    subscribeGridSessionChange: subscribe, subscribeGridSessionInvalidation: subscribe, subscribeGridSessionRestoration: subscribe, getLastGridSessionLoss: () => null };
 });
 vi.mock("@/lib/image-urls", () => ({ getFullImageUrl: (image: Image) => `/preview/${image.id}`, getThumbnailUrl: () => undefined,
   getZoomImageUrl: (image: Image) => `/zoom/${image.id}` }));

@@ -141,6 +141,9 @@ export class SessionStorageSnapshotStore implements SnapshotStore {
    */
   private _order: string[] = [];
 
+  /** Keys held only in the page because their write failed; the warning stands until each is stored or deleted. */
+  private _unsaved = new Set<string>();
+
   constructor() {
     // Rebuild order from existing sessionStorage keys on construction
     // (covers reload scenario where keys already exist).
@@ -191,6 +194,7 @@ export class SessionStorageSnapshotStore implements SnapshotStore {
       }
       if (bytes > HISTORY_STORAGE_BUDGET) throw new Error("History storage budget exhausted");
       sessionStorage.setItem(SS_PREFIX + key, raw);
+      this._stored(key);
       // Update LRU order.
       this._order = this._order.filter((k) => k !== key);
       this._order.push(key);
@@ -199,16 +203,24 @@ export class SessionStorageSnapshotStore implements SnapshotStore {
         const oldest = this._order.shift();
         if (oldest) {
           this._memory.delete(oldest);
+          this._stored(oldest);
           try { sessionStorage.removeItem(SS_PREFIX + oldest); } catch { /* ignore */ }
         }
       }
     } catch {
+      this._unsaved.add(key);
       useLocalPersistenceStore.setState({ historyIssue: "Some browsing positions could not be retained for reload. In-page navigation remains available; older saved targets were not cleared." });
     }
   }
 
+  /** A key no longer waits for storage; the warning ends with the last one. */
+  private _stored(key: string): void {
+    if (this._unsaved.delete(key) && !this._unsaved.size) useLocalPersistenceStore.setState({ historyIssue: null });
+  }
+
   delete(key: string): void {
     this._memory.delete(key);
+    this._stored(key);
     try { sessionStorage.removeItem(SS_PREFIX + key); } catch { /* ignore */ }
     this._order = this._order.filter((k) => k !== key);
   }

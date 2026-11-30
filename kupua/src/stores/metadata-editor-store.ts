@@ -14,7 +14,8 @@ import { attachedEnrichment } from "./enrichment-store";
 import { useCollectionStore } from "./collection-store";
 import { acceptImageRead, captureImageRead, editKey, ensureImageRead, getMetadataWriteWitness, noteEditedSinceLoad, wasEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
 import { useMetadataDrafts } from "./metadata-drafts-store";
-import { invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { getLastGridSessionLoss, invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { sessionCause } from "@/lib/operation-issues";
 import { labelTargetKey } from "@/lib/target-key";
 import { activityIssues, type ActivityEntry } from "@/lib/activity-issues";
 import { recordAbandonment, recordDiscard } from "@/lib/recovery-issues";
@@ -741,15 +742,15 @@ export function createMetadataEditorStore(
     store.setState(state => ({ retries: new Map([...state.retries, ...added]) }));
     for (const need of added.values()) {
       activity.getState().recordIssue({ id: retryEntryId(need), kind: "retry", plane: "metadata", outcomeClass: need.reason, imageIds: [need.imageId],
-        sentAt: need.availableAt - BATCH_POLICY.commandTimeoutMs * 2,
+        sentAt: need.availableAt - BATCH_POLICY.commandTimeoutMs * 2, ...sessionCause(need.reason, need.availableAt - BATCH_POLICY.commandTimeoutMs * 2),
         payload: { fieldId: need.fieldId, intent: need.intent, reason: need.reason, safe: need.safe, availableAt: need.availableAt } });
     }
   }
 
-  /** A finished bulk save that left rejected or never-sent images becomes one persistent receipt; uncertain ones are retry needs instead. */
+  /** A finished save that left rejected or never-sent images becomes one persistent receipt; uncertain ones are retry needs instead. A lone image is recorded only when the session loss left it unsent. */
   function recordBatchIssue(saveId: number) {
     const save = store.getState().saves.get(saveId);
-    if (!save || save.state !== "finished" || save.intent.targetIds.length < 2) return;
+    if (!save || save.state !== "finished") return;
     const rejected: string[] = [];
     const unsent: string[] = [];
     let reload = false;
@@ -759,13 +760,15 @@ export function createMetadataEditorStore(
       if (item.state === "rejected" || item.state === "partial" || item.result?.outcome === "rejected" || item.result?.outcome === "partial" || derived === "rejected" || derived === "not-sent") rejected.push(item.imageId);
       else if (item.state === "not-started") unsent.push(item.imageId);
       else continue;
-      reload ||= !!item.reloadRequired || (item.result as { reason?: string } | undefined)?.reason === "reload-required";
+      const status = (item.result as { status?: number } | undefined)?.status;
+      reload ||= !!item.reloadRequired || (item.result as { reason?: string } | undefined)?.reason === "reload-required" || status === 401 || status === 419;
     }
     if (!rejected.length && !unsent.length && !save.excluded) return;
+    if (save.intent.targetIds.length < 2 && !reload) return;
     const createdAt = Date.now();
     activity.getState().recordIssue({ id: `batch:${createdAt.toString(36)}:${saveId}`, kind: "batch-issue", plane: "metadata", createdAt,
       outcomeClass: rejected.length && !unsent.length && !save.excluded ? "rejected" : !rejected.length ? "not-sent" : "partial",
-      ...(reload && { cause: "session-lost" as const }), imageIds: [...rejected, ...unsent], count: rejected.length + unsent.length + save.excluded,
+      ...(reload && { cause: "session-lost" as const, ...(getLastGridSessionLoss() && { lostAt: getLastGridSessionLoss()!.lostAt }) }), imageIds: [...rejected, ...unsent], count: rejected.length + unsent.length + save.excluded,
       payload: { fieldId: save.intent.fieldId, action: save.intent.action, rejected: rejected.length, notSent: unsent.length, excluded: save.excluded, total: save.intent.targetIds.length } });
   }
 
@@ -1127,14 +1130,15 @@ export async function resumeMetadataWork(editor: typeof metadataEditorStore) {
   for (const record of readJournals("metadata")) editor.getState().resumeWork(record, await resumeJournal(record, undefined, { onAbandon: recordAbandonment }));
 }
 
-export function reportUploadFollowups(editor: typeof metadataEditorStore, operations: readonly { label: string; id: number | undefined }[], report: (rows: readonly import("./upload-jobs-store").UploadFollowup[]) => void) {
+export function reportUploadFollowups(editor: typeof metadataEditorStore, operations: readonly { label: string; id: number | undefined; kind?: "description" | "labels" }[], report: (rows: readonly import("./upload-jobs-store").UploadFollowup[]) => void) {
   const publish = () => {
     const { saves } = editor.getState();
     const rows = operations.map(operation => {
       const save = operation.id === undefined ? undefined : saves.get(operation.id);
       return { label: operation.label, summary: save ? metadataSaveStatus(save) : "Not sent",
         pending: Boolean(save && save.state !== "finished"), attention: !save || save.state === "finished"
-          && (Boolean(save.message) || save.excluded > 0 || save.items.some(item => item.state === "unknown" || item.observation !== "observed" && item.observation !== "superseded")) };
+          && (Boolean(save.message) || save.excluded > 0 || save.items.some(item => item.state === "unknown" || item.observation !== "observed" && item.observation !== "superseded")),
+        ...(operation.kind && { kind: operation.kind }), ...(!save || save.state === "finished" && save.items.length > 0 && save.items.every(item => item.state === "not-started") ? { notSent: true as const } : {}) };
     });
     if (operations.every(({ id }) => id === undefined || saves.get(id)?.state === "finished")) unsubscribe();
     report(rows);

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadBatchMembership } from "@/lib/browsing-context";
-import { acknowledgeUploadNavigation, checkUploadAttempt, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, retainUploadBatches, submitUploadFiles, useUploadJobsStore, useUploadPresets } from "./upload-jobs-store";
+import { acknowledgeUploadNavigation, checkUploadAttempt, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, retainUploadBatches, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets } from "./upload-jobs-store";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
 import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
+import { invalidateGridSession, resetGridSessionForTests } from "@/lib/grid-api-instance";
 
 it("reports owned followup transitions but not unrelated metadata activity", async () => {
   const { createMetadataEditorStore, reportUploadFollowups } = await import("./metadata-editor-store");
@@ -21,6 +22,19 @@ it("reports owned followup transitions but not unrelated metadata activity", asy
     expect(report.mock.lastCall?.[0]).toEqual([{ label: "Filename", pending: false, attention: true, summary: "Save unavailable" }]);
     editor.setState({ saves: new Map() });
     expect(report).toHaveBeenCalledTimes(2);
+  } finally { editor.getState().dispose(); }
+});
+
+it("reports a follow-up whose queued edit was halted before sending as not sent, not unconfirmed", async () => {
+  const { createMetadataEditorStore, reportUploadFollowups } = await import("./metadata-editor-store");
+  const editor = createMetadataEditorStore();
+  const halted = { id: 1, state: "finished", items: [{ imageId: "upload", state: "not-started", result: { outcome: "blocked", reason: "reload-required" } }], excluded: 0,
+    intent: { fieldId: "labels", action: "add", value: "Preset", targetIds: ["upload"] } } as const;
+  editor.setState({ saves: new Map([[1, halted]]) });
+  const report = vi.fn();
+  try {
+    reportUploadFollowups(editor, [{ id: 1, label: "Preset label: Preset", kind: "labels" }], report);
+    expect(report.mock.lastCall?.[0]).toMatchObject([{ kind: "labels", attention: true, notSent: true }]);
   } finally { editor.getState().dispose(); }
 });
 
@@ -127,6 +141,105 @@ describe("route-independent upload jobs", () => {
       { label: "Filename description", summary: "Existing description preserved", pending: false, attention: false },
       ...(labels.length ? [presetReport] : []),
     ]);
+  });
+
+  it("records which follow-ups were wanted and not sent, in flight or unconfirmed, and keeps that across a reload", async () => {
+    vi.useFakeTimers();
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key),
+    });
+    vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId: "a".repeat(40) });
+    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
+    vi.mocked(observeUploadedImage).mockResolvedValue({ outcome: "visible" });
+    const needs = () => useUploadJobsStore.getState().batches[0].attempts[0].followupNeeds;
+    useUploadPresets.setState({ labels: ["Preset", "Other"] });
+
+    // Editing off: nothing is sent, the row stays quiet, and the data says what was wanted.
+    submitUploadFiles([file("a.jpg")]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(needs()).toEqual([{ kind: "description", outcome: "not-sent", cause: "editing-off" }, { kind: "labels", outcome: "not-sent", count: 2, cause: "editing-off" }]);
+    expect(uploadAttention(useUploadJobsStore.getState().batches[0].attempts[0])).toBe(false);
+    expect([...stored.values()].join("")).toContain("editing-off");
+
+    // In flight, then unconfirmed, then confirmed: the need follows the row and clears when nothing is left to check.
+    useUploadJobsStore.setState({ batches: [], activityAttemptIds: new Set() });
+    uploadBatchMembership.setState({ batches: new Map() });
+    const followups = vi.fn<NonNullable<Parameters<typeof configureUploadFollowups>[0]>>();
+    configureUploadFollowups(followups);
+    submitUploadFiles([file("b.jpg")]);
+    await vi.advanceTimersByTimeAsync(1);
+    const report = followups.mock.calls[0][3];
+    const row = { label: "Filename description", summary: "Saving", pending: true, attention: false, kind: "description" as const };
+    report([row, { label: "Preset label: Preset", summary: "Saving", pending: true, attention: false, kind: "labels" }]);
+    expect(needs()).toEqual([{ kind: "description", outcome: "interrupted" }, { kind: "labels", outcome: "interrupted" }]);
+    const label = (summary: string, extra: object) => ({ label: `Preset label: ${summary}`, summary, pending: false, attention: false, kind: "labels" as const, ...extra });
+    report([row, label("One", { attention: true }), label("Two", { notSent: true, attention: true }), label("Three", { notSent: true, attention: true })]);
+    expect(needs()).toEqual([{ kind: "description", outcome: "interrupted" }, { kind: "labels", outcome: "not-sent", count: 2 }]);
+    report([{ ...row, pending: false, attention: true, summary: "Uncertain" }, { label: "Preset label: Preset", summary: "Saved", pending: false, attention: false, kind: "labels" }]);
+    expect(needs()).toEqual([{ kind: "description", outcome: "unconfirmed" }]);
+    const batchId = useUploadJobsStore.getState().batches[0].id;
+    disposeUploadJobs();
+    vi.resetModules();
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "reload" } as PerformanceNavigationTiming]);
+    const restored = await import("./upload-jobs-store");
+    try {
+      const attempt = restored.useUploadJobsStore.getState().batches.find(batch => batch.id === batchId)!.attempts[0];
+      expect(attempt.followupNeeds).toEqual([{ kind: "description", outcome: "unconfirmed" }]);
+      expect(attempt.followups).toMatchObject([{ label: "Metadata", attention: true }]);
+    } finally {
+      restored.disposeUploadJobs();
+      restored.useUploadJobsStore.setState({ batches: [] });
+      vi.unstubAllGlobals();
+      vi.mocked(performance.getEntriesByType).mockRestore();
+    }
+  });
+
+  it("names a session lost while follow-ups were being sent as the cause of those it could not send", async () => {
+    vi.useFakeTimers();
+    vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId: "a".repeat(40) });
+    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
+    vi.mocked(observeUploadedImage).mockResolvedValue({ outcome: "visible" });
+    const followups = vi.fn<NonNullable<Parameters<typeof configureUploadFollowups>[0]>>();
+    configureUploadFollowups(followups);
+    try {
+      submitUploadFiles([file("c.jpg")]);
+      await vi.advanceTimersByTimeAsync(1);
+      vi.advanceTimersByTime(5);
+      const report = followups.mock.calls[0][3];
+      const unconfirmed = { label: "Filename description", summary: "Uncertain", pending: false, attention: true, kind: "description" as const };
+      report([unconfirmed]);
+      expect(useUploadJobsStore.getState().batches[0].attempts[0].followupNeeds).toEqual([{ kind: "description", outcome: "unconfirmed" }]);
+      invalidateGridSession(419);
+      report([unconfirmed, { label: "Preset label: Preset", summary: "Not sent", pending: false, attention: true, notSent: true, kind: "labels" }]);
+      expect(useUploadJobsStore.getState().batches[0].attempts[0].followupNeeds).toEqual([{ kind: "description", outcome: "unconfirmed" },
+        { kind: "labels", outcome: "not-sent", count: 1, cause: "session-lost", lostAt: expect.any(Number) }]);
+    } finally { resetGridSessionForTests(); }
+  });
+
+  it("keeps when the session was lost beside a transfer that ended unsent or unconfirmed, and nothing for an older loss or a size refusal", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(submitGridUpload)
+        .mockResolvedValueOnce({ outcome: "blocked", stage: "preparation", reason: "Session expired", failureKind: "session" })
+        .mockImplementationOnce(async () => { invalidateGridSession(419); return { outcome: "failed", stage: "transfer", reason: "Server error", failureKind: "server" }; })
+        .mockResolvedValueOnce({ outcome: "failed", stage: "preparation", reason: "Too large", failureKind: "size" });
+      invalidateGridSession(419);
+      submitUploadFiles([file("d.jpg"), file("e.jpg"), file("f.jpg")]);
+      await vi.advanceTimersByTimeAsync(1);
+      const [session, midTransfer, size] = useUploadJobsStore.getState().batches[0].attempts.map(attempt => attempt.submission);
+      expect(session).toMatchObject({ failureKind: "session", lostAt: expect.any(Number) });
+      expect(midTransfer).toMatchObject({ failureKind: "server", lostAt: expect.any(Number) });
+      expect(size).not.toHaveProperty("lostAt");
+
+      vi.mocked(submitGridUpload).mockResolvedValueOnce({ outcome: "failed", stage: "transfer", reason: "Server error", failureKind: "server" });
+      await vi.advanceTimersByTimeAsync(50);
+      submitUploadFiles([file("g.jpg")]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(useUploadJobsStore.getState().batches[1].attempts[0].submission).not.toHaveProperty("lostAt");
+    } finally { resetGridSessionForTests(); }
   });
 
   it("logs a queued rejection once without concealing a later processing failure", async () => {

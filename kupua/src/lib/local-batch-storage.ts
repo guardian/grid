@@ -27,12 +27,16 @@ const descriptorSchema = z.object({
     notificationDismissed: z.boolean().optional(),
     presets: z.array(z.string()).optional(),
     metadataNeedsAttention: z.literal(true).optional(),
+    followupNeeds: z.array(z.object({
+      kind: z.enum(["description", "labels"]), outcome: z.enum(["not-sent", "unconfirmed", "interrupted"]), count: z.number().int().positive().optional(),
+      cause: z.enum(["editing-off", "session-lost"]).optional(), lostAt: z.number().optional(),
+    })).max(2).optional(),
     serverError: z.string().optional(),
     submission: z.object({
       outcome: z.enum(["accepted", "blocked", "failed", "uncertain"]),
       stage: z.enum(["preparation", "transfer", "queued"]), imageId: imageId.optional(),
       queued: z.enum(["acknowledged", "blocked", "rejected", "uncertain"]).optional(),
-      failureKind: z.enum(["server", "failed", "size", "session"]).optional(), maxFileBytes: z.number().optional(),
+      failureKind: z.enum(["server", "failed", "size", "session"]).optional(), lostAt: z.number().optional(), maxFileBytes: z.number().optional(),
       httpStatus: z.number().optional(),
     }).optional(),
   })),

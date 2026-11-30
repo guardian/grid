@@ -24,6 +24,8 @@ export interface GridSessionLoss { lostAt: number; status?: number }
 let sessionRead: Promise<GridSession | null> | undefined;
 let sessionInvalidated = false;
 let sessionLoss: GridSessionLoss | null = null;
+/** The latest loss this page saw; unlike `sessionLoss` it survives restoration, for the cause of work that ended after it. */
+let lastSessionLoss: GridSessionLoss | null = null;
 /** The identity of the last session read that succeeded, kept across a loss to recognise a different account. */
 let lastIdentity: string | null | undefined;
 const sessionInvalidationListeners = new Set<() => void>();
@@ -39,7 +41,7 @@ export function invalidateGridSession(status?: number): void {
 function latchSessionLoss(status?: number): void {
   if (sessionInvalidated) return;
   sessionInvalidated = true;
-  sessionLoss = { lostAt: Date.now(), status };
+  sessionLoss = lastSessionLoss = { lostAt: Date.now(), status };
   sessionRead = Promise.resolve(null);
   for (const listener of [...sessionInvalidationListeners]) listener();
   for (const listener of [...sessionChangeListeners]) listener();
@@ -94,6 +96,16 @@ export function subscribeGridSessionChange(listener: () => void): () => void {
 
 export function getGridSessionLoss(): GridSessionLoss | null {
   return sessionLoss;
+}
+
+export function getLastGridSessionLoss(): GridSessionLoss | null {
+  return lastSessionLoss;
+}
+
+export function resetGridSessionForTests(): void {
+  sessionInvalidated = false;
+  sessionLoss = lastSessionLoss = null;
+  lastIdentity = undefined;
 }
 
 export function getLastGridSessionIdentity(): string | null | undefined {
