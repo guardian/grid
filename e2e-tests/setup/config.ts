@@ -78,6 +78,15 @@ export const E2E_METADATA_TEMPLATE = {
 };
 
 /**
+ * A template that only sets special instructions, for the special instructions preview and
+ * apply scenarios.
+ */
+export const E2E_SPECIAL_INSTRUCTIONS_TEMPLATE = {
+  templateName: "E2E Special instructions",
+  fields: [{ name: "specialInstructions", value: "E2E template special instructions" }],
+};
+
+/**
  * A template that only sets usage rights, kept separate from `E2E_METADATA_TEMPLATE` so the
  * upload page's metadata template scenarios don't also open a rights preview. Pay to use has
  * no required properties, so the template's rights are complete: templates can't set the
@@ -115,12 +124,16 @@ export const E2E_UPLOAD_SUPPORT_EMAIL = `mailto:grid-e2e-upload-support@${EMAIL_
 
 /** Render the e2e-only Kahuna settings as HOCON to append to the generated `kahuna.conf`. */
 function kahunaE2eConfig(): string {
-  const metadataFields = E2E_METADATA_TEMPLATE.fields
-    .map(
-      (f) =>
-        `      { name = "${f.name}", value = "${f.value}", resolveStrategy = "replace" }`,
-    )
-    .join("\n");
+  const metadataFieldsTemplate = ({ templateName, fields }: typeof E2E_METADATA_TEMPLATE) => [
+    "  {",
+    `    templateName = "${templateName}"`,
+    "    metadataFields = [",
+    ...fields.map(
+      (f) => `      { name = "${f.name}", value = "${f.value}", resolveStrategy = "replace" }`,
+    ),
+    "    ]",
+    "  },",
+  ];
 
   return [
     // The e2e stack has no Bedrock access, so AI search requests would 500.
@@ -129,12 +142,8 @@ function kahunaE2eConfig(): string {
     `links.uploadImagesPermissionSupportEmail = "${E2E_UPLOAD_SUPPORT_EMAIL}"`,
     `imageTypes = ${JSON.stringify(E2E_IMAGE_TYPES)}`,
     "metadata.templates = [",
-    "  {",
-    `    templateName = "${E2E_METADATA_TEMPLATE.templateName}"`,
-    "    metadataFields = [",
-    metadataFields,
-    "    ]",
-    "  },",
+    ...metadataFieldsTemplate(E2E_METADATA_TEMPLATE),
+    ...metadataFieldsTemplate(E2E_SPECIAL_INSTRUCTIONS_TEMPLATE),
     "  {",
     `    templateName = "${E2E_RIGHTS_TEMPLATE.templateName}"`,
     `    usageRights = ${JSON.stringify(E2E_RIGHTS_TEMPLATE.usageRights)}`,

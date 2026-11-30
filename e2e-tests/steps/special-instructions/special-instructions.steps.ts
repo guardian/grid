@@ -1,6 +1,10 @@
 /** Steps for viewing and editing an image's special instructions. */
 import { defineParameterType } from 'playwright-bdd';
-import { E2E_USAGE_INSTRUCTIONS } from '../../setup/config.ts';
+import {
+  E2E_METADATA_TEMPLATE,
+  E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
+  E2E_USAGE_INSTRUCTIONS,
+} from '../../setup/config.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { updateImageCopy } from '../../setup/seed-image.ts';
 import type { Page, Response } from '@playwright/test';
@@ -8,6 +12,7 @@ import { Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
 import { expectSpecialInstructions, imageMetadata } from '../utils/api/media-api.ts';
 import { selectImages, showInSearch } from '../utils/search-selection.ts';
+import { chooseMetadataTemplate } from '../utils/metadata-templates.ts';
 import { openSeededImage } from '../utils/single-image.ts';
 import { oneOf } from '../utils/parameter-types.ts';
 import {
@@ -264,3 +269,46 @@ Then('both images have the special instructions {string}', async ({ page, testCo
     await expectSpecialInstructions(page, id, text);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Metadata templates
+// ---------------------------------------------------------------------------
+
+const TEMPLATE_SPECIAL_INSTRUCTIONS = E2E_SPECIAL_INSTRUCTIONS_TEMPLATE.fields.find(
+  ({ name }) => name === 'specialInstructions',
+)!.value;
+
+When('I choose a metadata template that sets different special instructions', async ({ page }) => {
+  await chooseMetadataTemplate(page, E2E_SPECIAL_INSTRUCTIONS_TEMPLATE.templateName);
+});
+
+When(
+  'I choose a metadata template that changes the byline but not the special instructions',
+  async ({ page }) => {
+    const fields = E2E_METADATA_TEMPLATE.fields.map(({ name }) => name);
+    expect(fields, `the fields the "${E2E_METADATA_TEMPLATE.templateName}" template sets`).toContain('byline');
+    expect(fields).not.toContain('specialInstructions');
+    await chooseMetadataTemplate(page, E2E_METADATA_TEMPLATE.templateName);
+  },
+);
+
+Given(
+  "a metadata template's special instructions are being previewed on the image",
+  async ({ page, testContext }) => {
+    await openSeededImage(page, testContext);
+    await chooseMetadataTemplate(page, E2E_SPECIAL_INSTRUCTIONS_TEMPLATE.templateName);
+    await expect(
+      specialInstructionsRegion(page).getByText(TEMPLATE_SPECIAL_INSTRUCTIONS, { exact: true }),
+    ).toBeVisible();
+  },
+);
+
+// A preview replaces the section's text, with no editor, until the template is applied or cancelled.
+Then(
+  "the special instructions section shows the template's special instructions( as a preview)",
+  async ({ page }) => {
+    const region = specialInstructionsRegion(page);
+    await expect(region.getByText(TEMPLATE_SPECIAL_INSTRUCTIONS, { exact: true })).toBeVisible();
+    await expect(editorTextbox(region)).toBeHidden();
+  },
+);

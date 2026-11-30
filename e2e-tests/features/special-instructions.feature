@@ -194,7 +194,6 @@ Feature: Viewing and editing an image's special instructions
   # ---------------------------------------------------------------------------
   # Metadata templates
   # ---------------------------------------------------------------------------
-  @todo
   Scenario: Choosing a template that sets special instructions previews them without editing
     Given I am signed in with edit metadata permission
     And metadata templates are configured
@@ -206,7 +205,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 280-285
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-597
 
-  @todo
   Scenario: Choosing a template that changes other metadata locks the special instructions
     Given I am signed in with edit metadata permission
     And metadata templates are configured
@@ -219,7 +217,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-597
   # Evidence: e2e-tests/setup/config.ts lines 44-50
 
-  @todo
   Scenario: Cancelling a template restores the original special instructions
     Given I am signed in with edit metadata permission
     And metadata templates are configured
@@ -231,7 +228,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 280-289
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-655
 
-  @todo
   Scenario: Applying a template saves its special instructions
     Given I am signed in with edit metadata permission
     And metadata templates are configured
