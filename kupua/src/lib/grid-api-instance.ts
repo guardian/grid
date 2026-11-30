@@ -18,20 +18,105 @@ const sessionSchema = z.object({ data: z.object({ user: z.object({ permissions: 
 
 export type GridSessionPermissions = z.infer<typeof sessionPermissionsSchema>;
 
-let sessionRead: Promise<{ permissions: GridSessionPermissions; identity: string | null } | null> | undefined;
-let sessionInvalidated = false;
-const sessionInvalidationListeners = new Set<() => void>();
+export interface GridSession { permissions: GridSessionPermissions; identity: string | null }
+export interface GridSessionLoss { lostAt: number; status?: number }
 
-export function invalidateGridSession(): void {
+let sessionRead: Promise<GridSession | null> | undefined;
+let sessionInvalidated = false;
+let sessionLoss: GridSessionLoss | null = null;
+/** The identity of the last session read that succeeded, kept across a loss to recognise a different account. */
+let lastIdentity: string | null | undefined;
+const sessionInvalidationListeners = new Set<() => void>();
+const sessionRestorationListeners = new Set<() => void>();
+const sessionChangeListeners = new Set<() => void>();
+
+export function invalidateGridSession(status?: number): void {
   if (sessionInvalidated) return;
-  sessionInvalidated = true;
-  sessionRead = Promise.resolve(null);
-  for (const listener of sessionInvalidationListeners) listener();
+  if (renewer) { void renewGridSession(status); return; }
+  latchSessionLoss(status);
 }
 
+function latchSessionLoss(status?: number): void {
+  if (sessionInvalidated) return;
+  sessionInvalidated = true;
+  sessionLoss = { lostAt: Date.now(), status };
+  sessionRead = Promise.resolve(null);
+  for (const listener of [...sessionInvalidationListeners]) listener();
+  for (const listener of [...sessionChangeListeners]) listener();
+}
+
+let renewer: (() => Promise<boolean | "unrelated">) | undefined;
+let renewal: Promise<boolean> | undefined;
+let nativeFetch: typeof fetch | undefined;
+
+/** Installed by session renewal: true when the same account is signed in again with nothing shown to the user; "unrelated" when the session is still valid. */
+export function setGridSessionRenewer(next: (() => Promise<boolean | "unrelated">) | undefined): void {
+  renewer = next;
+}
+
+/** The unwrapped fetch, so the session probe never triggers renewal itself. */
+export function setGridNativeFetch(next: typeof fetch | undefined): void {
+  nativeFetch = next;
+}
+
+/**
+ * Called when Grid refused a request as unauthenticated. One shared quiet attempt; only when it fails does the
+ * session count as lost (listeners run, work is fenced). Resolves true when the caller may send the request again:
+ * a 401/419 means the refused request was not processed.
+ */
+export function renewGridSession(status?: number): Promise<boolean> {
+  if (sessionInvalidated) return Promise.resolve(false);
+  if (!renewer) { latchSessionLoss(status); return Promise.resolve(false); }
+  return renewal ??= renewer().catch(() => false).then(restored => {
+    renewal = undefined;
+    if (restored === false) latchSessionLoss(status);
+    return restored === true;
+  });
+}
+
+/** Notified once per loss; never on restoration. */
 export function subscribeGridSessionInvalidation(listener: () => void): () => void {
   sessionInvalidationListeners.add(listener);
   return () => { sessionInvalidationListeners.delete(listener); };
+}
+
+/** Notified when a lost session is verified again by an authenticated read. */
+export function subscribeGridSessionRestoration(listener: () => void): () => void {
+  sessionRestorationListeners.add(listener);
+  return () => { sessionRestorationListeners.delete(listener); };
+}
+
+/** Notified on loss and on restoration; for readers of `isGridSessionInvalidated`. */
+export function subscribeGridSessionChange(listener: () => void): () => void {
+  sessionChangeListeners.add(listener);
+  return () => { sessionChangeListeners.delete(listener); };
+}
+
+export function getGridSessionLoss(): GridSessionLoss | null {
+  return sessionLoss;
+}
+
+export function getLastGridSessionIdentity(): string | null | undefined {
+  return lastIdentity;
+}
+
+/** A quiet renewal verified the session without a loss being announced: refresh the cached read and tell restoration listeners. */
+export function adoptGridSession(session: GridSession): void {
+  if (sessionInvalidated) return;
+  lastIdentity = session.identity;
+  sessionRead = Promise.resolve(session);
+  for (const listener of [...sessionRestorationListeners]) listener();
+}
+
+/** Leaves a lost session lost until the caller restores it; a no-op unless the session was lost. */
+export function restoreGridSession(session: GridSession): void {
+  if (!sessionInvalidated) return;
+  sessionInvalidated = false;
+  sessionLoss = null;
+  lastIdentity = session.identity;
+  sessionRead = Promise.resolve(session);
+  for (const listener of [...sessionRestorationListeners]) listener();
+  for (const listener of [...sessionChangeListeners]) listener();
 }
 
 export function isGridSessionInvalidated(): boolean {
@@ -77,20 +162,32 @@ export function getGridSessionIdentity(): Promise<string | null> {
   return (sessionRead ??= readSession()).then(session => sessionInvalidated ? null : session?.identity ?? null);
 }
 
-async function readSession(): Promise<{ permissions: GridSessionPermissions; identity: string | null } | null> {
+export type GridSessionProbe = { kind: "ok"; session: GridSession } | { kind: "refused"; status: number } | { kind: "failed" };
+
+/** One authenticated session read that ignores the loss latch and never changes it. */
+export async function probeGridSession(signal?: AbortSignal): Promise<GridSessionProbe> {
   try {
     const origin = await getGridServiceOrigin("auth");
     const href = await serviceLink("session");
     const url = gridServiceUrl("auth", href, "/session", origin);
-    if (!url || sessionInvalidated) return null;
-    const response = await fetch(url, { credentials: "include", redirect: "error", signal: AbortSignal.timeout(15_000) });
-    if (response.status === 401 || response.status === 419) invalidateGridSession();
-    if (!response.ok) return null;
+    if (!url) return { kind: "failed" };
+    const timeout = AbortSignal.timeout(15_000);
+    const response = await (nativeFetch ?? fetch)(url, { credentials: "include", redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (response.status === 401 || response.status === 419) return { kind: "refused", status: response.status };
+    if (!response.ok) return { kind: "failed" };
     const session = sessionSchema.safeParse(await response.json());
-    if (!session.success || sessionInvalidated) return null;
+    if (!session.success) return { kind: "failed" };
     const identity = z.email().safeParse(session.data.data.user.email);
-    return { permissions: session.data.data.user.permissions, identity: identity.success ? identity.data : null };
+    return { kind: "ok", session: { permissions: session.data.data.user.permissions, identity: identity.success ? identity.data : null } };
   } catch {
-    return null;
+    return { kind: "failed" };
   }
+}
+
+async function readSession(): Promise<GridSession | null> {
+  const probe = await probeGridSession();
+  if (probe.kind === "refused") invalidateGridSession(probe.status);
+  if (probe.kind !== "ok" || sessionInvalidated) return null;
+  lastIdentity = probe.session.identity;
+  return probe.session;
 }

@@ -3,7 +3,7 @@ import { ResultLabelEntry, canAddResultLabel } from "@/components/ResultLabelEnt
 import { useLabelDrafts } from "@/stores/label-drafts-store";
 import { labelTargetKey } from "@/lib/target-key";
 import { MetadataEditorContext, useMetadataCommit } from "@/components/MetadataEditing";
-import { serviceLink, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { serviceLink, isGridSessionInvalidated, subscribeGridSessionChange } from "@/lib/grid-api-instance";
 import { describeImageAction } from "@/lib/image-actions";
 import { isImageMetadataCurrent, resolveImageOverlay } from "@/lib/image-read-freshness";
 import { useSearchStore } from "@/stores/search-store";
@@ -25,7 +25,7 @@ export function useResultLibrary(search: boolean) {
   const editor = useContext(MetadataEditorContext);
   const commit = useMetadataCommit();
   const fine = useSyncExternalStore(watchPointer, finePointer, () => false);
-  const invalid = useSyncExternalStore(subscribeGridSessionInvalidation, isGridSessionInvalidated, () => false);
+  const invalid = useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
   const active = search && fine && !invalid && import.meta.env.VITE_USE_MEDIA_API === "true" && editor.getState().connected;
   const [grant, setGrant] = useState(false);
   useEffect(() => {

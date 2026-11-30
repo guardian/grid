@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEven
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { gridUploadsEnabled } from "@/lib/upload-commands";
 import { addressableLabel } from "@/lib/grid-mutation-policy";
-import { getGridSessionPermissions, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { getGridSessionPermissions, subscribeGridSessionInvalidation, subscribeGridSessionRestoration } from "@/lib/grid-api-instance";
 import { siteSettings } from "@/lib/site-settings";
 import { pushNavigate } from "@/lib/orchestration/search";
 import { setPrevParamsSerialized } from "@/lib/orchestration/search";
@@ -106,8 +106,10 @@ export function useUploadAccess(): "loading" | "available" | "denied" | "disable
     if (!enabled) return;
     let disposed = false;
     const unsubscribe = subscribeGridSessionInvalidation(() => setPermitted(null));
-    void getGridSessionPermissions().then(session => { if (!disposed) setPermitted(session ? session.canUpload === true : null); });
-    return () => { disposed = true; unsubscribe(); };
+    const read = () => void getGridSessionPermissions().then(session => { if (!disposed) setPermitted(session ? session.canUpload === true : null); });
+    const unrestored = subscribeGridSessionRestoration(read);
+    read();
+    return () => { disposed = true; unsubscribe(); unrestored(); };
   }, [enabled]);
   return !enabled ? "disabled" : permitted === undefined ? "loading" : permitted === null ? "unavailable" : permitted ? "available" : "denied";
 }

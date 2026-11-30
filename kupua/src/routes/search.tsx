@@ -60,7 +60,7 @@ import { useRangeSelection } from "@/hooks/useRangeSelection";
 import { interpolateNullZoneSortLabel, resolveKeywordSortInfo, resolveDateSortInfo, computeTrackTicksWithNullZone } from "@/lib/sort-context";
 import { isTwoTierFromTotal } from "@/lib/two-tier";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { getGridSessionIdentity, initGridApi, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { getGridSessionIdentity, initGridApi, subscribeGridSessionInvalidation, subscribeGridSessionRestoration } from "@/lib/grid-api-instance";
 import type { Image } from "@/types/image";
 import { attachedEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
 import { isImageMetadataCurrent, resolveImageOverlay } from "@/lib/image-read-freshness";
@@ -117,6 +117,10 @@ function UploadPage() {
   }, [allowed, entryLocation.pathname, entryLocation.search, entryState._uploadAddressed, entryState._uploadFresh, batch, newest, addressedSearch, navigate]);
   const [identity, setIdentity] = useState<string | null>();
   useEffect(() => subscribeGridSessionInvalidation(() => setIdentity(null)), []);
+  useEffect(() => {
+    if (!allowed) return;
+    return subscribeGridSessionRestoration(() => { void getGridSessionIdentity().then(setIdentity); });
+  }, [allowed]);
   useEffect(() => {
     if (!allowed) return;
     let disposed = false;

@@ -49,11 +49,14 @@ vi.mock("./CropCanvas", () => ({ CropCanvas: ({ onChange, ref, src, aspect, zoom
   fixture.changes.push(onChange);
   return <div data-testid="canvas" />;
 } }));
-vi.mock("@/lib/grid-api-instance", () => ({ serviceLink: async () => "https://example.invalid/images/{id}",
-  isGridSessionInvalidated: () => fixture.invalidated, subscribeGridSessionInvalidation: (listener: () => void) => {
+vi.mock("@/lib/grid-api-instance", () => {
+  const subscribe = (listener: () => void) => {
     fixture.sessionListeners.add(listener);
     return () => { fixture.sessionListeners.delete(listener); };
-  } }));
+  };
+  return { serviceLink: async () => "https://example.invalid/images/{id}", isGridSessionInvalidated: () => fixture.invalidated,
+    subscribeGridSessionChange: subscribe, subscribeGridSessionInvalidation: subscribe, subscribeGridSessionRestoration: subscribe };
+});
 vi.mock("@/lib/image-urls", () => ({ getFullImageUrl: (image: Image) => `/preview/${image.id}`, getThumbnailUrl: () => undefined,
   getZoomImageUrl: (image: Image) => `/zoom/${image.id}` }));
 

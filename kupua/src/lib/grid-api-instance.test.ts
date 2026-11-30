@@ -65,6 +65,29 @@ describe("getGridSessionPermissions", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("records a loss, probes past the latch, and serves the restored session to later reads", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(sessionRoot()).mockResolvedValueOnce(Response.json({ data: { user: {
+      email: "me@example.invalid", permissions: { canUpload: true },
+    } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await import("./grid-api-instance");
+    const events: string[] = [];
+    session.subscribeGridSessionInvalidation(() => events.push("lost"));
+    session.subscribeGridSessionRestoration(() => events.push("restored"));
+    session.subscribeGridSessionChange(() => events.push("changed"));
+    session.invalidateGridSession(419);
+    expect(session.getGridSessionLoss()).toMatchObject({ status: 419 });
+    expect(await session.getGridSessionPermissions()).toBeNull();
+    const probe = await session.probeGridSession();
+    expect(probe).toEqual({ kind: "ok", session: { permissions: { canUpload: true }, identity: "me@example.invalid" } });
+    expect(session.isGridSessionInvalidated()).toBe(true);
+    if (probe.kind === "ok") session.restoreGridSession(probe.session);
+    expect(session.isGridSessionInvalidated()).toBe(false);
+    expect(session.getGridSessionLoss()).toBeNull();
+    expect(await session.getGridSessionPermissions()).toEqual({ canUpload: true });
+    expect(events).toEqual(["lost", "changed", "restored", "changed"]);
+  });
+
   it("reads the discovered session once on demand and retains only explicit permission facts", async () => {
     let release!: (response: Response) => void;
     const fetchMock = vi.fn()

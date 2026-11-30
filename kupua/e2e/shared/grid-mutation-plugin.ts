@@ -127,6 +127,7 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
   let uploadWrites = 0;
   let uploadStatusReads = 0;
   let uploadIdentityAvailable = true;
+  let sessionRefused = false;
   let uploadPermission = true;
   let multipleUploads = false;
   let uploadLimit: number | undefined;
@@ -284,13 +285,14 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
               for await (const chunk of request) chunks.push(Buffer.from(chunk));
               const body = JSON.parse(Buffer.concat(chunks).toString());
               if (body.reset) { rightsOverrides.clear(); leases.clear(); collections.clear(); archivedUploads.clear(); collectionWrites.length = 0; }
-              if (body.reset) { uploadWrites = 0; uploadStatusReads = 0; uploadVisibilityReads = 0; uploadStatus = "QUEUED"; uploadVisible = false; uploadSearchable = false; uploadIdentityAvailable = true; uploadPermission = true; multipleUploads = false; uploadLimit = undefined; uploaded.clear(); embeddedDescriptions.clear(); uploadEdits = false; metadataOverrides.clear(); presetLabels.clear(); photoshoots.clear(); shootWrites = 0; metadataWrites.length = 0; metadataReads.clear(); }
+              if (body.reset) { uploadWrites = 0; uploadStatusReads = 0; uploadVisibilityReads = 0; uploadStatus = "QUEUED"; uploadVisible = false; uploadSearchable = false; uploadIdentityAvailable = true; sessionRefused = false; uploadPermission = true; multipleUploads = false; uploadLimit = undefined; uploaded.clear(); embeddedDescriptions.clear(); uploadEdits = false; metadataOverrides.clear(); presetLabels.clear(); photoshoots.clear(); shootWrites = 0; metadataWrites.length = 0; metadataReads.clear(); }
               if (typeof body.embeddedDescription?.filename === "string" && typeof body.embeddedDescription?.value === "string") {
                 embeddedDescriptions.set(body.embeddedDescription.filename, body.embeddedDescription.value);
               }
               if (typeof body.editing === "boolean") uploadEdits = body.editing;
               if (typeof body.canUpload === "boolean") uploadPermission = body.canUpload;
               if (typeof body.identityAvailable === "boolean") uploadIdentityAvailable = body.identityAvailable;
+              if (typeof body.sessionRefused === "boolean") sessionRefused = body.sessionRefused;
               if (typeof body.multiple === "boolean") multipleUploads = body.multiple;
               if (typeof body.maxFileBytes === "number") uploadLimit = body.maxFileBytes;
               if (typeof body.status === "string") uploadStatus = body.status;
@@ -307,6 +309,7 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
             ...(uploadEdits ? [{ rel: "edits", href: "https://metadata.example.test" }, { rel: "archive", href: "https://metadata.example.test/metadata/{id}/archived" }, { rel: "leases", href: leaseOrigin }, { rel: "collections", href: collectionOrigin }] : []),
             ...(upload ? [{ rel: "loader", href: "https://loader.example.test" }] : []), { rel: "session", href: "https://auth.example.test/session" },
           ] });
+          if (pathname === "/grid-auth/session" && sessionRefused) return send({ errorKey: "authentication-expired" }, 419);
           if (pathname === "/grid-auth/session") return send({ data: { user: { permissions: { canUpload: uploadPermission },
             ...(upload && uploadIdentityAvailable ? { email: "uploader@example.invalid" } : {}),
           } } });

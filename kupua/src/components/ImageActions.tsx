@@ -6,7 +6,7 @@ import { labelTargetKey } from "@/lib/target-key";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
 import { useEnrichmentStore } from "@/stores/enrichment-store";
-import { isGridSessionInvalidated, serviceLink, serviceLinkAvailable, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { isGridSessionInvalidated, serviceLink, serviceLinkAvailable, subscribeGridSessionChange } from "@/lib/grid-api-instance";
 import { useImageActionStore } from "@/stores/image-action-store";
 import { addToast } from "@/stores/toast-store";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
@@ -130,7 +130,7 @@ export function SelectionImageActions(props: Omit<ImageActionsProps, "context" |
 export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS, expanded = false, onPrepared, presentation = "toolbar", showReasons = true, iconOnly = false, uploadForm = false, selectedIds, inactive = false }: ImageActionsProps) {
   const editor = useContext(MetadataEditorContext);
   const commit = useMetadataCommit(uploadForm);
-  useSyncExternalStore(subscribeGridSessionInvalidation, isGridSessionInvalidated, () => false);
+  useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
   const { settings: cropSettings } = useCropSettings();
   const [archive, setArchive] = useState(() => import.meta.env.VITE_USE_MEDIA_API === "true" ? serviceLinkAvailable("archive") : null);
   const settledOpacity = useRef(new Map<ImageAction, number>());

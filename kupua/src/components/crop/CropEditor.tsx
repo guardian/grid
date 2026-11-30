@@ -22,7 +22,7 @@ import {
   buildCropRequest, cropCoordinateLimits, defaultCropRect, editCropRect, isValidCropRect, MIN_RECOMMENDED_CROP_WIDTH, originalCropSize, toOriginalRect,
   type Rect,
 } from "@/lib/crop/crop-request";
-import { isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { isGridSessionInvalidated, subscribeGridSessionChange } from "@/lib/grid-api-instance";
 import type { EnrichedImage } from "@/lib/derive-enriched-image";
 import { cropAccess } from "@/lib/crop/crop-policy";
 import { useKeyboardShortcut } from "@/hooks/useKeyboardShortcut";
@@ -53,7 +53,7 @@ interface CropEditorProps {
 export function CropEditor({ image, actionImage, previewSrc, onClose, onHome, onSaved }: CropEditorProps) {
   const isCompact = useIsCompact();
   const api = import.meta.env.VITE_USE_MEDIA_API === "true";
-  const sessionInvalidated = useSyncExternalStore(subscribeGridSessionInvalidation, isGridSessionInvalidated, () => false);
+  const sessionInvalidated = useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
   const acceptedImage = actionImage?.id === image.id ? actionImage : undefined;
   const creationReason = api || actionImage ? cropAccess(acceptedImage, api, sessionInvalidated).creationReason
     ?? (api && !acceptedImage?.resource?.uri ? "Image source is not ready" : undefined) : undefined;

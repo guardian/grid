@@ -9,6 +9,7 @@
 import { createRootRoute, Outlet } from "@tanstack/react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ToastContainer } from "@/components/ToastContainer";
+import { SessionNotice } from "@/components/SessionNotice";
 import { EditLifecycle } from "@/components/LabelEditor";
 import { useAppCutout, useIsCompact } from "@/hooks/useShell";
 import { applyLegacyCropParams } from "@/lib/crop/crop-options";
@@ -32,6 +33,7 @@ function RootLayout() {
         <Outlet />
       </ErrorBoundary>
       <ToastContainer />
+      <SessionNotice />
       <EditLifecycle />
     </div></UploadDropzone>
   );

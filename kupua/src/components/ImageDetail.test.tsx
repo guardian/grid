@@ -112,7 +112,7 @@ vi.mock("@/hooks/useKeyboardShortcut", () => ({ useKeyboardShortcut: vi.fn((key:
 vi.mock("@/lib/grid-api-instance", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/grid-api-instance")>(),
   isGridSessionInvalidated: () => fixture.sessionInvalidated,
-  subscribeGridSessionInvalidation: (listener: () => void) => {
+  subscribeGridSessionChange: (listener: () => void) => {
     fixture.sessionListeners.add(listener);
     return () => { fixture.sessionListeners.delete(listener); };
   },

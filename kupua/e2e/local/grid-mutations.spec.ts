@@ -1380,15 +1380,18 @@ test.describe("U3 isolated uploads", () => {
     await page.mouse.click(previewPoint.x, previewPoint.y, { button: "middle" });
     await expect(page.locator('[data-fullscreen-preview="active"]')).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement?.hasAttribute("data-fullscreen-preview") === true)).toBe(true);
+    await page.request.post(`${origin}/__upload-control`, { data: { sessionRefused: true } });
     await page.evaluate(async () => {
       const sessionPath = "/src/lib/grid-api-instance.ts";
       (await import(sessionPath)).invalidateGridSession();
     });
-    await expect(page.locator('[data-fullscreen-preview="active"]')).toHaveCount(0);
+    // The loss is announced only after the quiet renewal window has passed without restoring the session.
+    await expect(page.locator('[data-fullscreen-preview="active"]')).toHaveCount(0, { timeout: 20_000 });
     await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
     await expect(page.getByText("Upload permission is unavailable. Reload after signing in.", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("session-notice").getByRole("button", { name: "Sign in" })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("[data-image-id]")).toHaveCount(0);
-    await page.request.post(`${origin}/__upload-control`, { data: { identityAvailable: false } });
+    await page.request.post(`${origin}/__upload-control`, { data: { identityAvailable: false, sessionRefused: false } });
     bodies.length = 0;
     await page.reload();
     await expect(page.getByText("My other uploads are unavailable. Reload after signing in.", { exact: true })).toBeVisible();
@@ -4939,6 +4942,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
   const config = { mediaApiUri: "https://api.example.test", gridConfig: { imageTypes: ["Photograph", "Illustration"] } };
   const requests: Array<{ method: string; origin: string; path: string; cookie: string }> = [];
   let writeStatus = 200;
+  let signedInAs = "fixture@example.invalid";
   let connected = false;
   let connectedLabels = ["news"];
   const otherLabels = new Map<string, string[]>();
@@ -5003,14 +5007,15 @@ test("built hosted commands fail closed, use direct service origins and stop aft
         .map(imageId => imageId === "fixture" && heldProjection ? heldProjection : imageEntity(imageId)) };
       await readbackHold?.();
     }
-    if (url.origin === authOrigin) body = { data: { user: { permissions: {} } } };
+    if (url.origin === authOrigin) body = { data: { user: { permissions: {}, email: signedInAs } } };
     const imageId = url.pathname.split("/")[2];
     const labels = connected ? imageId === "fixture" ? connectedLabels : otherLabels.get(imageId) ?? ["news"] : ["fixture label"];
     if (url.origin === metadataOrigin) body = { data: { photoshoot: { uri: `${metadataOrigin}/metadata/${imageId}/photoshoot`, data: shoots.get(imageId) }, labels: { uri: `${metadataOrigin}/metadata/${imageId}/labels`,
       data: labels.map(label => ({
         uri: `${metadataOrigin}/metadata/${imageId}/labels/${new URLSearchParams({ label }).toString().slice(6)}`, data: label,
       })) } } };
-    const status = url.origin === metadataOrigin && ["POST", "DELETE"].includes(request.method()) ? writeStatus : 200;
+    const status = url.origin === authOrigin && writeStatus === 419 ? 419
+      : url.origin === metadataOrigin && ["POST", "DELETE"].includes(request.method()) ? writeStatus : 200;
     if (connected && url.origin === metadataOrigin && url.pathname === `/metadata/${imageId}/photoshoot` && request.method() === "PUT") {
       shoots.set(imageId, request.postDataJSON().data); connectedVersion++;
     }
@@ -5265,10 +5270,17 @@ test("built hosted commands fail closed, use direct service origins and stop aft
       method: "DELETE", origin: metadataOrigin, path: "/metadata/fixture/labels/fixture+label", cookie: "fixture-session=synthetic",
     })));
     writeStatus = 419;
-    expect((await execute()).outcome).toBe("rejected");
-    const afterExpiry = requests.length;
+    // The refused change is held for sign-in; a different account signing in releases it with its refusal and never sends it.
+    const refusedWrite = execute();
+    await expect(page.getByTestId("session-notice").getByRole("button", { name: "Sign in" })).toBeVisible({ timeout: 20_000 });
+    signedInAs = "other@example.invalid";
+    writeStatus = 200;
+    await page.getByTestId("session-notice").getByRole("button", { name: "Sign in" }).click();
+    expect((await refusedWrite).outcome).toBe("rejected");
+    await expect(page.getByTestId("session-notice").getByRole("button", { name: "Reload" })).toBeVisible();
+    const afterExpiry = requests.filter(request => request.origin !== authOrigin).length;
     expect((await execute()).outcome).toBe("blocked");
-    expect(requests).toHaveLength(afterExpiry);
+    expect(requests.filter(request => request.origin !== authOrigin)).toHaveLength(afterExpiry);
     expect(writes()).toHaveLength(2);
     expect(escaped).toEqual([]);
     connected = true;

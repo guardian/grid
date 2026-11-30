@@ -95,7 +95,7 @@ import { useEnrichedImage } from "@/hooks/useEnrichedImage";
 import { ImageActions, FullFrameOptions } from "./ImageActions";
 import { ImageActionFab } from "./SelectionFab";
 import type { ImageActionContext } from "@/lib/image-actions";
-import { isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { isGridSessionInvalidated, subscribeGridSessionChange } from "@/lib/grid-api-instance";
 
 const CropEditor = lazy(() => import("@/components/crop/CropEditor").then((m) => ({ default: m.CropEditor })));
 
@@ -380,7 +380,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   const availability = resolvedImage?.__availability;
   const image = availability ? null : resolvedImage;
   const actionImage = useEnrichedImage(image ?? undefined, standaloneEnrichment);
-  const sessionInvalidated = useSyncExternalStore(subscribeGridSessionInvalidation, isGridSessionInvalidated, () => false);
+  const sessionInvalidated = useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
   const cropPolicy = cropAccess(actionImage, import.meta.env.VITE_USE_MEDIA_API === "true", sessionInvalidated);
   const dragResource = !cropping && !sessionInvalidated && cropPolicy.canReadExports && image?.exports?.length ? image.__dragResource : undefined;
   const [cropList, setCropList] = useState<{ owner: typeof dragResource; crops: Awaited<ReturnType<typeof readGridDragCrops>> }>();

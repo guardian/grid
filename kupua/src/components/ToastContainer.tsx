@@ -105,13 +105,14 @@ function Toast({ toast }: { toast: ToastItem }) {
   return <ToastNotice category={toast.category} message={message} onDismiss={() => dismiss(toast.id)} animate={false} />;
 }
 
-export function ToastNotice({ category, message, icon, onDismiss, animate = true, className = "max-w-sm w-full" }: {
+export function ToastNotice({ category, message, icon, onDismiss, animate = true, className = "max-w-sm w-full", dismissible = true }: {
   category: ToastCategory;
   message: ReactNode;
   icon?: ReactNode;
   onDismiss: MouseEventHandler<HTMLButtonElement>;
   animate?: boolean;
   className?: string;
+  dismissible?: boolean;
 }) {
   return (
     <div
@@ -134,14 +135,14 @@ export function ToastNotice({ category, message, icon, onDismiss, animate = true
       <span className="flex-1 min-w-0 leading-snug">{message}</span>
 
       {/* Dismiss */}
-      <button
+      {dismissible && <button
         type="button"
         aria-label="Dismiss notification"
         onClick={onDismiss}
         className="shrink-0 ml-1 opacity-60 hover:opacity-100 transition-opacity leading-none pointer-events-auto"
       >
         ✕
-      </button>
+      </button>}
     </div>
   );
 }

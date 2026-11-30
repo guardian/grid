@@ -17,11 +17,13 @@ import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-
 import { continuesRecordedWork, discardRecordedWork } from "./lib/work-journal";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
+import { gridUploadsEnabled } from "./lib/upload-commands";
 import { createLabelReadback } from "./lib/image-publication";
 import { resumeCropSaves } from "./stores/crop-save-store";
 import { checkBedrockHealth } from "./lib/bedrock-proxy-client";
 import { setAiSearchAvailable } from "./lib/grid-config";
-import { apiAiSearchAvailable, subscribeGridSessionInvalidation } from "./lib/grid-api-instance";
+import { apiAiSearchAvailable, getGridSessionIdentity, subscribeGridSessionInvalidation, subscribeGridSessionRestoration } from "./lib/grid-api-instance";
+import { startSessionRenewal } from "./lib/session-renewal";
 import "./index.css";
 
 // Populate quota map once at startup. Fire-and-forget — if the API is
@@ -81,6 +83,12 @@ if (import.meta.env.DEV && typeof window !== "undefined") {
 
 const editing = createEditingCoordination();
 subscribeGridSessionInvalidation(editing.halt);
+subscribeGridSessionRestoration(editing.resume);
+if (import.meta.env.VITE_USE_MEDIA_API === "true") {
+  startSessionRenewal();
+  // Renewal restores a session only for the account that was signed in; that identity must be known before any loss.
+  if (gridLabelEditingEnabled() || gridUploadsEnabled()) void getGridSessionIdentity();
+}
 if (gridLabelEditingEnabled()) resumeCropSaves();
 const metadataEditor = gridLabelEditingEnabled()
   ? createMetadataEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), editing)

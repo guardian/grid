@@ -3,7 +3,7 @@ import { canRemoveTreeNode, changeCollectionTree, hasRootCollectionAccess } from
 import { collectionNameError } from "@/lib/collection-tree-policy";
 import { useSearchStore } from "@/stores/search-store";
 import { useCollectionStore } from "@/stores/collection-store";
-import { subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
+import { subscribeGridSessionInvalidation, subscribeGridSessionRestoration } from "@/lib/grid-api-instance";
 import { editingAllowedAtStartup } from "@/lib/editing-preference";
 import { addToast } from "@/stores/toast-store";
 
@@ -25,10 +25,12 @@ export function RootCollectionsAdmin() {
     live.current = true;
     let current = true;
     const invalidate = subscribeGridSessionInvalidation(() => { current = false; setWitness(undefined); });
+    const check = () => { current = true; void hasRootCollectionAccess(id).then(allowed => { if (current && allowed) setWitness(id); }); };
+    const restore = subscribeGridSessionRestoration(() => { if (editingAllowedAtStartup && import.meta.env.VITE_USE_MEDIA_API === "true") check(); });
     if (editingAllowedAtStartup && import.meta.env.VITE_USE_MEDIA_API === "true") {
       void hasRootCollectionAccess(id).then(allowed => { if (current && allowed) setWitness(id); });
     }
-    return () => { current = false; live.current = false; invalidate(); };
+    return () => { current = false; live.current = false; invalidate(); restore(); };
   }, [id]);
   if (!witness || witness !== id || !tree) return null;
   const error = name && collectionNameError(name, tree.data.children);
