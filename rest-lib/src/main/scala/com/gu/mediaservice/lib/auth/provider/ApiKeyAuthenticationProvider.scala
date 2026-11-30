@@ -2,6 +2,7 @@ package com.gu.mediaservice.lib.auth.provider
 import com.gu.mediaservice.lib.auth.Authentication.{MachinePrincipal, Principal}
 import com.gu.mediaservice.lib.auth.{ApiAccessor, KeyStore}
 import com.gu.mediaservice.lib.logging.GridLogging
+import com.gu.mediaservice.lib.telemetry.Telemetry
 import com.typesafe.scalalogging.StrictLogging
 import org.slf4j.Marker
 import play.api.Configuration

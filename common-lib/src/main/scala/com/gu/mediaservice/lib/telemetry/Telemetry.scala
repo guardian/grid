@@ -1,23 +1,21 @@
-package com.gu.mediaservice.lib
-
+package com.gu.mediaservice.lib.telemetry
 
 import com.gu.hmac.HMACHeaders
 import com.gu.mediaservice.lib.config.CommonConfig
 import com.gu.mediaservice.lib.logging.GridLogging
 import com.gu.pandahmac.HMACHeaderNames
-import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
-import play.api.libs.json.Json
-
-import java.net.URI
-import java.time.{ZoneOffset, ZonedDateTime}
-import java.time.format.DateTimeFormatter
+import software.amazon.awssdk.auth.credentials.{DefaultCredentialsProvider, ProfileCredentialsProvider}
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient
 import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRequest
+import play.api.libs.json.{Json, OWrites}
 
+import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+import java.time.format.DateTimeFormatter
+import java.time.{ZoneOffset, ZonedDateTime}
 import scala.util.Try
 
-private case class TelemetryEvent(
+case class TelemetryEvent(
                                    app: String,
                                    stage: String,
                                    `type`: String,
@@ -26,12 +24,15 @@ private case class TelemetryEvent(
                                    tags: Map[String, String]
                                  )
 
+object TelemetryEvent {
+  implicit val telemetryEventWrites: OWrites[TelemetryEvent] = Json.writes[TelemetryEvent]
+}
 
 object SecretsManager {
   val secretsManagerClient = SecretsManagerClient
     .builder()
     .credentialsProvider(
-      DefaultCredentialsProvider.builder().build()
+      ProfileCredentialsProvider.create("media-service")
     )
     .build()
 
@@ -99,5 +100,4 @@ class Telemetry(config: CommonConfig, hmacClient: HMACClient, httpClient: HttpCl
       )
     }
   }
-
 }
