@@ -116,7 +116,6 @@ Feature: Viewing and editing an image's special instructions
   # ---------------------------------------------------------------------------
   # Editing special instructions
   # ---------------------------------------------------------------------------
-  @todo
   Scenario: Opening the special instructions editor shows the current text ready to extend
     Given I am signed in with edit metadata permission
     And an image has the special instructions "Do not crop"
@@ -129,7 +128,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 286-291, 332-349
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 130-135, 144-170
 
-  @todo
   Scenario: Saving new special instructions updates the image
     Given I am signed in with edit metadata permission
     And an image has no special instructions or usage instructions
@@ -142,7 +140,6 @@ Feature: Viewing and editing an image's special instructions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178, 216-218, 229-247
   # Evidence: kahuna/public/js/edits/service.js lines 345-352
 
-  @todo
   Scenario: Cancelling the special instructions editor leaves them unchanged
     Given I am signed in with edit metadata permission
     And an image has the special instructions "Do not crop"
@@ -152,7 +149,6 @@ Feature: Viewing and editing an image's special instructions
     And the special instructions section shows "Do not crop"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 342-345
 
-  @todo
   Scenario: Pressing Escape cancels the special instructions editor
     Given I am signed in with edit metadata permission
     And an image has the special instructions "Do not crop"
@@ -162,7 +158,6 @@ Feature: Viewing and editing an image's special instructions
     And the special instructions section shows "Do not crop"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 92-128
 
-  @todo
   Scenario Outline: Pressing a modifier with Enter saves the special instructions
     Given I am signed in with edit metadata permission
     And an image has no special instructions or usage instructions
@@ -178,7 +173,6 @@ Feature: Viewing and editing an image's special instructions
       | Meta+Enter    |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 92-128, 216-218
 
-  @todo
   Scenario: Pressing Enter alone adds a new line without saving
     Given I am signed in with edit metadata permission
     And an image has no special instructions or usage instructions

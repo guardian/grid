@@ -3,13 +3,18 @@ import { defineParameterType } from 'playwright-bdd';
 import { E2E_USAGE_INSTRUCTIONS } from '../../setup/config.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { updateImageCopy } from '../../setup/seed-image.ts';
-import { Given, Then, expect } from '../setup.ts';
+import type { Page } from '@playwright/test';
+import { Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
-import { imageMetadata } from '../utils/api/media-api.ts';
+import { expectSpecialInstructions, imageMetadata, waitForMetadataSave } from '../utils/api/media-api.ts';
+import { openSeededImage } from '../utils/single-image.ts';
 import { oneOf } from '../utils/parameter-types.ts';
 import {
+  cancelButton,
   editButton,
+  editorTextbox,
   revealEditButton,
+  saveButton,
   seedSpecialInstructionsImage,
   specialInstructionsRegion,
 } from './helpers.ts';
@@ -109,3 +114,109 @@ Then('the edit special instructions button is {shownOrNot}', async ({ page }, sh
     await expect(editButton(region)).toBeHidden();
   }
 });
+
+Then('the edit special instructions button is hidden', async ({ page }) => {
+  const region = specialInstructionsRegion(page);
+  await revealEditButton(region);
+  await expect(editButton(region)).toBeHidden();
+});
+
+// ---------------------------------------------------------------------------
+// Editing
+// ---------------------------------------------------------------------------
+
+async function openEditor(page: Page): Promise<void> {
+  const region = specialInstructionsRegion(page);
+  await revealEditButton(region);
+  await editButton(region).click();
+  await expect(editorTextbox(region)).toBeVisible();
+}
+
+/** Run `save` and check the metadata editor accepted the special instructions it sends. */
+async function expectSaveAccepted(page: Page, save: () => Promise<void>): Promise<void> {
+  const [response] = await Promise.all([waitForMetadataSave(page), save()]);
+  expect(response.ok(), `saving the special instructions: ${await response.text()}`).toBeTruthy();
+}
+
+Given('I have opened the special instructions editor on that image', async ({ page, testContext }) => {
+  await openSeededImage(page, testContext);
+  await openEditor(page);
+});
+
+When('I choose to edit the special instructions', async ({ page }) => {
+  await openEditor(page);
+});
+
+When('I enter {string} and save the special instructions', async ({ page }, text: string) => {
+  const region = specialInstructionsRegion(page);
+  await editorTextbox(region).fill(text);
+  await expectSaveAccepted(page, () => saveButton(region).click());
+});
+
+When('I enter {string} and cancel the special instructions editor', async ({ page }, text: string) => {
+  const region = specialInstructionsRegion(page);
+  await editorTextbox(region).fill(text);
+  await cancelButton(region).click();
+});
+
+/** Keys the editor handles: a modifier with Enter saves, Escape cancels, Enter alone adds a line. */
+const SAVE_SHORTCUTS = ['Control+Enter', 'Meta+Enter'];
+
+defineParameterType({
+  name: 'editorKey',
+  regexp: oneOf([...SAVE_SHORTCUTS, 'Escape', 'Enter']),
+});
+
+When('I enter {string} and press {editorKey}', async ({ page }, text: string, key: string) => {
+  const textbox = editorTextbox(specialInstructionsRegion(page));
+  await textbox.fill(text);
+  if (SAVE_SHORTCUTS.includes(key)) {
+    await expectSaveAccepted(page, () => textbox.press(key));
+  } else {
+    await textbox.press(key);
+  }
+});
+
+Then('a special instructions text box containing {string} is shown', async ({ page }, text: string) => {
+  await expect(editorTextbox(specialInstructionsRegion(page))).toHaveValue(text);
+});
+
+// Kahuna moves the cursor to the end once the text has loaded, after a short delay.
+Then('the text cursor is at the end of the text', async ({ page }) => {
+  const textbox = editorTextbox(specialInstructionsRegion(page));
+  const { length } = await textbox.inputValue();
+  await expect(textbox).toHaveJSProperty('selectionStart', length);
+  await expect(textbox).toHaveJSProperty('selectionEnd', length);
+});
+
+Then('the special instructions editor offers Cancel and Save buttons', async ({ page }) => {
+  const region = specialInstructionsRegion(page);
+  await expect(cancelButton(region)).toBeVisible();
+  await expect(saveButton(region)).toBeVisible();
+});
+
+Then('the special instructions editor closes', async ({ page }) => {
+  await expect(editorTextbox(specialInstructionsRegion(page))).toBeHidden();
+});
+
+Then('the special instructions editor is still open', async ({ page }) => {
+  await expect(editorTextbox(specialInstructionsRegion(page))).toBeVisible();
+});
+
+Then(
+  'the special instructions text box contains a new line after {string}',
+  async ({ page }, text: string) => {
+    await expect(editorTextbox(specialInstructionsRegion(page))).toHaveValue(`${text}\n`);
+  },
+);
+
+// Thrall indexes the save asynchronously, so wait for media-api to serve it before reloading.
+Then(
+  "the image's special instructions are still {string} after a reload",
+  async ({ page, testContext }, text: string) => {
+    expect(testContext.imageId, 'no image was seeded by an earlier step').toBeDefined();
+    await expectSpecialInstructions(page, testContext.imageId!, text);
+    await page.reload();
+    await expect(specialInstructionsRegion(page).getByText(text, { exact: true })).toBeVisible();
+  },
+);
