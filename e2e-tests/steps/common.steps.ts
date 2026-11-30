@@ -11,6 +11,13 @@ Before({ tags: '@fake-clock' }, async ({ page }) => {
   await page.clock.install();
 });
 
+// Before any page loads, as Kahuna reads the date when its components start. Midday on the
+// 15th of this month keeps "tomorrow" in the same month and day whatever the run's date or timezone.
+Before({ tags: '@mid-month' }, async ({ page }) => {
+  const now = new Date();
+  await page.clock.setFixedTime(new Date(now.getFullYear(), now.getMonth(), 15, 12));
+});
+
 Given('the application stack is running', async ({ request }) => {
   const response = await request.get('/management/healthcheck');
   expect(response.ok()).toBeTruthy();
