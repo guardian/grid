@@ -14,7 +14,8 @@ import { createEditingCoordination, createMetadataEditorStore, reportUploadFollo
 import { MetadataEditorContext } from "./components/MetadataEditing";
 import { configureUploadFollowups, resumeUploadWork } from "./stores/upload-jobs-store";
 import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-store";
-import { continuesRecordedWork, discardRecordedWork } from "./lib/work-journal";
+import { continuesRecordedWork, discardRecordedWork, takeUnreadableCount } from "./lib/work-journal";
+import { recordDiscard, recordUnreadable } from "./lib/recovery-issues";
 import { activityIssues } from "./lib/activity-issues";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
@@ -108,12 +109,22 @@ if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labe
 // A reload continues this tab's recorded work; back/forward navigation never restores or restarts it.
 // With editing disabled nothing resumes, so the records are dropped rather than replayed by a later reload.
 const reloaded = continuesRecordedWork();
-if (!reloaded || !gridLabelEditingEnabled()) discardRecordedWork(reloaded ? "editing-disabled" : "not-a-reload");
+// A write before the idle restore merges what is stored first, so receipts recorded below cannot replace earlier entries.
+if (reloaded) activityIssues.getState().expectRestore();
+let discarded: ReturnType<typeof discardRecordedWork> | undefined;
+if (!reloaded || !gridLabelEditingEnabled()) discarded = discardRecordedWork(reloaded ? "editing-disabled" : "not-a-reload");
 else {
   void resumeMetadataWork(metadataEditor);
   void resumeFullFrameWork(useImageActionStore);
 }
-if (reloaded) void resumeUploadWork();
+// The scans removed records they could not read; only a reload's loss is the user's, a copied tab's discard is not.
+const unreadable = discarded ? discarded.unreadable : takeUnreadableCount();
+if (reloaded) {
+  // Recorded now, not at idle: the source records are already gone, so a second reload before idle must still find the receipts.
+  for (const { record, classification } of discarded?.classified ?? []) recordDiscard(record, classification);
+  recordUnreadable(unreadable);
+  void resumeUploadWork();
+}
 // Earlier issues come back only after a real reload and off the startup path; a copied or history-restored tab restores nothing.
 if (reloaded) (window.requestIdleCallback ?? ((callback: () => void) => setTimeout(callback, 200)))(() => {
   const entries = activityIssues.getState().restore();

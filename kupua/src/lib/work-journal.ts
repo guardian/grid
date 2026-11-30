@@ -48,7 +48,7 @@ export interface JournalRecord {
   checkpointAt?: number;
 }
 
-export interface JournalAbandonment { id: string; kind: JournalRecord["kind"]; count: number; lastCheckpointAt: number }
+export interface JournalAbandonment { id: string; kind: JournalRecord["kind"]; count: number; lastCheckpointAt?: number }
 export interface JournalOptions { onAbandon?: (info: JournalAbandonment) => void }
 
 // Unloading aborts in-flight reads, and their "not sent" endings must not stop the next page continuing them; marks and genuine answers are still recorded.
@@ -257,7 +257,7 @@ function metadataJournal(init: MetadataInit, release: Promise<(() => void) | und
     try {
       // Detail is staged before the state character that depends on it.
       for (const page of pages) { sessionStorage.setItem(dKey(id, page), pageJson(page)); stored.add(page); }
-      if (stateChanged) { checkpoint = Date.now(); sessionStorage.setItem(sKey(id), stamp(checkpoint) + chars.join("")); }
+      if (stateChanged) { const at = Date.now(); sessionStorage.setItem(sKey(id), stamp(at) + chars.join("")); checkpoint = at; }
       persisted = true;
       return true;
     } catch { abandon(); return !stale; }
@@ -330,6 +330,7 @@ function journal(record: Omit<JournalRecord, "kind"> & { kind: "full-frame" }, r
   let stale = false;
   let persisted = resumed;
   let reported = false;
+  let written: number | undefined;
   const key = PREFIX + record.id;
   const releaseLock = () => { void release.then(done => done?.()); };
   const close = () => {
@@ -340,13 +341,13 @@ function journal(record: Omit<JournalRecord, "kind"> & { kind: "full-frame" }, r
   };
   const write = (): boolean => {
     if (!active) return !stale;
-    try { sessionStorage.setItem(key, JSON.stringify(record)); persisted = true; return true; }
+    try { sessionStorage.setItem(key, JSON.stringify(record)); persisted = true; written = Date.now(); return true; }
     catch {
       // An unrecorded send must not look unsent after a reload, so give up on resuming this work, also while unloading.
       active = false;
       try { sessionStorage.removeItem(key); } catch { stale = persisted; }
       releaseLock();
-      if (!reported) { reported = true; options?.onAbandon?.({ id: record.id, kind: "full-frame", count: Object.keys(record.items).length, lastCheckpointAt: Date.now() }); }
+      if (!reported) { reported = true; options?.onAbandon?.({ id: record.id, kind: "full-frame", count: Object.keys(record.items).length, lastCheckpointAt: written }); }
       return !stale;
     }
   };
@@ -401,8 +402,13 @@ function scanJournals(): { records: JournalRecord[]; unreadable: number } {
       } else if (!headed.has(idOf(key))) sessionStorage.removeItem(key);
     }
   } catch { /* storage unavailable: nothing to resume */ }
+  unreadableSeen += unreadable;
   return { records: records.sort((first, second) => first.createdAt - second.createdAt), unreadable };
 }
+
+let unreadableSeen = 0;
+/** Records removed as unreadable (old build, corrupt storage) by scans since the last call. */
+export function takeUnreadableCount(): number { const count = unreadableSeen; unreadableSeen = 0; return count; }
 
 export function readJournals(kind: JournalRecord["kind"]): JournalRecord[] {
   return scanJournals().records.filter(record => record.kind === kind);

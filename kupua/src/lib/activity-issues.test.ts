@@ -39,6 +39,19 @@ describe("activity issues", () => {
     expect(second.getState().imageIds.has("a")).toBe(true);
   });
 
+  it("merges what is stored before a write that comes ahead of the restore after a reload", () => {
+    const first = create();
+    first.getState().recordIssue(issue("earlier"));
+    first.getState().flush();
+    const second = create();
+    second.getState().expectRestore();
+    second.getState().recordIssue(issue("new", { imageIds: ["b"] }));
+    second.getState().flush();
+    expect(JSON.parse(data.get(ACTIVITY_KEY)!).entries.map((entry: { id: string }) => entry.id).sort()).toEqual(["earlier", "new"]);
+    expect(second.getState().restore().map(entry => entry.id)).toEqual(["earlier"]);
+    expect(second.getState().dropped).toBe(0);
+  });
+
   it("removes the key once nothing is left to remember", () => {
     const store = create();
     store.getState().recordIssue(issue("a"));

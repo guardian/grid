@@ -7,6 +7,7 @@ import { createBatchExecution } from "@/lib/batch-execution";
 import { CROP_CONCURRENCY, CROP_SAVE_TIMEOUT_MS, CROP_VISIBILITY_MS } from "@/constants/tuning";
 import { imageHasFullFrame } from "@/lib/crop/crop-policy";
 import { openJournal, readJournals, resumeJournal, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
+import { recordAbandonment, recordDiscard } from "@/lib/recovery-issues";
 import { executeGridCommand, observeSavedCrop, showsSavedCrop, type CropReceipt } from "@/lib/grid-commands";
 import { invalidateGridSession, isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { isImageMetadataCurrent } from "@/lib/image-read-freshness";
@@ -165,7 +166,7 @@ export function createImageActionStore(execute = executeGridCommand,
     if (restoring || get().fullFrameBatches.some(batch => batch.active) || intent.operation !== "full-frame" || !intent.commands.length
       || intent.targetIds.length > FULL_FRAME_TARGET_LIMIT || isGridSessionInvalidated()) return false;
     const commands = intent.commands.map(({ imageId, body }) => ({ imageId, body }));
-    run(intent.commands, intent.skipped, openJournal("full-frame", { commands, skipped: intent.skipped }, commands.map(command => command.imageId)));
+    run(intent.commands, intent.skipped, openJournal("full-frame", { commands, skipped: intent.skipped }, commands.map(command => command.imageId), { onAbandon: info => recordAbandonment(info) }));
     return true;
   },
   holdForRestore(held) { restoring = held; },
@@ -175,6 +176,8 @@ export function createImageActionStore(execute = executeGridCommand,
     const skipped = Array.isArray(payload?.skipped) ? payload.skipped : [];
     if (!commands.length || !journal || get().fullFrameBatches.some(batch => batch.active)) {
       journal?.close();
+      // Another tab holding the batch owns its outcome; without Web Locks nobody does. Items, not commands, name the targets here.
+      if (journal || !(typeof navigator !== "undefined" && navigator.locks)) recordDiscard({ ...record, ids: Object.keys(record.items) });
       if (commands.length) set(state => ({ fullFrameBatches: [{ id: ++batches, active: false, receipts: commands.map(({ imageId }) =>
         ({ id: imageId, status: "unsent" as const, reason: "Not continued here: another tab is saving this batch" })) }, ...state.fullFrameBatches].slice(0, RETAINED_BATCHES) }));
       return;
@@ -219,7 +222,7 @@ export async function resumeFullFrameWork(store: typeof useImageActionStore) {
   store.getState().holdForRestore(true);
   try {
     for (const record of records) {
-      const journal = await resumeJournal(record);
+      const journal = await resumeJournal(record, undefined, { onAbandon: recordAbandonment });
       store.getState().holdForRestore(false);
       store.getState().resumeFullFrame(record, journal);
     }

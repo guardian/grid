@@ -17,6 +17,7 @@ import { useMetadataDrafts } from "./metadata-drafts-store";
 import { invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
 import { labelTargetKey } from "@/lib/target-key";
 import { activityIssues, type ActivityEntry } from "@/lib/activity-issues";
+import { recordAbandonment, recordDiscard } from "@/lib/recovery-issues";
 
 const publisherFields = ["metadata_byline", "metadata_credit", "metadata_imageType"];
 const scalarFields = new Set(["metadata_title", "metadata_description", "metadata_specialInstructions", "metadata_byline", "metadata_credit",
@@ -374,9 +375,14 @@ export function createMetadataEditorStore(
       const payload = record.payload as { intent?: MetadataIntent; origin?: "details-scalar" | "user" | "upload"; v?: number } | null;
       const intent = payload?.intent;
       // Records written before the supersede rewrite are discarded, never resumed.
-      if (payload?.v !== METADATA_JOURNAL_VERSION) { journal?.close(); return; }
-      if (!execute || !observation || disposed || !intent || !Array.isArray(intent.targetIds) || !intent.targetIds.length) { journal?.close(); return; }
+      if (payload?.v !== METADATA_JOURNAL_VERSION || !execute || !observation || disposed || !intent || !Array.isArray(intent.targetIds) || !intent.targetIds.length) {
+        journal?.close();
+        if (journal || !locksPresent()) recordDiscard(record, undefined, activity);
+        return;
+      }
       if (!journal) {
+        // Another tab holding the work owns its outcome; without Web Locks nobody does, so the work may have landed unobserved.
+        if (!locksPresent()) recordDiscard(record, undefined, activity);
         const id = ++nextId;
         set({ saves: new Map(get().saves).set(id, { id, intent, state: "finished", items: [], excluded: 0, message: "Not continued here: another tab is completing this save" }) });
         return;
@@ -393,7 +399,7 @@ export function createMetadataEditorStore(
       let id: number | undefined;
       try { id = get().submit(intent, true, undefined, payload.origin); } finally { resuming = undefined; }
       // A save refused at admission is finished; its record must not run on a later reload.
-      if (id === undefined || !journals.has(id)) { journal.close(); return; }
+      if (id === undefined || !journals.has(id)) { journal.close(); recordDiscard(record, undefined, activity); return; }
       // Items the record shows as sent take the last checkpoint as their send time, an upper bound, so the retry window errs late and never early.
       for (const [imageId, item] of restored) if (item.state === "unknown" || item.state === "accepted-awaiting-visibility") sentAt.set(`${id}\0${imageId}`, record.checkpointAt ?? record.createdAt);
       // A reload between the derived write and its re-assert: send the re-assert now, once.
@@ -498,7 +504,7 @@ export function createMetadataEditorStore(
       }
       pending.push(id);
       if (!resumed) supersedeEarlier(id, intent);
-      journals.set(id, createItemJournal(resumed?.journal ?? openJournal("metadata", { intent, origin, v: METADATA_JOURNAL_VERSION }, targetIds), resumed?.items, intent.fieldId));
+      journals.set(id, createItemJournal(resumed?.journal ?? openJournal("metadata", { intent, origin, v: METADATA_JOURNAL_VERSION }, targetIds, { onAbandon: info => recordAbandonment(info, activity) }), resumed?.items, intent.fieldId));
       if (resumed) resumes.set(id, resumed);
       // Metadata saves preflight-read their targets after admission, so an early fresh release is safe for them.
       gates.set(id, gate.reserve(resumed ? targetIds.filter(imageId => !resumed.restored.has(imageId)) : targetIds, familyOf(intent), true, gateKeys(intent)));
@@ -1112,11 +1118,13 @@ export function createMetadataEditorStore(
   return store;
 }
 
+const locksPresent = () => typeof navigator !== "undefined" && !!navigator.locks;
+
 export const metadataEditorStore = createMetadataEditorStore();
 
 /** After a reload, continues this tab's recorded saves in their original order. */
 export async function resumeMetadataWork(editor: typeof metadataEditorStore) {
-  for (const record of readJournals("metadata")) editor.getState().resumeWork(record, await resumeJournal(record));
+  for (const record of readJournals("metadata")) editor.getState().resumeWork(record, await resumeJournal(record, undefined, { onAbandon: recordAbandonment }));
 }
 
 export function reportUploadFollowups(editor: typeof metadataEditorStore, operations: readonly { label: string; id: number | undefined }[], report: (rows: readonly import("./upload-jobs-store").UploadFollowup[]) => void) {

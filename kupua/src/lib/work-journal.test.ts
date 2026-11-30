@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { classify, continuesRecordedWork, discardRecordedWork, inspectRecordedWork, openJournal, readJournals, resumeJournal } from "./work-journal";
+import { classify, continuesRecordedWork, discardRecordedWork, inspectRecordedWork, openJournal, readJournals, resumeJournal, takeUnreadableCount } from "./work-journal";
 import { createItemJournal, restoreJournalItems } from "./metadata-edit-execution";
 
 const held = new Set<string>();
@@ -40,8 +40,10 @@ it("claims released work after a reload and drops the record when storage refuse
   sessionStorage.setItem("kupua:workJournal:bad", "{");
   sessionStorage.setItem("kupua:workJournal:bad2", JSON.stringify({ id: "bad2", kind: "metadata", createdAt: 1, payload: null, items: { A: { s: "unsent" } } }));
   held.clear();
+  takeUnreadableCount();
   const [stored] = readJournals("metadata");
-  // Unreadable and old-format records are discarded, never migrated.
+  // Unreadable and old-format records are discarded, never migrated, and counted so the loss can be reported.
+  expect(takeUnreadableCount()).toBe(2);
   expect(sessionStorage.getItem("kupua:workJournal:bad")).toBeNull();
   expect(sessionStorage.getItem("kupua:workJournal:bad2")).toBeNull();
   const resumed = await resumeJournal(stored, 10);
@@ -196,6 +198,21 @@ it("reports a record it cannot start, removes the header first and sweeps leftov
   expect(abandoned).toHaveBeenCalledWith({ id: unrecorded.id, kind: "metadata", count: 2, lastCheckpointAt: expect.any(Number) });
   expect(unrecorded.set("A", { s: "sending" })).toBe(true);
   expect(Object.keys(sessionStorage)).toEqual([]);
+
+  // The reported checkpoint is the last write that succeeded, not the one that failed.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(1_000_000);
+  const later = vi.fn();
+  const running = openJournal("metadata", null, ["A"], { onAbandon: later });
+  vi.setSystemTime(2_000_000);
+  running.set("A", { s: "sending" });
+  vi.setSystemTime(3_000_000);
+  const refuse = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Quota", "QuotaExceededError"); });
+  running.set("A", { s: "acked", result: { outcome: "acknowledged" } });
+  refuse.mockRestore();
+  expect(later).toHaveBeenCalledWith(expect.objectContaining({ lastCheckpointAt: 2_000_000 }));
+  running.close();
+  vi.useRealTimers();
 
   const journal = openJournal("metadata", null, ["A"]);
   journal.set("A", { s: "rights", before: "x" });

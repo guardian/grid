@@ -24,6 +24,18 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 30 November 2026 - Recovery failures and discards recorded as Activity entries
+
+`lib/recovery-issues.ts` turns journal events into `recovery` entries on the `journal` plane; nothing renders them yet. Receipts never hold request values, only `fieldId` and counts.
+
+- A12: a journal that cannot be written (`onAbandon`, for new and resumed saves and Full frame batches) records a `failed` entry with `storage-failed`, the count and the last checkpoint.
+- A14: after a real reload, work dropped with editing off or with an unreadable payload version is classified first (O9). Finished and provably unsent images record nothing; images that may have landed or are unaccounted for record an `uncertain` (or `discarded`) entry with their ids. Records the scan could not read are counted (`takeUnreadableCount`) and recorded as a count with no ids. These are recorded at startup, ahead of the idle restore: after a reload the Activity store now merges what is stored before its first write (`expectRestore`), so neither these receipts nor any other early entry can replace earlier ones, and a second reload before idle still finds them. Copied or history-restored tabs record nothing.
+- A13: a claim that fails because Web Locks are missing is treated like a discard. A claim that fails while another tab holds the work records nothing, since that tab owns the outcome; the existing in-memory "Not continued here" message is unchanged.
+
+Not done: crops, Full frame and collection outcomes (slice 4); a recovery entry is not resolved when its work later finishes.
+
+Also from review: ids and field names that do not look like identifiers are counted, never listed; a claimed Full frame record or a resumed save refused at admission is classified before it is closed; `lastCheckpointAt` is the last write that succeeded and is omitted when none did.
+
 ### 30 November 2026 - Activity issue store: persisted retry needs and bulk-save receipts
 
 `lib/activity-issues.ts` is a shared, tab-scoped store of unresolved outcomes, kept under one versioned sessionStorage key (`kupua:activity:v1`). Writes are coalesced to one per 250 ms and flushed at `pagehide`. It holds at most 200 entries, 256 KiB and 500 ids per entry, entries expire after 24 hours, and anything dropped is counted. Restore runs only after a real reload, in idle time. `plane` and `kind` are open strings, so a new owner such as deletion needs no change here. Nothing renders these entries yet.

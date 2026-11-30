@@ -288,7 +288,7 @@ describe("metadata edit execution", () => {
       try {
         editor.getState().submit({ fieldId: "metadata_keywords", action: "add", value: "Late", targetIds: ["a"] }, false, undefined, "user");
         await vi.advanceTimersByTimeAsync(12_000);
-        const [entry] = [...activity.getState().entries.values()];
+        const [entry] = [...activity.getState().entries.values()].filter(candidate => candidate.kind === "retry");
         expect(entry).toMatchObject({ kind: "retry", plane: "metadata", outcomeClass: "uncertain", imageIds: ["a"] });
         resetImageFreshnessForTests();
         const other = retryRig("keywords");
@@ -300,7 +300,8 @@ describe("metadata edit execution", () => {
         other.editor.getState().restoreRetries([entry]);
         expect(other.editor.getState().retryNeeds()).toHaveLength(1);
         editor.getState().submit({ fieldId: "metadata_keywords", action: "overwrite", value: "Newer", targetIds: ["a"] }, false, undefined, "user");
-        expect(activity.getState().entries.size).toBe(0);
+        // Only the journal warnings of this rig's missing sessionStorage remain.
+        expect([...activity.getState().entries.values()].filter(candidate => candidate.kind !== "recovery")).toEqual([]);
         other.editor.getState().dispose();
       } finally { editor.getState().dispose(); vi.useRealTimers(); }
     });
@@ -739,16 +740,58 @@ describe("metadata edit execution", () => {
       removeItem: (key: string) => { storage.delete(key); },
     });
     vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: unknown, callback: (lock: object | null) => Promise<void> | void) => Promise.resolve(callback({})) } });
-    openJournal("metadata", { intent: { fieldId: "metadata_credit", action: "overwrite", value: "Old", targetIds: ["x"] } }, ["x"]);
+    openJournal("metadata", { intent: { fieldId: "metadata_credit", action: "overwrite", value: "Old", targetIds: ["x"] } }, ["x"]).set("x", { s: "sending" });
     const sent: string[] = [];
     const observation = { readImages: async (requested: string[]) => requested.map(id => observedImage(id)), publishImages: vi.fn() };
-    const editor = createMetadataEditorStore((async (command: { imageId: string }) => { sent.push(command.imageId); return { outcome: "acknowledged" }; }) as never, observation, createEditingCoordination());
+    const activity = createActivityStore({ storage: () => undefined });
+    const editor = createMetadataEditorStore((async (command: { imageId: string }) => { sent.push(command.imageId); return { outcome: "acknowledged" }; }) as never, observation, createEditingCoordination(), activity);
     try {
       await resumeMetadataWork(editor);
       await vi.advanceTimersByTimeAsync(5_000);
       expect(sent).toEqual([]);
       expect(editor.getState().saves.size).toBe(0);
+      // It was sent before the reload and the record cannot be read back, so the user is told it may have landed.
+      expect([...activity.getState().entries.values()]).toMatchObject([{ kind: "recovery", plane: "journal", outcomeClass: "uncertain", imageIds: ["x"] }]);
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("tells the user when a journal could not be written, and when a claim fails because Web Locks are missing but not because another tab holds the work", async () => {
+    vi.useFakeTimers();
+    const storage = new Map<string, string>();
+    let refuse = false;
+    vi.stubGlobal("sessionStorage", {
+      get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+      getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { if (refuse) throw new DOMException("Quota", "QuotaExceededError"); storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: unknown, callback: (lock: object | null) => Promise<void> | void) => Promise.resolve(callback({})) } });
+    const observation = { readImages: async (requested: string[]) => requested.map(id => observedImage(id)), publishImages: vi.fn() };
+    const execute = (async () => ({ outcome: "acknowledged" })) as never;
+    const activity = createActivityStore({ storage: () => undefined });
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination(), activity);
+    try {
+      refuse = true;
+      editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["x", "y"] }, false, undefined, "user");
+      refuse = false;
+      expect([...activity.getState().entries.values()]).toMatchObject([{ kind: "recovery", outcomeClass: "failed", cause: "storage-failed", count: 2 }]);
+      await vi.advanceTimersByTimeAsync(0);
+    } finally { editor.getState().dispose(); }
+
+    storage.clear();
+    openJournal("metadata", { v: METADATA_JOURNAL_VERSION, intent: { fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["z"] } }, ["z"]).set("z", { s: "sending" });
+    const claims = async (locks: unknown) => {
+      vi.stubGlobal("navigator", locks === undefined ? {} : { locks });
+      const other = createActivityStore({ storage: () => undefined });
+      const second = createMetadataEditorStore(execute, observation, createEditingCoordination(), other);
+      try { await resumeMetadataWork(second); } finally { second.getState().dispose(); }
+      return [...other.getState().entries.values()];
+    };
+    // Another tab holds the work: that tab owns the outcome, so nothing is remembered here.
+    expect(await claims({ request: (_name: string, _options: unknown, callback: (lock: object | null) => Promise<void> | void) => Promise.resolve(callback(null)) })).toEqual([]);
+    storage.clear();
+    openJournal("metadata", { v: METADATA_JOURNAL_VERSION, intent: { fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["z"] } }, ["z"]).set("z", { s: "sending" });
+    expect(await claims(undefined)).toMatchObject([{ kind: "recovery", outcomeClass: "uncertain", imageIds: ["z"] }]);
+    vi.useRealTimers();
   });
 
   it("after a reload continues only provably unsent work, never resending what was sent or acknowledged", async () => {

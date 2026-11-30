@@ -6,6 +6,7 @@ import { attachEnrichment } from "./enrichment-store";
 import type { Image } from "@/types/image";
 import { createImageActionStore, resumeFullFrameWork } from "./image-action-store";
 import { isCropBusy, resetCropSavesForTests } from "./crop-save-store";
+import { activityIssues } from "@/lib/activity-issues";
 
 const receipt = (id: string) => ({ id: "0_0_1200_800", date: `2026-11-26T12:34:5${id.length}.000Z` });
 const intent = (ids: string[], skipped: PreparedImageAction["skipped"] = []): PreparedImageAction => ({
@@ -113,6 +114,22 @@ it("after a reload never sends a full frame the record has no entry for", async 
     expect(sent).toEqual(["a"]);
     expect(store.getState().fullFrameBatches[0].receipts[1].status).toBe("uncertain");
   } finally { resetCropSavesForTests(); vi.unstubAllGlobals(); }
+});
+
+it("remembers a claimed Full frame record it cannot resume when its items show it may have sent", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null,
+    getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); },
+    removeItem: (key: string) => { storage.delete(key); },
+  });
+  vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: object, callback: (lock: object) => unknown) => Promise.resolve(callback({})) } });
+  try {
+    activityIssues.setState({ entries: new Map(), imageIds: new Set() });
+    storage.set("kupua:workJournal:odd", JSON.stringify({ id: "odd", kind: "full-frame", createdAt: 1, payload: { commands: [], skipped: [] }, items: { a: { s: "sending" } } }));
+    await resumeFullFrameWork(createImageActionStore(async () => ({ outcome: "unknown" }), async () => []));
+    expect([...activityIssues.getState().entries.values()]).toMatchObject([{ kind: "recovery", outcomeClass: "uncertain", imageIds: ["a"] }]);
+  } finally { activityIssues.setState({ entries: new Map(), imageIds: new Set() }); resetCropSavesForTests(); vi.unstubAllGlobals(); }
 });
 
 it("refuses a second batch while one is saving and backs off after throttling", async () => {

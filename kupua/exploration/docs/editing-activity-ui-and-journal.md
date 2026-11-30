@@ -64,7 +64,7 @@ The journal owns unfinished metadata and Full frame work, not terminal Activity:
 
 On a real reload with editing enabled, recovery requires the work's Web Lock; non-reload startups discard copied records before claiming them. A failed claim can also mean Web Locks are unavailable, so today's "another tab" message overstates the cause. Manual crop recovery is separate (section 3.2). Metadata recovery continues provably unsent work and a separately guarded derived Rights step; missing or unreadable state is unknown, and potentially sent requests are observed rather than resent. Full frame uncertain work is protected by its crop lock. The journal's metadata `checkpointAt` is an upper bound on send time, not an individual send time (section 5).
 
-The journal already provides `onAbandon`, `inspectRecordedWork`, `classify` and `discardRecordedWork` for the planned recovery notices. A metadata payload with an incompatible version is still deleted by `resumeWork` without classification; unreadable records are counted without ids. No Activity code consumes these interfaces yet. Classification and user-facing treatment are in O9 (section 12).
+The journal provides `onAbandon`, `inspectRecordedWork`, `classify` and `discardRecordedWork`, consumed by `lib/recovery-issues.ts` (slice 3, built): write failures, discards after a real reload and unreadable-record counts become `recovery` entries, and a resumed save with an incompatible payload version is now classified before it is closed. Nothing displays them yet. Classification and user-facing treatment are in O9 (section 12).
 
 ### 3.2 Other persisted editing-related state
 
@@ -167,7 +167,7 @@ Related follow-ups owned here:
 | `reapplied` | Surfaced only as text inside `metadataSaveStatus` |
 | `MetadataSave.sequence` | Read by the panel to order issues (`MetadataEditing.tsx`); otherwise ordering is by lanes and the gate |
 | `UploadAttempt.presets` | Wired: kept until follow-ups are sent, so a reload can send them |
-| Journal storage failure | Silent: the record is abandoned and that work cannot resume; the user gets no note (listed in `gradually-growing-teeth.kupua-edits-steps.md`) |
+| Journal storage failure | Recorded as a `recovery` entry (A12, built); no UI shows it yet |
 | Finished metadata save history | Not persisted and not listed anywhere; the panel shows only issues, then forgets them after inspection or success |
 
 ## 7. Message gaps (wording belongs to the messaging rework)
@@ -177,7 +177,7 @@ Related follow-ups owned here:
 | Partial bulk success (for example 5 of 10) | Progress bar then an issue disclosure with counts; no toast | A completion summary after a long bulk save |
 | Rights derived value replaced a manual Byline/Credit | Field note "Not confirmed" or silent re-assert; `reapplied` only in status text | A receipt line naming the re-apply |
 | Superseded edit | Counted as "n superseded"; routine | Final wording ("Superseded by your edit", plan decision 14c) |
-| Journal cannot record (storage full or blocked) | Silent | A note that reload will not resume this work |
+| Journal cannot record (storage full or blocked) | Entry recorded, not displayed | Display, once the Activity UI exists |
 | Session loss | Quiet renewal first; if it fails, a non-dismissible Sign in or Reload notice and fenced editors. Some per-operation lines still say "Reload page" after same-account recovery | Per-operation outcomes and context-appropriate wording remain to be designed; the page-level notice is built |
 | Unconfirmed edits from before a reload | Only upload follow-ups report "Check the image…" | A recorded need (section 5) |
 
@@ -289,12 +289,12 @@ Operator decisions of 29-30 November 2026; these govern the plan, not authorizat
 
 ### 12.2 O9 by example: when does a discard need to be remembered?
 
-Example: you change Credit on three images (A, B, C), the editor starts saving, and you reload the page while editing is switched off (or after an upgrade makes the old record unreadable). Today the recorded work is deleted and nothing is said. The following treatment is planned, not implemented; it depends on what the journal proves about each image:
+Example: you change Credit on three images (A, B, C), the editor starts saving, and you reload the page while editing is switched off (or after an upgrade makes the old record unreadable). Today the recorded work is deleted and, apart from a `recovery` entry for the unsafe rows (built in slice 3, not displayed yet), nothing is said. The treatment below is built except the transient notice; it depends on what the journal proves about each image:
 
 | What the record shows | Example | Class | Treatment |
 |---|---|---|---|
 | Every image finished and was confirmed (`done`, observed) | A, B, C all saved and visible | **Safe: same as a success** | Nothing; discard silently |
-| Every unfinished image provably never left the browser (`unsent`) | A confirmed; B, C were still queued | **Safe to discard, but the edit was not applied** | One transient notice (a toast that stays until dismissed, not persisted): "2 edits were not sent before the reload". Nothing to verify, so no entry |
+| Every unfinished image provably never left the browser (`unsent`) | A confirmed; B, C were still queued | **Safe to discard, but the edit was not applied** | Nothing recorded or shown. The transient "2 edits were not sent before the reload" toast planned here is dropped (operator, 30 November, session 2): nothing to verify, so no entry |
 | Any image may have been written without a recorded outcome (`sending`, `acked` not yet visible, `rights`, `derived`) | B was being sent when the page closed | **Unsafe: it may have landed** | Persisted entry (O1 to O7 rules): operation, field, ids, outcome class "uncertain" or "not-visible"; Retry only for safe kinds |
 | The record cannot be read or is from an incompatible version | Old build, corrupt storage | **Unsafe: unknown** | Persisted entry saying recovery was unavailable, with no ids unless validated |
 
@@ -342,11 +342,13 @@ Slice 1 is the smallest that proves persistence end to end; slices 2 onward only
 | Session | Content | Status |
 |---|---|---|
 | 1 | Slices 0, 1, 2 and the download producer | Built in `lib/activity-issues.ts` (store, one key, bounds, idle restore after reload), the metadata editor (retry needs persisted and restored under negative synthetic save ids, `batch-issue` entries at save finish, resumed send time from `checkpointAt`) and `image-download.ts`. No UI reads the entries yet |
-| 2 | Slice 3 (A12 to A14, A13 recovery failures and discards, O9 classes), then slice 4 (A6, A5, A17 crops, Full frame, collections) | Planned. Check first that a crop entry adds something the crop button does not already show |
+| 2 | Slice 3 (A12 to A14, A13 recovery failures and discards, O9 classes), then slice 4 (A6, A5, A17 crops, Full frame, collections) | Slice 3 built in `lib/recovery-issues.ts` (journal write failures, discards classified by O9, unreadable counts, Web Locks missing), cold-reviewed and committed. Slice 4: planned, next; first confirm a crop entry adds something beyond the 2-minute lock and toast |
 | 3 | Slices 5 and 6 (upload follow-ups and storage warnings; session-loss cause per operation) | Planned. Slice 6 records `session-lost` only when work ends unsent or uncertain: silent renewal plus resend (reauth.md) records nothing |
 | 4 | Slice 7 (Details drafts) | Planned: different rules (high-frequency data, own key, typing-latency check) |
 
 Decisions from session 1: downloads and a future deletion owner are producers like the others, and `plane` and `kind` are open strings. Success never records an entry. Reload restore skips any need whose field was edited since the page loaded, and recomputes `safe` from the intent rather than trusting the stored flag. Known gaps: nothing displays stored entries (the disclosure joins on live saves); a `batch-issue` entry clears only on dismissal or the 24-hour expiry, not on a later successful edit; an entry that expires does not close the editor's open need; an all-excluded save records a count with no selectable ids; restore does not enforce the size bounds on stored entries.
+
+Decisions from session 2 (slice 3, built in `lib/recovery-issues.ts`): a failed Web Lock claim records an entry only when Web Locks are missing, because when another tab holds the work that tab owns the outcome. Nothing is recorded for a non-reload discard (a copied tab cannot be told from a same-tab navigation that unloaded in-flight work, so that case stays unreported). Ids, field names and record ids that do not look like identifiers are counted, never listed. After a reload the Activity store merges what is stored before its first write (`expectRestore`), and discard receipts are recorded at startup rather than at idle, so an early write or a second reload cannot lose them. `lastCheckpointAt` is the last write that succeeded. Known gaps: nothing displays `recovery` entries; one does not clear when its work later finishes; a Full frame batch refused because another batch is active is classified but its journal is still closed; there is no jank or perceived-performance run for this slice (suggested to the operator, not run).
 
 ## 15. Receipt rebuild cost for very large saves
 

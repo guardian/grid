@@ -59,6 +59,8 @@ export interface ActivityState {
   dismissIssue: (id: string) => void;
   /** Reads the stored entries once; call only after a real reload. */
   restore: () => ActivityEntry[];
+  /** After a real reload, a write that comes before `restore` first merges what is stored instead of replacing it. */
+  expectRestore: () => void;
   flush: () => void;
 }
 
@@ -73,6 +75,9 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
   const now = options.now ?? Date.now;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let restored = false;
+  let expecting = false;
+  /** Entries a write restored on the caller's behalf, handed to the next `restore` call. */
+  let unclaimed: ActivityEntry[] = [];
 
   const idsOf = (entries: ReadonlyMap<string, ActivityEntry>) => new Set([...entries.values()].flatMap(entry => entry.imageIds));
 
@@ -91,6 +96,7 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
 
   function write() {
     timer = undefined;
+    if (expecting && !restored) unclaimed = store.getState().restore();
     const target = storage();
     const state = store.getState();
     if (!target) { if (state.entries.size && !state.unsaved) store.setState({ unsaved: true }); return; }
@@ -126,7 +132,7 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
     },
     dismissIssue(id) { get().resolveIssue(id); },
     restore() {
-      if (restored) return [];
+      if (restored) { const handed = unclaimed; unclaimed = []; return handed; }
       restored = true;
       const target = storage();
       let text: string | null = null;
@@ -141,13 +147,14 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
         const entry = entrySchema.safeParse(raw);
         if (!entry.success || entry.data.expiresAt <= now()) { dropped++; continue; }
         const value = entry.data as ActivityEntry;
-        if (entries.has(value.id)) { dropped++; continue; }
+        if (entries.has(value.id)) continue;
         entries.set(value.id, value);
         restoredEntries.push(value);
       }
       set({ entries, imageIds: idsOf(entries), dropped });
       return restoredEntries;
     },
+    expectRestore() { expecting = true; },
     flush() { const pending = timer !== undefined; if (pending) clearTimeout(timer); if (pending || get().unsaved) write(); },
   }));
   return store;

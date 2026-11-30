@@ -181,6 +181,21 @@ test.describe("U3 isolated uploads", () => {
     await expect.poll(async () => (await (await page.request.get(`${origin}/api/images/local-0`)).json()).data.leases.data.leases.length).toBe(1);
   });
 
+  test("reload with editing off remembers work that may have landed and keeps earlier Activity entries", async ({ page }) => {
+    await page.goto(`${origin}/__readback?density=grid`);
+    await page.evaluate(() => {
+      const now = Date.now();
+      sessionStorage.setItem("kupua:workJournal:seed:h", JSON.stringify({ v: 3, id: "seed", createdAt: now, payload: { intent: { fieldId: "metadata_credit", value: "Secret", targetIds: ["local-0", "local-1"] } } }));
+      sessionStorage.setItem("kupua:workJournal:seed:s", `${now.toString(36)}|us`);
+      sessionStorage.setItem("kupua:activity:v1", JSON.stringify({ v: 1, dropped: 0, entries: [{ id: "earlier", kind: "retry", plane: "metadata", createdAt: now, expiresAt: now + 3_600_000, count: 1, imageIds: ["x"], outcomeClass: "uncertain" }] }));
+    });
+    await page.reload();
+    const stored = () => page.evaluate(() => sessionStorage.getItem("kupua:activity:v1"));
+    await expect.poll(async () => JSON.parse(await stored() ?? "{}").entries?.map((entry: { id: string }) => entry.id).sort()).toEqual(["earlier", "recovery:seed"]);
+    expect(await stored()).not.toContain("Secret");
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("kupua:workJournal:")))).toEqual([]);
+  });
+
   test("reload during a batch shows the same progress and sends only the images not yet written", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
