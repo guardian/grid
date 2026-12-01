@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { SEARCH_CHIP_IMAGE_IDS } from '../../fixtures/elasticsearch/search-chips.ts';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
-import { expectSearchBoxEmpty, isSearchRun, searchBoxEditable, searchBoxReady } from './search-box.ts';
+import { expectSearchBoxEmpty, isSearchRun, searchBoxEditable, searchBoxReady } from './helpers.ts';
 
 async function openChipFixtureSearch(page: Page, fixtureIds: string[]) {
     const ids = fixtureIds.join(',');
