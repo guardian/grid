@@ -1,0 +1,155 @@
+import type { Locator, Page } from '@playwright/test';
+import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
+import { TEST_ACCOUNTS } from '../../setup/constants.ts';
+import { switchAccount } from '../utils/auth.ts';
+import { setTestClientConfig } from '../utils/test-config.ts';
+import { searchBoxReady, searchCheckbox } from './helpers.ts';
+
+const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
+
+/** Wait for Kahuna to move to a new page address, after an action that changes the filters. */
+async function afterAddressChange(page: Page, action: () => Promise<void>): Promise<void> {
+  const before = page.url();
+  await action();
+  await page.waitForURL((url) => url.href !== before);
+}
+
+async function openSearchPage(page: Page): Promise<void> {
+  await page.goto(`${KAHUNA_APP_URL}/search`);
+  await searchBoxReady(page);
+}
+
+async function openSearchLink(page: Page, nonFree: 'true' | 'false'): Promise<void> {
+  await page.goto(`${KAHUNA_APP_URL}/search?nonFree=${nonFree}`);
+  await searchBoxReady(page);
+}
+
+/**
+ * The "Show payable images" toggle in the permissions filter (gr-permissions-filter.tsx). It has a
+ * full and a short copy for different screen widths, and only one of them is displayed.
+ */
+const payableToggle = (page: Page, name: string): Locator =>
+  page.getByRole('banner', { name: 'Second top bar' }).getByLabel(name).filter({ visible: true });
+
+// The toggle's label ends "Selected" or " Not Selected".
+const TOGGLE_ON = (name: string) => new RegExp(`^${name} Selected$`);
+const TOGGLE_OFF = (name: string) => new RegExp(`^${name}\\s+Not Selected$`);
+
+const logo = (page: Page): Locator => page.getByRole('link', { name: 'Go to Home' });
+
+/** Click the logo and wait for Kahuna to finish resetting the filters (search/index.js onLogoClick). */
+async function clickLogo(page: Page): Promise<void> {
+  const reset = page.evaluate(
+    () => new Promise<void>((resolve) => window.addEventListener('logoClick', () => resolve(), { once: true })),
+  );
+  await logo(page).click();
+  await reset;
+}
+
+Given('I am signed in with show paid permission', async ({ page }) => {
+  await switchAccount(page, TEST_ACCOUNTS.fullAccess);
+  await searchBoxReady(page);
+});
+
+Given('I am signed in without show paid permission', async ({ page }) => {
+  await switchAccount(page, TEST_ACCOUNTS.restricted);
+  await searchBoxReady(page);
+});
+
+Given('AI search is enabled', async ({ page }) => {
+  await setTestClientConfig(page, { aiSearchEnabled: true });
+  await searchBoxReady(page);
+});
+
+Given('I open a search link that includes payable images', async ({ page }) => {
+  await openSearchLink(page, 'true');
+});
+
+When('I open a search link that excludes payable images', async ({ page }) => {
+  await openSearchLink(page, 'false');
+});
+
+When('I open the image search page again', async ({ page }) => {
+  await openSearchPage(page);
+});
+
+When('I open the image search page in a new browser tab', async ({ page, testContext }) => {
+  const newTab = await page.context().newPage();
+  testContext.search.newTab = newTab;
+  await openSearchPage(newTab);
+});
+
+When('I reload the page', async ({ page }) => {
+  await page.reload();
+  await searchBoxReady(page);
+});
+
+When('I tick the {string} checkbox', async ({ page }, name: string) => {
+  await (await searchCheckbox(page, name)).check();
+});
+
+Given('I have ticked the {string} checkbox', async ({ page }, name: string) => {
+  const checkbox = await searchCheckbox(page, name);
+  await afterAddressChange(page, () => checkbox.check());
+});
+
+Given('I have unticked the {string} checkbox', async ({ page }, name: string) => {
+  const checkbox = await searchCheckbox(page, name);
+  await afterAddressChange(page, () => checkbox.uncheck());
+});
+
+Given('I have turned off the {string} toggle', async ({ page }, name: string) => {
+  const toggle = payableToggle(page, name);
+  await expect(toggle).toHaveAttribute('aria-label', TOGGLE_ON(name));
+  await afterAddressChange(page, () => toggle.click());
+  await expect(toggle).toHaveAttribute('aria-label', TOGGLE_OFF(name));
+});
+
+When('I click the logo', async ({ page }) => {
+  await clickLogo(page);
+});
+
+Given('I have clicked the logo', async ({ page }) => {
+  await clickLogo(page);
+});
+
+Then('the {string} checkbox should be ticked', async ({ page }, name: string) => {
+  await expect(await searchCheckbox(page, name)).toBeChecked();
+});
+
+Then('the {string} checkbox should not be ticked', async ({ page }, name: string) => {
+  await expect(await searchCheckbox(page, name)).not.toBeChecked();
+});
+
+Then('the {string} checkbox should be ticked in the new tab', async ({ testContext }, name: string) => {
+  await expect(await searchCheckbox(testContext.search.newTab!, name)).toBeChecked();
+});
+
+Then('the {string} toggle should be on', async ({ page }, name: string) => {
+  await expect(payableToggle(page, name)).toHaveAttribute('aria-label', TOGGLE_ON(name));
+});
+
+Then('the {string} toggle should be off', async ({ page }, name: string) => {
+  await expect(payableToggle(page, name)).toHaveAttribute('aria-label', TOGGLE_OFF(name));
+});
+
+Then('the page address should include payable images', async ({ page }) => {
+  await expect.poll(() => param(page, 'nonFree')).toBe('true');
+});
+
+// Kahuna leaves out nonFree or sets it to "false" for free images only; media-api treats both alike.
+Then('the page address should not include payable images', async ({ page }) => {
+  await expect.poll(() => param(page, 'nonFree') ?? 'false').toBe('false');
+});
+
+Then('the page address should have me as the uploader', async ({ page }) => {
+  await expect.poll(() => param(page, 'uploadedBy')).toBe(TEST_ACCOUNTS.fullAccess);
+});
+
+Then('the page address should not have an uploader', async ({ page }) => {
+  await expect.poll(() => param(page, 'uploadedBy')).toBeNull();
+});
+
+Then('the page address should not ask for AI search', async ({ page }) => {
+  await expect.poll(() => param(page, 'useAISearch')).not.toBe('true');
+});

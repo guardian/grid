@@ -92,6 +92,15 @@ export async function openSearchFilters(page: Page, region: Locator = searchRegi
   await expect(dateRangeSummary(page)).toBeVisible();
 }
 
+/**
+ * A checkbox in the classic search form (kahuna/public/js/search/query.html), after opening the
+ * filters dropdown: getByRole skips the checkboxes while the dropdown is hidden.
+ */
+export async function searchCheckbox(page: Page, name: string): Promise<Locator> {
+  await openSearchFilters(page);
+  return searchRegion(page).getByRole('checkbox', { name, exact: true });
+}
+
 export async function openDateRangeOptions(page: Page): Promise<void> {
   await openSearchFilters(page);
   if (!(await dateRangeOptions(page).isVisible())) {

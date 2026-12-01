@@ -25,17 +25,22 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       [search-advanced-help.feature](./search-advanced-help.feature).
 - [ ] **AI search checkbox**: only shown when `aiSearchEnabled` is on, and stays
       in step with the URL (`useAISearch`, `vecWeight`). In the classic layout
-      it also hides the sort control.
+      it also hides the sort control. Clicking the logo turning it off is
+      covered in
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [x] **"Search filters" button**: shows and hides the filters dropdown. The
       dropdown's contents depend on the layout.
 - [x] **Date range filter**: the presets (Anytime, Today, Past 24 hours, Past
       week, Past 6 months, Past year), a custom start and end date, and the
       date field (Upload time, Date taken or Last modified). Feature file:
       [search-date-range.feature](./search-date-range.feature).
-- [ ] **URL and saved preferences**: filters are restored on reload and with
+- [x] **URL and saved preferences**: filters are restored on reload and with
       the back button, and preferences are saved in browser storage. Clicking
       the logo resets the non-free filter to its default. The non-free
-      fallback differs slightly between the two layouts.
+      fallback differs slightly between the two layouts. Feature file:
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
+      Two classic-layout scenarios are `@fixme`: reopening search in the same
+      tab loses the saved "Free to use only" and "My uploads" choices.
 - [ ] **Tracking**: query tracking and change events. Probably not worth
       testing in BDD scenarios.
 
@@ -43,10 +48,13 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 
 - [ ] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
       from config, and the checked/unchecked meaning flips depending on
-      `costFilterChargeable`.
+      `costFilterChargeable`. Ticking and unticking it with the default config,
+      and how it's kept in the URL and browser storage, are covered in
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [ ] **My uploads checkbox** (in the filters dropdown): only shown if the user
-      can upload. It filters by the user's own email, but a URL that names
-      another uploader is respected.
+      can upload, and a URL that names another uploader is respected. Filtering
+      by my own email, saving the choice and the logo reset are covered in
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [ ] **Org-owned checkbox** (in the filters dropdown): only shown if
       `maybeOrgOwnedValue` is configured. It adds or removes the `is:<org>`
       chip, and the checkbox and chip stay in step.
@@ -59,7 +67,8 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 ## Permissions-filter layout only
 
 - [ ] **Permissions filter**: preset permission options rewrite the query
-      chips, and a chargeable toggle sets `nonFree`.
+      chips. The "Show payable images" toggle (`nonFree`) is covered in
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [ ] **My uploads toggle**: a component in the second bar rather than a
       checkbox.
 - [ ] **No sort control**: there's no sort control in this layout. This could

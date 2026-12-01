@@ -184,6 +184,15 @@ Given('I am searching only those images', async ({ page, testContext }) => {
 });
 
 Given('the permissions filter layout is enabled', async ({ page }) => {
+  // Start from a first visit in this layout: the classic page opened by the Background has
+  // already saved a payable images preference for the tab, which this layout would reuse.
+  // Clear it before Kahuna starts on the reload, and only once, so later page loads keep it.
+  await page.addInitScript(() => {
+    if (!window.sessionStorage.getItem('e2e-search-preferences-cleared')) {
+      window.sessionStorage.clear();
+      window.sessionStorage.setItem('e2e-search-preferences-cleared', 'true');
+    }
+  });
   await setTestClientConfig(page, { usePermissionsFilter: true });
   await searchBoxReady(page);
 });
