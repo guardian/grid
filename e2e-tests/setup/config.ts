@@ -70,11 +70,12 @@ export const E2E_SEARCH_FIELD_ALIASES = [
   },
 ];
 
-export const E2E_METADATA_TEMPLATE = {
-  templateName: "E2E Agency",
+export const E2E_IMAGE_METADATA_TEMPLATE = {
+  templateName: "E2E Image metadata",
   fields: [
-    { name: "byline", value: "E2E Byline" },
-    { name: "credit", value: "E2E Agency" },
+    { name: "byline", value: "Staff" },
+    { name: "credit", value: "The Guardian" },
+    { name: "copyright", value: "GNM" },
   ],
 };
 
@@ -88,6 +89,7 @@ export const E2E_SPECIAL_INSTRUCTIONS_TEMPLATE = {
 };
 
 /**
+<<<<<<< HEAD
  * Templates that replace an image's title (and description), for the single image view's
  * title and description preview scenarios. They set no usage rights, so selecting them
  * doesn't open a rights preview.
@@ -107,7 +109,7 @@ export const E2E_TITLE_ONLY_TEMPLATE = {
 
 /** Templates that set metadata fields (each replacing the image's value). */
 export const E2E_METADATA_FIELD_TEMPLATES = [
-  E2E_METADATA_TEMPLATE,
+  E2E_IMAGE_METADATA_TEMPLATE,
   E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
   E2E_TITLE_AND_DESCRIPTION_TEMPLATE,
   E2E_TITLE_ONLY_TEMPLATE,
@@ -151,7 +153,7 @@ export const E2E_UPLOAD_SUPPORT_EMAIL = `mailto:grid-e2e-upload-support@${EMAIL_
 
 /** Render the e2e-only Kahuna settings as HOCON to append to the generated `kahuna.conf`. */
 function kahunaE2eConfig(): string {
-  const metadataFieldsTemplate = ({ templateName, fields }: typeof E2E_METADATA_TEMPLATE) => [
+  const metadataFieldsTemplate = ({ templateName, fields }: typeof E2E_IMAGE_METADATA_TEMPLATE) => [
     "  {",
     `    templateName = "${templateName}"`,
     "    metadataFields = [",
@@ -169,7 +171,9 @@ function kahunaE2eConfig(): string {
     `links.uploadImagesPermissionSupportEmail = "${E2E_UPLOAD_SUPPORT_EMAIL}"`,
     `imageTypes = ${JSON.stringify(E2E_IMAGE_TYPES)}`,
     "metadata.templates = [",
-    ...E2E_METADATA_FIELD_TEMPLATES.flatMap(metadataFieldsTemplate),
+    ...metadataFieldsTemplate(E2E_IMAGE_METADATA_TEMPLATE),
+    ...metadataFieldsTemplate(E2E_SPECIAL_INSTRUCTIONS_TEMPLATE),
+    ...metadataFieldsTemplate(E2E_IMAGE_METADATA_TEMPLATE),
     "  {",
     `    templateName = "${E2E_RIGHTS_TEMPLATE.templateName}"`,
     `    usageRights = ${JSON.stringify(E2E_RIGHTS_TEMPLATE.usageRights)}`,
