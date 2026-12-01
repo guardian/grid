@@ -24,6 +24,18 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 1 December 2026 - Details panel text drafts survive a reload (slice 7, A15, O10)
+
+Session 4 of the activity plan. A single image's unsent Details text now comes back after a reload; the editor reopens with it, unsent. No new UI. The plan named `metadata-drafts-store.ts` as the owner, but that store belongs to the Upload form (which auto-saves); Details drafts live in `DetailsDrafts` component state, so the persistence is built on that path.
+
+- `lib/details-draft-persistence.ts` owns the key `kupua:drafts:v1`: per image and field a baseline, value, revision and `savedAt`; at most 50 images, 16 KiB per draft and 128 KiB in total (counted in UTF-8 bytes), 24 h expiry, one key and one parse. Written once 1 s after the last change, on leaving the form and at `pagehide`, never per keystroke. A draft that is too large, over budget or refused by storage stays in the editor, is flagged `unrestorable` (state only, nothing shown) and no older stored copy of it is left behind. A failed write deletes the key rather than leave superseded text.
+- Restore: only after a real reload, in the idle callback in `main.tsx`; invalid or malformed records are deleted and counted. A copied or history-restored tab deletes its copy of the key. An early write after a reload first merges what is stored, as the Activity store does.
+- `MetadataTextEditor` (single image, overwrite mode, every field except Date Taken) reopens the editor with the stored value once the image data is ready. It never commits, and the restored input does not take focus (focus starts the suggestion lookup, which would send the text unasked). If the image no longer holds the baseline the user started from, the system records it as changed since (`changedSince` state and a `data-changed-since` attribute on the form; nothing is shown), and the user must commit explicitly. A stored value the image already holds is deleted.
+- Cleared on Cancel, on typing back to the baseline, on the Details discard prompt (also after the panel remounted for other images), and on a confirmed save of the same revision. A late confirmation cannot clear newer text.
+- Declined: prepend and append modes, label text, Date Taken (a partial date is not a complete value), the crop draft (already in `kupua.crop.draft`), batch edits and the Upload form's drafts.
+
+From review: restore on a remounted panel kept autofocus; the discard callback was bound to the wrong image after a selection change; a failed write could leave an older record that a reload would accept; Photoshoot restore compared untrimmed text; limits counted characters, not bytes. Known gap: a save confirmed after the editor unmounted does not clear its stored draft (it is dropped on restore if the image holds the value, otherwise it reopens marked changed since).
+
 ### 30 November 2026 - Session-loss cause on Activity entries, upload follow-up needs, history warning clears
 
 Session 3 of the activity plan (slices 5 and 6). Still no UI; entries and descriptor data only.

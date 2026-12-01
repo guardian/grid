@@ -157,8 +157,9 @@ test.describe("U3 isolated uploads", () => {
       if (leave) await native.accept();
       else { await native.dismiss(); await expect(input).toHaveValue("Reload draft"); }
     }
-    await expect(input).toHaveCount(0);
+    await expect(input).toHaveValue("Reload draft");
     expect(await writes()).toHaveLength(1);
+    await page.getByRole("button", { name: "Cancel Description", exact: true }).click();
     await page.goto(`${origin}/__readback?density=grid`);
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
     await addCollection(page, "news");

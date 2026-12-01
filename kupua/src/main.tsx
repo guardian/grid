@@ -17,6 +17,7 @@ import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-
 import { continuesRecordedWork, discardRecordedWork, takeUnreadableCount } from "./lib/work-journal";
 import { recordDiscard, recordUnreadable } from "./lib/recovery-issues";
 import { activityIssues } from "./lib/activity-issues";
+import { detailsDrafts } from "./lib/details-draft-persistence";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
 import { gridUploadsEnabled } from "./lib/upload-commands";
@@ -111,6 +112,8 @@ if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labe
 const reloaded = continuesRecordedWork();
 // A write before the idle restore merges what is stored first, so receipts recorded below cannot replace earlier entries.
 if (reloaded) activityIssues.getState().expectRestore();
+// Unsent Details text comes back only after a real reload; a copied or history-restored tab drops its copy of the key.
+if (reloaded) detailsDrafts.getState().expectRestore(); else detailsDrafts.getState().discardStored();
 let discarded: ReturnType<typeof discardRecordedWork> | undefined;
 if (!reloaded || !gridLabelEditingEnabled()) discarded = discardRecordedWork(reloaded ? "editing-disabled" : "not-a-reload");
 else {
@@ -128,6 +131,7 @@ if (reloaded) {
 // Earlier issues come back only after a real reload and off the startup path; a copied or history-restored tab restores nothing.
 if (reloaded) (window.requestIdleCallback ?? ((callback: () => void) => setTimeout(callback, 200)))(() => {
   const entries = activityIssues.getState().restore();
+  detailsDrafts.getState().restore();
   if (gridLabelEditingEnabled()) metadataEditor.getState().restoreRetries(entries);
 });
 

@@ -20,6 +20,7 @@ import { labelTargetKey } from "@/lib/target-key";
 import { BATCH_POLICY } from "@/lib/batch-execution";
 import { MetadataFormField, MetadataTextEditor } from "./MetadataTextEditor";
 import { DetailsDrafts } from "./DetailsDrafts";
+import { DRAFTS_KEY, detailsDrafts } from "@/lib/details-draft-persistence";
 import { FormBatchContext, MetadataBatchArrow, MetadataEditorContext, SelectionSaveIndicator } from "./MetadataEditing";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { useImageActionStore } from "@/stores/image-action-store";
@@ -56,6 +57,8 @@ function fieldRow(label: string) {
 beforeEach(async () => {
   useToastStore.getState()._clearAll();
   useMetadataDrafts.setState({ drafts: new Map() });
+  sessionStorage.clear();
+  detailsDrafts.getState().reset();
   resetImageFreshnessForTests();
   vi.clearAllMocks();
   frames = [];
@@ -1627,6 +1630,104 @@ describe("metadata field preparation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel Description" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Description" }));
     expect(unloadAllowed()).toBe(true);
+  });
+});
+
+describe("Details drafts after a reload", () => {
+  const credit = RECONCILE_FIELDS.find(field => field.id === "metadata_credit")!;
+  const makeEditor = () => createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+  const view = (editor: ReturnType<typeof makeEditor>, value: string, ids = ["first"]) => <MetadataEditorContext value={editor}>
+    <DetailsDrafts><dl><MetadataTextEditor field={credit} targetIds={ids} value={value}>{value}</MetadataTextEditor></dl></DetailsDrafts></MetadataEditorContext>;
+  const typeDraft = (text: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+    fireEvent.change(screen.getByLabelText("Credit", { selector: "input" }), { target: { value: text } });
+  };
+  const reload = () => {
+    act(() => { detailsDrafts.getState().flush(); });
+    cleanup();
+    act(() => { detailsDrafts.getState().reset(); detailsDrafts.getState().restore(); });
+  };
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("brings an unsent edit back after a reload and saves it only when the user commits", () => {
+    const editor = makeEditor();
+    render(view(editor, "Old"));
+    typeDraft("Desk");
+    reload();
+    render(view(editor, "Old"));
+    expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
+    expect(document.activeElement).not.toBe(screen.getByLabelText("Credit", { selector: "input" }));
+    expect(screen.getByRole("button", { name: "Commit Credit" }).matches(":disabled")).toBe(false);
+    expect(document.querySelector("[data-changed-since]")).toBeNull();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(editor.getState().saves.size).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Commit Credit" }));
+    expect(editor.getState().saves.size).toBe(1);
+    editor.getState().dispose();
+  });
+
+  it("keeps a restored draft unfocused and clears its stored text when the panel is remounted for other images", () => {
+    const editor = makeEditor();
+    render(view(editor, "Old"));
+    typeDraft("Desk");
+    reload();
+    const remounting = (ids: string[]) => <MetadataEditorContext value={editor}><DetailsDrafts><dl key={ids.join()}>
+      <MetadataTextEditor field={credit} targetIds={ids} value="Old">Old</MetadataTextEditor></dl></DetailsDrafts></MetadataEditorContext>;
+    const { rerender } = render(remounting(["first"]));
+    rerender(remounting(["first", "second"]));
+    const input = screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement;
+    expect(input.value).toBe("Desk");
+    expect(document.activeElement).not.toBe(input);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Credit" }));
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    editor.getState().dispose();
+  });
+
+  it("marks a restored draft as changed since the user started, and drops one the image now already holds", () => {
+    const editor = makeEditor();
+    render(view(editor, "Old"));
+    typeDraft("Desk");
+    reload();
+    render(view(editor, "Other"));
+    expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
+    expect(document.querySelector("[data-changed-since]")).not.toBeNull();
+    expect(editor.getState().saves.size).toBe(0);
+    reload();
+    render(view(editor, "Desk"));
+    expect(screen.queryByLabelText("Credit", { selector: "input" })).toBeNull();
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    editor.getState().dispose();
+  });
+
+  it("writes once after typing stops and nothing for a batch edit, a cancelled edit or a confirmed save", () => {
+    const editor = makeEditor();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    render(view(editor, "Old"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+    for (const text of ["D", "De", "Des", "Desk"]) fireEvent.change(screen.getByLabelText("Credit", { selector: "input" }), { target: { value: text } });
+    act(() => vi.advanceTimersByTime(900));
+    expect(setItem).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(200));
+    expect(setItem).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Credit" }));
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    typeDraft("Desk");
+    fireEvent.click(screen.getByRole("button", { name: "Commit Credit" }));
+    const save = [...editor.getState().saves.values()][0];
+    act(() => editor.setState({ saves: new Map([[save.id, { ...save, state: "finished", items: [{ imageId: "first", state: "unchanged", observation: "observed" }] }]]) }));
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    cleanup();
+    render(view(editor, "Old", ["first", "second"]));
+    typeDraft("Batch");
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    editor.getState().dispose();
   });
 });
 

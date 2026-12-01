@@ -1,4 +1,4 @@
-import { memo, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { FieldDefinition } from "@/lib/field-registry";
 import { MetadataBlock, MetadataRow } from "./metadata-primitives";
 import { PillActionButton } from "./SearchPill";
@@ -7,6 +7,7 @@ import { DetailsTargetCount, useDetailsDraft } from "./DetailsDrafts";
 import { MetadataDateInput } from "./MetadataDateInput";
 import { gridConfig } from "@/lib/grid-config";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
+import { detailsDrafts, draftKey, useStoredDetailsDraft } from "@/lib/details-draft-persistence";
 import { useStore } from "zustand";
 import { editIssue } from "./EditIssueDisclosure";
 import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useRetryAction, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, type FieldSaveState } from "./MetadataEditing";
@@ -190,9 +191,14 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
   const available = dataAvailable && granted;
   type Mode = "overwrite" | "prepend" | "append";
   const { restored, update } = useDetailsDraft<{ initial: string; initialMixed: boolean; drafts: Record<Mode, string>;
-    mode: Mode; overwriteEdited: boolean; inputValid: boolean; dateParts?: import("./MetadataDateInput").DateParts; typeTouched: boolean; originalOffset: number | null }>(field.id);
+    mode: Mode; overwriteEdited: boolean; inputValid: boolean; dateParts?: import("./MetadataDateInput").DateParts; typeTouched: boolean; originalOffset: number | null; fromReload: boolean; persistedImage?: string }>(field.id);
   const [editing, setEditing] = useState(Boolean(restored));
-  const submitted = useSubmittedField(() => setEditing(false));
+  const savedDraft = useRef<{ imageId: string; revision: number | undefined }>(undefined);
+  const submitted = useSubmittedField(() => {
+    setEditing(false);
+    const held = savedDraft.current;
+    if (held) detailsDrafts.getState().remove(held.imageId, field.id, held.revision);
+  });
   const [initial, setInitial] = useState(restored?.initial ?? "");
   const [initialMixed, setInitialMixed] = useState(restored?.initialMixed ?? mixed);
   const [drafts, setDrafts] = useState(restored?.drafts ?? { overwrite: "", prepend: "", append: "" });
@@ -210,6 +216,10 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
   const [dateParts, setDateParts] = useState(restored?.dateParts);
   const [overwriteEdited, setOverwriteEdited] = useState(restored?.overwriteEdited ?? false);
   const [needsBaseline, setNeedsBaseline] = useState(Boolean(restored));
+  // A draft brought back after a reload must not take focus: focus starts the suggestion lookup, which would send the text unasked.
+  const [fromReload, setFromReload] = useState(restored?.fromReload ?? false);
+  // The image whose text sits in storage: a remounted editor may now target other images but must still clear that draft.
+  const [persistedImage, setPersistedImage] = useState(restored?.persistedImage);
   if (needsBaseline && settled) {
     const next = mixed ? "" : field.id === "metadata_dateTaken" ? dateTimeDraft(value) : value;
     if (!overwriteEdited && !dateParts) setDrafts({ ...drafts, overwrite: next });
@@ -219,7 +229,8 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
   }
   useLayoutEffect(() => {
     update(field.label, editing && !submitted.locked && (overwriteEdited || drafts.prepend.trim() !== "" || drafts.append.trim() !== "" || !inputValid)
-      ? { initial, initialMixed, drafts, mode, overwriteEdited, inputValid, dateParts, typeTouched, originalOffset } : undefined);
+      ? { initial, initialMixed, drafts, mode, overwriteEdited, inputValid, dateParts, typeTouched, originalOffset, fromReload, persistedImage } : undefined,
+    forgetDraft);
   });
   const validationId = useId();
   useLayoutEffect(() => {
@@ -227,6 +238,36 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
     if (editing && input) input.setSelectionRange(input.value.length, input.value.length);
   }, [editing]);
   const control = METADATA_EDIT_CONTROLS.get(field.id) ?? "text";
+  // Only a single image's overwrite text is persisted; batch edits, Date Taken parts and the add-before/after modes are not.
+  const persistId = targetIds.length === 1 && !onPrepare && control !== "datetime-local" ? targetIds[0] : undefined;
+  const storedDraft = useStoredDetailsDraft(persistId, field.id);
+  const forgetDraft = () => {
+    const owner = persistedImage ?? persistId;
+    if (owner !== undefined) detailsDrafts.getState().remove(owner, field.id);
+  };
+  const changedSince = useStore(detailsDrafts, state => persistId !== undefined && state.changedSince.has(draftKey(persistId, field.id)));
+  // A restored draft only refills its field; the user still has to commit it.
+  useEffect(() => {
+    if (persistId === undefined || !storedDraft || editing || !settled) return;
+    const store = detailsDrafts.getState();
+    store.take(persistId, field.id);
+    const current = mixed ? "" : value;
+    const same = (text: string) => field.id === "photoshoot" ? text.trim() : text;
+    if (same(storedDraft.value) === same(current)) { store.remove(persistId, field.id); return; }
+    if (storedDraft.baseline !== current) store.markChanged(persistId, field.id);
+    setInitial(storedDraft.baseline);
+    setInitialMixed(false);
+    setDrafts({ overwrite: storedDraft.value, prepend: "", append: "" });
+    setMode("overwrite");
+    setOverwriteEdited(true);
+    setInputValid(true);
+    setTypeTouched(control === "image-type");
+    setOriginalOffset(null);
+    setDateParts(undefined);
+    setFromReload(true);
+    setPersistedImage(persistId);
+    setEditing(true);
+  }, [persistId, storedDraft, editing, settled, mixed, value, field.id, control]);
   const multiline = control === "textarea";
   const description = field.id === "metadata_description" && (targetIds.length > 1 || mode !== "overwrite" || drafts.prepend !== "" || drafts.append !== "");
   const draft = drafts[mode];
@@ -255,16 +296,26 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
     setMode("overwrite");
     setInputValid(true);
     setTypeTouched(false);
+    setFromReload(false);
     setEditing(true);
   };
   const cancelEditing = () => {
     focusAfterCancel.current = true;
     submitted.track(undefined);
+    forgetDraft();
     setEditing(false);
   };
   const updateDraft = (value: string) => {
     submitted.track(undefined);
-    if (mode === "overwrite") setOverwriteEdited(editingMixed || (field.id === "photoshoot" ? value.trim() : value) !== normalizedInitial);
+    setFromReload(false);
+    if (mode === "overwrite") {
+      const edited = editingMixed || (field.id === "photoshoot" ? value.trim() : value) !== normalizedInitial;
+      setOverwriteEdited(edited);
+      if (persistId !== undefined) {
+        if (edited) { detailsDrafts.getState().put(persistId, field.id, initial, value); setPersistedImage(persistId); }
+        else detailsDrafts.getState().remove(persistId, field.id);
+      }
+    }
     setDrafts(current => ({ ...current, [mode]: value }));
   };
   const changeMode = (nextMode: typeof mode) => {
@@ -276,7 +327,10 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
     const prepared = control === "datetime-local" && draft ? dateTimeIntent(draft, originalOffset) : normalizedDraft;
     const intent: MetadataEditIntent = { fieldId: field.id, targetIds: [...targetIds], action: mode, value: prepared };
     const save = onPrepare ? (onPrepare(intent), undefined) : commit(intent, editRef.current, "details-scalar");
-    if (save) submitted.track(save.id);
+    if (save) {
+      submitted.track(save.id);
+      if (persistId !== undefined) savedDraft.current = { imageId: persistId, revision: detailsDrafts.getState().revisionOf(persistId, field.id) };
+    }
     else panelSaveAdmitted(save, `Not sent - ${field.label} change prepared for ${intent.targetIds.length} ${intent.targetIds.length === 1 ? "image" : "images"}.`);
   };
   const stacked = field.detailLayout === "stacked" || editing && control === "datetime-local";
@@ -289,16 +343,17 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
     {!editing && signal ? <div className="metadata-saving" data-field-state={signal}><div aria-busy={signal === "Saving…"}>{pending?.action === "overwrite" && typeof pending.value === "string" ? <span className="whitespace-pre-wrap">{pending.value || "Unknown"}</span> : children}</div></div> : !editing ?
       (available || retainHint) && (mixed || !value) ? <MetadataEditHint label={field.label} mixed={mixed} disabled={!available}
       furtherInstructions={furtherInstructions} onClick={beginEditing}>{children}</MetadataEditHint>
-      : children : <fieldset disabled={submitted.locked} className="min-w-0"><form ref={formRef} data-field-state={submitted.state} className={`metadata-edit-form${multiline ? "" : " metadata-scalar-edit-form"}`} onSubmit={event => { event.preventDefault(); prepare(); }} onKeyDown={event => {
+      : children : <fieldset disabled={submitted.locked} className="min-w-0"><form ref={formRef} data-field-state={submitted.state} data-changed-since={changedSince || undefined} className={`metadata-edit-form${multiline ? "" : " metadata-scalar-edit-form"}`} onSubmit={event => { event.preventDefault(); prepare(); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) detailsDrafts.getState().flush(); }} onKeyDown={event => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelEditing(); }
       else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); prepare(); }
       else if (event.key === "Enter") event.stopPropagation();
     }}>
-      {multiline ? <MetadataTextInput field={field} textareaRef={textareaRef} value={draft} placeholder={mixedPlaceholder} onChange={updateDraft} />
+      {multiline ? <MetadataTextInput field={field} textareaRef={textareaRef} value={draft} placeholder={mixedPlaceholder} onChange={updateDraft} autoFocus={!fromReload} />
         : control === "datetime-local" ? <MetadataDateInput initialValue={initial} restoredParts={dateParts} mixed={editingMixed} validationId={validationId}
           onChange={(value, valid, parts) => { updateDraft(value); setInputValid(valid); setDateParts(parts); }} />
-        : control === "image-type" ? <select autoFocus aria-label={field.label} data-mixed={editingMixed && !typeTouched || undefined}
+        : control === "image-type" ? <select autoFocus={!fromReload} aria-label={field.label} data-mixed={editingMixed && !typeTouched || undefined}
           value={editingMixed && !typeTouched ? "mixed" : draft === "" ? "clear" : String(gridConfig.imageTypes.indexOf(draft))}
           onChange={event => {
             const next = event.target.value === "clear" ? "" : gridConfig.imageTypes[Number(event.target.value)];
@@ -310,7 +365,7 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
           <option value="clear">Unknown</option>
           {initial && !gridConfig.imageTypes.includes(initial) && <option value="-1" disabled>{initial}</option>}
           {gridConfig.imageTypes.map((value, index) => <option key={value} value={index}>{value}</option>)}
-        </select> : <MetadataTextInput field={field} value={draft} placeholder={mixedPlaceholder} onChange={updateDraft} />}
+        </select> : <MetadataTextInput field={field} value={draft} placeholder={mixedPlaceholder} onChange={updateDraft} autoFocus={!fromReload} />}
       {!inputValid && <p id={validationId} role="alert" className="mt-1 text-xs text-grid-error">Enter a valid date and time.</p>}
       {field.id === "photoshoot" && <p className="text-xs text-grid-text-dim">{photoshootNotice}</p>}
       <div className="metadata-edit-footer">
