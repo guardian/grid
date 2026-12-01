@@ -28,7 +28,7 @@ object TelemetryEvent {
   implicit val telemetryEventWrites: OWrites[TelemetryEvent] = Json.writes[TelemetryEvent]
 }
 
-object SecretsManager {
+object SecretsManager extends GridLogging {
   val secretsManagerClient = SecretsManagerClient
     .builder()
     .credentialsProvider(
@@ -44,10 +44,8 @@ object SecretsManager {
     Try(secretsManagerClient.getSecretValue(secretValueRequest))
       .map(_.secretString()).fold(
         e => {
-          throw new RuntimeException(
-            s"Failed to retrieve secret $secretId from Secrets Manager",
-            e
-          )
+          logger.error(s"Failed to retrieve secret $secretId from AWS Secrets Manager: ${e.getMessage}")
+          None
         },
         secretString => Option(secretString)
       )

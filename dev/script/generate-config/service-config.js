@@ -100,6 +100,7 @@ function getCommonConfig(config) {
         |      "Spotlight" // Rex/Shutterstock
         |    ]
         |}
+        |telemetry.enabled=false
         |`;
 }
 
@@ -109,7 +110,6 @@ function getAuthConfig(config) {
         |aws.region="${config.AWS_DEFAULT_REGION}"
         |security.cors.allowedOrigins="${getCorsAllowedOriginString(config)}"
         |metrics.request.enabled=false
-        |telemetry.hmac.secret.name="name"
         |`;
 }
 
