@@ -19,8 +19,10 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       (`query-suggestions.ts`).
 - [ ] **CQL input**: the search box is a CQL input (`gr-cql-input`).
 - [ ] **Clear button**: only shows when there's a query, and clears the query.
+      Feature file: [search-clear-button.feature](./search-clear-button.feature).
 - [ ] **Advanced search help**: the ⓘ button shows and hides the syntax help
-      panel (`gr-syntax`).
+      panel (`gr-syntax`). Feature file:
+      [search-advanced-help.feature](./search-advanced-help.feature).
 - [ ] **AI search checkbox**: only shown when `aiSearchEnabled` is on, and stays
       in step with the URL (`useAISearch`, `vecWeight`). In the classic layout
       it also hides the sort control.
