@@ -1,3 +1,4 @@
+@image-metadata
 Feature: Viewing and editing an image's core metadata
   This lets a user see when an image was taken, who made it, where it was taken, who owns it,
   who uploaded it and who is in it, search for other images sharing those values, and lets
@@ -353,6 +354,10 @@ Feature: Viewing and editing an image's core metadata
     And no metadata change is saved
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 404-417
 
+  # Note: known bug. The editor asks for suggestions with `e:typeahead`, but angular-ui-bootstrap
+  # 2.x only provides `uib-typeahead`, so the credit editor never looks up or offers suggestions.
+  # Tagged @fail until the editor uses `e:uib-typeahead`.
+  @fail
   Scenario: The credit editor suggests previously used credits
     Given I am signed in with edit metadata permission
     And images with the credits "Reuters" and "Reuters Pictures" exist

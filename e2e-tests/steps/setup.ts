@@ -11,6 +11,7 @@ import { HeldRequests } from './utils/routes.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
 import type { HealthcheckContext } from './healthcheck/context.ts';
 import type { ImageTitleAndDescriptionContext } from './image-title-and-description/context.ts';
+import type { ImageMetadataContext } from './image-metadata/context.ts';
 import type { ImageUsagesContext } from './image-usages/context.ts';
 import type { LeasesContext } from './leases/context.ts';
 import type { RightsAndRestrictionsContext } from './rights-and-restrictions/context.ts';
@@ -37,6 +38,7 @@ export interface TestContext {
   region?: Locator;
   healthcheck: HealthcheckContext;
   imageTitleAndDescription: ImageTitleAndDescriptionContext;
+  imageMetadata: ImageMetadataContext;
   imageUsages: ImageUsagesContext;
   leases: LeasesContext;
   rightsAndRestrictions: RightsAndRestrictionsContext;
@@ -49,7 +51,7 @@ export interface TestContext {
   searchImageIds?: string[];
 }
 
-/** Index a disposable copy of `source`, with `overrides` applied (see ImageOverrides), and return its id. */
+/** Index a disposable copy of `source`, with `overrides` applied, and return its id. */
 export type SeedImage = (source: ImageSource, overrides?: ImageOverrides) => Promise<string>;
 
 export interface TestImage {
@@ -83,6 +85,7 @@ export const test = base.extend<{
     await use({
       healthcheck: {},
       imageTitleAndDescription: {},
+      imageMetadata: {},
       imageUsages: {},
       leases: {},
       rightsAndRestrictions: {},
