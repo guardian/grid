@@ -33,11 +33,7 @@ import {
   PLAIN_IMAGE,
   imageInformation,
 } from "../utils/single-image.ts";
-import {
-  chooseMetadataTemplate,
-  expectMetadataTemplate,
-  metadataTemplates,
-} from "../utils/metadata-templates.ts";
+import { chooseMetadataTemplate } from "../utils/metadata-templates.ts";
 import {
   expectEditPermissionForImage,
   expectUsageRightsCategory,
@@ -268,12 +264,6 @@ Given("the image was uploaded by me", async ({ page, testContext }) => {
   testContext.rightsAndRestrictions.permissionImages = [
     { id: imageId, uploadedBy: TEST_ACCOUNTS.restricted },
   ];
-});
-
-defineParameterType({
-  name: "shownOrNot",
-  regexp: /shown|not shown/,
-  transformer: (v) => v === "shown",
 });
 
 /** Hover the section, which would reveal the edit button, and check it stays hidden. */
@@ -799,16 +789,6 @@ Then("the Metadata tab is selected", async ({ page }) => {
   await expect(metadataTab).toBeChecked();
 });
 
-Then("it is headed {string}", async ({ testContext }, heading: string) => {
-  expect(
-    testContext.region,
-    "no region was found by an earlier step",
-  ).toBeDefined();
-  // Kahuna heads metadata regions with the key (<dt>) of their description list.
-  await expect(testContext.region!.getByRole("term").first()).toHaveText(
-    heading,
-  );
-});
 // ---------------------------------------------------------------------------
 // Metadata templates driving the rights editor
 // ---------------------------------------------------------------------------
@@ -827,10 +807,6 @@ async function rightsTemplateCategoryName(
     );
   return name;
 }
-
-Given("metadata templates are configured", async ({ page }) => {
-  await expectMetadataTemplate(page, E2E_RIGHTS_TEMPLATE.templateName);
-});
 
 When(
   "I choose a metadata template that sets a usage rights category",
@@ -883,24 +859,6 @@ Then("the rights editor offers no save or cancel buttons", async ({ page }) => {
       exact: true,
     }),
   ).toHaveCount(0);
-});
-
-When("I apply the metadata template", async ({ page }) => {
-  // Kahuna closes the template whether or not applying succeeds, so check the save itself.
-  const [rights] = await Promise.all([
-    page.waitForResponse(isUsageRightsSave(openedImageIds(page))),
-    metadataTemplates(page)
-      .getByTitle("Apply template", { exact: true })
-      .click(),
-  ]);
-  expect(
-    rights.ok(),
-    `applying the template's rights: ${await rights.text()}`,
-  ).toBeTruthy();
-});
-
-When("I cancel the metadata template", async ({ page }) => {
-  await metadataTemplates(page).getByTitle("Close", { exact: true }).click();
 });
 
 Then(

@@ -13,6 +13,7 @@ import type { ImageUsagesContext } from './image-usages/context.ts';
 import type { LeasesContext } from './leases/context.ts';
 import type { RightsAndRestrictionsContext } from './rights-and-restrictions/context.ts';
 import type { SearchContext } from './search/context.ts';
+import type { SpecialInstructionsContext } from './special-instructions/context.ts';
 import type { UploadContext } from './upload/context.ts';
 
 export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
@@ -32,6 +33,7 @@ export interface TestContext {
   leases: LeasesContext;
   rightsAndRestrictions: RightsAndRestrictionsContext;
   search: SearchContext;
+  specialInstructions: SpecialInstructionsContext;
   upload: UploadContext;
 }
 
@@ -70,6 +72,7 @@ export const test = base.extend<{
       leases: {},
       rightsAndRestrictions: {},
       search: {},
+      specialInstructions: {},
       upload: {},
     });
   },
