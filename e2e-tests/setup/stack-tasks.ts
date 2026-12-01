@@ -67,7 +67,7 @@ export function failFastTasks<Context extends object>(diagnostics: Diagnostics, 
 }
 
 /** Every task runs even if an earlier one failed. `run` resolves with the number of failed steps. */
-export function bestEffortTasks<Context extends object>(diagnostics: Diagnostics) {
+export function runAllOnFailureTasks<Context extends object>(diagnostics: Diagnostics) {
   const step = stepFactory<Context>(async (title, run) => {
     await diagnostics.step(title, run);
   });

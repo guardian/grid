@@ -24,7 +24,7 @@ import {
 } from './stack/containers.ts';
 import { formatDuration, type StackDiagnostics } from './stack-diagnostics.ts';
 import { findStackContainers, removeContainer, stackLabels, type StackContainer } from './stack-lifecycle.ts';
-import { bestEffortTasks, failFastTasks, parallel, sequence } from './stack-tasks.ts';
+import { runAllOnFailureTasks, failFastTasks, parallel, sequence } from './stack-tasks.ts';
 import type { GridEnvironment } from './state.ts';
 
 export interface StartStackOptions {
@@ -103,7 +103,7 @@ async function cleanupStack(diagnostics: StackDiagnostics, owned: OwnedResources
   const label = 'cleanup'.padEnd(24);
   const started = performance.now();
   const { network, removeConfigDirectory } = owned;
-  const { step, run } = bestEffortTasks(diagnostics);
+  const { step, run } = runAllOnFailureTasks(diagnostics);
   let containers: StackContainer[] = [];
   let failures = 0;
 

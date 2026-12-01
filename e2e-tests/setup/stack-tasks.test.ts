@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { bestEffortTasks, failFastTasks, parallel, sequence } from './stack-tasks.ts';
+import { runAllOnFailureTasks, failFastTasks, parallel, sequence } from './stack-tasks.ts';
 
 const diagnostics = {
   live: false,
@@ -52,7 +52,7 @@ test('interruption preserves the reason when an in-flight step throws AbortError
 });
 
 test('best-effort tasks run in order after failures and count each failed step', async () => {
-  const { step, run } = bestEffortTasks(diagnostics);
+  const { step, run } = runAllOnFailureTasks(diagnostics);
   const stops: string[] = [];
   const finishSlow = Promise.withResolvers<void>();
 
