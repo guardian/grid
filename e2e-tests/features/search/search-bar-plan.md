@@ -26,9 +26,9 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 - [ ] **AI search checkbox**: only shown when `aiSearchEnabled` is on, and stays
       in step with the URL (`useAISearch`, `vecWeight`). In the classic layout
       it also hides the sort control.
-- [ ] **"Search filters" button**: shows and hides the filters dropdown. The
+- [x] **"Search filters" button**: shows and hides the filters dropdown. The
       dropdown's contents depend on the layout.
-- [ ] **Date range filter**: the presets (Anytime, Today, Past 24 hours, Past
+- [x] **Date range filter**: the presets (Anytime, Today, Past 24 hours, Past
       week, Past 6 months, Past year), a custom start and end date, and the
       date field (Upload time, Date taken or Last modified). Feature file:
       [search-date-range.feature](./search-date-range.feature).
