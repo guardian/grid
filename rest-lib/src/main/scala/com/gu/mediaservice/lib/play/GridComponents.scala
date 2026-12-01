@@ -70,7 +70,7 @@ abstract class GridComponents[Config <: CommonConfig](context: Context, val load
   )
 
   lazy val management = new Management(controllerComponents, buildInfo)
-  val telemtryHmacSecret = SecretsManager.getSecret(config.telemtryHmacSecretArn)
+  lazy val telemtryHmacSecret = SecretsManager.getSecret(config.telemtryHmacSecretArn)
 
   lazy val telemetry = new Telemetry(
     config,

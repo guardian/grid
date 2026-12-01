@@ -251,7 +251,7 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientBui
   val agencyPicksColour: String = stringDefault("agencyPicks.colour", "#7d0068")
   val enforceUploadImagesPermission: Boolean = booleanOpt("enforceUploadImagesPermission").getOrElse(false)
 
-  val telemtryHmacSecretArn: String = string("telemetry.hmac.secret.arn")
+  lazy val telemtryHmacSecretArn: String = string("telemetry.hmac.secret.arn")
 
   private def getKinesisConfigForStream(streamName: String) = KinesisSenderConfig(awsRegion, awsCredentials, awsLocalEndpointUri, isDev, streamName)
 
