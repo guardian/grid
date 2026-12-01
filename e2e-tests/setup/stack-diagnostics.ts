@@ -27,9 +27,13 @@ export function createStackDiagnostics(
     const secrets = new Set<string>();
     const reportedErrors = new Set<unknown>();
     const flushers = new Set<() => void>();
-    const interactive = process.stdout.isTTY && process.stdout.columns > 0 && process.stdout.rows > 0;
-    const plainOutput = debug || process.env.CI || process.env.TERM === "dumb" || process.env.E2E_PROGRESS === "plain";
-    const progress = interactive && !plainOutput ? createStackProgress() : undefined;
+    const plainOutput =
+        !process.stdout.isTTY ||
+        debug ||
+        Boolean(process.env.CI) ||
+        process.env.TERM === "dumb" ||
+        process.env.E2E_PROGRESS === "plain";
+    const progress = plainOutput ? undefined : createStackProgress();
     let writeFailed = false;
 
     function addSecrets(values: readonly string[]): void {
@@ -73,11 +77,11 @@ export function createStackDiagnostics(
     }
 
     function log(message: string, { plainOnly = false } = {}): void {
-        const safe = redact(message);
+        const redactedMessage = redact(message);
 
-        append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${safe}\n`);
+        append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${redactedMessage}\n`);
         if (!progress || !plainOnly) {
-            console.log(safe);
+            console.log(redactedMessage);
         }
     }
 
@@ -130,10 +134,10 @@ export function createStackDiagnostics(
         let pending = "";
 
         function write(line: string): void {
-            const safe = redact(line);
-            append(file, `${safe}\n`);
+            const safeLine = redact(line);
+            append(file, `${safeLine}\n`);
             if (debug) {
-                process.stdout.write(`[${name}] ${safe}\n`);
+                process.stdout.write(`[${name}] ${safeLine}\n`);
             }
         }
 
