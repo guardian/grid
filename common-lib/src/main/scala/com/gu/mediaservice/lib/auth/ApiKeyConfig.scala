@@ -62,9 +62,9 @@ object ApiKeyConfig {
     expiry.map(e => Instant.now().plusSeconds(60L * 60 * 24 * e.days))
 
   def apply(name: String, permissions: Seq[PermissionDefinition],
-            principalType: PrincipalType, requestedExpiry: Option[Expiry]): ApiKeyConfig = {
+            principalType: PrincipalType, requestedExpiry: Option[Expiry], description: Option[String]): ApiKeyConfig = {
     val resolved = resolveExpiry(requestedExpiry, principalType)
-    ApiKeyConfig(name, permissions, expiresAt(resolved), principalType)
+    ApiKeyConfig(name, permissions, expiresAt(resolved), principalType, description)
   }
 
   private val byName: Map[String, PermissionDefinition] =
@@ -80,7 +80,8 @@ object ApiKeyConfig {
         (__ \ "permissions").format[Seq[String]]
           .inmap[Seq[PermissionDefinition]](_.map(resolve), _.map(_.name)) and
         (__ \ "expiresAt").formatNullable[Instant] and
-        (__ \ "principalType").format[PrincipalType]
-      )(ApiKeyConfig.apply _ , a => (a.name, a.permissions, a.expiresAt, a.principalType))
+        (__ \ "principalType").format[PrincipalType] and
+          (__ \ "description").formatNullable[String]
+      )(ApiKeyConfig.apply _ , a => (a.name, a.permissions, a.expiresAt, a.principalType, a.description))
   }
 }

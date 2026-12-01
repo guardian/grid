@@ -8,7 +8,7 @@ import java.util.HexFormat
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String], principalType: Option[PrincipalType])
+case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String], principalType: Option[PrincipalType], description: Option[String])
 
 class ApiKeyTelemetry(telemetry: Telemetry, identitySecret: String) {
   require(identitySecret.nonEmpty, "Telemetry identity secret must not be empty")
