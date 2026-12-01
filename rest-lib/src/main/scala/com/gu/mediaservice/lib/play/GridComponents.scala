@@ -70,11 +70,11 @@ abstract class GridComponents[Config <: CommonConfig](context: Context, val load
   )
 
   lazy val management = new Management(controllerComponents, buildInfo)
-  lazy val telemtryHmacSecret = SecretsManager.getSecret(config.telemtryHmacSecretArn)
+  lazy val telemtryHmacSecret = SecretsManager.getSecret(config.telemtryHmacSecretName)
 
   lazy val telemetry = new Telemetry(
     config,
-    new HMACClient(telemtryHmacSecret.getOrElse(throw new IllegalStateException(s"Telemetry HMAC secret not found, ${config.telemtryHmacSecretArn}"))),
+    new HMACClient(telemtryHmacSecret.getOrElse(throw new IllegalStateException(s"Telemetry HMAC secret not found, ${config.telemtryHmacSecretName}"))),
     HttpClient.newHttpClient()
   )
 
