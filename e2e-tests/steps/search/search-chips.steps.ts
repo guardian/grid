@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
-import { cqlInput, expectSearchBoxEmpty, recordSearches, searchBoxEditable, searchBoxReady } from './search-box.ts';
+import { cqlInput, expectSearchBoxEmpty, recordSearches, searchBoxEditable, searchBoxReady } from './helpers.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 
 function chip(page: Page, key: string): Locator {
