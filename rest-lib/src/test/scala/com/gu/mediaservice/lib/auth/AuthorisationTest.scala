@@ -14,6 +14,7 @@ import scala.concurrent.Future
 class AuthorisationTest extends AsyncFreeSpec with Matchers with EitherValues with BeforeAndAfterAll with AsyncMockFactory {
   private val dave = UserPrincipal("Dave", "Bowman", "dave")
   private val internalMachine = MachinePrincipal(ApiAccessor("hal", Internal))
+  private val adminMachine = MachinePrincipal(ApiAccessor("admin", Administrator))
   private val roMachine = MachinePrincipal(ApiAccessor("machine", ReadOnly))
   private val syndicationMachine = MachinePrincipal(ApiAccessor("machine", Syndication))
   private val editMetadata = Permissions.EditMetadata
@@ -34,6 +35,21 @@ class AuthorisationTest extends AsyncFreeSpec with Matchers with EitherValues wi
         (mockProvider.hasPermissionTo _).expects(editMetadata, *).returns(true).never()
         val filter = auth.hasPermissionTo(editMetadata)
         filter(internalMachine) shouldBe true
+      }
+
+      "isUploaderOrHasPermission for machine principals" - {
+        "uses tier permissions without delegating to the provider" in {
+          val mockProvider = mock[AuthorisationProvider]
+          val auth = new Authorisation(mockProvider, executionContext)
+          val deleteImage = Permissions.DeleteImage
+          auth.isUploaderOrHasPermission(adminMachine, "", deleteImage) shouldBe true
+          auth.isUploaderOrHasPermission(internalMachine, "", editMetadata) shouldBe true
+          auth.isUploaderOrHasPermission(internalMachine, "", deleteImage) shouldBe false
+          auth.isUploaderOrHasPermission(machineWithEditPermission, "", editMetadata) shouldBe true
+          auth.isUploaderOrHasPermission(machineWithEditPermission, "", uploadImages) shouldBe false
+          auth.isUploaderOrHasPermission(roMachine, "", editMetadata) shouldBe false
+          auth.isUploaderOrHasPermission(syndicationMachine, "", editMetadata) shouldBe false
+        }
       }
 
       "permission tier with the correct permission should always be allowed" in {

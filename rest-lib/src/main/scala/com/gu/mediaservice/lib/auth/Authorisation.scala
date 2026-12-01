@@ -59,6 +59,14 @@ class Authorisation(provider: AuthorisationProvider, executionContext: Execution
     lazy val authorisedForDeleteCropsOrUsages = actionFilterFor(DeleteCropsOrUsages)
   }
 
+  private def machinePermission(accessor: ApiAccessor, permission: SimplePermission): Option[Boolean] =
+    accessor.tier match {
+      case Administrator => Some(true)
+      case Internal => Some(!Permissions.isDeletePermission(permission))
+      case PermissionTier(permissionsList) => Some(permission.definition.exists(d => permissionsList.exists(_.name == d.name)))
+      case _ => None
+    }
+
   def isUploaderOrHasPermission(
     principal: Principal,
     uploadedBy: String,
@@ -67,9 +75,7 @@ class Authorisation(provider: AuthorisationProvider, executionContext: Execution
     principal match {
       case user: UserPrincipal =>
         user.email.equalsIgnoreCase(uploadedBy) || hasPermissionTo(permission)(principal)
-      case MachinePrincipal(ApiAccessor(_, Administrator, _, _, _), _) => true
-      case MachinePrincipal(ApiAccessor(_, Internal, _, _, _), _) => !Permissions.isDeletePermission(permission) // internal tier can do anything except delete
-      case MachinePrincipal(ApiAccessor(_, PermissionTier(permissionsList), _, _, _), _) => permission.definition.exists(d => permissionsList.exists(_.name == d.name))
+      case MachinePrincipal(accessor, _) => machinePermission(accessor, permission).getOrElse(false)
       case InnerServicePrincipal(_, _) => true
       case _ => false
     }
@@ -78,10 +84,8 @@ class Authorisation(provider: AuthorisationProvider, executionContext: Execution
   def hasPermissionTo(permission: SimplePermission): PrincipalFilter = {
     principal: Principal => {
       principal match {
-        // a machine principal with internal tier can always see anything
-        case MachinePrincipal(ApiAccessor(_, Administrator, _, _, _), _) => true
-        case MachinePrincipal(ApiAccessor(_, Internal, _, _, _), _) => !Permissions.isDeletePermission(permission)
-        case MachinePrincipal(ApiAccessor(_, PermissionTier(permissionsList), _, _, _), _) => permission.definition.exists(d => permissionsList.exists(_.name == d.name))
+        case MachinePrincipal(accessor, _) =>
+          machinePermission(accessor, permission).getOrElse(provider.hasPermissionTo(permission, principal))
         case InnerServicePrincipal(_, _) => true
         case _ => provider.hasPermissionTo(permission, principal)
       }
