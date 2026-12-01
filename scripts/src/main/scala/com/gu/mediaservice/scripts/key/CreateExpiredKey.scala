@@ -10,7 +10,7 @@ object CreateExpiredKey extends App {
 
   val s3Client = new S3(s3Bucket)
 
-  val apiKeyConfig = ApiKeyConfig("expired-key", Seq(Permissions.EditMetadata), Some(Instant.now().minusSeconds(60 * 60 * 24)), Developer)
+  val apiKeyConfig = ApiKeyConfig("expired-key", Seq(Permissions.EditMetadata), Some(Instant.now().minusSeconds(60 * 60 * 24)), Developer, Some("Expired key for testing"))
 
   val key = KeyGenerator.randomKey()
   s3Client.upload(key, apiKeyConfig, None)

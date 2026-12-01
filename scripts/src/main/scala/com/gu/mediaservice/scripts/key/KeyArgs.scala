@@ -81,7 +81,7 @@ object KeyArgs {
       case Some("month") => Some(Month)
       case Some(other) => fail(s"unknown --expiry '$other' (expected 'day', 'week', or 'month')")    }
 
-    val description = options.get("description")
+    val description = options.get("desc")
 
     KeyArgs(name, principalType, permissions, expiryDays, description)
   }
