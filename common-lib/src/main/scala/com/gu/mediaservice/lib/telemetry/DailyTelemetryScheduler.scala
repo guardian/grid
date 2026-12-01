@@ -37,6 +37,15 @@ class DailyTelemetryScheduler(bucket: String,
             "730d+" -> apiData.count(d => dateCompare(d.lastModified, 730, Long.MaxValue)).toString,
           )
         )
+        apiData.foreach(d => telemetry.sendTelemetryEvent(
+          "GRID_API_KEY",
+          Map(
+            "identity" -> d.identity,
+            "lastModified" -> d.lastModified.toString,
+            "version" -> d.version,
+            "ttl" -> d.ttl.getOrElse("none")
+          )
+        ))
       }.recover {
         case NonFatal(e) => logger.error(s"Daily telemetry failed", e)
       }
