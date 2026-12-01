@@ -29,7 +29,7 @@ object Tier {
   }
 }
 
-case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant] = None) {
+case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant] = None, principalType: Option[PrincipalType]=None) {
   def hasExpired: Boolean = expiresAt.exists(_.isBefore(Instant.now()))
 }
 
@@ -43,7 +43,7 @@ object ApiAccessor extends ArgoHelpers with GridLogging {
       val json = Json.parse(content)
       json.validate[ApiKeyConfig] match {
         case JsSuccess(config, _) =>
-          Some(ApiAccessor(config.name, Tier.parseV2(config.permissions), config.expiresAt))
+          Some(ApiAccessor(config.name, Tier.parseV2(config.permissions), config.expiresAt, Some(config.principalType)))
         case JsError(_) =>
           None
       }

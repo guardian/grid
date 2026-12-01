@@ -36,6 +36,7 @@ class ApiAccessorTest extends AnyFunSpec {
         assert(apiAccessor.identity == "name")
         assert(apiAccessor.tier == PermissionTier(List(Permissions.EditMetadata, Permissions.GridAccess)))
         assert(apiAccessor.expiresAt.contains(java.time.Instant.parse("2027-02-01T00:00:00Z")))
+        assert(apiAccessor.principalType.contains(Developer))
       }
       it("ApiAccessor should parse a key with an empty permissions") {
         val apiAccessor = ApiAccessor(TestKeys.v2KeyNoPermissions)
