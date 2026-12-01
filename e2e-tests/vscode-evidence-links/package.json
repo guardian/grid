@@ -1,0 +1,23 @@
+{
+  "name": "grid-evidence-links",
+  "displayName": "Grid feature file evidence links",
+  "description": "Makes the file paths and line ranges in `# Evidence:` comments in feature files clickable.",
+  "version": "0.0.1",
+  "publisher": "guardian",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:cucumber",
+    "workspaceContains:**/*.feature"
+  ],
+  "main": "./extension.js"
+}

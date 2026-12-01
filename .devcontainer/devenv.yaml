@@ -53,6 +53,9 @@ postCreateCommand:
     workingDirectory: "."
   - cmd: "npm ci"
     workingDirectory: "./e2e-tests"
+  - cmd: "npm run evidence-links:install || echo \"Skipping evidence links extension install\""
+    workingDirectory: "./e2e-tests"
+    logLine: "Install-evidence-links-extension"
   - cmd: "./node_modules/.bin/playwright install chromium --with-deps"
     workingDirectory: "./e2e-tests"
   # VS Code picks up plugins installed by the Copilot CLI from ~/.copilot/installed-plugins.

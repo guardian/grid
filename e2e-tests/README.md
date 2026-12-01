@@ -200,6 +200,18 @@ format and fails explicitly if a future format cannot be read.
 Exports include feature text and captured browser contents. Review recordings for
 sensitive data and use an appropriately restricted host before sharing them.
 
+### Evidence links in VS Code
+
+Feature files cite the source behind a scenario in `# Evidence:` comments, e.g.
+`# Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.html lines 11-13, 57-79`.
+The [`vscode-evidence-links`](vscode-evidence-links) extension makes the path and each line
+range clickable (Ctrl/Cmd+click), opening the file with those lines selected. Paths are
+relative to the repository root.
+
+The dev container installs it on creation. To install or update it yourself, run
+`npm run evidence-links:install`, then **Developer: Reload Window**. Run its tests with
+`npm run evidence-links:test`.
+
 ## Running the stack without the tests
 
 `npm run dev:e2e` boots exactly the same stack the tests use, prints the service URLs and

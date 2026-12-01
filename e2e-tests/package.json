@@ -19,7 +19,9 @@
     "features:typecheck": "tsc --project feature-library/tsconfig.json",
     "test:ui": "bddgen && playwright test --ui-port 6080",
     "test:log": "bddgen && DEBUG=testcontainers* playwright test --ui-port 6080",
-    "debug:chekov": "sh ./setup/chekov-proxy.sh 6080"
+    "debug:chekov": "sh ./setup/chekov-proxy.sh 6080",
+    "evidence-links:test": "node --test vscode-evidence-links/evidence.test.js",
+    "evidence-links:install": "node vscode-evidence-links/install.mjs"
   },
   "engines": {
     "node": ">=22.12"
