@@ -17,7 +17,6 @@ import {
 import type { ImageSource } from "../../setup/image-fixtures.ts";
 import type { ImageOverrides } from "../../setup/seed-image.ts";
 import {
-  imageInformation,
   openOnSurface,
   openedImageIds,
   revealEditButton,
@@ -25,17 +24,21 @@ import {
   rightsSurfaceName,
   uniqueUploadFileName,
   useRightsSurface,
-} from "./surfaces.ts";
-import type { OpenedImage, RightsSurfaceName } from "./surfaces.ts";
-import { usageRightsCategories } from "../utils/api/metadata-editor.queries.ts";
+} from "./helpers.ts";
+import type { OpenedImage, RightsSurfaceName } from "./helpers.ts";
+import { usageRightsCategories } from "../utils/api/metadata-editor.ts";
 import { setTestClientConfig } from "../utils/test-config.ts";
 import { TEST_ACCOUNTS } from "../../setup/constants.ts";
-import { switchAccount } from "../utils/auth.ts";
+import {
+  PLAIN_IMAGE,
+  imageInformation,
+} from "../utils/single-image.ts";
+import { chooseMetadataTemplate } from "../utils/metadata-templates.ts";
 import {
   expectEditPermissionForImage,
   expectUsageRightsCategory,
   expectUsageRightsSaveAccepted,
-} from "../utils/api/media-api.assertions.ts";
+} from "../utils/api/media-api.ts";
 import { E2E_RIGHTS_TEMPLATE } from "../../setup/config.ts";
 
 /** An image seeded into Elasticsearch from fixtures/elasticsearch/images.json. */
@@ -43,9 +46,8 @@ const IMAGE_WITHOUT_RIGHTS = findSeededImage(
   "with no usage rights category",
   hasNoUsageRights,
 );
-const SEEDED_IMAGE_ID = IMAGE_WITHOUT_RIGHTS._id;
 
-/** The rights and restrictions section on the scenario's surface (see surfaces.ts). */
+/** The rights and restrictions section on the scenario's surface (see helpers.ts). */
 const rightsAndRestrictions = (page: Page) => rightsSurface(page).section(page);
 const usageSummary = (page: Page) =>
   rightsAndRestrictions(page).locator("usage-rights-summary");
@@ -253,29 +255,15 @@ Given(
   },
 );
 
-Given("I am signed in without edit metadata permission", async ({ page }) => {
-  await switchAccount(page, TEST_ACCOUNTS.restricted);
-});
-
-Given("I am signed in with edit metadata permission", async ({ page }) => {
-  await switchAccount(page, TEST_ACCOUNTS.fullAccess);
-});
-
 Given("the image was uploaded by me", async ({ page, testContext }) => {
   const imageId = findSeededImageId(
     "owned by the restricted account",
     (source) => source.uploadedBy === TEST_ACCOUNTS.restricted,
   );
   await openImage(page, imageId);
-  testContext.permissionImages = [
+  testContext.rightsAndRestrictions.permissionImages = [
     { id: imageId, uploadedBy: TEST_ACCOUNTS.restricted },
   ];
-});
-
-defineParameterType({
-  name: "shownOrNot",
-  regexp: /shown|not shown/,
-  transformer: (v) => v === "shown",
 });
 
 /** Hover the section, which would reveal the edit button, and check it stays hidden. */
@@ -296,7 +284,7 @@ Then(
       await expect(rightsEditor(page)).toBeHidden();
       return;
     }
-    const images = testContext.permissionImages;
+    const images = testContext.rightsAndRestrictions.permissionImages;
     if (!images?.length)
       throw new Error("No image was selected by an earlier ownership step");
     for (const image of images) {
@@ -433,7 +421,7 @@ async function expectProperty(
     ).toBeChecked();
   } else if (control.kind === "select") {
     // Angular's ng-options values are internal ("string:AP"), so check the chosen option's text.
-    await expect(control.field.locator("option:checked")).toHaveText(value);
+    await expect(control.field.getByRole("option", { selected: true })).toHaveText(value);
   } else {
     await expect(control.field).toHaveValue(value);
   }
@@ -478,7 +466,7 @@ When(
     for (const [property, value] of Object.entries(values)) {
       await setProperty(page, property, value);
     }
-    testContext.rightsProperties = values;
+    testContext.rightsAndRestrictions.rightsProperties = values;
   },
 );
 
@@ -581,7 +569,7 @@ Then(
 Then(
   "the rights editor shows the configured fields",
   async ({ page, testContext }) => {
-    const values = testContext.rightsProperties;
+    const values = testContext.rightsAndRestrictions.rightsProperties;
     if (!values)
       throw new Error("No property values were set by an earlier step");
     for (const [property, value] of Object.entries(values)) {
@@ -655,7 +643,7 @@ Given(
   async ({ page, testContext }) => {
     const { id, uploadedBy } = imageUploadedBySomeoneElse();
     await openImage(page, id);
-    testContext.permissionImages = [{ id, uploadedBy }];
+    testContext.rightsAndRestrictions.permissionImages = [{ id, uploadedBy }];
   },
 );
 
@@ -707,13 +695,9 @@ Then(
   async ({ page }, uploader: string) => {
     await expect(
       usageSummary(page).getByTitle(uploader, { exact: true }),
-    ).toHaveClass(new RegExp(`(?:^|\\s)supplier-${uploader}(?:\\s|$)`));
+    ).toContainClass(`supplier-${uploader}`);
   },
 );
-
-Given("I have opened the single image view of an image", async ({ page }) => {
-  await openImage(page, SEEDED_IMAGE_ID);
-});
 
 /** The seeded fixture in a usage rights category, given by display name or code. */
 async function imageInCategory(
@@ -732,7 +716,7 @@ Given(
   "the image has the {string} usage rights category",
   async ({ page, request, seedImage, testContext }, category: string) => {
     const { code, source } = await imageInCategory(request, category);
-    testContext.usageRightsCategory = code;
+    testContext.rightsAndRestrictions.usageRightsCategory = code;
     // A copy, as some scenarios save new rights on it.
     await openCopies(page, seedImage, [{ source }]);
   },
@@ -741,7 +725,7 @@ Given(
 Given(
   "the usage rights suppliers is {string}",
   async ({ page, testContext }, suppliers: string) => {
-    const category = testContext.usageRightsCategory;
+    const category = testContext.rightsAndRestrictions.usageRightsCategory;
     expect(
       category,
       "no usage rights category was chosen by an earlier step",
@@ -758,9 +742,10 @@ Given(
 
 Given("the image has no usage rights category", async ({ page, seedImage }) => {
   // A disposable copy, so scenarios that save rights don't change a shared fixture.
-  await openCopies(page, seedImage, [
-    { source: IMAGE_WITHOUT_RIGHTS._source, overrides: { usageRights: {} } },
-  ]);
+  await openImage(
+    page,
+    await seedImage(PLAIN_IMAGE._source, { usageRights: {} }),
+  );
 });
 
 Given(
@@ -804,29 +789,9 @@ Then("the Metadata tab is selected", async ({ page }) => {
   await expect(metadataTab).toBeChecked();
 });
 
-Then("I see a {string} region", async ({ page, testContext }, name: string) => {
-  testContext.region = page.getByRole("region", { name, exact: true });
-  await expect(testContext.region).toBeVisible();
-});
-
-Then("it is headed {string}", async ({ testContext }, heading: string) => {
-  expect(
-    testContext.region,
-    "no region was found by an earlier step",
-  ).toBeDefined();
-  // Kahuna heads metadata regions with the key (<dt>) of their description list.
-  await expect(testContext.region!.getByRole("term").first()).toHaveText(
-    heading,
-  );
-});
 // ---------------------------------------------------------------------------
 // Metadata templates driving the rights editor
 // ---------------------------------------------------------------------------
-
-const metadataTemplates = (page: Page) =>
-  page.getByRole("region", { name: "Metadata templates", exact: true });
-const metadataTemplateSelect = (page: Page) =>
-  metadataTemplates(page).getByRole("combobox", { name: "Metadata template" });
 
 /** The display name of the category `E2E_RIGHTS_TEMPLATE` sets, e.g. "Agency - subscription". */
 async function rightsTemplateCategoryName(
@@ -843,45 +808,10 @@ async function rightsTemplateCategoryName(
   return name;
 }
 
-/**
- * Kahuna applies a template's selection once it has fetched the collections tree, which it
- * only requests on the first selection after the page loads. Waiting for that response
- * means an editor that should stay closed is checked after the selection has been handled.
- */
-async function chooseRightsTemplate(page: Page): Promise<void> {
-  const [collections] = await Promise.all([
-    page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return (
-        url.hostname.startsWith("media-collections.") &&
-        url.pathname === "/collections"
-      );
-    }),
-    metadataTemplateSelect(page).selectOption({
-      label: E2E_RIGHTS_TEMPLATE.templateName,
-    }),
-  ]);
-  expect(
-    collections.ok(),
-    "fetching collections for the metadata template",
-  ).toBeTruthy();
-}
-
-Given("metadata templates are configured", async ({ page }) => {
-  // Templates are baked into Kahuna's config at boot, so a stale stack won't list this one.
-  await expect(
-    metadataTemplateSelect(page).getByRole("option", {
-      name: E2E_RIGHTS_TEMPLATE.templateName,
-      exact: true,
-    }),
-    "restart the stack if the rights template is missing",
-  ).toHaveCount(1);
-});
-
 When(
   "I choose a metadata template that sets a usage rights category",
   async ({ page }) => {
-    await chooseRightsTemplate(page);
+    await chooseMetadataTemplate(page, E2E_RIGHTS_TEMPLATE.templateName);
   },
 );
 
@@ -891,14 +821,14 @@ When(
     expect(await usageRightsCategoryCode(request, category)).toBe(
       E2E_RIGHTS_TEMPLATE.usageRights.category,
     );
-    await chooseRightsTemplate(page);
+    await chooseMetadataTemplate(page, E2E_RIGHTS_TEMPLATE.templateName);
   },
 );
 
 Given(
   "a metadata template's usage rights are being previewed on the image",
   async ({ page }) => {
-    await chooseRightsTemplate(page);
+    await chooseMetadataTemplate(page, E2E_RIGHTS_TEMPLATE.templateName);
     await expect(rightsEditor(page)).toBeVisible();
   },
 );
@@ -929,24 +859,6 @@ Then("the rights editor offers no save or cancel buttons", async ({ page }) => {
       exact: true,
     }),
   ).toHaveCount(0);
-});
-
-When("I apply the metadata template", async ({ page }) => {
-  // Kahuna closes the template whether or not applying succeeds, so check the save itself.
-  const [rights] = await Promise.all([
-    page.waitForResponse(isUsageRightsSave(openedImageIds(page))),
-    metadataTemplates(page)
-      .getByTitle("Apply template", { exact: true })
-      .click(),
-  ]);
-  expect(
-    rights.ok(),
-    `applying the template's rights: ${await rights.text()}`,
-  ).toBeTruthy();
-});
-
-When("I cancel the metadata template", async ({ page }) => {
-  await metadataTemplates(page).getByTitle("Close", { exact: true }).click();
 });
 
 Then(
@@ -999,7 +911,7 @@ Given(
         overrides: { uploadedBy },
       })),
     );
-    testContext.permissionImages = images.map(({ id }, index) => ({
+    testContext.rightsAndRestrictions.permissionImages = images.map(({ id }, index) => ({
       id,
       uploadedBy: uploaders[index],
     }));

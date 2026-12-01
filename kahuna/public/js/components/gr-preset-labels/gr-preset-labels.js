@@ -44,7 +44,7 @@ presetLabels.controller('GrPresetLabelsCtrl', [
             ctrl.presetLabels = presetLabelService.getLabels();
         };
 
-        ctrl.suggestedLabelsSearch = q => mediaApi.labelsSuggest({q}).then(labels => labels.data);
+        ctrl.suggestedLabelsSearch = q => mediaApi.labelSearch({q}).then(labels => labels.data.map(label => label.key));
 
         function save(labels) {
             ctrl.adding = true;

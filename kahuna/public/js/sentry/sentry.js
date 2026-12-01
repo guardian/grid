@@ -114,6 +114,7 @@ sentry.run(['sentryConfig', (sentryConfig) => {
         environment: sentryConfig.environment,
         release: sentryConfig.release,
         integrations: integrationsFor(sentryConfig),
+        normalizeDepth: 5,
         tracesSampleRate: sentryConfig.tracesSampleRate,
         tracePropagationTargets: sentryConfig.tracePropagationTargets || [],
         // Disable session sampling; error-triggered replay may buffer activity.
