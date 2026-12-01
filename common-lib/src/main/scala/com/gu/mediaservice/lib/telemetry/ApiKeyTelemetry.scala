@@ -1,12 +1,14 @@
 package com.gu.mediaservice.lib.telemetry
 
+import com.gu.mediaservice.lib.auth.PrincipalType
+
 import java.time.Instant
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.HexFormat
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String])
+case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String], principalType: Option[PrincipalType])
 
 class ApiKeyTelemetry(telemetry: Telemetry, identitySecret: String) {
   require(identitySecret.nonEmpty, "Telemetry identity secret must not be empty")
@@ -26,7 +28,8 @@ class ApiKeyTelemetry(telemetry: Telemetry, identitySecret: String) {
         "keyId" -> keyId(d.identity),
         "lastModified" -> d.lastModified.toString,
         "version" -> d.version,
-        "ttl" -> d.ttl.getOrElse("none")
+        "ttl" -> d.ttl.getOrElse("none"),
+        "principalType" -> d.principalType.map(_.toString).getOrElse("unknown")
       ),
       "grid"
     ))
