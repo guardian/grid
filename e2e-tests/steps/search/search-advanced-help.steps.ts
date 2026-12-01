@@ -1,7 +1,7 @@
 import type { DataTable } from 'playwright-bdd';
 import type { Locator, Page } from '@playwright/test';
 import { Given, Then, When, expect } from '../setup.ts';
-import { searchRegion } from './search-box.ts';
+import { searchRegion } from './helpers.ts';
 
 /** The ⓘ toggle next to the search box (kahuna/public/js/search/query.html). */
 const advancedSearchHelpButton = (page: Page): Locator =>
