@@ -109,6 +109,7 @@ function getAuthConfig(config) {
         |aws.region="${config.AWS_DEFAULT_REGION}"
         |security.cors.allowedOrigins="${getCorsAllowedOriginString(config)}"
         |metrics.request.enabled=false
+        |telemetry.hmac.secret.name="name"
         |`;
 }
 
