@@ -29,7 +29,8 @@ class ApiKeyTelemetry(telemetry: Telemetry, identitySecret: String) {
         "lastModified" -> d.lastModified.toString,
         "version" -> d.version,
         "ttl" -> d.ttl.getOrElse("none"),
-        "principalType" -> d.principalType.map(_.toString).getOrElse("unknown")
+        "principalType" -> d.principalType.map(_.toString).getOrElse("unknown"),
+        "description" -> d.description.getOrElse("none")
       ),
       "grid"
     ))
