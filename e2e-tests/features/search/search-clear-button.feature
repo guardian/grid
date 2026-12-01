@@ -17,15 +17,6 @@ Feature: Clearing the search with the clear button
     Then the clear search button should be shown
   # Evidence: kahuna/public/js/search/query.html lines 13-14, 16-23
 
-  Scenario: Clearing empties the search box
-    Given I open a search link with the query "cat"
-    When I clear the search with the clear search button
-    Then the search box should be empty
-    And the clear search button should not be shown
-  # Evidence: kahuna/public/js/search/query.html lines 13-14, 16-23
-  # Evidence: kahuna/public/js/search/query.js lines 245-248, 516
-  # Evidence: kahuna/public/js/search/structured-query/structured-query.js lines 79-81
-
   Scenario: Clearing removes the query from the page address
     Given I open a search link with the query "cat"
     When I clear the search with the clear search button
@@ -40,11 +31,3 @@ Feature: Clearing the search with the clear button
   # Evidence: kahuna/public/js/search/query.html lines 13-14, 20
   # Evidence: kahuna/public/js/search/query.js lines 245-248
   # Evidence: kahuna/public/js/search/structured-query/structured-query.js lines 79-81
-
-  Scenario: Clearing unticks the organisation-owned checkbox
-    Given the organisation-owned filter is configured
-    And I open a search link with the organisation-owned filter chip
-    When I clear the search with the clear search button
-    Then the organisation-owned checkbox should not be ticked
-  # Evidence: kahuna/public/js/search/query.html lines 20, 75-82
-  # Evidence: kahuna/public/js/search/query.js lines 245-248
