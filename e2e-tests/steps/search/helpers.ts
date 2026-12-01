@@ -156,6 +156,18 @@ async function showMonth(calendar: Locator, date: Date): Promise<void> {
   await calendar.locator('.pika-select-month').selectOption(String(date.getMonth()), { force: true });
 }
 
+/**
+ * Assert `date` can't be picked. Pikaday disables whole months (and omits whole years) outside
+ * its min/max dates, so a day in one of those can't be shown, let alone picked.
+ */
+export async function expectDayUnavailable(calendar: Locator, date: Date): Promise<void> {
+  const year = calendar.locator(`.pika-select-year option[value="${date.getFullYear()}"]`);
+  if ((await year.count()) === 0) return;
+  await calendar.locator('.pika-select-year').selectOption(String(date.getFullYear()), { force: true });
+  if (await calendar.locator(`.pika-select-month option[value="${date.getMonth()}"]`).isDisabled()) return;
+  await expect(await calendarDay(calendar, date)).toHaveClass(/is-disabled/);
+}
+
 /** The calendar cell for `date`, after showing its month. */
 export async function calendarDay(calendar: Locator, date: Date): Promise<Locator> {
   await showMonth(calendar, date);

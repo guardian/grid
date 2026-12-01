@@ -12,6 +12,7 @@ import {
   daysAgo,
   endOfDay,
   expandDisplayDates,
+  expectDayUnavailable,
   isSearchRun,
   openDateRangeOptions,
   openSearchFilters,
@@ -40,8 +41,8 @@ async function openSearchLink(page: Page, params: Record<string, string>) {
   await searchBoxReady(page);
 }
 
-async function pickDate(page: Page, which: 'From' | 'To', days: number) {
-  const day = await calendarDay(dateRangeCalendar(page, which), daysAgo(days));
+async function pickDate(page: Page, which: 'From' | 'To', time: string) {
+  const day = await calendarDay(dateRangeCalendar(page, which), relativeTime(time));
   await day.getByRole('button').click();
   await expect(day).toHaveClass(/is-selected/);
 }
@@ -85,17 +86,17 @@ When('I choose the {string} date field', async ({ page }, field: string) => {
   await dateRangeOptions(page).locator('label').filter({ hasText: field }).click();
 });
 
-When('I pick {int} days ago as the start date', async ({ page }, start: number) => {
+When('I pick {relativeTime} as the start date', async ({ page }, start: string) => {
   await pickDate(page, 'From', start);
 });
 
-When('I pick {int} days ago as the end date', async ({ page }, end: number) => {
+When('I pick {relativeTime} as the end date', async ({ page }, end: string) => {
   await pickDate(page, 'To', end);
 });
 
 When(
-  'I pick {int} days ago as the start date and {int} days ago as the end date',
-  async ({ page }, start: number, end: number) => {
+  'I pick {relativeTime} as the start date and {relativeTime} as the end date',
+  async ({ page }, start: string, end: string) => {
     await pickDate(page, 'From', start);
     await pickDate(page, 'To', end);
   },
@@ -166,7 +167,8 @@ Then(
 );
 
 Then('the {string} date field should be selected', async ({ page }, field: string) => {
-  await expect(dateRangeOptions(page).getByRole('radio', { name: field })).toBeChecked();
+  // "Upload time" has an undefined value, so its radio is never checked; Kahuna marks the label instead.
+  await expect(dateRangeOptions(page).locator('label').filter({ hasText: field })).toHaveClass(/radio-list--selected/);
 });
 
 Then('the date range presets should be:', async ({ page }, table: DataTable) => {
@@ -180,17 +182,17 @@ Then('the page address should have a {string} date of {relativeTime}', async ({ 
 });
 
 Then(
-  'the page address should have a/an {string} date at the start of {int} days ago',
-  async ({ page }, param: string, days: number) => {
-    const expected = startOfDay(daysAgo(days)).toISOString();
+  'the page address should have a/an {string} date at the start of {relativeTime}',
+  async ({ page }, param: string, time: string) => {
+    const expected = startOfDay(relativeTime(time)).toISOString();
     await expect(page).toHaveURL((url) => url.searchParams.get(param) === expected);
   },
 );
 
 Then(
-  'the page address should have a/an {string} date at the end of {int} days ago',
-  async ({ page }, param: string, days: number) => {
-    const expected = endOfDay(daysAgo(days)).toISOString();
+  'the page address should have a/an {string} date at the end of {relativeTime}',
+  async ({ page }, param: string, time: string) => {
+    const expected = endOfDay(relativeTime(time)).toISOString();
     await expect(page).toHaveURL((url) => url.searchParams.get(param) === expected);
   },
 );
@@ -216,7 +218,7 @@ Then(
 );
 
 Then('{int} days ago should not be available in the To calendar', async ({ page }, days: number) => {
-  await expect(await calendarDay(dateRangeCalendar(page, 'To'), daysAgo(days))).toHaveClass(/is-disabled/);
+  await expectDayUnavailable(dateRangeCalendar(page, 'To'), daysAgo(days));
 });
 
 Then('{int} days ago should be selected in the {calendar} calendar', async ({ page }, days: number, which: 'From' | 'To') => {

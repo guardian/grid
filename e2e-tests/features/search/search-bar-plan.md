@@ -30,9 +30,8 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       dropdown's contents depend on the layout.
 - [ ] **Date range filter**: the presets (Anytime, Today, Past 24 hours, Past
       week, Past 6 months, Past year), a custom start and end date, and the
-      date field (Upload time, Date taken or Last modified). Feature files:
-      [search-date-range.feature](./search-date-range.feature) and
-      [search-date-range-custom.feature](./search-date-range-custom.feature).
+      date field (Upload time, Date taken or Last modified). Feature file:
+      [search-date-range.feature](./search-date-range.feature).
 - [ ] **URL and saved preferences**: filters are restored on reload and with
       the back button, and preferences are saved in browser storage. Clicking
       the logo resets the non-free filter to its default. The non-free
