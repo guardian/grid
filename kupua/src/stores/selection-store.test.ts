@@ -27,9 +27,11 @@ import { RECONCILE_FIELDS } from "@/lib/field-registry";
 import { recomputeAll } from "@/lib/reconcile";
 import type { Image } from "@/types/image";
 import { createLabelOperation } from "@/lib/label-test-operation";
+import { createLabelReadback } from "@/lib/image-publication";
 import { metadataEditTargetCounts } from "@/lib/metadata-edit-execution";
+import { createMetadataOperation } from "@/lib/metadata-operation";
 import { attachEnrichment } from "@/stores/enrichment-store";
-import { admitLabelObservation, captureImageRead, isLabelAuthorityCurrent, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { admitLabelObservation, captureImageRead, discardUnsentLabelTargets, isLabelAuthorityCurrent, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -611,6 +613,125 @@ describe("ensureMetadata", () => {
 // ---------------------------------------------------------------------------
 
 describe("hydrate", () => {
+  it.each(["before recovery settles", "after recovery settles", "failed repair", "unsent edit rolls back first", "unsent edit rolls back last", "another recovery is active", "blocked gap is deselected", "blocked gap is reselected", "blocked gap is reselected and its old read fails"])("repairs an interrupted append's missing selection metadata once: %s", async (order) => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const removesBlockedGap = order.startsWith("blocked gap");
+    const reselectsGap = order.startsWith("blocked gap is reselected");
+    const ids = order === "before recovery settles" || removesBlockedGap ? ["img-0", "img-1", "img-2", "img-3"] : ["img-0", "img-1", "img-2"];
+    const selectedIds = new Set(ids);
+    useSelectionStore.setState({ selectedIds });
+    const images = await mock.getByIds(ids);
+    const unknown = ids.slice(2);
+    const remainingGaps = removesBlockedGap ? unknown.slice(0, -1) : unknown;
+    const overlappingIds = order === "another recovery is active" || order === "unsent edit rolls back last" ? [] : unknown.slice(-1);
+    const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/edits" }] };
+    const current = images.slice(2).map(image => ({ ...image, metadata: { ...image.metadata, description: "Already appended" } }));
+    const repairImages = current.filter(image => remainingGaps.includes(image.id));
+    let finishHydration!: (images: Image[]) => void;
+    let finishOverlappingRead!: (images: Image[]) => void;
+    let failOverlappingRead!: (error: Error) => void;
+    const reads = vi.spyOn(mock, "getByIds").mockReturnValueOnce(new Promise(resolve => { finishHydration = resolve; }));
+    if (overlappingIds.length) reads.mockReturnValueOnce(new Promise((resolve, reject) => {
+      finishOverlappingRead = resolve;
+      failOverlappingRead = reject;
+    }));
+    const hydration = useSelectionStore.getState().hydrate();
+    const overlapping = useSelectionStore.getState().ensureMetadata(overlappingIds);
+    const initialCalls = overlappingIds.length ? [ids, overlappingIds] : [ids];
+    const send = vi.fn(async () => ({ outcome: "unknown" as const }));
+    const readback = createLabelReadback({ getByIds: async () => [] });
+    const operation = createMetadataOperation(send, readback, {
+      pacing: { nextStart: 0 }, restored: new Map(ids.map(imageId => [imageId, unknown.includes(imageId)
+        ? { imageId, state: "unknown", result: { outcome: "unknown" }, observation: "pending" }
+        : { imageId, state: "accepted-awaiting-visibility", result: { outcome: "acknowledged" }, observation: "pending" }])),
+    });
+    let otherOperation: number | undefined;
+    try {
+      await operation.confirm({ fieldId: "metadata_description", action: "append", value: "appended", targetIds: ids }, new Map());
+      // Acknowledged peers can be published by recovery; the unknown append cannot be.
+      useSelectionStore.getState().publishSelectedMetadata(images.slice(0, 2));
+      if (order.startsWith("unsent edit rolls back") || order === "another recovery is active") {
+        const admitted = admitLabelObservation(unknown, order === "another recovery is active" ? new Map(unknown.map(id => [id, true])) : undefined);
+        if (typeof admitted !== "number") throw new Error(`Unexpected admission: ${admitted}`);
+        otherOperation = admitted;
+        if (order === "unsent edit rolls back first") {
+          discardUnsentLabelTargets(admitted, unknown);
+          releaseLabelObservation(admitted);
+        }
+      }
+      if (order === "before recovery settles" || order === "another recovery is active" || order === "unsent edit rolls back last") {
+        finishHydration(images); await hydration;
+        await new Promise(setImmediate);
+        expect(reads.mock.calls).toEqual(initialCalls.map(ids => [ids]));
+        if (order === "another recovery is active") releaseLabelObservation(otherOperation!);
+        else operation.cancelObservation();
+      } else {
+        operation.cancelObservation();
+        finishHydration(images); await hydration;
+      }
+      await new Promise(setImmediate);
+      expect(reads.mock.calls).toEqual(initialCalls.map(ids => [ids]));
+      if (order === "failed repair") {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        reads.mockRejectedValueOnce(new Error("fixture network failure"));
+      } else reads.mockImplementationOnce(async () => {
+        const issued = captureImageRead();
+        for (const image of repairImages) {
+          const overlay = { resource };
+          stampImageRead(image, overlay, issued, "lean");
+          attachEnrichment(image, overlay);
+        }
+        return repairImages;
+      });
+      if (order === "unsent edit rolls back last") {
+        discardUnsentLabelTargets(otherOperation!, unknown);
+        releaseLabelObservation(otherOperation!);
+      }
+      if (order === "another recovery is active") operation.cancelObservation();
+      const expectedCalls = [...initialCalls, remainingGaps];
+      if (removesBlockedGap) {
+        useSelectionStore.getState().remove(overlappingIds);
+        await vi.waitFor(() => expect(reads.mock.calls).toEqual(expectedCalls.map(ids => [ids])));
+        if (reselectsGap) {
+          reads.mockResolvedValueOnce(current.filter(image => overlappingIds.includes(image.id)));
+          useSelectionStore.getState().add(overlappingIds);
+          expect(reads.mock.calls).toEqual(expectedCalls.map(ids => [ids]));
+          expectedCalls.push(overlappingIds);
+        }
+      }
+      if (order === "blocked gap is reselected and its old read fails") failOverlappingRead(new Error("fixture network failure"));
+      else finishOverlappingRead?.(images.filter(image => overlappingIds.includes(image.id)).map(image => ({ ...image })));
+      await overlapping;
+      await vi.waitFor(() => expect(reads.mock.calls).toEqual(expectedCalls.map(ids => [ids])));
+      await vi.waitFor(() => expect(useSelectionStore.getState().pendingFetchIds.size).toBe(0));
+      expect(reads).toHaveBeenCalledTimes(expectedCalls.length);
+      if (order === "failed repair") expect(console.warn).toHaveBeenCalledTimes(1);
+      const repairedIds = reselectsGap ? unknown : remainingGaps;
+      expect(repairedIds.map(id => useSelectionStore.getState().metadataCache.get(id))).toEqual(order === "failed repair" ? [undefined] : reselectsGap ? current : repairImages);
+      expect(useSelectionStore.getState().selectedIds).toEqual(new Set([...ids.slice(0, 2), ...repairedIds]));
+      expect(operation.getSnapshot()?.items.filter(item => unknown.includes(item.imageId)).map(item => item.result?.outcome)).toEqual(unknown.map(() => "unknown"));
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      finishHydration(images);
+      finishOverlappingRead?.([]);
+      if (otherOperation !== undefined) releaseLabelObservation(otherOperation);
+      operation.cancelObservation();
+      await Promise.all([hydration, overlapping]);
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not reread a clean restored selection at the selection cap", async () => {
+    const [image] = await mock.getByIds(["img-0"]);
+    const images = Array.from({ length: SELECTION_CAP }, (_, index) => ({ ...image, id: `img-${index}` }));
+    const ids = images.map(({ id }) => id);
+    const reads = vi.spyOn(mock, "getByIds").mockResolvedValueOnce(images);
+    useSelectionStore.setState({ selectedIds: new Set(ids) });
+    await useSelectionStore.getState().hydrate();
+    expect(reads.mock.calls).toEqual([[ids]]);
+    expect(ids.every(id => useSelectionStore.getState().metadataCache.has(id))).toBe(true);
+  });
+
   it.each(["body", "omission"] as const)("released pre-operation hydration %s cannot undo selected publication", async (response) => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     const [original] = await mock.getByIds(["img-0"]);

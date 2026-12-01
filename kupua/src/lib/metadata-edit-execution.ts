@@ -139,7 +139,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
   /** A busy observation budget queues the batch instead of refusing it. */
   async function admitQueued(ids: readonly string[]) {
     for (;;) {
-      const admission = admitLabelObservation(ids);
+      const admission = admitLabelObservation(ids, execution?.restored);
       if (admission !== "busy" || !batched) return admission;
       if (aborted) return "aborted" as const;
       const wait = nextObservationCapacity();
@@ -399,7 +399,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
       };
       if (simulate && observation && !blocked) {
         if (batched) restoreUnsent = discardUnsentLabelTargets;
-        let admission: Awaited<ReturnType<typeof admitQueued>> = admitLabelObservation(intent.targetIds);
+        let admission: Awaited<ReturnType<typeof admitQueued>> = admitLabelObservation(intent.targetIds, restored);
         if (admission === "busy" && batched) admission = await admitQueued(intent.targetIds);
         if (typeof admission === "number") { operationId = admission; settleRestored(admission); }
         else if (admission === "aborted") abortedBeforeAdmission = true;

@@ -40,7 +40,8 @@ import {
 } from "@/constants/tuning";
 import { addToast } from "@/stores/toast-store";
 import { setRetainedCursorAnchor } from "@/lib/image-offset-cache";
-import { captureImageRead, hasImageFence, needsImageRead, protectsImageOmission } from "@/lib/image-read-freshness";
+import { canRepairSelectionRead, captureImageRead, hasImageFence, markSelectionReadRepairAttempted, needsImageRead, protectsImageOmission, selectionRepairBlockers } from "@/lib/image-read-freshness";
+import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { acceptEnrichedImage } from "@/stores/enrichment-store";
 
 // ---------------------------------------------------------------------------
@@ -323,7 +324,7 @@ export interface SelectionState {
    * Fetch metadata for the given IDs (deduped against cache and in-flight
    * requests), populate `metadataCache`, then enqueue reconciliation.
    */
-  ensureMetadata(ids: string[]): Promise<void>;
+  ensureMetadata(ids: string[], recoveryRepair?: boolean): Promise<void>;
   publishSelectedMetadata(images: readonly Image[]): void;
   /**
    * Run on mount: batch-fetch metadata for any IDs already in `selectedIds`
@@ -336,6 +337,71 @@ export interface SelectionState {
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
+
+let hydrating = 0;
+let repairScheduled = false;
+const recoveryGaps = new Set<string>();
+const repairWaiters = new Set<Promise<void>>();
+let stopWatchingRepairGaps: (() => void) | undefined;
+
+function clearSelectionRepairGaps(): void {
+  recoveryGaps.clear();
+  stopWatchingRepairGaps?.();
+  stopWatchingRepairGaps = undefined;
+}
+
+// Wait for startup hydration and any overlapping selection fetch before filling a gap.
+function scheduleSelectionRepair(): void {
+  if (!recoveryGaps.size || hydrating || repairScheduled) return;
+  repairScheduled = true;
+  queueMicrotask(() => {
+    repairScheduled = false;
+    if (hydrating) return;
+    const { selectedIds, metadataCache, pendingFetchIds, ensureMetadata } = useSelectionStore.getState();
+    if (selectedIds.size > SELECTION_CAP || isGridSessionInvalidated()) {
+      clearSelectionRepairGaps();
+      return;
+    }
+    const ids: string[] = [];
+    let blocked = false;
+    for (const id of recoveryGaps) {
+      if (metadataCache.has(id)) {
+        recoveryGaps.delete(id);
+        continue;
+      }
+      if (!selectedIds.has(id)) {
+        // Reselection can join this read, even if it fails without returning a body.
+        if (!pendingFetchIds.has(id)) recoveryGaps.delete(id);
+        continue;
+      }
+      if (pendingFetchIds.has(id)) blocked = true;
+      for (const settled of selectionRepairBlockers(id)) {
+        blocked = true;
+        if (repairWaiters.has(settled)) continue;
+        repairWaiters.add(settled);
+        void settled.then(() => {
+          repairWaiters.delete(settled);
+          scheduleSelectionRepair();
+        });
+      }
+      ids.push(id);
+    }
+    if (blocked) return;
+    for (const id of ids) recoveryGaps.delete(id);
+    if (!recoveryGaps.size) clearSelectionRepairGaps();
+    if (ids.length) void ensureMetadata(ids, true);
+  });
+}
+
+function repairRejectedSelectionImage(image: Image): void {
+  const { selectedIds, metadataCache } = useSelectionStore.getState();
+  if (recoveryGaps.has(image.id) || !selectedIds.has(image.id) || metadataCache.has(image.id) || !canRepairSelectionRead(image)) return;
+  recoveryGaps.add(image.id);
+  stopWatchingRepairGaps ??= useSelectionStore.subscribe((state, previous) => {
+    if (state.selectedIds !== previous.selectedIds || state.metadataRevision !== previous.metadataRevision) scheduleSelectionRepair();
+  });
+  scheduleSelectionRepair();
+}
 
 export const useSelectionStore = create<SelectionState>()(
   persist(
@@ -535,11 +601,12 @@ export const useSelectionStore = create<SelectionState>()(
         }
       },
 
-      async ensureMetadata(ids: string[]): Promise<void> {
+      async ensureMetadata(ids: string[], recoveryRepair = false): Promise<void> {
         const { metadataCache, pendingFetchIds, dataSource } = get();
         const needed = ids.filter(id => !pendingFetchIds.has(id)
           && (!metadataCache.has(id) || hasImageFence(id) && needsImageRead(metadataCache.get(id)!)));
         if (needed.length === 0) return;
+        if (recoveryRepair) needed.forEach(markSelectionReadRepairAttempted);
 
         // Mark as in-flight.
         set((s) => {
@@ -553,6 +620,7 @@ export const useSelectionStore = create<SelectionState>()(
         try {
           images = await dataSource.getByIds(needed);
         } catch {
+          if (recoveryRepair) console.warn("Could not refresh selected metadata after edit recovery.");
           // Network / ES error — silently fail; metadata stays absent.
           // Reconcile will leave affected fields as pending.
         }
@@ -563,6 +631,7 @@ export const useSelectionStore = create<SelectionState>()(
         for (const img of images) {
           const accepted = hasImageFence(img.id) ? acceptEnrichedImage(img, cache.get(img.id), issued) : img;
           if (accepted && cache.set(img.id, accepted)) metadataChanged = true;
+          if (!accepted && !recoveryRepair) repairRejectedSelectionImage(img);
         }
 
         set((s) => {
@@ -582,9 +651,10 @@ export const useSelectionStore = create<SelectionState>()(
         // dedup short-circuit (needed=[]) causes .then() to fire before the
         // actual fetch completes, producing stale counts.
         const { selectedIds: currentSelected } = get();
-        if (needed.some((id) => currentSelected.has(id))) {
+        if ((!recoveryRepair || metadataChanged) && needed.some((id) => currentSelected.has(id))) {
           requestFullReconcile();
         }
+        scheduleSelectionRepair();
       },
 
       publishSelectedMetadata(images: readonly Image[]): void {
@@ -616,10 +686,14 @@ export const useSelectionStore = create<SelectionState>()(
         const ids = Array.from(selectedIds);
         let images: Image[] = [];
         const issued = captureImageRead();
+        hydrating++;
         try {
           images = await dataSource.getByIds(ids);
         } catch {
           return; // Leave selection intact on network error.
+        } finally {
+          hydrating--;
+          scheduleSelectionRepair();
         }
 
         const fetchedIds = new Set(images.map((img) => img.id));
@@ -631,6 +705,7 @@ export const useSelectionStore = create<SelectionState>()(
         for (const img of images) {
           const accepted = hasImageFence(img.id) ? acceptEnrichedImage(img, cache.get(img.id), issued) : img;
           if (accepted && cache.set(img.id, accepted)) metadataChanged = true;
+          if (!accepted) repairRejectedSelectionImage(img);
         }
 
         const ownsSelection = get().selectedIds === selectedIds && get().anchorId === anchorId;

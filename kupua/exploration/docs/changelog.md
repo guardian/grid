@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 1 December 2026 - Refill selection gaps after interrupted edits (KUP-061)
+
+If edit recovery overtakes an initial selection read, wait for that recovery
+and overlapping selection reads to settle. Batch a single replacement read for
+still-selected images left uncached. Clean reloads make no extra reads. The
+repair uses the existing freshness and edit-grant checks and neither confirms
+nor replays any interrupted edit.
+
 ### 1 December 2026 - Isolate Full Frame reload test timers
 
 Use one fake clock for both pages and discard the old page's pending polls at

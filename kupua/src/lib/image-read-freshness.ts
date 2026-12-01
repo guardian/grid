@@ -94,6 +94,9 @@ interface ImageFact {
   command: "submitted" | GridCommandResult["outcome"];
   /** Operations admitted and not yet released, plus any that ended uncertain. */
   ops?: Map<number, OperationEntry>;
+  /** Latest restored operation, retained when newer unsent work masks its cutoff. */
+  restoredCutoff?: number;
+  selectionRepairAttempted?: boolean;
   hasFloor: boolean;
   floor?: number;
   acceptedRead: number;
@@ -121,6 +124,7 @@ const evidence = new WeakMap<object, ReadEvidence>();
 const unavailableAuthority: EnrichmentFields = { resource: { links: [] }, actions: [] };
 let sequence = 0;
 const activeGroups = new Map<number, readonly string[]>();
+const selectionRepairWaiters = new Map<number, { settled: Promise<void>; release: () => void }>();
 const capacityWaiters: (() => void)[] = [];
 let orderingRevision = 0;
 
@@ -285,7 +289,7 @@ export function isEditGrantRetained(image: Image, selected: EnrichmentFields["re
   return facts.get(image.id)?.command !== "unknown" && isPendingFormGrant(image, selected, attached);
 }
 
-export function admitLabelObservation(ids: readonly string[]): number | "busy" | "target-limit" | "freshness-capacity" {
+export function admitLabelObservation(ids: readonly string[], restored?: ReadonlyMap<string, unknown>): number | "busy" | "target-limit" | "freshness-capacity" {
   if (ids.length > BATCH_POLICY.maxObservationTargets) return "target-limit";
   if (activeGroups.size >= BATCH_POLICY.maxActiveGroups
     || [...activeGroups.values()].reduce((total, targets) => total + targets.length, ids.length) > BATCH_POLICY.maxActiveObservationTargets) return "busy";
@@ -298,7 +302,7 @@ export function admitLabelObservation(ids: readonly string[]): number | "busy" |
     for (const [staleOperation, stale] of ops) if (stale.releasedAt !== undefined && Date.now() - stale.releasedAt > BATCH_POLICY.commandTimeoutMs * 4) ops.delete(staleOperation);
     ops.set(operation, { command: "submitted", before: { operation: previous?.operation ?? 0, command: previous?.command ?? "blocked" } });
     facts.set(id, { hasFloor: false, acceptedRead: 0, authorityRead: 0, ...previous,
-      operation, command: "submitted", ops });
+      operation, command: "submitted", ops, ...(restored?.has(id) && { restoredCutoff: operation }) });
   }
   activeGroups.set(operation, [...ids]);
   if (ids.length > 0) orderingRevision++;
@@ -342,6 +346,8 @@ export function releaseLabelObservation(operation: number): void {
     else facts.get(id)?.ops?.delete(operation);
   }
   activeGroups.delete(operation);
+  selectionRepairWaiters.get(operation)?.release();
+  selectionRepairWaiters.delete(operation);
   for (const wake of capacityWaiters.splice(0)) wake();
 }
 
@@ -356,6 +362,35 @@ export function nextObservationCapacity(): { ready: Promise<void>; cancel: () =>
 export function protectsImageOmission(id: string, issued: number): boolean {
   const fact = facts.get(id);
   return Boolean(fact && (fact.availability || issued < Math.max(fact.operation, fact.acceptedRead)));
+}
+
+/** A selection body predating a recovered cutoff may get one replacement read. */
+export function canRepairSelectionRead(image: Image): boolean {
+  const fact = facts.get(image.id);
+  const stamp = evidence.get(image);
+  return Boolean(fact?.restoredCutoff && !fact.selectionRepairAttempted && !fact.availability && stamp && stamp.issued < fact.restoredCutoff);
+}
+
+export function markSelectionReadRepairAttempted(id: string): void {
+  const fact = facts.get(id);
+  if (fact) fact.selectionRepairAttempted = true;
+}
+
+/** A still-active observation can advance the edit grant without publishing its read. */
+export function selectionRepairBlockers(id: string): Promise<void>[] {
+  const blockers: Promise<void>[] = [];
+  for (const operation of facts.get(id)?.ops?.keys() ?? []) {
+    if (!activeGroups.has(operation)) continue;
+    let waiter = selectionRepairWaiters.get(operation);
+    if (!waiter) {
+      let release!: () => void;
+      const settled = new Promise<void>(resolve => { release = resolve; });
+      waiter = { settled, release };
+      selectionRepairWaiters.set(operation, waiter);
+    }
+    blockers.push(waiter.settled);
+  }
+  return blockers;
 }
 
 export function isImageMetadataCurrent(image: Image, ...overlays: (EnrichmentFields | undefined)[]): boolean {
@@ -501,6 +536,7 @@ export function resetImageFreshnessForTests(): void {
   editedSinceLoad.clear();
   queuedReservations.clear();
   activeGroups.clear();
+  selectionRepairWaiters.clear();
   capacityWaiters.length = 0;
   orderingRevision = 0;
 }
