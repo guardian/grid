@@ -3,7 +3,6 @@ Feature: Viewing and editing an image's core metadata
   who uploaded it and who is in it, search for other images sharing those values, and lets
   users who may edit the image change those values for one image or a selection of images.
 
-  Times are shown in the browser's time zone. These scenarios assume the browser runs in UTC.
 
   # ---------------------------------------------------------------------------
   # Section shell
@@ -276,7 +275,6 @@ Feature: Viewing and editing an image's core metadata
     When I select both images
     Then the "Location" field in the info panel shows "<shown>"
 
-    # "subLocations" is capitalised as the app renders it (locationFieldPluralMap).
     # title-format: A differing <part> is summarised in the location
     Examples:
       | part        | shared                | shown                                  |
