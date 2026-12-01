@@ -1,10 +1,12 @@
 import type { Image } from "@/types/image";
-import { attachedEnrichment, attachEnrichment, useEnrichmentStore, type EnrichmentFields } from "@/stores/enrichment-store";
+import { acceptEnrichedImage, attachedEnrichment, attachEnrichment, useEnrichmentStore, type EnrichmentFields } from "@/stores/enrichment-store";
 import { getSearchGeneration, useSearchStore } from "@/stores/search-store";
 import { useSelectionStore } from "@/stores/selection-store";
 import { imageRatio, retainResultsGeometry } from "@/lib/result-geometry";
 import type { ImageByIdResult, ImageDataSource } from "@/dal/types";
-import { copyImageRead, getImageAvailability, getImageReadSequence, getOrderingRevision, recordImageAvailability, unavailableImage } from "@/lib/image-read-freshness";
+import { copyImageRead, getImageAvailability, getImageReadSequence, getOrderingRevision, isImageAuthorityReadCurrent, isImageMetadataCurrent, isLabelAuthorityCurrent, recordImageAvailability, resolveImageOverlay, unavailableImage } from "@/lib/image-read-freshness";
+import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
+import { findLink } from "@/dal/grid-api/argo";
 import type { MetadataEditObservation, MetadataEditStandaloneOwner } from "@/lib/metadata-edit-execution";
 import { mountedResultsFitViewport } from "@/lib/scroll-container-ref";
 
@@ -69,6 +71,41 @@ export function createLabelReadback(source: Pick<ImageDataSource, "getByIds">): 
       return true;
     },
     publishImages: images => publishImages(images.map(image => ({ image, enrichment: attachedEnrichment(image) }))),
+    refreshRecoveredSelection: images => {
+      if (!images.length || isGridSessionInvalidated()) return;
+      const selection = useSelectionStore.getState();
+      const { data: enrichment, upsertEnrichment } = useEnrichmentStore.getState();
+      const search = useSearchStore.getState();
+      const accepted: Image[] = [];
+      const overlays = new Map<string, EnrichmentFields>();
+      function shareResidentOverlay(id: string, overlay: EnrichmentFields): void {
+        const position = search.imagePositions.get(id);
+        const buffered = position === undefined ? undefined : search.results[position - search.bufferOffset];
+        if (buffered?.id !== id || !isImageMetadataCurrent(buffered, overlay)) return;
+        const current = resolveImageOverlay(buffered, enrichment.get(id), attachedEnrichment(buffered))?.resource;
+        if (!current || !findLink(current, "edits")) overlays.set(id, overlay);
+      }
+      for (const image of images) {
+        if (!selection.selectedIds.has(image.id)) continue;
+        const retained = selection.metadataCache.get(image.id);
+        if (!retained) continue; // Missing bodies use the separate selection repair.
+        const current = resolveImageOverlay(retained, enrichment.get(image.id), attachedEnrichment(retained));
+        if (current?.resource && findLink(current.resource, "edits")) {
+          // Single-selection Details can still be displaying a separate, current buffered body.
+          if (isImageAuthorityReadCurrent(image.id, current.resource)) shareResidentOverlay(image.id, current);
+          continue;
+        }
+        const resource = attachedEnrichment(image)?.resource;
+        if (!resource || !findLink(resource, "edits") || !isImageAuthorityReadCurrent(image.id, resource)) continue;
+        const next = acceptEnrichedImage(image);
+        if (!next || next.__availability || !isLabelAuthorityCurrent(next.id, resource)) continue;
+        accepted.push(next);
+        const overlay = attachedEnrichment(next);
+        if (overlay) shareResidentOverlay(next.id, overlay);
+      }
+      if (overlays.size) upsertEnrichment(overlays);
+      if (accepted.length) selection.publishSelectedMetadata(accepted);
+    },
   };
 }
 

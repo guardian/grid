@@ -15,7 +15,7 @@ import { unwrapEntity } from "./grid-api/argo";
 import type { ImageData, Link } from "./grid-api/types";
 import { MGET_CHUNK_SIZE, MGET_CONCURRENCY } from "@/constants/tuning";
 import { LOCAL_MEDIA_API_BASE_URL, LOCAL_MEDIA_API_ORIGIN, mediaApiUrl } from "./grid-api/proxy-target";
-import { captureImageRead, stampImageRead } from "@/lib/image-read-freshness";
+import { captureImageRead, stampImageBatchRead, stampImageRead } from "@/lib/image-read-freshness";
 
 type ImagePageResponse = {
   data: Array<{ uri?: string; data?: unknown; actions?: unknown; links?: Link[] }>;
@@ -239,6 +239,7 @@ export async function apiGetByIds(ids: string[], signal?: AbortSignal): Promise<
   } finally {
     signal?.removeEventListener("abort", cancel);
   }
+  stampImageBatchRead(images, issued);
   return images;
 }
 

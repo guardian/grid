@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 1 December 2026 - Keep selection edit grants after interrupted-edit observation
+
+An observation poll can invalidate the edit grant attached to an already
+cached image even when it cannot confirm the write. At the recovery deadline,
+let Details use still-current server grants from the last completed poll for
+affected selected images. The refresh adds no read or replay and leaves the
+unconfirmed outcome intact. Absent, denied or superseded grants stay withheld.
+
 ### 1 December 2026 - Refill selection gaps after interrupted edits (KUP-061)
 
 If edit recovery overtakes an initial selection read, wait for that recovery

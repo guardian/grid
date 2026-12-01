@@ -2,7 +2,7 @@ import { attachedEnrichment, type EnrichmentFields } from "@/stores/enrichment-s
 import type { GridCommandResult } from "./grid-commands";
 import { findLink } from "@/dal/grid-api/argo";
 import type { Image } from "@/types/image";
-import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, clearMetadataWitness, copyImageRead, discardUnsentLabelTargets, ensureImageRead, fullProjectionMatches, getImageAvailability, getMetadataWriteWitness, hasNewerImageOperation, isLabelAuthorityCurrent, nextObservationCapacity, recordLabelOutcome, recordObservedMetadataWitness, releaseLabelObservation, retainsEditGrant } from "./image-read-freshness";
+import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, clearMetadataWitness, copyImageRead, discardUnsentLabelTargets, ensureImageRead, fullProjectionMatches, getImageAvailability, getImageBatchReadSequence, getMetadataWriteWitness, hasNewerImageOperation, isLabelAuthorityCurrent, nextObservationCapacity, noteRecoveryAuthorityOmission, recordLabelOutcome, recordObservedMetadataWitness, releaseLabelObservation, retainsEditGrant } from "./image-read-freshness";
 import { BATCH_POLICY, createBatchExecution } from "./batch-execution";
 import type { EditItemContext, EditPriority, EditScheduler } from "./edit-scheduler";
 import type { JournalItem, JournalRecord, WorkJournal } from "./work-journal";
@@ -84,6 +84,7 @@ export interface MetadataEditObservation {
   onReadError?: (error: unknown) => boolean;
   readImages: (ids: string[], signal: AbortSignal) => Promise<Image[]>;
   publishImages: (images: Image[]) => void;
+  refreshRecoveredSelection?: (images: readonly Image[]) => void;
   standalone?: () => MetadataEditStandaloneOwner | undefined;
   publicationReady?: (image: Image) => boolean;
 }
@@ -187,6 +188,8 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
     const published = new Set<string>();
     const unavailable = new Set<string>();
     const superseded = new Set<string>();
+    const refreshRecoveredSelection = execution?.restored?.size ? observation.refreshRecoveredSelection : undefined;
+    let latestRecoveryReads: Image[] | undefined;
     let fullAttempted = false;
     let fullPending: { image: Image; owner: MetadataEditStandaloneOwner } | undefined;
     let settled = false;
@@ -268,6 +271,10 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
         else standaloneUnavailable(fullPending.owner, reason);
       }
       publishVerified();
+      if (reason === "deadline" && !reloadRequired && latestRecoveryReads?.length) {
+        refreshRecoveredSelection?.(latestRecoveryReads.filter(image => !superseded.has(image.id)));
+      }
+      latestRecoveryReads = undefined;
       releaseLabelObservation(operationId!);
       publish({ ...receipt, items: Object.freeze(receipt.items.map(item => Object.freeze({
         ...item,
@@ -314,11 +321,16 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
       const issued = captureImageRead();
       void observation!.readImages(ids, controller.signal).then(async images => {
         if (settled || !receipt) return;
+        latestRecoveryReads = undefined;
+        const missingAuthority = refreshRecoveredSelection ? new Set(ids.filter(id => execution?.restored?.has(id))) : undefined;
         for (const image of images) {
           if (!ids.includes(image.id)) continue;
           const overlay = attachedEnrichment(image);
           ensureImageRead(image, issued, "lean", overlay);
-          if (overlay) acceptImageOverlay(image.id, overlay);
+          if (overlay) {
+            missingAuthority?.delete(image.id);
+            acceptImageOverlay(image.id, overlay);
+          }
           if (matchesExpectedMetadata(image)) {
             const owner = observation!.standalone?.();
             if (owner?.imageId === image.id && owner.isCurrent()) {
@@ -327,10 +339,20 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
                 fullPending = { image, owner };
               } else standaloneUnavailable(owner);
             } else verified.set(image.id, image);
-          } else if (hasNewerImageOperation(image.id, operationId!)) {
-            const witness = getMetadataWriteWitness(image.id);
-            if (typeof witness === "string" && behavior.metadataWitness?.(image, receipt.intent) === witness) superseded.add(image.id);
+          } else {
+            if (hasNewerImageOperation(image.id, operationId!)) {
+              const witness = getMetadataWriteWitness(image.id);
+              if (typeof witness === "string" && behavior.metadataWitness?.(image, receipt.intent) === witness) superseded.add(image.id);
+            }
+            if (refreshRecoveredSelection && execution?.restored?.get(image.id)?.state === "unknown" && !superseded.has(image.id)) {
+              // A non-matching read can refresh Details without observing the write.
+              (latestRecoveryReads ??= []).push(image);
+            }
           }
+        }
+        if (missingAuthority?.size) {
+          const started = getImageBatchReadSequence(images) ?? issued;
+          for (const id of missingAuthority) noteRecoveryAuthorityOmission(id, started);
         }
         if (fullPending) {
           const pending = fullPending;

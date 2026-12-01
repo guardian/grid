@@ -103,6 +103,7 @@ interface ImageFact {
   lease?: LeaseWitness & { issued: number; operation: number; highWater?: number };
   collections?: CollectionFact;
   authorityRead: number;
+  recoveryAuthorityOmission?: number;
   editsHref?: string;
   projection?: string;
   metadataWitness?: string | null;
@@ -121,6 +122,7 @@ export const editKey = (imageId: string, fieldId: string) => JSON.stringify([ima
 export const noteEditedSinceLoad = (key: string) => { editedSinceLoad.add(key); };
 export const wasEditedSinceLoad = (key: string) => editedSinceLoad.has(key);
 const evidence = new WeakMap<object, ReadEvidence>();
+const batchReadSequences = new WeakMap<readonly Image[], number>();
 const unavailableAuthority: EnrichmentFields = { resource: { links: [] }, actions: [] };
 let sequence = 0;
 const activeGroups = new Map<number, readonly string[]>();
@@ -136,6 +138,8 @@ function hasActiveOperation(fact: ImageFact): boolean {
 
 export function captureImageRead(): number { return ++sequence; }
 export function getImageReadSequence(value: object | undefined): number { return value ? evidence.get(value)?.issued ?? 0 : 0; }
+export function stampImageBatchRead(images: readonly Image[], issued: number): void { batchReadSequences.set(images, issued); }
+export function getImageBatchReadSequence(images: readonly Image[]): number | undefined { return batchReadSequences.get(images); }
 export function hasImageFences(): boolean { return facts.size > 0; }
 export function hasImageFence(id: string): boolean { return facts.has(id); }
 export function isActionAuthorityPending(image: Image, overlay: EnrichmentFields | undefined): boolean {
@@ -215,9 +219,26 @@ export function isLabelAuthorityCurrent(id: string, resource: NonNullable<Enrich
   if (fact.availability) return false;
   if (!fact.operation && !fact.authorityRead && !fact.hasFloor) return true;
   const stamp = evidence.get(resource);
-  return Boolean(stamp && leaseCurrent(fact, stamp) && stamp.issued >= Math.max(fact.operation, fact.authorityRead)
+  return Boolean(currentAuthorityStamp(fact, stamp)
     && (!fact.hasFloor || stamp.issued === fact.acceptedRead
       || (stamp.version !== undefined && fact.floor !== undefined && stamp.version >= fact.floor)));
+}
+
+function currentAuthorityStamp(fact: ImageFact, stamp: ReadEvidence | undefined): stamp is ReadEvidence {
+  return !!stamp && !fact.availability && leaseCurrent(fact, stamp) && stamp.issued >= Math.max(fact.operation, fact.authorityRead);
+}
+
+/** Check read order and lease before accepting a new body and its grant together. */
+export function isImageAuthorityReadCurrent(id: string, resource: NonNullable<EnrichmentFields["resource"]>): boolean {
+  const fact = facts.get(id);
+  const stamp = evidence.get(resource);
+  return !!fact && currentAuthorityStamp(fact, stamp) && stamp.issued > (fact.recoveryAuthorityOmission ?? 0);
+}
+
+/** An omitted recovery target is not a deletion, but older polls cannot restore its grant. */
+export function noteRecoveryAuthorityOmission(id: string, issued: number): void {
+  const fact = facts.get(id);
+  if (fact && issued > (fact.recoveryAuthorityOmission ?? 0)) fact.recoveryAuthorityOmission = issued;
 }
 
 export function copyImageRead(source: object, target: object): void {

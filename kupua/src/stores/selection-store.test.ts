@@ -21,8 +21,9 @@ import { useSelectionStore, _resetReconcileQueue, _resetDebounceState, _resetMet
 import { useToastStore } from "./toast-store";
 import { useSearchStore } from "./search-store";
 import { MockDataSource } from "@/dal/mock-data-source";
+import { apiGetByIds } from "@/dal/grid-api-search-adapter";
 import { buildSearchKey, getRetainedSortValues, retainSortValues, setRetainedCursorAnchor } from "@/lib/image-offset-cache";
-import { BUFFER_CAPACITY, SELECTION_CAP, SELECTION_PERSIST_DEBOUNCE_MS } from "@/constants/tuning";
+import { BATCH_POLICY, BUFFER_CAPACITY, SELECTION_CAP, SELECTION_PERSIST_DEBOUNCE_MS } from "@/constants/tuning";
 import { RECONCILE_FIELDS } from "@/lib/field-registry";
 import { recomputeAll } from "@/lib/reconcile";
 import type { Image } from "@/types/image";
@@ -30,8 +31,8 @@ import { createLabelOperation } from "@/lib/label-test-operation";
 import { createLabelReadback } from "@/lib/image-publication";
 import { metadataEditTargetCounts } from "@/lib/metadata-edit-execution";
 import { createMetadataOperation } from "@/lib/metadata-operation";
-import { attachEnrichment } from "@/stores/enrichment-store";
-import { admitLabelObservation, captureImageRead, discardUnsentLabelTargets, isLabelAuthorityCurrent, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { attachedEnrichment, attachEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
+import { admitLabelObservation, captureImageRead, discardUnsentLabelTargets, isLabelAuthorityCurrent, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead } from "@/lib/image-read-freshness";
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -730,6 +731,117 @@ describe("hydrate", () => {
     await useSelectionStore.getState().hydrate();
     expect(reads.mock.calls).toEqual([[ids]]);
     expect(ids.every(id => useSelectionStore.getState().metadataCache.has(id))).toBe(true);
+  });
+
+  it.each(["granted", "denied", "omitted", "next poll pending", "unchanged versionless image", "first versioned response", "older operation polls last", "overlapping poll omits image", "acknowledged overlapping poll omits image", "queued overlapping poll omits image", "buffered single selection", "buffered single selection with refreshed cache"])("keeps current selection authority separate from an unconfirmed append: %s", async (authority) => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const hasBufferedCopy = authority.startsWith("buffered single selection");
+    const refreshCache = authority === "buffered single selection with refreshed cache";
+    const ids = hasBufferedCopy ? ["img-0"] : ["img-0", "img-1", "img-2"];
+    const original = await mock.getByIds(ids);
+    const held = original.at(-1)!;
+    const initiallyVersionless = authority === "unchanged versionless image" || authority === "first versioned response";
+    const readImage = (image: Image, granted = true, versioned = !initiallyVersionless) => {
+      const body = { ...image, userMetadata: { ...image.userMetadata, lastModified: versioned ? "2026-12-01T00:00:00Z" : undefined } };
+      const overlay = { resource: { links: granted ? [{ rel: "edits", href: "https://metadata.example.test/edits" }] : [] } };
+      stampImageRead(body, overlay, captureImageRead(), "lean");
+      attachEnrichment(body, overlay);
+      return body;
+    };
+    useSelectionStore.setState({ selectedIds: new Set(ids) });
+    const reads = vi.spyOn(mock, "getByIds").mockImplementationOnce(async () => original.map(image => readImage(image)));
+    const readback = vi.fn(async () => [readImage(held)]);
+    const send = vi.fn(async () => ({ outcome: "unknown" as const }));
+    const operation = createMetadataOperation(send, createLabelReadback({ getByIds: readback }), {
+      pacing: { nextStart: 0 }, restored: new Map([[held.id, { imageId: held.id, state: "unknown", result: { outcome: "unknown" }, observation: "pending" }]]),
+    });
+    const canEdit = (image = useSelectionStore.getState().metadataCache.get(held.id)!) => {
+      const resource = resolveImageOverlay(image, useEnrichmentStore.getState().data.get(image.id), attachedEnrichment(image))?.resource;
+      return Boolean(resource?.links.some(link => link.rel === "edits") && isLabelAuthorityCurrent(image.id, resource));
+    };
+    const search = useSearchStore.getState();
+    const enrichment = useEnrichmentStore.getState().data;
+    let newer: number | undefined;
+    let finishOtherRead: ((images: Image[]) => void) | undefined;
+    let other: typeof operation | undefined;
+    let startQueuedGrant!: () => void;
+    let startQueuedOmission!: () => void;
+    const queuePolls = authority === "queued overlapping poll omits image";
+    const intent = { fieldId: "metadata_description", action: "append", value: "appended", targetIds: [held.id] } as const;
+    try {
+      await operation.confirm(intent, new Map());
+      await useSelectionStore.getState().hydrate();
+      expect(canEdit()).toBe(true);
+      const buffered = useSelectionStore.getState().metadataCache.get(held.id)!;
+      if (hasBufferedCopy) useSearchStore.setState({ results: [buffered], imagePositions: new Map([[held.id, 0]]), bufferOffset: 0 });
+      if (authority === "first versioned response") readback.mockImplementation(async () => [readImage(held, true, true)]);
+      if (authority === "older operation polls last") {
+        const admission = admitLabelObservation([held.id], new Map([[held.id, true]]));
+        if (typeof admission !== "number") throw new Error(`Unexpected admission: ${admission}`);
+        newer = admission;
+        recordLabelOutcome(newer, held.id, "unknown");
+      }
+      if (authority.endsWith("overlapping poll omits image")) {
+        const heldPoll = new Promise<Image[]>(resolve => { finishOtherRead = resolve; });
+        const otherReadback = vi.fn().mockReturnValueOnce(heldPoll).mockResolvedValue([]);
+        if (queuePolls) {
+          vi.stubEnv("VITE_MEDIA_API_BASE_URL", "/api");
+          vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: [] })));
+          readback.mockImplementationOnce(async () => {
+            await new Promise<void>(resolve => { startQueuedGrant = resolve; });
+            return [readImage(held)];
+          });
+          otherReadback.mockImplementationOnce(async (targets: string[], signal: AbortSignal) => {
+            await new Promise<void>(resolve => { startQueuedOmission = resolve; });
+            return apiGetByIds(targets, signal);
+          });
+          otherReadback.mockImplementation(() => new Promise(() => {}));
+        }
+        const acknowledged = authority === "acknowledged overlapping poll omits image";
+        other = createMetadataOperation(send, createLabelReadback({ getByIds: otherReadback }), {
+          pacing: { nextStart: 0 }, restored: new Map([[held.id, { imageId: held.id, observation: "pending", ...(acknowledged
+            ? { state: "accepted-awaiting-visibility", result: { outcome: "acknowledged", expected: { description: "appended" } } }
+            : { state: "unknown", result: { outcome: "unknown" } }) }]]),
+        });
+        await other.confirm(intent, new Map());
+      }
+      await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+      if (authority === "next poll pending" || other || refreshCache) readback.mockImplementation(() => new Promise(() => {}));
+      finishOtherRead?.([]);
+      if (queuePolls) {
+        await vi.advanceTimersByTimeAsync(0);
+        startQueuedGrant();
+        startQueuedOmission();
+      }
+      if (refreshCache) {
+        reads.mockImplementationOnce(async () => [readImage(held)]);
+        await useSelectionStore.getState().hydrate();
+        expect(canEdit()).toBe(true);
+        expect(canEdit(buffered)).toBe(false);
+      }
+      if (authority === "denied" || authority === "omitted") readback.mockImplementation(async () => authority === "omitted" ? [] : [readImage(held, false)]);
+      await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationWindowMs);
+      expect(operation.getSnapshot()?.items[0]).toMatchObject({ state: "unknown", observation: "deadline" });
+      expect(ids.every(id => useSelectionStore.getState().metadataCache.has(id))).toBe(true);
+      expect(canEdit()).toBe(authority !== "denied" && authority !== "omitted" && !other);
+      if (hasBufferedCopy) {
+        expect(useSearchStore.getState().results[0]).toBe(buffered);
+        expect(canEdit(buffered)).toBe(true);
+      }
+      expect(reads.mock.calls).toEqual(refreshCache ? [[ids], [ids]] : [[ids]]);
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      if (newer !== undefined) releaseLabelObservation(newer);
+      finishOtherRead?.([]);
+      other?.cancelObservation();
+      operation.cancelObservation();
+      if (hasBufferedCopy) {
+        useSearchStore.setState({ results: search.results, imagePositions: search.imagePositions, bufferOffset: search.bufferOffset });
+        useEnrichmentStore.setState({ data: enrichment });
+      }
+      vi.useRealTimers(); vi.unstubAllEnvs();
+    }
   });
 
   it.each(["body", "omission"] as const)("released pre-operation hydration %s cannot undo selected publication", async (response) => {
