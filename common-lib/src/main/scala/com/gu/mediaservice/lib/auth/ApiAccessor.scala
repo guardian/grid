@@ -44,13 +44,11 @@ object ApiAccessor extends ArgoHelpers with GridLogging {
       json.validate[ApiKeyConfig] match {
         case JsSuccess(config, _) =>
           Some(ApiAccessor(config.name, Tier.parseV2(config.permissions), config.expiresAt))
-        case JsError(errors) =>
-          logger.warn(s"Failed to parse API key config JSON: $errors")
+        case JsError(_) =>
           None
       }
     } catch {
       case e: Exception =>
-        logger.warn(s"Failed to parse API key config JSON: ${e.getMessage}")
         None
     }
   }
