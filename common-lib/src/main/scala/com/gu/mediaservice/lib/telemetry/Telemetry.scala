@@ -89,7 +89,7 @@ class Telemetry(config: CommonConfig, hmacClient: HMACClient, httpClient: HttpCl
     val request = HttpRequest
       .newBuilder()
       .uri(URI.create(telemetryUrl))
-      .timeout(Duration.ofSeconds(5))
+      .timeout(Duration.ofSeconds(15))
       .header(HMACHeaderNames.dateKey, hmacHeaderValues.date)
       .header(HMACHeaderNames.hmacKey, hmacHeaderValues.token)
       .header("Content-Type", "application/json")
