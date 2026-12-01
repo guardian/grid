@@ -3,12 +3,18 @@ import { TEST_ACCOUNTS } from '../setup/constants.ts';
 import type { TestAccount } from '../setup/constants.ts';
 import type { Page } from '@playwright/test';
 import { switchAccount } from './utils/auth.ts';
-import { answerDialogs, expectDialog } from './utils/dialogs.ts';
 
 // Before any page loads, so steps can pause the clock and run on Kahuna's timers (see pauseClock)
 // instead of waiting for them. Time passes as normal until a step pauses it.
 Before({ tags: '@fake-clock' }, async ({ page }) => {
   await page.clock.install();
+});
+
+// Before any page loads, as Kahuna reads the date when its components start. Midday on the
+// 15th of this month keeps "tomorrow" in the same month and day whatever the run's date or timezone.
+Before({ tags: '@mid-month' }, async ({ page }) => {
+  const now = new Date();
+  await page.clock.setFixedTime(new Date(now.getFullYear(), now.getMonth(), 15, 12));
 });
 
 Given('the application stack is running', async ({ request }) => {
@@ -43,9 +49,8 @@ Then('I do not see a(n) {string} button', async ({ page }, name: string) => {
   await expect(page.getByRole('button', { name, exact: true })).toBeHidden();
 });
 
-// Only sees dialogs on a page an earlier step called answerDialogs on.
-Then('I am alerted/asked {string}', async ({ testContext }, message: string) => {
-  await expectDialog(testContext, message);
+Then('I am alerted/asked {string}', async ({ dialogs }, message: string) => {
+  await dialogs.expect(message);
 });
 
 /** From the search page, go to the upload page. */
@@ -70,7 +75,6 @@ export async function openUploadPageAs(page: Page, account: TestAccount): Promis
   await openUploadPage(page);
 }
 
-Given('I have opened the image upload page', async ({ page, testContext }) => {
-  answerDialogs(page, testContext);
+Given('I have opened the image upload page', async ({ page }) => {
   await openUploadPage(page);
 });

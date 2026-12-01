@@ -1,6 +1,6 @@
 import { Given, Then, When, expect } from '../setup.ts';
 import { GRID_IMAGE_MIME_TYPE, dragAway, dragOver, drop } from '../utils/drag-and-drop.ts';
-import { filesToUpload, gridHostedImageUrl, uploadPage } from './setup.ts';
+import { filesToUpload, gridHostedImageUrl, uploadPage } from './helpers.ts';
 
 /** From kahuna/public/js/strings.json. */
 const DROPZONE_EXPLANATION =

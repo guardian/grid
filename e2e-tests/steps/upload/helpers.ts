@@ -7,9 +7,9 @@ import { expect } from '@playwright/test';
 import { KAHUNA_PORT, TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
 import type { TestImage } from '../setup.ts';
-import { failRequests, holdRequests, holdRequestsUntilReleased } from '../utils/routes.ts';
+import { failRequests, holdRequests } from '../utils/routes.ts';
 import { metadataTemplateSelect } from '../utils/metadata-templates.ts';
-import type { RequestMatch } from '../utils/routes.ts';
+import type { HeldRequests, RequestMatch } from '../utils/routes.ts';
 
 
 const FIXTURE_IMAGES = path.join(import.meta.dirname, '..', '..', 'fixtures', 'images');
@@ -90,9 +90,11 @@ export const failIngest = (page: Page) =>
 export const failDelete = (page: Page) =>
   failRequests(page, { url: () => true, methods: ['DELETE'] }, { abort: true });
 
-/** Hold the past-uploads search until the returned function is called. */
-export const holdPastUploads = (page: Page) =>
-  holdRequestsUntilReleased(page, {
+export const PAST_UPLOADS = 'past uploads';
+
+/** Hold the past-uploads search until `heldRequests.release(PAST_UPLOADS)`. */
+export const holdPastUploads = (heldRequests: HeldRequests) =>
+  heldRequests.hold(PAST_UPLOADS, {
     url: (url) => url.pathname === '/images' && url.searchParams.has('uploadedBy'),
   });
 

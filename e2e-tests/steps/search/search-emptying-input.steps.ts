@@ -1,5 +1,5 @@
 import { Then, When, expect } from '../setup.ts';
-import { editSearchBox, recordSearches, searchBoxEditable } from './search-box.ts';
+import { editSearchBox, recordSearches, searchBoxEditable } from './helpers.ts';
 
 When('I delete all the text in the search box', async ({ page, testContext }) => {
     recordSearches(page, testContext);
@@ -13,6 +13,6 @@ When('I delete all the text in the search box', async ({ page, testContext }) =>
 });
 
 Then('a single search should be run with no search text', async ({ testContext }) => {
-    const searchesRun = testContext.searchesRun ?? [];
+    const searchesRun = testContext.search.searchesRun ?? [];
     await expect.poll(() => searchesRun).toEqual(['']);
 });
