@@ -24,6 +24,15 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 1 December 2026 - Compact retained upload descriptors (KUP-063)
+
+Retain ordered upload attempts in a smaller tab-session format under the
+same storage budget. Reference repeated messages and matching image IDs
+without inferring missing IDs, changing receipt outcomes, or dropping
+metadata follow-up details. Legacy descriptors are not migrated or removed
+automatically. Encode persisted fields directly on save; validate references
+when restoring. The quota and reload safeguards are unchanged.
+
 ### 1 December 2026 - Check visibility when upload completion crosses the deadline (KUP-062)
 
 If an upload status response reports completion at or after the observation

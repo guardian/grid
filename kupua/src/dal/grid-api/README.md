@@ -231,6 +231,9 @@ remain qualified by revision; no snapshot-reference redesign was needed. A faile
 descriptor write keeps work in memory, warns and protects page closure, without
 deleting older records. The owning storage-retention action can retry persistence
 without resubmitting uploads; the current activity popup has no upload-retry control.
+The compact descriptor format preserves attempt order and recovery facts, storing
+matching image IDs and repeated messages without copying their values. Older
+descriptor formats are not migrated or removed automatically.
 Descriptor failures show a warning toast, unavailable requested history has its own
 warning, and history-only write problems are console diagnostics. Failed history
 writes retain in-page navigation within their existing reload limits.

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { create } from "zustand";
 import type { UploadBatch } from "@/stores/upload-jobs-store";
 
-export const BATCH_STORAGE_PREFIX = "kupua:uploadBatch:";
+export const BATCH_STORAGE_PREFIX = "kupua:uploadBatch:v2:";
 export const BATCH_STORAGE_BUDGET = 2 * 1024 * 1024;
 export const HISTORY_STORAGE_BUDGET = 1024 * 1024;
 const OUT_OF_SPACE = "Local descriptor budget exhausted";
@@ -14,35 +14,100 @@ export const useLocalPersistenceStore = create<{
 }>(() => ({ batchIssues: {}, descriptorIssue: null, historyIssue: null }));
 
 const imageId = z.string().regex(/^[a-f0-9]{40}$/);
+const attemptSchema = z.object({
+  id: z.string().min(1), name: z.string(), size: z.number().int().nonnegative(),
+  phase: z.enum(["waiting", "preparing", "transferring", "processing", "visibility", "complete", "failed", "blocked", "uncertain", "interrupted"]),
+  processingComplete: z.boolean().optional(), notificationDismissed: z.boolean().optional(),
+  presets: z.array(z.string()).readonly().optional(), metadataNeedsAttention: z.literal(true).optional(),
+  followupNeeds: z.array(z.object({
+    kind: z.enum(["description", "labels"]), outcome: z.enum(["not-sent", "unconfirmed", "interrupted"]), count: z.number().int().positive().optional(),
+    cause: z.enum(["editing-off", "session-lost"]).optional(), lostAt: z.number().optional(),
+  })).max(2).readonly().optional(),
+  serverError: z.string().optional(),
+});
+
+// A true ID refers to this attempt's status ID; absence still means unknown.
+const idRef = z.union([z.literal(true), imageId]).optional();
+const storedAttempt = z.tuple([
+  attemptSchema.shape.id, attemptSchema.shape.name, attemptSchema.shape.size, attemptSchema.shape.phase,
+  attemptSchema.omit({ id: true, name: true, size: true, phase: true }).extend({
+    s: imageId.optional(), i: idRef, m: z.number().int().nonnegative().optional(),
+    r: z.object({
+      o: z.enum(["accepted", "blocked", "failed", "uncertain"]), t: z.enum(["preparation", "transfer", "queued"]), i: idRef,
+      q: z.enum(["acknowledged", "blocked", "rejected", "uncertain"]).optional(),
+      f: z.enum(["server", "failed", "size", "session"]).optional(), l: z.number().optional(), b: z.number().optional(), h: z.number().optional(),
+    }).optional(),
+  }),
+]);
+
 const descriptorSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   id: z.string().regex(/^local-[a-zA-Z0-9-]+$/),
   createdAt: z.number().int().nonnegative(),
   revision: z.number().int().positive(),
-  attempts: z.array(z.object({
-    id: z.string().min(1), name: z.string(), size: z.number().int().nonnegative(),
-    phase: z.enum(["waiting", "preparing", "transferring", "processing", "visibility", "complete", "failed", "blocked", "uncertain", "interrupted"]),
-    statusId: imageId.optional(), imageId: imageId.optional(), processingComplete: z.boolean().optional(),
-    message: z.string().optional(),
-    notificationDismissed: z.boolean().optional(),
-    presets: z.array(z.string()).optional(),
-    metadataNeedsAttention: z.literal(true).optional(),
-    followupNeeds: z.array(z.object({
-      kind: z.enum(["description", "labels"]), outcome: z.enum(["not-sent", "unconfirmed", "interrupted"]), count: z.number().int().positive().optional(),
-      cause: z.enum(["editing-off", "session-lost"]).optional(), lostAt: z.number().optional(),
-    })).max(2).optional(),
-    serverError: z.string().optional(),
-    submission: z.object({
-      outcome: z.enum(["accepted", "blocked", "failed", "uncertain"]),
-      stage: z.enum(["preparation", "transfer", "queued"]), imageId: imageId.optional(),
-      queued: z.enum(["acknowledged", "blocked", "rejected", "uncertain"]).optional(),
-      failureKind: z.enum(["server", "failed", "size", "session"]).optional(), lostAt: z.number().optional(), maxFileBytes: z.number().optional(),
-      httpStatus: z.number().optional(),
-    }).optional(),
-  })),
+  messages: z.array(z.string()),
+  attempts: z.array(storedAttempt),
 });
+const restoreSchema = descriptorSchema.refine(({ attempts, messages }) => attempts.every(([, , , , { s, i, m, r }]) =>
+  (s !== undefined || (i !== true && r?.i !== true)) && (m === undefined || m < messages.length)),
+"An upload attempt references missing recovery data.");
 
+type StoredAttempt = z.input<typeof storedAttempt>;
+type Descriptor = z.output<typeof descriptorSchema>;
 const interruptedPhases = new Set(["waiting", "preparing", "transferring", "processing", "visibility"]);
+const encodeIdRef = (statusId: string | undefined, id: string | undefined) => id !== undefined && id === statusId ? true : id;
+
+function encodeBatch(batch: UploadBatch, revision: number): z.input<typeof descriptorSchema> {
+  const messages = new Map<string, number>();
+  const attempts = batch.attempts.map((attempt): StoredAttempt => {
+    const { id, name, size, phase, statusId, imageId, message, submission, followups, interrupted } = attempt;
+    const details: StoredAttempt[4] = {};
+    if (statusId !== undefined) details.s = statusId;
+    if (imageId !== undefined) details.i = encodeIdRef(statusId, imageId);
+    if (message !== undefined) {
+      let messageIndex = messages.get(message);
+      if (messageIndex === undefined) {
+        messageIndex = messages.size;
+        messages.set(message, messageIndex);
+      }
+      details.m = messageIndex;
+    }
+    if (attempt.processingComplete !== undefined) details.processingComplete = attempt.processingComplete;
+    if (attempt.notificationDismissed !== undefined) details.notificationDismissed = attempt.notificationDismissed;
+    if (attempt.presets !== undefined) details.presets = attempt.presets;
+    if (attempt.followupNeeds !== undefined) details.followupNeeds = attempt.followupNeeds;
+    if (attempt.serverError !== undefined) details.serverError = attempt.serverError;
+    if (followups?.some(item => item.attention || item.pending)) details.metadataNeedsAttention = true;
+    if (submission) {
+      const receipt: NonNullable<StoredAttempt[4]["r"]> = { o: submission.outcome, t: submission.stage };
+      if (submission.imageId !== undefined) receipt.i = encodeIdRef(statusId, submission.imageId);
+      if (submission.queued !== undefined) receipt.q = submission.queued;
+      if (submission.failureKind !== undefined) receipt.f = submission.failureKind;
+      if (submission.lostAt !== undefined) receipt.l = submission.lostAt;
+      if (submission.maxFileBytes !== undefined) receipt.b = submission.maxFileBytes;
+      if (submission.httpStatus !== undefined) receipt.h = submission.httpStatus;
+      details.r = receipt;
+    }
+    return [id, name, size, interrupted || interruptedPhases.has(phase) ? "interrupted" : phase, details];
+  });
+  return { version: 2, id: batch.id, createdAt: batch.createdAt, revision, attempts, messages: [...messages.keys()] };
+}
+
+function restoreBatch({ id, createdAt, revision, attempts, messages }: Descriptor): UploadBatch & { revision: number } {
+  return { id, createdAt, revision, restored: true, attempts: attempts.map(([id, name, size, phase, extra]) => {
+    const { s: statusId, i, m, r, metadataNeedsAttention, ...details } = extra;
+    const resolve = (ref: z.output<typeof idRef>) => ref === true ? statusId : ref;
+    const interrupted = phase === "interrupted" || interruptedPhases.has(phase);
+    return { id, name, size, ...details, phase: interrupted ? "interrupted" : phase,
+      statusId, imageId: resolve(i), message: interrupted
+        ? "This page was interrupted. Nothing was resumed or resubmitted. Check status explicitly when an identity is known."
+        : m === undefined ? undefined : messages[m],
+      submission: r && { outcome: r.o, stage: r.t, imageId: resolve(r.i), queued: r.q, failureKind: r.f,
+        lostAt: r.l, maxFileBytes: r.b, httpStatus: r.h },
+      ...(metadataNeedsAttention && { followups: [{ label: "Metadata", summary: "Check the image: one or more edits were not confirmed before reload.", pending: false, attention: true }] }),
+    };
+  }) };
+}
 
 export function loadUploadBatches(): Array<UploadBatch & { revision: number }> {
   const batches: Array<UploadBatch & { revision: number }> = [];
@@ -52,17 +117,12 @@ export function loadUploadBatches(): Array<UploadBatch & { revision: number }> {
       if (!key?.startsWith(BATCH_STORAGE_PREFIX)) continue;
       let value: unknown;
       try { value = JSON.parse(sessionStorage.getItem(key) ?? "null"); } catch { value = null; }
-      const parsed = descriptorSchema.safeParse(value);
+      const parsed = restoreSchema.safeParse(value);
       if (!parsed.success || key !== BATCH_STORAGE_PREFIX + parsed.data.id) {
         useLocalPersistenceStore.setState({ descriptorIssue: "Some retained local batches are unavailable because their records could not be read." });
         continue;
       }
-      batches.push({ ...parsed.data, restored: true, attempts: parsed.data.attempts.map(({ metadataNeedsAttention, ...attempt }) => ({ ...attempt,
-        ...(metadataNeedsAttention && { followups: [{ label: "Metadata", summary: "Check the image: one or more edits were not confirmed before reload.", pending: false, attention: true }] }),
-        phase: interruptedPhases.has(attempt.phase) ? "interrupted" : attempt.phase,
-        ...(attempt.phase === "interrupted" || interruptedPhases.has(attempt.phase)
-          ? { message: "This page was interrupted. Nothing was resumed or resubmitted. Check status explicitly when an identity is known." } : {}),
-      })) });
+      batches.push(restoreBatch(parsed.data));
     }
   } catch {
     useLocalPersistenceStore.setState({ descriptorIssue: "Local batch storage is unavailable. New work remains in this page but may not survive reload." });
@@ -73,12 +133,7 @@ export function loadUploadBatches(): Array<UploadBatch & { revision: number }> {
 /** Returns true when the save failed only because storage is full. */
 export function saveUploadBatch(batch: UploadBatch, revision: number): boolean {
   try {
-    const descriptor = descriptorSchema.parse({ version: 1, ...batch, revision,
-      attempts: batch.attempts.map(attempt => ({ ...attempt,
-        ...(attempt.followups?.some(item => item.attention || item.pending) && { metadataNeedsAttention: true }),
-        phase: attempt.interrupted || interruptedPhases.has(attempt.phase) ? "interrupted" : attempt.phase,
-      })),
-    });
+    const descriptor = descriptorSchema.parse(encodeBatch(batch, revision));
     const key = BATCH_STORAGE_PREFIX + batch.id;
     const raw = JSON.stringify(descriptor);
     let bytes = 2 * (key.length + raw.length);

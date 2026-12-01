@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadBatchMembership } from "@/lib/browsing-context";
 import { acknowledgeUploadNavigation, checkUploadAttempt, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, retainUploadBatches, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets } from "./upload-jobs-store";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
-import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
+import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { invalidateGridSession, resetGridSessionForTests } from "@/lib/grid-api-instance";
 
 it("reports owned followup transitions but not unrelated metadata activity", async () => {
@@ -40,6 +40,15 @@ it("reports a follow-up whose queued edit was halted before sending as not sent,
 
 vi.mock("@/lib/upload-commands", () => ({ submitGridUpload: vi.fn(), observeGridUpload: vi.fn(), observeUploadedImage: vi.fn() }));
 const file = (name: string, bytes = name) => Object.assign(new Blob([bytes]), { name }) as File;
+const trackDescriptorWrites = () => {
+  const stored = new Map<string, string>();
+  const persist = vi.fn((key: string, value: string) => { stored.set(key, value); });
+  vi.stubGlobal("sessionStorage", {
+    get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
+    getItem: (key: string) => stored.get(key) ?? null, setItem: persist,
+  });
+  return { stored, persist };
+};
 afterEach(async () => {
   disposeUploadJobs();
   configureUploadFollowups(undefined);
@@ -52,6 +61,53 @@ afterEach(async () => {
 });
 
 describe("route-independent upload jobs", () => {
+  it("retains a large batch and prior history under the descriptor budget", () => {
+    const { stored } = trackDescriptorWrites();
+    const attempts = Array.from({ length: 3_480 }, (_, index) => {
+      const statusId = index.toString(16).padStart(40, "0");
+      return {
+        id: `35f3b45a-c4aa-46b2-bd81-${String(index).padStart(12, "0")}`,
+        name: `20261201-editorial-upload-${index}.jpg`, size: 2_860, statusId,
+        submission: { outcome: "accepted", stage: "queued", imageId: statusId, queued: "rejected", httpStatus: 400 } as const,
+        ...(index < 952 ? { phase: "complete" as const, imageId: statusId } : {
+          phase: "uncertain" as const, presets: [],
+          message: "Processing or search visibility is still unconfirmed. Check status again later.",
+        }),
+      };
+    });
+
+    const older = { id: "local-older", createdAt: 1, attempts: attempts.slice(0, 500) };
+    const batch = { id: "local-large", createdAt: 2, attempts };
+    try {
+      expect(saveUploadBatch(older, 1)).toBe(false);
+      expect(saveUploadBatch(batch, 2)).toBe(false);
+      expect(loadUploadBatches()).toEqual([{ ...older, restored: true, revision: 1 }, { ...batch, restored: true, revision: 2 }]);
+      const bytes = [...stored].reduce((total, [key, value]) => total + 2 * (key.length + value.length), 0);
+      expect(bytes).toBeLessThan(BATCH_STORAGE_BUDGET * 0.9);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("preserves distinct and missing identities, filenames, and recovery outcomes across reload", () => {
+    trackDescriptorWrites();
+    const statusId = "a".repeat(40);
+    const imageId = "b".repeat(40);
+    const first = { id: "first", name: 'caf\u00e9 "caption".jpg', size: 42, phase: "uncertain", statusId, imageId,
+      message: "", notificationDismissed: false, processingComplete: true, presets: ["News"], serverError: "Loader diagnostic",
+      followupNeeds: [{ kind: "labels", outcome: "not-sent", count: 1, cause: "session-lost", lostAt: 4 }],
+      submission: { outcome: "uncertain", stage: "queued", queued: "uncertain", failureKind: "session", lostAt: 0, httpStatus: 401 },
+    } as const;
+    const second = { id: "second", name: first.name, size: first.size, phase: "waiting" } as const;
+    try {
+      saveUploadBatch({ id: "local-recovery", createdAt: 1, attempts: [first, second] }, 1);
+      const [saved, interrupted] = loadUploadBatches()[0].attempts;
+      expect(saved).toEqual(first);
+      expect(interrupted).toMatchObject({ ...second, phase: "interrupted" });
+      expect(interrupted.statusId).toBeUndefined();
+      expect(interrupted.imageId).toBeUndefined();
+      expect(interrupted.submission).toBeUndefined();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("stops only the active transfer and continues the queue without replay", async () => {
     vi.useFakeTimers();
     vi.mocked(submitGridUpload).mockImplementationOnce(async (_file, progress, signal) => {
@@ -466,8 +522,7 @@ describe("route-independent upload jobs", () => {
 
   it.each([false, true])("publishes transfer progress but saves only new recovery facts (first ID save fails: %s)", async failIdSave => {
     const imageId = "d".repeat(40);
-    const persist = vi.fn((_key: string, _value: string) => {});
-    vi.stubGlobal("sessionStorage", { length: 0, setItem: persist });
+    const { persist } = trackDescriptorWrites();
     let finish!: () => void;
     const submission = new Promise<Awaited<ReturnType<typeof submitGridUpload>>>(resolve => {
       finish = () => resolve({ outcome: "accepted", stage: "queued", imageId, queued: "acknowledged" });
@@ -477,7 +532,7 @@ describe("route-independent upload jobs", () => {
       const batchId = submitUploadFiles([file("progress.jpg")])!;
       const progress = vi.mocked(submitGridUpload).mock.calls[0][1];
       const phase = () => useUploadJobsStore.getState().batches[0].attempts[0].phase;
-      const record = () => JSON.parse(persist.mock.lastCall![1]).attempts[0];
+      const record = () => loadUploadBatches()[0].attempts[0];
       progress("preparation");
       expect(phase()).toBe("preparing");
       expect(persist).toHaveBeenCalledTimes(1);
@@ -511,8 +566,11 @@ describe("route-independent upload jobs", () => {
       .mockResolvedValue({ outcome: "status", status: "COMPLETED" });
     vi.mocked(observeUploadedImage).mockResolvedValueOnce({ outcome: "missing" }).mockResolvedValue({ outcome: "visible" });
     let unavailable = true;
-    const persist = vi.fn((_key: string, _value: string) => { if (unavailable) throw new Error("Storage unavailable"); });
-    vi.stubGlobal("sessionStorage", { length: 0, setItem: persist });
+    const { persist, stored } = trackDescriptorWrites();
+    persist.mockImplementation((key, value) => {
+      if (unavailable) throw new Error("Storage unavailable");
+      stored.set(key, value);
+    });
     const published = vi.fn();
     const unsubscribe = useUploadJobsStore.subscribe(published);
     try {
@@ -522,7 +580,7 @@ describe("route-independent upload jobs", () => {
       unavailable = false;
       await vi.advanceTimersByTimeAsync(1);
       expect(useLocalPersistenceStore.getState().batchIssues[batchId]).toBeUndefined();
-      expect(JSON.parse(persist.mock.lastCall![1]).attempts[0]).toMatchObject({ statusId: imageId });
+      expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ statusId: imageId });
       persist.mockClear();
       published.mockClear();
       await vi.advanceTimersByTimeAsync(2_000);
@@ -530,9 +588,9 @@ describe("route-independent upload jobs", () => {
       expect(published).not.toHaveBeenCalled();
       expect(persist).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(2_000);
-      expect(JSON.parse(persist.mock.lastCall![1]).attempts[0]).toMatchObject({ statusId: imageId, processingComplete: true });
+      expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ statusId: imageId, processingComplete: true });
       await vi.advanceTimersByTimeAsync(2_000);
-      expect(JSON.parse(persist.mock.lastCall![1]).attempts[0]).toMatchObject({ phase: "complete", imageId });
+      expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ phase: "complete", imageId });
     } finally { unsubscribe(); vi.unstubAllGlobals(); }
   });
 
