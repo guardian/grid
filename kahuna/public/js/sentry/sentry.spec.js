@@ -52,6 +52,7 @@ describe('Sentry browser reporting', () => {
             dsn: 'https://key@sentry.example.com/1',
             environment: 'TEST',
             release: 'test-release',
+            normalizeDepth: 5,
             tracesSampleRate: 0,
             tracePropagationTargets: [],
             replaysSessionSampleRate: 0,

@@ -10,7 +10,17 @@ type ClientConfig = {
   agencyPicksIngredients: Record<string, string[]> | null;
   recordDownloadAsUsage: boolean;
   showSendToPhotoSales: boolean;
+  metadataTemplates: MetadataTemplateConfig[];
+  maybeOrgOwnedValue: string | undefined;
+  usePermissionsFilter: boolean;
 };
+
+/** A metadata template as Kahuna's server config gives it to the client. */
+export interface MetadataTemplateConfig {
+  templateName: string;
+  metadataFields: { name: string; value: string }[];
+  usageRights?: Record<string, unknown> | null;
+}
 
 declare global {
   interface Window {
