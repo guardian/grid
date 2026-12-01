@@ -157,6 +157,7 @@ Feature: Viewing and managing an image's leases in the single image view
   # Evidence: kahuna/public/js/leases/leases.html lines 90-95, 98-101
   # Evidence: kahuna/public/js/leases/leases.js lines 306-314
 
+  @mid-month
   Scenario: Choosing deny syndication offers an optional expiry date
     Given I am signed in with edit metadata permission
     And I have opened the single image view of an image
@@ -167,6 +168,7 @@ Feature: Viewing and managing an image's leases in the single image view
   # Evidence: kahuna/public/js/leases/leases.html lines 51-64
   # Evidence: kahuna/public/js/leases/leases.js lines 52
 
+  @mid-month
   Scenario: Choosing allow syndication offers an optional delay and agency clauses
     Given I am signed in with edit metadata permission
     And I have opened the single image view of an image

@@ -1,5 +1,5 @@
 import { Then, When, expect } from '../setup.ts';
-import { searchBoxEditable } from './search-box.ts';
+import { searchBoxEditable } from './helpers.ts';
 
 Then('the search box should have keyboard focus', async ({ page }) => {
     await expect(searchBoxEditable(page)).toBeFocused();

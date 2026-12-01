@@ -265,8 +265,8 @@ querySuggestions.factory("querySuggestions", [
 
     function suggestLabels(prefix: string) {
       return mediaApi
-        .labelsSuggest({ q: prefix })
-        .then((labels) => labels.data);
+        .labelSearch({ q: prefix })
+        .then((labels) => labels.data.map((label) => label.key));
     }
 
     function suggestPhotoshoot(prefix: string) {

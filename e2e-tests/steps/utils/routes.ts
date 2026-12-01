@@ -38,14 +38,37 @@ export async function holdRequests(
   });
 }
 
-/** Hold each request `match` selects until the returned function is called. */
-export async function holdRequestsUntilReleased(page: Page, match: RequestMatch): Promise<() => void> {
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await holdRequests(page, match, () => released);
-  return release;
+/**
+ * Requests held by name until a later step releases them. Backs the `heldRequests` fixture,
+ * which releases any still held once the scenario ends, so they cannot stall the page's teardown.
+ */
+export class HeldRequests {
+  private readonly releases = new Map<string, () => void>();
+
+  constructor(private readonly page: Page) {}
+
+  /** Hold each request `match` selects until `release(name)` is called. */
+  async hold(name: string, match: RequestMatch): Promise<void> {
+    if (this.releases.has(name)) throw new Error(`requests are already held as "${name}"`);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.releases.set(name, release);
+    await holdRequests(this.page, match, () => released);
+  }
+
+  /** Let through the requests held as `name`, and any it selects from now on. */
+  release(name: string): void {
+    const release = this.releases.get(name);
+    if (!release) throw new Error(`no requests were held as "${name}" by an earlier step`);
+    this.releases.delete(name);
+    release();
+  }
+
+  releaseAll(): void {
+    for (const name of [...this.releases.keys()]) this.release(name);
+  }
 }
 
 /** How `failRequests` fails a request: aborted, or answered with an error response. */
