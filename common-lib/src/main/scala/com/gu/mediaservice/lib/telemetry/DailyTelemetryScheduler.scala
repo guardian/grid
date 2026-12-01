@@ -15,12 +15,13 @@ import scala.util.control.NonFatal
 class DailyTelemetryScheduler(bucket: String,
                               config: CommonConfig,
                               telemetry: Telemetry,
+                              identitySecret: String,
                              )(implicit ec: ExecutionContext) extends GridLogging {
 
   private var cancellable: Option[Cancellable] = None
 
   val s3 = new S3(config)
-  private val apiKeyTelemetry = new ApiKeyTelemetry(telemetry)
+  private val apiKeyTelemetry = new ApiKeyTelemetry(telemetry, identitySecret)
   def start(scheduler: Scheduler): Unit = {
     cancellable = Some(scheduler.scheduleAtFixedRate(Duration.Zero, 1.day)(() => {{
       logger.info("Running daily telemetry scheduler")

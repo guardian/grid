@@ -252,6 +252,7 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientBui
   val enforceUploadImagesPermission: Boolean = booleanOpt("enforceUploadImagesPermission").getOrElse(false)
 
   lazy val telemtryHmacSecretName: String = string("telemetry.hmac.secret.name")
+  lazy val telemetryIdentitySecretName: Option[String] = stringOpt("telemetry.identity.secret.name").filter(_.nonEmpty)
   lazy val telemetryEnabled: Boolean = booleanOpt("telemetry.enabled").getOrElse(false)
 
   private def getKinesisConfigForStream(streamName: String) = KinesisSenderConfig(awsRegion, awsCredentials, awsLocalEndpointUri, isDev, streamName)
