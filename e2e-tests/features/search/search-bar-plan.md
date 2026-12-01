@@ -13,14 +13,14 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 
 ## Features in both layouts
 
-- [ ] **Search text input**: free text and `key:value` chips (broken down
+- [x] **Search text input**: free text and `key:value` chips (broken down
       [below](#search-text-input-breakdown)).
-- [ ] **Suggestions**: filter field names and suggested values for a chip
+- [x] **Suggestions**: filter field names and suggested values for a chip
       (`query-suggestions.ts`).
-- [ ] **CQL input**: the search box is a CQL input (`gr-cql-input`).
-- [ ] **Clear button**: only shows when there's a query, and clears the query.
+- [x] **CQL input**: the search box is a CQL input (`gr-cql-input`).
+- [x] **Clear button**: only shows when there's a query, and clears the query.
       Feature file: [search-clear-button.feature](./search-clear-button.feature).
-- [ ] **Advanced search help**: the ⓘ button shows and hides the syntax help
+- [x] **Advanced search help**: the ⓘ button shows and hides the syntax help
       panel (`gr-syntax`). Feature file:
       [search-advanced-help.feature](./search-advanced-help.feature).
 - [ ] **AI search checkbox**: only shown when `aiSearchEnabled` is on, and stays
@@ -30,7 +30,9 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       dropdown's contents depend on the layout.
 - [ ] **Date range filter**: the presets (Anytime, Today, Past 24 hours, Past
       week, Past 6 months, Past year), a custom start and end date, and the
-      date field (Upload time, Date taken or Last modified).
+      date field (Upload time, Date taken or Last modified). Feature files:
+      [search-date-range.feature](./search-date-range.feature) and
+      [search-date-range-custom.feature](./search-date-range-custom.feature).
 - [ ] **URL and saved preferences**: filters are restored on reload and with
       the back button, and preferences are saved in browser storage. Clicking
       the logo resets the non-free filter to its default. The non-free
