@@ -536,6 +536,38 @@ describe("route-independent upload jobs", () => {
     } finally { unsubscribe(); vi.unstubAllGlobals(); }
   });
 
+  it.each([
+    { status: "COMPLETED", visible: true, phase: "complete" },
+    { status: "COMPLETED", visible: false, phase: "uncertain" },
+    { status: "PROCESSING", visible: false, phase: "uncertain" },
+  ] as const)("settles a deadline-crossing $status response (visible: $visible) as $phase", async ({ status, visible, phase }) => {
+    vi.useFakeTimers();
+    const imageId = "c".repeat(40);
+    const deadline = Date.now() + 5 * 60_000;
+    const followups = vi.fn<NonNullable<Parameters<typeof configureUploadFollowups>[0]>>();
+    configureUploadFollowups(followups);
+    vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId });
+    vi.mocked(observeGridUpload).mockImplementation(async () => {
+      if (Date.now() < deadline - 2_000) return { outcome: "status", status: "PROCESSING" };
+      await new Promise<void>(resolve => setTimeout(resolve, deadline + 1 - Date.now()));
+      return { outcome: "status", status };
+    });
+    vi.mocked(observeUploadedImage).mockResolvedValue({ outcome: visible ? "visible" : "missing" });
+    submitUploadFiles([file("late.jpg")]);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe("processing");
+    expect(observeUploadedImage).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe(phase);
+    if (status === "COMPLETED") expect(observeUploadedImage).toHaveBeenCalledExactlyOnceWith(imageId, expect.any(AbortSignal));
+    else expect(observeUploadedImage).not.toHaveBeenCalled();
+    if (visible) expect(followups).toHaveBeenCalledExactlyOnceWith(imageId, "late.jpg", [], expect.any(Function));
+    else expect(followups).not.toHaveBeenCalled();
+    expect(submitGridUpload).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("finds a readable image after processing completed and its status record expired", async () => {
     vi.useFakeTimers();
     vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId: "c".repeat(40) });

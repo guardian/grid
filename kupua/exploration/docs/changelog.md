@@ -24,6 +24,15 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 1 December 2026 - Check visibility when upload completion crosses the deadline (KUP-062)
+
+If an upload status response reports completion at or after the observation
+deadline, give it the normal visibility check before declaring it unconfirmed.
+Only a verified visible image can trigger its existing metadata follow-ups.
+The deadline still prevents another poll, and no transfer is replayed.
+Fake-clock coverage exercises visible, not-yet-visible, and still-processing
+responses at the deadline.
+
 ### 1 December 2026 - Keep selection edit grants after interrupted-edit observation
 
 An observation poll can invalidate the edit grant attached to an already

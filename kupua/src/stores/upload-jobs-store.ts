@@ -287,7 +287,7 @@ async function observeAttempt(id: string): Promise<void> {
       : await observeGridUpload(attempt.statusId, controller.signal);
     const completed = result.outcome === "status" && result.status === "COMPLETED";
     const checkingVisibility = attempt.phase === "visibility" || completed;
-    if (completed && Date.now() < window.deadline && !controller.signal.aborted) {
+    if (completed && !controller.signal.aborted) {
       result = await observeUploadedImage(attempt.statusId, controller.signal);
     } else if (result.outcome === "missing" && attempt.phase !== "visibility" && !controller.signal.aborted) {
       const image = await observeUploadedImage(attempt.statusId, controller.signal);
