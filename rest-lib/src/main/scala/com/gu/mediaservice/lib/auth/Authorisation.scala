@@ -69,6 +69,7 @@ class Authorisation(provider: AuthorisationProvider, executionContext: Execution
         user.email.equalsIgnoreCase(uploadedBy) || hasPermissionTo(permission)(principal)
       case MachinePrincipal(ApiAccessor(_, Administrator, _), _) => true
       case MachinePrincipal(ApiAccessor(_, Internal, _), _) => !Permissions.isDeletePermission(permission) // internal tier can do anything except delete
+      case MachinePrincipal(ApiAccessor(_, PermissionTier(permissionsList), _), _) => permission.definition.exists(d => permissionsList.exists(_.name == d.name))
       case InnerServicePrincipal(_, _) => true
       case _ => false
     }
