@@ -58,7 +58,7 @@ class HMACClient(val secret: String) extends HMACHeaders
 class Telemetry(config: CommonConfig, hmacClient: HMACClient, httpClient: HttpClient)
   extends GridLogging {
   private val telemetryUrl =
-    if (config.stage == "Prod")
+    if(config.isProd)
       "https://user-telemetry.gutools.co.uk/event"
     else
       "https://user-telemetry.code.dev-gutools.co.uk/event"
