@@ -1,5 +1,6 @@
 /** Steps for metadata templates in the single image view that more than one feature uses. */
 import {
+  E2E_IMAGE_METADATA_TEMPLATE,
   E2E_LEASE_TEMPLATES,
   E2E_METADATA_TEMPLATE,
   E2E_RIGHTS_TEMPLATE,
@@ -16,7 +17,13 @@ import {
 // Templates are baked into Kahuna's config at boot, so a stale stack won't have new ones.
 Given('metadata templates are configured', async ({ page }) => {
   const names = (await configuredMetadataTemplates(page)).map(({ templateName }) => templateName);
-  const expected = [E2E_METADATA_TEMPLATE, E2E_SPECIAL_INSTRUCTIONS_TEMPLATE, E2E_RIGHTS_TEMPLATE, ...E2E_LEASE_TEMPLATES]
+  const expected = [
+    E2E_METADATA_TEMPLATE,
+    E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
+    E2E_IMAGE_METADATA_TEMPLATE,
+    E2E_RIGHTS_TEMPLATE,
+    ...E2E_LEASE_TEMPLATES,
+  ]
     .map(({ templateName }) => templateName);
   expect(names, 'the configured metadata templates; restart the stack if any are missing').toEqual(
     expect.arrayContaining(expected),

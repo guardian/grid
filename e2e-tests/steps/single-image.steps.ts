@@ -5,7 +5,7 @@ import { PLAIN_IMAGE, openSeededImage } from './utils/single-image.ts';
 // A disposable copy, so scenarios that save rights, leases or templates don't change a shared
 // fixture. A fresh copy has no leases.
 Given(
-  'I have opened the single image view of an image( with no leases)',
+  'I( have) open(ed) the single image view of an image( with no leases)',
   async ({ page, seedImage, testContext }) => {
     testContext.imageId = await seedImage(PLAIN_IMAGE._source);
     await openSeededImage(page, testContext);

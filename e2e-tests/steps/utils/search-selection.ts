@@ -1,6 +1,10 @@
 /** Showing images in search results and selecting them, as the search page's info panel acts on a selection. */
 import type { Page } from '@playwright/test';
+import type { ImageSource } from '../../setup/image-fixtures.ts';
+import type { ImageOverrides } from '../../setup/seed-image.ts';
 import { KAHUNA_APP_URL, expect } from '../setup.ts';
+import type { SeedImage, TestContext } from '../setup.ts';
+import { PLAIN_IMAGE } from './single-image.ts';
 
 const results = (page: Page) => page.getByRole('region', { name: 'Matched image search results' });
 
@@ -23,6 +27,32 @@ export async function showInSearch(page: Page, ids: string[]): Promise<void> {
   // no usage rights.
   await page.goto(`${KAHUNA_APP_URL}/search?ids=${ids.join(',')}&nonFree=true`);
   await expect(resultCards(page)).toHaveCount(ids.length);
+}
+
+/** Show exactly the images `ids` in search results, as the images later steps select. */
+export async function showForSelection(page: Page, testContext: TestContext, ids: string[]): Promise<void> {
+  testContext.selectedImages = ids;
+  await showInSearch(page, ids);
+}
+
+/**
+ * Seed a disposable copy of `source` for each entry of `overridesPerImage`, and show them in
+ * search results, in order, as the images later steps select. Returns their ids.
+ */
+export async function seedForSelection(
+  { page, seedImage, testContext }: { page: Page; seedImage: SeedImage; testContext: TestContext },
+  overridesPerImage: ImageOverrides[],
+  source: ImageSource = PLAIN_IMAGE._source,
+): Promise<string[]> {
+  const ids = await Promise.all(overridesPerImage.map((overrides) => seedImage(source, overrides)));
+  await showForSelection(page, testContext, ids);
+  return ids;
+}
+
+/** The images an earlier step showed in search results for selecting, in order. */
+export function selectedImageIds(testContext: TestContext): string[] {
+  expect(testContext.selectedImages, 'no images were shown in search results by an earlier step').toBeDefined();
+  return testContext.selectedImages!;
 }
 
 /**
