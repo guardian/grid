@@ -67,6 +67,7 @@
                 <label>
                     <input type="checkbox"
                         ng-model="searchQuery.filter.uploadedByMe"
+                        ng-disabled="!searchQuery.user"
                         ng-change="searchQuery.onUploadedByMeCheckboxChange()" />
                     My uploads
                 </label>
