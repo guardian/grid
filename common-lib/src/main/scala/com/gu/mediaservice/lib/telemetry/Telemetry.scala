@@ -12,7 +12,7 @@ import play.api.libs.json.{Json, OWrites}
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.time.format.DateTimeFormatter
-import java.time.{ZoneOffset, ZonedDateTime}
+import java.time.{Duration, ZoneOffset, ZonedDateTime}
 import scala.util.Try
 
 case class TelemetryEvent(
@@ -89,6 +89,7 @@ class Telemetry(config: CommonConfig, hmacClient: HMACClient, httpClient: HttpCl
     val request = HttpRequest
       .newBuilder()
       .uri(URI.create(telemetryUrl))
+      .timeout(Duration.ofSeconds(5))
       .header(HMACHeaderNames.dateKey, hmacHeaderValues.date)
       .header(HMACHeaderNames.hmacKey, hmacHeaderValues.token)
       .header("Content-Type", "application/json")
@@ -97,6 +98,7 @@ class Telemetry(config: CommonConfig, hmacClient: HMACClient, httpClient: HttpCl
 
     val response =
       httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+
 
     if (response.statusCode() >= 400) {
       logger.error(
