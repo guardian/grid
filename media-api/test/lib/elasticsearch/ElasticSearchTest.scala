@@ -106,7 +106,7 @@ class ElasticSearchTest extends ElasticSearchTestBase with Eventually with Elast
       val expectedImage = images.head
       implicit val logMarker: LogMarker = MarkerMap()
 
-      whenReady(ES.getImageById(expectedImage.id)) { r =>
+      whenReady(ES.getImageById(expectedImage.id), timeout, interval) { r =>
         r.get.id shouldEqual expectedImage.id
       }
     }
