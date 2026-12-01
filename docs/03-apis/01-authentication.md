@@ -45,6 +45,7 @@ API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.Cre
   --name=<name> \
   --type=developer \
   --permissions=grid_access \
+  --desc=key for running admin clean up jobs
   --expiry=day"
 ```
 

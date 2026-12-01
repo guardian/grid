@@ -8,20 +8,22 @@ case class KeyArgs(
                     name: String,
                     principalType: PrincipalType,
                     permissions: Seq[PermissionDefinition],
-                    expiry: Option[Expiry]
+                    expiry: Option[Expiry],
+                    description: Option[String]
                   )
 
 object KeyArgs {
 
   private val usage: String = {
     val perms = Permissions.all.map(p => s"    - ${p.name}").mkString("\n")
-    s"""Usage: CreateKeyV2 --name=<name> [--type=developer|machine] [--permissions=<csv>]
+    s"""Usage: CreateKeyV2 --name=<name> [--type=developer|machine] [--permissions=<csv>] [--desc=<desc>]
        |
        |Options:
        |  --name=<name>         Name for the key (required)
        |  --type=<type>         'developer' (default) or 'machine'
        |  --permissions=<csv>   Comma-separated list. Defaults to none.
        |  --expiry=<days>       'day', 'week', or 'month' (default is 'day' for developer keys, no expiry for machine keys)
+       |  --desc=<desc>         Description for the key
        |  --help                Show this message
        |
        |Available permissions:
@@ -79,6 +81,8 @@ object KeyArgs {
       case Some("month") => Some(Month)
       case Some(other) => fail(s"unknown --expiry '$other' (expected 'day', 'week', or 'month')")    }
 
-    KeyArgs(name, principalType, permissions, expiryDays)
+    val description = options.get("description")
+
+    KeyArgs(name, principalType, permissions, expiryDays, description)
   }
 }

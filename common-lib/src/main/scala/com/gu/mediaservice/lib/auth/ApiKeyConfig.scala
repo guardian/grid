@@ -46,7 +46,7 @@ object PrincipalType {
   )
 }
 
-case class ApiKeyConfig(name: String, permissions: Seq[PermissionDefinition], expiresAt: Option[Instant], principalType: PrincipalType) {
+case class ApiKeyConfig(name: String, permissions: Seq[PermissionDefinition], expiresAt: Option[Instant], principalType: PrincipalType, description: Option[String]) {
   def isExpired: Boolean = expiresAt.exists(_.isBefore(Instant.now()))
 }
 
