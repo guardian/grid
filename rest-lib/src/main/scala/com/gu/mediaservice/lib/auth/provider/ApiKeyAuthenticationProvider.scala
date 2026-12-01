@@ -2,7 +2,6 @@ package com.gu.mediaservice.lib.auth.provider
 import com.gu.mediaservice.lib.auth.Authentication.{MachinePrincipal, Principal}
 import com.gu.mediaservice.lib.auth.{ApiAccessor, KeyStore}
 import com.gu.mediaservice.lib.logging.GridLogging
-import com.gu.mediaservice.lib.telemetry.{DailyTelemetryScheduler, HMACClient, SecretsManager, Telemetry}
 import com.typesafe.scalalogging.StrictLogging
 import org.slf4j.Marker
 import play.api.Configuration
@@ -25,12 +24,6 @@ class ApiKeyAuthenticationProvider(configuration: Configuration, resources: Auth
     val store = new KeyStore(bucket, resources.commonConfig)
     store.scheduleUpdates(resources.actorSystem.scheduler)
 
-    val daily = new DailyTelemetryScheduler(
-      bucket,
-      resources.commonConfig,
-      resources.telemetry,
-    )(resources.controllerComponents.executionContext)
-    daily.start(resources.actorSystem.scheduler)
     keyStorePlaceholder = Some(store)
   }
 

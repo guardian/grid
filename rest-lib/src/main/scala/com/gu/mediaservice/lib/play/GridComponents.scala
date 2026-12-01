@@ -5,7 +5,6 @@ import com.gu.mediaservice.lib.auth.provider.{AuthenticationProviderResources, A
 import com.gu.mediaservice.lib.config.{ApiAuthenticationProviderLoader, AuthorisationProviderLoader, CommonConfig, GridConfigResources, UserAuthenticationProviderLoader}
 import com.gu.mediaservice.lib.logging.LogConfig
 import com.gu.mediaservice.lib.management.{BuildInfo, Management}
-import com.gu.mediaservice.lib.telemetry.{HMACClient, SecretsManager, Telemetry}
 import play.api.ApplicationLoader.Context
 import play.api.BuiltInComponentsFromContext
 import play.api.http.{DefaultHttpRequestHandler, HttpErrorHandler, HttpRequestHandler}
@@ -16,7 +15,6 @@ import play.filters.cors.CORSConfig.Origins
 import play.filters.cors.{CORSComponents, CORSConfig}
 import play.filters.gzip.GzipFilterComponents
 
-import java.net.http.HttpClient
 import scala.concurrent.ExecutionContext
 
 abstract class GridComponents[Config <: CommonConfig](context: Context, val loadConfig: GridConfigResources => Config) extends BuiltInComponentsFromContext(context)
@@ -70,14 +68,6 @@ abstract class GridComponents[Config <: CommonConfig](context: Context, val load
   )
 
   lazy val management = new Management(controllerComponents, buildInfo)
-  lazy val telemtryHmacSecret = SecretsManager.getSecret(config.telemtryHmacSecretName)
-
-  lazy val telemetry = new Telemetry(
-    config,
-    new HMACClient(telemtryHmacSecret.getOrElse(throw new IllegalStateException(s"Telemetry HMAC secret not found, ${config.telemtryHmacSecretName}"))),
-    HttpClient.newHttpClient()
-  )
-
   private val authorisationProviderResources = AuthorisationProviderResources(commonConfig = config, wsClient = wsClient)
   private val authorisationProvider: AuthorisationProvider = config.configuration.get[AuthorisationProvider]("authorisation.provider")(AuthorisationProviderLoader.singletonConfigLoader(authorisationProviderResources, applicationLifecycle))
   val authorisation = new Authorisation(authorisationProvider, executionContext)
@@ -87,8 +77,7 @@ abstract class GridComponents[Config <: CommonConfig](context: Context, val load
     actorSystem = actorSystem,
     wsClient = wsClient,
     controllerComponents = controllerComponents,
-    authorisation = authorisation,
-    telemetry = telemetry
+    authorisation = authorisation
   )
 
   protected val providers: AuthenticationProviders = AuthenticationProviders(

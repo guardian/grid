@@ -20,24 +20,21 @@ class DailyTelemetryScheduler(bucket: String,
   private var cancellable: Option[Cancellable] = None
 
   val s3 = new S3(config)
+  private val apiKeyTelemetry = new ApiKeyTelemetry(telemetry)
   def start(scheduler: Scheduler): Unit = {
     cancellable = Some(scheduler.scheduleAtFixedRate(Duration.Zero, 1.day)(() => {{
       logger.info("Running daily telemetry scheduler")
       Future {
         val apiData = fetchAll.values.toList
         logger.info(s"Sending telemetry for ${apiData.size} API keys")
-        sendTelemetry(apiData)
+        apiKeyTelemetry.send(apiData)
       }.recover {
         case NonFatal(e) => logger.error(s"Daily telemetry failed", e)
       }
     }}))
   }
 
-  val dateCompare = (p: Instant, before: Long, after: Long) => Instant.now().minusSeconds(before * 24 * 60 * 60).isBefore(p) && Instant.now().minusSeconds(after * 24 * 60 * 60).isAfter(p)
-
   case class S3Entity(key: String, lastModified: Instant)
-
-  case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String])
 
   import software.amazon.awssdk.services.s3.model.GetObjectTaggingRequest
   import scala.jdk.CollectionConverters._
@@ -66,28 +63,5 @@ class DailyTelemetryScheduler(bucket: String,
     }).toMap
   }
 
-  private def sendTelemetry(apiKeyData: List[ApiKeyData]): Unit = {
-    telemetry.sendTelemetryEvent(
-      "GRID_API_KEYS",
-      Map(
-        "totalKeys" -> apiKeyData.size.toString,
-        "v2Keys" -> apiKeyData.count(_.version == "v2").toString,
-        "v1Keys" -> apiKeyData.count(_.version == "v1").toString,
-        "0-30d" -> apiKeyData.count(d => dateCompare(d.lastModified, 0, 30)).toString,
-        "30-365d" -> apiKeyData.count(d => dateCompare(d.lastModified, 30, 365)).toString,
-        "365-730d" -> apiKeyData.count(d => dateCompare(d.lastModified, 365, 730)).toString,
-        "730d+" -> apiKeyData.count(d => dateCompare(d.lastModified, 730, Long.MaxValue)).toString,
-      )
-    )
-    apiKeyData.foreach(d => telemetry.sendTelemetryEvent(
-      "GRID_API_KEY",
-      Map(
-        "identity" -> d.identity,
-        "lastModified" -> d.lastModified.toString,
-        "version" -> d.version,
-        "ttl" -> d.ttl.getOrElse("none")
-      )
-    ))
-  }
   def stop(): Unit = cancellable.foreach(_.cancel())
 }
