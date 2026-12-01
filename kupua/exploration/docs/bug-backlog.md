@@ -76,6 +76,7 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-052](#kup-052) | Incidental keys reveal unwanted focus rings on pointer-used controls | Operator-observed; UX policy/options pending, no implementation | Independent app-wide interaction polish; preserve keyboard focus visibility |
 | [KUP-056](#kup-056) | Editing-enabled Table uses more renderer time while scrolling | Measured in matched loopback builds; attribution open | Parked performance investigation, not a queue gate |
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
+| [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Open residual; reproduced in a mounted-store receipt after the bounded authority repair | Editing correctness; original UI exclusions remain unattributed |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
 
@@ -667,8 +668,30 @@ held-response regression showed that a Description observation can supersede a
 Byline preflight's edit authority without advancing its accepted image body.
 Preflight now uses its existing bounded reread for that authority race as well
 as for rejected bodies. A current denial still excludes the target, and no
-mutation is replayed. The original 19 decisions remain unknown and no live
-post-fix repeat was run.
+mutation is replayed. Post-fix hosted Upload overlaps observed both edits on all
+99 and 499 peers, with independent reads matching all 100 and 500 images. The
+100-image live capture did not identify whether the repaired reread fired; the
+original 19 decisions remain unknown. [100-image witness](editing-performance-evidence.md#kup-060-post-fix-live-upload-witness-1-december),
+[500-image comparison](editing-performance-evidence.md#post-fix-500-file-upload-and-overlap-1-december).
+
+**Residual: OPEN (1 December 2026).** In a later instrumented local Vite run
+through the mounted store (not UI clicks), Description finished 99/99 and
+Byline finished 82/99. Independent reads confirmed the 17 excluded Bylines
+were unchanged. Those targets exhausted the bounded rereads and failed the
+final body-freshness check; the exact predicate was not captured. A separate
+trace found matching-version, matching-projection bodies rejected by read
+ordering and admitted on reread. That does not identify the final 17's
+predicate or explain the original 19 UI exclusions.
+[Recorded preflight](editing-performance-evidence.md#recorded-preflight-overlapping-batch-edits-1-december),
+[freshness trace](editing-performance-evidence.md#freshness-predicate-follow-up-1-december).
+
+**Deterministic repair:** A held-response test reproduced one way to exhaust
+the rereads: Description observation twice advances authority, then publishes
+the same versioned body with a later read stamp than Byline's final reread.
+Bulk scalar preflight now revalidates and uses the newer observation when the
+reread agrees on metadata and grant. An older version, denied grant or failed
+read still excludes the peer. This adds no requests or waits and does not
+attribute either recorded partial batch.
 
 #### KUP-059
 **A manual publisher-field edit made about one request-latency after a Rights save starts could erase the derived Credit and Image type, with the receipt still reporting success.**

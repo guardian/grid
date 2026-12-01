@@ -24,6 +24,22 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 1 December 2026 - Isolate Full Frame reload test timers
+
+Use one fake clock for both pages and discard the old page's pending polls at
+the simulated reload. A surviving poll could otherwise rewrite the restored
+batch's journal after cleanup. The test still verifies which crops are sent,
+observed or kept locked; production recovery is unchanged.
+
+### 1 December 2026 - Use an overtaking observation in scalar batch preflight (KUP-060)
+
+An overlapping edit's readback can publish a matching image just before the
+last preflight reread returns, making that reread too old. Bulk scalar
+preflight may use the newer accepted image from that observation when both
+reads agree on the versioned metadata and edit link and the newer grant is
+still current. The bounded rereads, send checks and fail-closed behavior
+remain in place; no read, wait or write retry is added.
+
 ### 1 December 2026 - Refresh superseded edit authority before dispatch (KUP-060)
 
 A pending Description observation could advance the authority cutoff without

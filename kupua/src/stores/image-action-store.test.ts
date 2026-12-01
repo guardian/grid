@@ -60,6 +60,7 @@ it("after a reload sends only unsent full frames, observes acknowledged ones and
   });
   vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: object, callback: (lock: object) => unknown) => Promise.resolve(callback({})) } });
   const never = new Promise<never>(() => {});
+  vi.useFakeTimers({ toFake: ["setTimeout", "performance", "Date"] });
   try {
     // a: acknowledged; b: POST sent, no answer; c: still checking the image; d: not started.
     const first = createImageActionStore(async (command, _rights, _derived, dispatch) => {
@@ -71,11 +72,12 @@ it("after a reload sends only unsent full frames, observes acknowledged ones and
     }, async () => []);
     expect(first.getState().submitFullFrame(intent(["a", "b", "c", "d"]))).toBe(true);
     await vi.waitFor(() => expect(first.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["acknowledged", "working", "preflight", "queued"]));
+    // Reload preserves storage but discards the old page's queued polls.
+    vi.clearAllTimers();
     storage = new Map(storage);
     resetCropSavesForTests();
 
     const sent: string[] = [];
-    vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
     activityIssues.setState({ entries: new Map(), imageIds: new Set() });
     const second = createImageActionStore(async command => {
       const { imageId } = command as { imageId: string };

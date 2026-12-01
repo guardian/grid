@@ -12,7 +12,8 @@ import { rightsValueSchema, type MetadataCommand } from "@/lib/grid-commands";
 import { leaseChangeSchema, type LeaseChange } from "@/lib/lease-change";
 import { attachedEnrichment } from "./enrichment-store";
 import { useCollectionStore } from "./collection-store";
-import { acceptImageRead, captureImageRead, editKey, ensureImageRead, getMetadataWriteWitness, noteEditedSinceLoad, wasEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { acceptImageRead, captureImageRead, editKey, ensureImageRead, getMetadataWriteWitness, isEquivalentOvertakenRead, noteEditedSinceLoad, wasEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import type { Image } from "@/types/image";
 import { useMetadataDrafts } from "./metadata-drafts-store";
 import { getLastGridSessionLoss, invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
 import { sessionCause } from "@/lib/operation-issues";
@@ -214,6 +215,7 @@ export function createMetadataEditorStore(
 ) {
   const { gate, scheduler, limitReads } = shared ?? createEditingCoordination();
   const observation = unlimitedObservation && limitReads(unlimitedObservation);
+  const finalScalarRereads = new Set<Map<string, Image | undefined>>();
   const sessionReadError = (error: unknown) => {
     if (!sessionReadFailure(error)) return false;
     invalidateGridSession();
@@ -842,7 +844,12 @@ export function createMetadataEditorStore(
       for (const other of chunks) if (other !== self) other.stopRemaining();
     };
     const releaseGates = () => { for (const member of group) { gates.get(member.id)?.release(); gates.delete(member.id); } };
-    const turnObservation = { ...observation, onReadError: sessionReadError };
+    const turnObservation = { ...observation, onReadError: sessionReadError, publishImages: (images: Image[]) => {
+      for (const candidates of finalScalarRereads) {
+        for (const image of images) if (candidates.has(image.id)) candidates.set(image.id, image);
+      }
+      observation.publishImages(images);
+    } };
     try {
       await Promise.all(group.map(member => gates.get(member.id)?.ready));
       group = group.filter(member => !stopped.has(member.id));
@@ -887,14 +894,23 @@ export function createMetadataEditorStore(
         if (disposed) break;
         if (isGridSessionInvalidated()) { notSent(allIds.slice(offset), "reload-required"); break; }
         const targets = new Map<string, MetadataEditTarget>();
+        const overtakingReads = new Map<string, Image | undefined>();
         for (let retry = 0, rereadFailed = false; !disposed && !isGridSessionInvalidated(); retry++) {
           targets.clear();
           const stale = new Set<string>();
           for (const image of images) {
             if (!ids.includes(image.id) || dropped(image.id)) continue;
-            const overlay = attachedEnrichment(image);
+            let overlay = attachedEnrichment(image);
             ensureImageRead(image, issued, "lean", overlay);
-            if (acceptImageRead(image) !== image) { stale.add(image.id); continue; }
+            if (acceptImageRead(image) !== image) {
+              // Use the accepted observation, never the stale body or a grant missing from either read.
+              const observed = overtakingReads.get(image.id);
+              const observedOverlay = observed && attachedEnrichment(observed);
+              const href = overlay?.resource?.links.find(link => link.rel === "edits")?.href;
+              if (!observed || !href || href !== observedOverlay?.resource?.links.find(link => link.rel === "edits")?.href
+                || !isEquivalentOvertakenRead(image, observed) || acceptImageRead(observed) !== observed) { stale.add(image.id); continue; }
+              overlay = observedOverlay;
+            }
             const intent = owners.get(image.id)!.intent;
             const held = new Set(image.collections?.map(member => member.pathId));
             const target = { resource: overlay?.resource ?? (intent.fieldId === "labels" ? { links: [] } : undefined), ...(intent.fieldId === "archived" && { archiveGrant: !image.softDeletedMetadata && typeof image.userMetadata?.archived === "boolean" }), ...(intent.fieldId === "collections" && { collectionGrant: Array.isArray(image.collections) && (
@@ -907,14 +923,21 @@ export function createMetadataEditorStore(
           }
           if (!stale.size || retry === 2 || rereadFailed) break;
           const again = captureImageRead();
+          if (retry === 1 && priority === "bulk" && scalarFields.has(save.intent.fieldId)) {
+            for (const imageId of stale) overtakingReads.set(imageId, undefined);
+            finalScalarRereads.add(overtakingReads);
+          }
           try {
             const fresh = await preflightRead([...stale], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs));
             for (const image of fresh) ensureImageRead(image, again, "lean", attachedEnrichment(image));
             images = [...images.filter(image => !stale.has(image.id)), ...fresh];
           } catch (error) {
+            overtakingReads.clear();
             if (turnObservation.onReadError(error)) break;
             // Recheck the remaining targets once after a failed reread; do not retry the failed request.
             rereadFailed = true;
+          } finally {
+            finalScalarRereads.delete(overtakingReads);
           }
         }
         if (disposed) break;

@@ -310,6 +310,7 @@ These findings remain open. None is a regression from the old queue unless marke
 - **Disposal releases ordering barriers early.** Disposing an editor releases its Rights/photoshoot barrier while writes may still be in flight. This only happens during teardown.
 - **Preflight reads are bounded (fixed in Phase 3).** Preflight and visibility reads from both editors share a budget of `BATCH_POLICY.maxConcurrentReads` concurrent reads. Rights visibility uses one shared batched readback per tab. Per-operation `startObservation` loops remain, each running one read at a time.
 - **Early release before a label successor (fixed 28 November).** The early release after witnessed metadata writes now admits only later metadata-editor saves, which preflight-read their targets after admission. Label-editor saves reuse the edit grant captured at submission, which the pending observation has not refreshed, so they wait for the metadata save to complete. Previously they could be refused as "not saved" without being sent.
+- **Overlapping bulk scalar preflight.** While the final bounded reread is pending, a newer accepted observation can overtake it. Preflight may use that observed body and its current grant only if the reread succeeded and agrees on version, metadata projection and edit link. A denial, different body or failed reread does not qualify. This does not change the read budget, ordering gates or dispatch checks.
 
 ## 8. Reload: what survives
 

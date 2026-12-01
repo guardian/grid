@@ -383,6 +383,20 @@ export function acceptImageRead(image: Image, current?: Image): Image | undefine
   return acceptRead(image, current);
 }
 
+const metadataProjection = (image: Image) => JSON.stringify([image.metadata, image.userMetadata, image.usageRights]);
+
+/** True when only read order rejected an equivalent, versioned preflight body. */
+export function isEquivalentOvertakenRead(image: Image, observed: Image): boolean {
+  const fact = facts.get(image.id);
+  const stamp = evidence.get(image);
+  const newer = evidence.get(observed);
+  return !!fact?.hasFloor && !fact.availability && !image.__availability && observed.id === image.id
+    && !!stamp && !!newer && stamp.projection === newer.projection
+    && stamp.issued >= fact.operation && stamp.issued < fact.acceptedRead && newer.issued === fact.acceptedRead
+    && stamp.version !== undefined && stamp.version === fact.floor && leaseCurrent(fact, stamp)
+    && metadataProjection(image) === fact.projection;
+}
+
 function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: number, confirmedCollections = false): Image | undefined {
   const fact = facts.get(image.id);
   if (!fact) return image;
@@ -396,7 +410,7 @@ function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: num
   const replacesLease = confirmed && fact.lease?.operation !== confirmedLeaseOperation;
   if (!stamp || stamp.issued < fact.operation || (!replacesLease && !leaseCurrent(fact, stamp))) return retained;
   if (stamp.issued === fact.acceptedRead && !confirmed && !confirmedCollections && !fact.collections) return image;
-  const projection = JSON.stringify([image.metadata, image.userMetadata, image.usageRights]);
+  const projection = metadataProjection(image);
   if (fact.hasFloor && (stamp.version === undefined || (fact.floor !== undefined && stamp.version <= fact.floor))) {
     const sameProjection = stamp.issued >= fact.acceptedRead && stamp.version === fact.floor && projection === fact.projection;
     if (!sameProjection) return retained;

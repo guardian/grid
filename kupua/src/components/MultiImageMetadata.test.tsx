@@ -519,7 +519,9 @@ describe("metadata field preparation", () => {
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it.each([true, false])("refreshes authority superseded by a pending Description observation before sending Byline (grant on reread: %s)", async granted => {
+  it.each(["renewed grant", "denied grant", "overtaken final reread", "older final body", "denied final grant", "failed final reread"] as const)("refreshes authority superseded by a pending Description observation before sending Byline (%s)", async scenario => {
+    const granted = scenario === "renewed grant" || scenario === "overtaken final reread";
+    const contend = scenario !== "renewed grant" && scenario !== "denied grant";
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
     const peers = images.map(image => image.id);
@@ -531,6 +533,9 @@ describe("metadata field preparation", () => {
     let releasePreflight: (() => void) | undefined;
     let preflightResource: Parameters<typeof isLabelAuthorityCurrent>[1] | undefined;
     let observationOvertookPreflight = false;
+    let tailPolls = 0;
+    let holdReread = false;
+    const heldRereads: (() => void)[] = [];
     const execute = vi.fn(async (command: { imageId: string; fieldId?: string }): Promise<GridCommandResult> => {
       const { imageId, fieldId } = command;
       if (fieldId === "metadata_description") {
@@ -545,21 +550,28 @@ describe("metadata field preparation", () => {
     const readImages = vi.fn(async (ids: string[]) => {
       const issued = captureImageRead();
       const bylinePreflight = !releasePreflight && ids.length === peers.length && descriptions.size === peers.length;
-      // This poll reaches an index copy that has not yet incorporated the last Description.
-      const priorObservation = !!releasePreflight && !observationOvertookPreflight && ids.length === 1 && ids[0] === last;
+      const tailRead = !!releasePreflight && ids.length === 1 && ids[0] === last;
+      const heldReread = contend && holdReread && tailRead;
+      const finalReread = heldReread && heldRereads.length === 1;
+      // The first tail polls reach an older index copy; the last poll sees the same body as preflight.
+      const oldPolls = contend ? 2 : 1;
+      const priorObservation = tailRead && !heldReread && tailPolls++ < oldPolls;
       if (priorObservation) observationOvertookPreflight = true;
       const copies = ids.map(id => {
-        const hasDescription = descriptions.has(id) && !(priorObservation && id === last);
+        const hasDescription = descriptions.has(id) && !(id === last && (priorObservation || finalReread && scenario === "older final body"));
         const hasByline = bylines.has(id);
         const image = { ...images[0], id, metadata: { description: hasDescription ? "New description" : "Before", byline: hasByline ? "New byline" : "Before" },
           userMetadata: { lastModified: hasByline ? "2026-12-01T10:02:00Z" : hasDescription ? "2026-12-01T10:01:00Z" : "2026-12-01T10:00:00Z" } };
-        const denied = !granted && observationOvertookPreflight && !priorObservation && id === last;
+        const denied = id === last && (scenario === "denied grant" && observationOvertookPreflight && !priorObservation
+          || finalReread && scenario === "denied final grant");
         const overlay = { resource: { links: denied ? [] : [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
         stampImageRead(image, overlay, issued, "lean"); attachEnrichment(image, overlay);
         if (bylinePreflight && id === last) preflightResource = overlay.resource;
         return image;
       });
       if (bylinePreflight) await new Promise<void>(resolve => { releasePreflight = resolve; });
+      if (heldReread) await new Promise<void>(resolve => { heldRereads.push(resolve); });
+      if (finalReread && scenario === "failed final reread") throw new Error("Read failed");
       return copies;
     });
     const editor = createMetadataEditorStore(execute, { readImages, publishImages: vi.fn() });
@@ -578,14 +590,30 @@ describe("metadata field preparation", () => {
       expect(preflightResource && isLabelAuthorityCurrent(last, preflightResource)).toBe(false);
       expect(bylines.size).toBe(0);
       const beforeRelease = readImages.mock.calls.length;
+      holdReread = contend;
       releasePreflight?.();
       await vi.advanceTimersByTimeAsync(0);
+      holdReread = false;
       expect(readImages.mock.calls[beforeRelease]?.[0]).toEqual([last]);
+      if (contend) {
+        expect(heldRereads).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+        expect(tailPolls).toBe(2);
+        holdReread = true;
+        heldRereads[0]();
+        await vi.advanceTimersByTimeAsync(0);
+        holdReread = false;
+        expect(heldRereads).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+        expect([...editor.getState().saves.values()][0].items.find(item => item.imageId === last)?.observation).toBe("observed");
+        heldRereads[1]();
+      }
       await vi.runAllTimersAsync();
       const saves = [...editor.getState().saves.values()];
       expect(saves.map(save => [save.excluded, save.items.filter(item => item.observation === "observed").length])).toEqual([[0, 2], granted ? [0, 2] : [1, 1]]);
+      expect(execute.mock.calls.filter(([command]) => command.fieldId === "metadata_description").map(([command]) => command.imageId)).toEqual(peers);
       expect(execute.mock.calls.filter(([command]) => command.fieldId === "metadata_byline").map(([command]) => command.imageId).sort()).toEqual((granted ? [...peers] : [first]).sort());
-    } finally { releaseLast(); releasePreflight?.(); editor.getState().dispose(); vi.useRealTimers(); }
+    } finally { releaseLast(); releasePreflight?.(); heldRereads.forEach(release => release()); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
   it.each([["archived", true], ["archived", false], ["photoshoot", true], ["photoshoot", false], ["metadata_byline", false], ["metadata_byline", true]] as const)("accounts for every grouped target: %s, interrupted %s", async (fieldId, missing) => {
