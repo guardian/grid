@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
-import { isSearchRun, searchBoxReady, searchRegion } from './search-box.ts';
+import { isSearchRun, searchBoxReady, searchRegion } from './helpers.ts';
 
 const ORG_OWNED_VALUE = 'GNM-owned';
 
