@@ -67,9 +67,8 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 ## Permissions-filter layout only
 
 - [ ] **Permissions filter**: preset permission options rewrite the query
-      chips. The "Show payable images" toggle (`nonFree`) still needs
-      scenarios: following my show paid permission on a first search, a link
-      overriding it, being saved for the tab, going back, and the logo reset.
+      chips. The "Show payable images" toggle (`nonFree`) is covered in
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [ ] **My uploads toggle**: a component in the second bar rather than a
       checkbox.
 - [ ] **No sort control**: there's no sort control in this layout. This could
