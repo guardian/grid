@@ -17,7 +17,7 @@ synthetic direct-TEST reproduction and verification passed, but natural-workflow
 
 ## At a Glance
 
-**Latest intake: 24 November 2026.** Existing entries retain their cited verification dates.
+**Latest intake: 1 December 2026.** Existing entries retain their cited verification dates.
 The tables below list open defects,
 approval/integration/review tasks or explicit residuals; completed bounded repairs and verification are listed separately.
 A remaining task does not undo a completed sub-fix. Source-only findings still need their proposed
@@ -154,7 +154,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-033](#grid-033) | Photoshoot membership lookup stops after the first database page | Reproduced with a two-page SDK fixture and a single-page control | Follow the continuation key before computing rights |
 
 <details>
-<summary>Completed bounded repairs and verification: 58 IDs</summary>
+<summary>Completed bounded repairs and verification: 59 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -186,6 +186,7 @@ legacy-category expansion remains accepted lag.
 | Bounded Subjects membership editing in Details, selections and Upload | [KUP-051](#kup-051) |
 | Mobile unfinished-field touch journey corrected; no product defect established | [KUP-053](#kup-053) |
 | Filtered Rights Creator disclosure and incremental mixed-value tooltip ranking | [KUP-054](#kup-054), [KUP-055](#kup-055) |
+| Bounded reread for superseded edit authority during overlapping Upload arrows | [KUP-060](#kup-060) |
 | Manual metadata write and Rights derived write serialised per image | [KUP-059](#kup-059) |
 | Work journal write volume (header, state string, detail pages) | [KUP-058](#kup-058) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
@@ -650,6 +651,24 @@ set -o pipefail; npm --prefix kupua run test:e2e -- --project=chromium density-c
   on Chromium Pixel 5 emulation. No real-device or broader-suite claim follows.
 - **Disposition:** DONE (15 November 2026), test correction. No production code,
   timeout, retry policy or dependency changed; no product repair was required.
+
+#### KUP-060
+**Overlapping Upload arrows can finish with peers excluded.** In a local 100-image
+batch, a Byline arrow submitted during a Description arrow reported 80/99 peers
+observed and 19 excluded. Independent reads confirmed the 19 did not receive the
+Byline, while all 19 later returned with edit links and the intended Description.
+The UI disclosed the partial result. These 19 were exactly the last 19 Description
+acknowledgements, but the original Byline preflight's missing, stale and authority
+decisions were not captured. The earlier single-peer upload exclusion had an unknown
+cause and a smaller follow-up did not reproduce it. [Evidence and timing](editing-performance-evidence.md#receipt-observed-repeat-100-uploads-1-december).
+
+**Disposition: DONE (1 December 2026) for the demonstrated authority race.** A
+held-response regression showed that a Description observation can supersede a
+Byline preflight's edit authority without advancing its accepted image body.
+Preflight now uses its existing bounded reread for that authority race as well
+as for rejected bodies. A current denial still excludes the target, and no
+mutation is replayed. The original 19 decisions remain unknown and no live
+post-fix repeat was run.
 
 #### KUP-059
 **A manual publisher-field edit made about one request-latency after a Rights save starts could erase the derived Credit and Image type, with the receipt still reporting success.**

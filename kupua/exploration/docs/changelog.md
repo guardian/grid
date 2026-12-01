@@ -24,6 +24,15 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 1 December 2026 - Refresh superseded edit authority before dispatch (KUP-060)
+
+A pending Description observation could advance the authority cutoff without
+publishing a body, excluding a peer from the next Byline arrow even though
+its preflight body passed freshness. The existing bounded preflight reread
+now covers superseded authority too. A held-response regression verifies
+admission with a renewed grant and exclusion with an explicit denial. No
+mutation is retried by preflight.
+
 ### 1 December 2026 - Details panel text drafts survive a reload (slice 7, A15, O10)
 
 Session 4 of the activity plan. A single image's unsent Details text now comes back after a reload; the editor reopens with it, unsent. No new UI. The plan named `metadata-drafts-store.ts` as the owner, but that store belongs to the Upload form (which auto-saves); Details drafts live in `DetailsDrafts` component state, so the persistence is built on that path.

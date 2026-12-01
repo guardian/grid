@@ -886,33 +886,39 @@ export function createMetadataEditorStore(
         } finally { if (detailsTurn) detailsPreflight = undefined; }
         if (disposed) break;
         if (isGridSessionInvalidated()) { notSent(allIds.slice(offset), "reload-required"); break; }
-        // A read issued before this tab's own later admission is stale only by our own doing: read those targets again instead of excluding them.
-        for (let retry = 0; retry < 2; retry++) {
-          const stale = images.filter(image => ids.includes(image.id) && !dropped(image.id)
-            && (ensureImageRead(image, issued, "lean", attachedEnrichment(image)), acceptImageRead(image) !== image)).map(image => image.id);
-          if (!stale.length) break;
+        const targets = new Map<string, MetadataEditTarget>();
+        for (let retry = 0, rereadFailed = false; !disposed && !isGridSessionInvalidated(); retry++) {
+          targets.clear();
+          const stale = new Set<string>();
+          for (const image of images) {
+            if (!ids.includes(image.id) || dropped(image.id)) continue;
+            const overlay = attachedEnrichment(image);
+            ensureImageRead(image, issued, "lean", overlay);
+            if (acceptImageRead(image) !== image) { stale.add(image.id); continue; }
+            const intent = owners.get(image.id)!.intent;
+            const held = new Set(image.collections?.map(member => member.pathId));
+            const target = { resource: overlay?.resource ?? (intent.fieldId === "labels" ? { links: [] } : undefined), ...(intent.fieldId === "archived" && { archiveGrant: !image.softDeletedMetadata && typeof image.userMetadata?.archived === "boolean" }), ...(intent.fieldId === "collections" && { collectionGrant: Array.isArray(image.collections) && (
+              intent.action === "add" ? intent.fillMissing && intent.value.every(key => held.has(key)) || !!overlay?.actions?.some(action => action.name === "add-collection" && action.method === "POST" && !!action.href)
+                : (intent.action === "overwrite" ? [...held] : intent.value).every(key => !held.has(key) || !!key && overlay?.removableCollections?.has(key))) }) };
+            const counts = metadataEditTargetCounts({ targetIds: [image.id], targets: new Map([[image.id, target]]) }, intent.fieldId === "labels");
+            if (counts.eligible) targets.set(image.id, target);
+            // An observation can advance the authority cutoff without accepting a new image body.
+            else if (counts.unresolved && target.resource) stale.add(image.id);
+          }
+          if (!stale.size || retry === 2 || rereadFailed) break;
           const again = captureImageRead();
           try {
-            const fresh = await preflightRead(stale, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs));
+            const fresh = await preflightRead([...stale], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs));
             for (const image of fresh) ensureImageRead(image, again, "lean", attachedEnrichment(image));
-            const replaced = new Set(stale);
-            images = [...images.filter(image => !replaced.has(image.id)), ...fresh];
-          } catch { break; }
+            images = [...images.filter(image => !stale.has(image.id)), ...fresh];
+          } catch (error) {
+            if (turnObservation.onReadError(error)) break;
+            // Recheck the remaining targets once after a failed reread; do not retry the failed request.
+            rereadFailed = true;
+          }
         }
         if (disposed) break;
-        const targets = new Map<string, MetadataEditTarget>();
-        for (const image of images) {
-          if (!ids.includes(image.id) || dropped(image.id)) continue;
-          const overlay = attachedEnrichment(image);
-          ensureImageRead(image, issued, "lean", overlay);
-          if (acceptImageRead(image) !== image) continue;
-          const intent = owners.get(image.id)!.intent;
-          const held = new Set(image.collections?.map(member => member.pathId));
-          const target = { resource: overlay?.resource ?? (intent.fieldId === "labels" ? { links: [] } : undefined), ...(intent.fieldId === "archived" && { archiveGrant: !image.softDeletedMetadata && typeof image.userMetadata?.archived === "boolean" }), ...(intent.fieldId === "collections" && { collectionGrant: Array.isArray(image.collections) && (
-            intent.action === "add" ? intent.fillMissing && intent.value.every(key => held.has(key)) || !!overlay?.actions?.some(action => action.name === "add-collection" && action.method === "POST" && !!action.href)
-              : (intent.action === "overwrite" ? [...held] : intent.value).every(key => !held.has(key) || !!key && overlay?.removableCollections?.has(key))) }) };
-          if (metadataEditTargetCounts({ targetIds: [image.id], targets: new Map([[image.id, target]]) }, intent.fieldId === "labels").eligible) targets.set(image.id, target);
-        }
+        if (isGridSessionInvalidated()) { notSent(allIds.slice(offset), "reload-required"); break; }
         for (const imageId of ids) {
           const owner = owners.get(imageId)!;
           if (!targets.has(imageId) && !dropped(imageId)) progress.get(owner.id)!.excluded++;
