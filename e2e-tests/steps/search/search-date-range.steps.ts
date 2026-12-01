@@ -1,7 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { defineParameterType } from 'playwright-bdd';
 import type { DataTable } from 'playwright-bdd';
 import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
+import type { ImageSource } from '../../setup/image-fixtures.ts';
+import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import {
   RELATIVE_TIME,
@@ -51,6 +53,20 @@ async function choosePreset(page: Page, preset: string) {
   await dateRangeOptions(page).getByRole('button', { name: preset, exact: true }).click();
 }
 
+/** Start waiting for the next search run, without failing the scenario if none comes. */
+function expectNextSearch(page: Page): Promise<Request> {
+  const next = page.waitForRequest(isSearchRun);
+  next.catch(() => undefined);
+  return next;
+}
+
+/** The image fields media-api's date range filters read (media-api QueryBuilder.scala). */
+const DATE_FIELD_SOURCES: Record<string, (source: ImageSource, date: string) => Partial<ImageSource>> = {
+  'Upload time': (_, date) => ({ uploadTime: date }),
+  'Date taken': (source, date) => ({ metadata: { ...source.metadata, dateTaken: date } }),
+  'Last modified': (_, date) => ({ lastModified: date }),
+};
+
 Given('I have opened the search filters', async ({ page }) => {
   await openSearchFilters(page);
 });
@@ -72,7 +88,7 @@ When('I click the date range summary', async ({ page }) => {
 });
 
 When('I choose the {string} date range preset', async ({ page, testContext }, preset: string) => {
-  testContext.search.nextSearch = page.waitForRequest(isSearchRun);
+  testContext.search.nextSearch = expectNextSearch(page);
   await choosePreset(page, preset);
 });
 
@@ -106,13 +122,27 @@ When('I clear the {calendar} date', async ({ page }, which: 'From' | 'To') => {
   await dateRangeCalendar(page, which).getByRole('button', { name: 'Clear' }).click();
 });
 
-When('I apply the date range filter', async ({ page }) => {
+When('I apply the date range filter', async ({ page, testContext }) => {
+  testContext.search.nextSearch = expectNextSearch(page);
   await dateRangeOptions(page).getByRole('button', { name: 'Filter', exact: true }).click();
 });
 
 When('I cancel the date range options', async ({ page }) => {
   await dateRangeOptions(page).getByRole('button', { name: 'Cancel', exact: true }).click();
 });
+
+Given(
+  'I have filtered from {relativeTime} to {relativeTime}',
+  async ({ page }, start: string, end: string) => {
+    await openDateRangeOptions(page);
+    await pickDate(page, 'From', start);
+    await pickDate(page, 'To', end);
+    const searched = page.waitForRequest(isSearchRun);
+    await dateRangeOptions(page).getByRole('button', { name: 'Filter', exact: true }).click();
+    await searched;
+    await expect(page).toHaveURL((url) => url.searchParams.has('until'));
+  },
+);
 
 Given('I open a search link with a {string} date of {relativeTime}', async ({ page }, param: string, time: string) => {
   await openSearchLink(page, { [param]: relativeTime(time).toISOString() });
@@ -134,6 +164,24 @@ Given(
     });
   },
 );
+
+Given(
+  'images are dated {relativeTime} and {relativeTime} by {string}',
+  async ({ seedImage, testContext }, first: string, second: string, field: string) => {
+    const fieldSource = DATE_FIELD_SOURCES[field];
+    expect(fieldSource, `Unknown date field "${field}"`).toBeTruthy();
+    const datedImages: Record<string, string> = {};
+    for (const time of [first, second]) {
+      datedImages[time] = await seedImage(PLAIN_IMAGE._source, fieldSource(PLAIN_IMAGE._source, relativeTime(time).toISOString()));
+    }
+    testContext.search.datedImages = datedImages;
+  },
+);
+
+Given('I am searching only those images', async ({ page, testContext }) => {
+  // Every usage right is included because the copies have none, which the default free filter hides.
+  await openSearchLink(page, { ids: Object.values(testContext.search.datedImages!).join(','), nonFree: 'true' });
+});
 
 Given('the permissions filter layout is enabled', async ({ page }) => {
   await setTestClientConfig(page, { usePermissionsFilter: true });
@@ -209,13 +257,48 @@ Then('the page address should have the date field {string}', async ({ page }, da
   await expect(page).toHaveURL((url) => url.searchParams.get('dateField') === dateField);
 });
 
+Then('the page address should not have a date field', async ({ page }) => {
+  await expect(page).toHaveURL((url) => !url.searchParams.has('dateField'));
+});
+
 Then(
-  'a search should be run for images uploaded since {relativeTime}',
-  async ({ testContext }, time: string) => {
+  'a search should be run with a/an {string} date of {relativeTime}',
+  async ({ testContext }, param: string, time: string) => {
     const search = await testContext.search.nextSearch!;
-    expectCloseTo(new URL(search.url()).searchParams.get('since'), relativeTime(time));
+    expectCloseTo(new URL(search.url()).searchParams.get(param), relativeTime(time));
   },
 );
+
+Then(
+  'a search should be run from the start of {relativeTime} to the end of {relativeTime}',
+  async ({ testContext }, start: string, end: string) => {
+    const params = new URL((await testContext.search.nextSearch!).url()).searchParams;
+    expect(params.get('since'), 'since').toBe(startOfDay(relativeTime(start)).toISOString());
+    expect(params.get('until'), 'until').toBe(endOfDay(relativeTime(end)).toISOString());
+  },
+);
+
+Then('no images should be shown', async ({ page }) => {
+  await expect(page.locator('.image-results-count').getByText('0 matches', { exact: true })).toBeVisible();
+  await expect(page.locator('.result')).toHaveCount(0);
+});
+
+Then('only the image dated {relativeTime} should be shown', async ({ page, testContext }, time: string) => {
+  const results = page.locator('.result');
+  const shownId = testContext.search.datedImages![time];
+  await expect(page.locator('.image-results-count').getByText('1 matches', { exact: true })).toBeVisible();
+  await expect(results).toHaveCount(1);
+  await expect(results.locator(`[id^="id-${shownId}-result__select__checkbox--"]`)).toBeAttached();
+});
+
+Then('the From and To calendars should start the week on Monday', async ({ page }) => {
+  for (const which of ['From', 'To'] as const) {
+    await expect(dateRangeCalendar(page, which).locator('.pika-table thead th abbr').first()).toHaveAttribute(
+      'title',
+      'Monday',
+    );
+  }
+});
 
 Then('{int} days ago should not be available in the To calendar', async ({ page }, days: number) => {
   await expectDayUnavailable(dateRangeCalendar(page, 'To'), daysAgo(days));
