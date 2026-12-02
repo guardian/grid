@@ -2,6 +2,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+export const E2E_ROOT = path.join(REPO_ROOT, 'e2e-tests');
 
 export const DOMAIN = 'local.dev-gutools.co.uk';
 export const EMAIL_DOMAIN = 'guardian.co.uk';
@@ -77,6 +78,11 @@ export const SERVICE_CONFIGS: Record<string, ServiceConfig> = {
 
 export const KAHUNA_PORT = SERVICE_CONFIGS.kahuna.port;
 export const MEDIA_API_PORT = SERVICE_CONFIGS['media-api'].port;
+
+export const KAHUNA_URL = `http://localhost:${KAHUNA_PORT}`;
+export const MEDIA_API_URL = `http://localhost:${MEDIA_API_PORT}`;
+export const ELASTICSEARCH_URL = `http://localhost:${ELASTICSEARCH_PORT}`;
+export const LOCALSTACK_URL = `http://localhost:${LOCALSTACK_PORT}`;
 
 /**
  * Generated per-service config, bind-mounted into the app container.

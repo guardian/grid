@@ -1,5 +1,10 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Response } from '@playwright/test';
 import { expect } from '../setup.ts';
+import type { TestContext } from '../setup.ts';
+import type { MetadataTemplateConfig } from './test-config.ts';
+
+/** The template last chosen in each page's single image view, for applying it. */
+const chosenTemplates = new WeakMap<Page, string>();
 
 export const metadataTemplates = (page: Page) =>
   page.getByRole('region', { name: 'Metadata templates', exact: true });
@@ -32,6 +37,7 @@ export async function chooseMetadataTemplate(scope: Page | Locator, templateName
     await select.selectOption({ label: templateName });
     return;
   }
+  chosenTemplates.set(scope, templateName);
   const [collections] = await Promise.all([
     scope.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -40,4 +46,45 @@ export async function chooseMetadataTemplate(scope: Page | Locator, templateName
     select.selectOption({ label: templateName }),
   ]);
   expect(collections.ok(), 'fetching collections for the metadata template').toBeTruthy();
+}
+
+/** Select the template an earlier `Given` chose (`testContext.metadataTemplate`) in the single image view. */
+export async function chooseThatMetadataTemplate(page: Page, testContext: TestContext): Promise<void> {
+  expect(testContext.metadataTemplate, 'no metadata template was chosen by an earlier step').toBeDefined();
+  await expectMetadataTemplate(page, testContext.metadataTemplate!);
+  await chooseMetadataTemplate(page, testContext.metadataTemplate!);
+}
+
+/** The metadata templates Kahuna was configured with when the stack booted. */
+export async function configuredMetadataTemplates(page: Page): Promise<MetadataTemplateConfig[]> {
+  return page.evaluate(() => window._clientConfig.metadataTemplates);
+}
+
+/**
+ * Apply the template chosen in the single image view, and check the metadata editor accepted
+ * each save the template makes. Kahuna closes the template whether or not applying succeeds,
+ * so the saves are the only sign that it did.
+ */
+export async function applyMetadataTemplate(page: Page): Promise<void> {
+  const templateName = chosenTemplates.get(page);
+  if (!templateName) throw new Error('No metadata template was chosen by an earlier step');
+  const template = (await configuredMetadataTemplates(page)).find((t) => t.templateName === templateName);
+  if (!template) throw new Error(`The "${templateName}" metadata template is not configured`);
+
+  const imageId = new URL(page.url()).pathname.match(/^\/images\/([^/]+)/)?.[1];
+  if (!imageId) throw new Error(`Templates are applied in the single image view, not ${page.url()}`);
+
+  const saves = [
+    ...(template.metadataFields.length > 0 ? [{ what: 'metadata', path: `/metadata/${imageId}/metadata` }] : []),
+    ...(template.usageRights ? [{ what: 'rights', path: `/metadata/${imageId}/usage-rights` }] : []),
+  ];
+  const isSave = (path: string) => (response: Response) =>
+    response.request().method() === 'PUT' && new URL(response.url()).pathname === path;
+  const [responses] = await Promise.all([
+    Promise.all(saves.map(({ path }) => page.waitForResponse(isSave(path)))),
+    metadataTemplates(page).getByTitle('Apply template', { exact: true }).click(),
+  ]);
+  for (const [index, response] of responses.entries()) {
+    expect(response.ok(), `applying the template's ${saves[index].what}: ${await response.text()}`).toBeTruthy();
+  }
 }

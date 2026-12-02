@@ -27,7 +27,8 @@ trait GridLogging extends StrictLogging {
   // TODO these should be extracted and entered into markers in a reusable way, maybe via RequestLoggingFilter?
   def apiKeyMarkers(apiKey: ApiAccessor): Map[String, String] = Map(
     "key-tier" -> apiKey.tier.toString,
-    "key-name" -> apiKey.identity
+    "key-name" -> apiKey.identity,
+    "key-version" -> apiKey.version.toString
   )
 
   def imageIdMarker(imageId: String): Map[String, String] = Map("image-id" -> imageId)

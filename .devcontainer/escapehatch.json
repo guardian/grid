@@ -6,7 +6,49 @@
     "vscode": {
       "settings": {
         "cucumber.features": ["e2e-tests/features/**/*.feature"],
-        "cucumber.glue": ["e2e-tests/steps/**/*.ts"]
+        "cucumber.glue": ["e2e-tests/steps/**/*.ts"],
+        "cucumber.parameterTypes": [
+          {
+            "name": "relativeTime",
+            "regexp": "today|\\d+ (?:hours?|days?|months?|years?) ago"
+          },
+          {
+            "name": "usagePlatform",
+            "regexp": "\"(print|digital|syndication|download|derivative|replaced)\""
+          },
+          {
+            "name": "usageStatus",
+            "regexp": "\"(pending|published|removed|syndicated|downloaded|derivative|replaced|failed|unknown)\""
+          },
+          {
+            "name": "childUsageStatus",
+            "regexp": "\"(derivative|replaced)\""
+          },
+          {
+            "name": "usageReferenceType",
+            "regexp": "\"(indesign|frontend|composer|syndication|front|download|grid)\""
+          },
+          {
+            "name": "usageStatuses",
+            "regexp": "(?:pending|published|removed|syndicated|downloaded|derivative|replaced|failed|unknown)(?:(?:, | and )(?:pending|published|removed|syndicated|downloaded|derivative|replaced|failed|unknown))*"
+          },
+          {
+            "name": "imageOwner",
+            "regexp": "an image uploaded by someone else|an image uploaded by me|an image"
+          },
+          {
+            "name": "editorKey",
+            "regexp": "Control\\+Enter|Meta\\+Enter|Escape|Enter"
+          },
+          {
+            "name": "rightsSurface",
+            "regexp": "single image view|search results panel|upload editor"
+          },
+          {
+            "name": "uploaderSelection",
+            "regexp": "two images uploaded by me|an image uploaded by me, then an image uploaded by someone else"
+          }
+        ]
       }
     }
   }

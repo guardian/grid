@@ -7,6 +7,8 @@ The tests use Playwright and [`playwright-bdd`](https://vitalets.github.io/playw
 and run against a full Grid stack. Scenarios are in [`features/`](features) and step
 definitions are in [`steps/`](steps). `bddgen` generates Playwright tests from both.
 
+Use the best practice guidance in the `feature-file-step-definitions` skill when creating or making changes to tests.
+
 ## Layout
 
 ```
@@ -66,92 +68,6 @@ To add state for a feature:
 3. Add a doc comment to every field saying what sets it and what reads it.
 
 Don't add `declare module` augmentation or side-effect `import './context.ts'` lines.
-
-## Writing Gherkin
-
-Follow Cucumber's [Writing better Gherkin](https://cucumber.io/docs/bdd/better-gherkin):
-- **Describe behaviour, not implementation.** Write `When I add an "Allow use" lease`, not
-  the clicks and form fields behind it. Ask: "Would this wording change if the UI were
-  rebuilt?" If it would, move the detail into the step definition.
-- **Write declaratively.** Each step should express one idea in the user's domain language.
-  Leave selectors, URLs and request details to the step code.
-- **Given sets up state, When performs one action, Then checks an observable outcome.**
-  Phrase `Given` steps as facts that already hold (`Given the image has no leases`,
-  `Given I have opened the single image view of the image`).
-- **Keep scenarios short and independent.** Test one behaviour per scenario, use
-  `Background` only for setup every scenario needs, and use `Scenario Outline` when only
-  the data varies.
-- **Name a scenario after the behaviour it shows,** e.g. `A user without edit permission
-  sees leases read-only`.
-- **Give each feature a description** explaining what users can do and why, and point to
-  related feature files.
-- **Cite evidence.** Follow each scenario with `# Evidence: <source path> lines …` comments
-  pointing to the client or server code that produces the behaviour.
-
-### Tags
-
-| Tag | Meaning |
-|---|---|
-| `@todo` | Specified but not yet implemented; excluded from runs. |
-| `@fail` | Implemented but expected to fail until a known bug is fixed (playwright-bdd marks it `test.fail`). Add a comment above explaining the bug. Use this instead of `@todo` when the steps exist. |
-| `@fake-clock` | Installs `page.clock` before the page loads. Use `pauseClock` and `page.clock.runFor` from [clock.ts](steps/utils/clock.ts) to run timers instead of waiting for them. |
-| `@timing-sensitive` | Depends on real keystroke timing; skipped in coverage runs. |
-| `@<feature>` | Feature-wide, used to scope `Before`/`After` hooks. |
-
-## Writing steps
-
-- **Reuse before you add.** Search `steps/` for an existing phrasing before writing a step.
-  When two steps have the same body, merge them, e.g. with Cucumber alternatives such as
-  `I am alerted/asked {string}`.
-- **Specific steps beat clever generic ones.** If a feature needs different behaviour, give
-  it its own clearly worded step instead of adding flags to a shared one.
-- **Keep shared code where it's used.** Steps shared across features go in
-  `common.steps.ts` or `steps/utils/`. Feature-only steps and helpers stay in the feature
-  folder: steps in `*.steps.ts` and helpers in `helpers.ts`. When another feature needs a
-  helper, import it from that feature's `helpers.ts`, not from a `*.steps.ts` file. If
-  several features need it, move it to `steps/utils/`. `setup.ts` should never import
-  feature runtime code.
-- **Constrain parameters.** For a closed set of values, use `defineParameterType` with
-  `oneOf`/`quotedOneOf` from [parameter-types.ts](steps/utils/parameter-types.ts). bddgen
-  then reports a typo as an undefined step.
-- **Seed through APIs, not the UI.** Use `seedImage` and the `setup/seed-*.ts` helpers to set
-  up state quickly and deterministically. Use the UI only for the behaviour under test.
-- **Verify persistence at the source of truth.** To prove a write did or didn't happen, read
-  the owning service's API (e.g. `storedLeases`). Don't intercept requests and record them
-  on context. Note in a comment whether a single read is enough, or whether you need to poll
-  because the change goes through thrall or Elasticsearch asynchronously.
-- **Navigate to `KAHUNA_APP_URL`** in browser steps so CORS origins match. Use `baseURL` only
-  for API-level `request` calls.
-- **Switch users with `switchAccount()`/`openUploadPageAs()`.** The `auth` project signs in
-  once per run, and authentication is never bypassed.
-- **Use doc comments** on exported helpers and on any non-obvious step, explaining *why*.
-
-## Playwright practices
-
-From Playwright's [best practices](https://playwright.dev/docs/best-practices):
-- **Test what users see.** Don't assert on implementation details such as function names,
-  internal state or CSS classes.
-- **Find elements by role and accessible name.** Prefer `getByRole`, `getByLabel` and
-  `getByText`, and chain or `filter` to scope them, e.g.
-  `page.getByRole('banner').getByRole('link', { name: '…' })`. If an element has no
-  accessible name, add one in the app (e.g. `aria-label` or `aria-description`) rather than
-  relying on a class.
-- **If you must use a CSS class or XPath** (e.g. third-party widgets like Pikaday, or
-  org-supplied stylesheets), add a comment explaining why a role-based locator won't work.
-  Use `toContainClass` instead of hand-written class regexes.
-- **Use web-first assertions,** which retry: `await expect(locator).toBeVisible()`, not
-  `expect(await locator.isVisible()).toBe(true)`. Pass a message as the second argument to
-  `expect` when the subject isn't obvious, e.g. `expect(stored, 'the stored leases')`.
-- **Never wait for a fixed time.** Don't use `waitForTimeout` or `networkidle`. Wait for a
-  specific response, URL or element state. Use `@fake-clock` for app timers.
-- **Keep scenarios isolated.** Each scenario seeds its own data and must not depend on
-  another scenario or on run order, because tests run fully in parallel and are sharded on CI.
-- **Control what you don't own.** Use `page.route` (or `heldRequests`) to force failures or
-  slow responses, and don't depend on third-party services.
-- **Always `await`** Playwright calls and assertions; a floating promise can make a test
-  pass without checking anything.
-- **Debug with traces.** Use `--trace on`, `npm run test:ui` or `--debug` locally, and the
-  first-retry traces in the CI report.
 
 ## Checking your work
 

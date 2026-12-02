@@ -1,13 +1,8 @@
 /** Steps for the leases a metadata template previews and applies in the single image view. */
-import type { Page } from '@playwright/test';
 import { E2E_LEASE_TEMPLATES } from '../../setup/config.ts';
 import { Given, Then, When, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
-import {
-  chooseMetadataTemplate,
-  expectMetadataTemplate,
-  metadataTemplates,
-} from '../utils/metadata-templates.ts';
+import { chooseThatMetadataTemplate, metadataTemplates } from '../utils/metadata-templates.ts';
 import {
   deleteLeaseControl,
   expectShownDuringSave,
@@ -25,13 +20,7 @@ function chooseTemplate(testContext: TestContext, access: string, replace: boole
     (t) => t.leaseType === leaseAccess(access) && t.replace === replace,
   );
   expect(template, `a template that ${replace ? 'replaces existing leases with' : 'adds'} a "${access}" lease`).toBeDefined();
-  testContext.leases.metadataTemplate = template!.templateName;
-}
-
-async function selectTemplate(page: Page, testContext: TestContext): Promise<void> {
-  expect(testContext.leases.metadataTemplate, 'no metadata template was chosen by an earlier step').toBeDefined();
-  await expectMetadataTemplate(page, testContext.leases.metadataTemplate!);
-  await chooseMetadataTemplate(page, testContext.leases.metadataTemplate!);
+  testContext.metadataTemplate = template!.templateName;
 }
 
 Given(
@@ -44,12 +33,8 @@ Given(
   ({ testContext }, access: string) => chooseTemplate(testContext, access, true),
 );
 
-When('I select that metadata template', async ({ page, testContext }) => {
-  await selectTemplate(page, testContext);
-});
-
 When('I apply that metadata template', async ({ page, testContext }) => {
-  await selectTemplate(page, testContext);
+  await chooseThatMetadataTemplate(page, testContext);
   await metadataTemplates(page).getByTitle('Apply template', { exact: true }).click();
 });
 
@@ -79,7 +64,7 @@ Then(
   'the existing lease should be shown alongside the {string} lease, highlighted as a preview',
   async ({ page, testContext }, existing: string) => {
     const region = leasesRegion(page);
-    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.leases.metadataTemplate)!;
+    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.metadataTemplate)!;
     await expect(leaseItem(region, labelOfAccess(leaseType))).toHaveAccessibleDescription(
       LEASE_PREVIEW_DESCRIPTION,
     );
@@ -94,7 +79,7 @@ Then(
   'the add lease control shows {string} until the leases are saved',
   async ({ page, testContext }, text: string) => {
     await expectShownDuringSave(page, testContext, text);
-    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.leases.metadataTemplate)!;
+    const { leaseType } = E2E_LEASE_TEMPLATES.find((t) => t.templateName === testContext.metadataTemplate)!;
     await pollImageLeases(testContext).toContainEqual(expect.objectContaining({ access: leaseType }));
   },
 );

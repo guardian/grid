@@ -12,7 +12,7 @@ Given(
   },
 );
 
-Given('I( have) open(ed) the single image view of the image', async ({ page, testContext }) => {
+Given('I( have) open(ed) the single image view of the/that image', async ({ page, testContext }) => {
   await openSeededImage(page, testContext);
 });
 
@@ -21,8 +21,18 @@ Then('I see a(n) {string} region', async ({ page, testContext }, name: string) =
   await expect(testContext.region).toBeVisible();
 });
 
+Then('I see {string} in the {string} region', async ({ page }, text: string, region: string) => {
+  await expect(page.getByRole('region', { name: region, exact: true })).toContainText(text);
+});
+
 Then('I do not see a(n) {string} region', async ({ page }, name: string) => {
   // Once a sibling region has rendered, a missing region is not one still loading.
   await expect(page.getByRole('region', { name: 'Rights and restrictions', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name, exact: true })).toBeHidden();
+});
+
+Then('it is headed/labelled {string}', async ({ testContext }, heading: string) => {
+  expect(testContext.region, 'no region was found by an earlier step').toBeDefined();
+  // Kahuna heads metadata regions with the key (<dt>) of their description list.
+  await expect(testContext.region!.getByRole('term').first()).toHaveText(heading);
 });

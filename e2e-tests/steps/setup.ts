@@ -9,10 +9,12 @@ import { addCoverage } from '../setup/mcr.config.ts';
 import { Dialogs } from './utils/dialogs.ts';
 import { HeldRequests } from './utils/routes.ts';
 import type { HealthcheckContext } from './healthcheck/context.ts';
+import type { ImageTitleAndDescriptionContext } from './image-title-and-description/context.ts';
 import type { ImageUsagesContext } from './image-usages/context.ts';
 import type { LeasesContext } from './leases/context.ts';
 import type { RightsAndRestrictionsContext } from './rights-and-restrictions/context.ts';
 import type { SearchContext } from './search/context.ts';
+import type { SpecialInstructionsContext } from './special-instructions/context.ts';
 import type { UploadContext } from './upload/context.ts';
 
 export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
@@ -28,11 +30,17 @@ export interface TestContext {
   /** The page region a `Then` found, for later steps to assert on its contents. */
   region?: Locator;
   healthcheck: HealthcheckContext;
+  imageTitleAndDescription: ImageTitleAndDescriptionContext;
   imageUsages: ImageUsagesContext;
   leases: LeasesContext;
   rightsAndRestrictions: RightsAndRestrictionsContext;
   search: SearchContext;
+  specialInstructions: SpecialInstructionsContext;
   upload: UploadContext;
+  /** The metadata template a `Given` chose, for a later step to select or apply. */
+  metadataTemplate?: string;
+  /** Ids of the images an earlier step showed in search results, for a later step to select. */
+  searchImageIds?: string[];
 }
 
 /** Index a disposable copy of `source`, with `overrides` applied, and return its id. */
@@ -66,10 +74,12 @@ export const test = base.extend<{
   testContext: async ({ }, use) => {
     await use({
       healthcheck: {},
+      imageTitleAndDescription: {},
       imageUsages: {},
       leases: {},
       rightsAndRestrictions: {},
       search: {},
+      specialInstructions: {},
       upload: {},
     });
   },
