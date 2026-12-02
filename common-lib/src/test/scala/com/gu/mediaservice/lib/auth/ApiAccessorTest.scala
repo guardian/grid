@@ -15,7 +15,7 @@ class ApiAccessorTest extends AnyFunSpec {
         assert(apiAccessor.identity == "name")
         assert(apiAccessor.tier == Internal)
       }
-      it("permission-only keys default to read-only while preserving expiry and version") {
+      it("ApiAccessor should parse a key with a tier") {
         val key = "name\nsyndication"
         val apiAccessor = ApiAccessor(key)
         assert(apiAccessor.identity == "name")
@@ -30,7 +30,7 @@ class ApiAccessorTest extends AnyFunSpec {
     }
 
     describe("v2 key format") {
-      it("ApiAccessor should parse a key with a tier") {
+      it("permission-only keys default to read-only while preserving expiry and version") {
         val apiAccessor = ApiAccessor(TestKeys.v2KeyWithPermissions)
         assert(apiAccessor.identity == "name")
         assert(apiAccessor.tier == ReadOnly)
@@ -56,6 +56,7 @@ class ApiAccessorTest extends AnyFunSpec {
         List(
           """{"name":"test","principalType":"machine","tier":"unknown"}""",
           """{"name":"test","principalType":"machine","tier":42}""",
+          """{"name":"test","principalType":"machine","tier":null}""",
           """{"name":"test","principalType":"invalid"}""",
           """{"name":"test","principalType":"machine","expiresAt":"invalid"}""",
           """{"name":"test","tier":"internal"}""",

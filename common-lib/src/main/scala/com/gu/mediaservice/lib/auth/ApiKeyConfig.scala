@@ -1,7 +1,7 @@
 package com.gu.mediaservice.lib.auth
 
 import com.gu.permissions.PermissionDefinition
-import play.api.libs.json.{Format, JsError, JsString, JsSuccess, OFormat, Reads, Writes, __}
+import play.api.libs.json.{Format, JsError, JsNull, JsString, JsSuccess, OFormat, Reads, Writes, __}
 import java.time.Instant
 
 sealed trait Expiry {
@@ -92,12 +92,21 @@ object ApiKeyConfig {
 
   implicit val apiKeyConfigFormat: OFormat[ApiKeyConfig] = {
     import play.api.libs.functional.syntax._
-    (
+    val format: OFormat[ApiKeyConfig] = (
       (__ \ "name").format[String] and
         (__ \ "tier").formatWithDefault[Tier](ReadOnly)(tierFormat) and
         (__ \ "expiresAt").formatNullable[Instant] and
         (__ \ "principalType").format[PrincipalType]
       )((name, tier, expiresAt, principalType) => ApiKeyConfig(name, tier, expiresAt, principalType),
         a => (a.name, a.tier, a.expiresAt, a.principalType))
+    OFormat(
+      Reads { json =>
+        (json \ "tier").toOption match {
+          case Some(JsNull) => JsError("Invalid access tier")
+          case _ => format.reads(json)
+        }
+      },
+      format
+    )
   }
 }
