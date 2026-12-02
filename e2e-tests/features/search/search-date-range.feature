@@ -52,7 +52,7 @@ Feature: Date range filter
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.html lines 44-54
     # Evidence: kahuna/public/js/search/query.js lines 532-539
 
-    Scenario Outline: Choosing a preset filters by upload time from the start of that period
+    Scenario Outline: Choosing a date range preset filters by upload time from the start of that period
       Given the date range options are open
       When I choose the "<preset>" date range preset
       Then the page address should have a "since" date of <since>
@@ -71,7 +71,7 @@ Feature: Date range filter
         | Past 6 months | 6 months ago |
         | Past year     | 1 year ago   |
 
-    Scenario Outline: Choosing a preset runs a search limited to that period on the chosen date field
+    Scenario Outline: Choosing a date range preset runs a search limited to that period on the chosen date field
       Given the date range options are open
       When I choose the "<field>" date field
       And I choose the "Past week" date range preset
@@ -88,7 +88,7 @@ Feature: Date range filter
         | Date taken    | takenSince    |
         | Last modified | modifiedSince |
 
-    Scenario: Choosing a preset replaces a custom range
+    Scenario: Choosing a date range preset replaces a custom range
       Given I open a search link with a "since" date of 10 days ago and an "until" date of 3 days ago
       And the date range options are open
       When I choose the "Past week" date range preset
@@ -242,7 +242,7 @@ Feature: Date range filter
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 32
     # Evidence: kahuna/public/js/search/query.js lines 541-545, 620-623
 
-    Scenario Outline: Choosing a preset with another date field filters by that field
+    Scenario Outline: Choosing a date preset with another date field filters by that field
       Given the date range options are open
       When I choose the "<field>" date field
       And I choose the "Past week" date range preset
@@ -345,7 +345,7 @@ Feature: Date range filter
         | takenSince    | taken     | Date taken    |
         | modifiedSince | modified  | Last modified |
 
-    Scenario: Going back after choosing a preset restores the previous date range
+    Scenario: Going back after choosing a date range preset restores the previous date range
       Given the date range options are open
       And I have chosen the "Past week" date range preset
       When I go back in the browser
