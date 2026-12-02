@@ -79,6 +79,11 @@ export const SERVICE_CONFIGS: Record<string, ServiceConfig> = {
 export const KAHUNA_PORT = SERVICE_CONFIGS.kahuna.port;
 export const MEDIA_API_PORT = SERVICE_CONFIGS['media-api'].port;
 
+export const KAHUNA_URL = `http://localhost:${KAHUNA_PORT}`;
+export const MEDIA_API_URL = `http://localhost:${MEDIA_API_PORT}`;
+export const ELASTICSEARCH_URL = `http://localhost:${ELASTICSEARCH_PORT}`;
+export const LOCALSTACK_URL = `http://localhost:${LOCALSTACK_PORT}`;
+
 /**
  * Generated per-service config, bind-mounted into the app container.
  */
