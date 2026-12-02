@@ -2,11 +2,13 @@ import { randomBytes } from 'node:crypto';
 import type { Locator, Page, Response } from '@playwright/test';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
-import { findSeededImage, hasNoUsageRights } from '../../setup/image-fixtures.ts';
 import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { DOMAIN } from '../../setup/constants.ts';
 import { E2E_METADATA_FIELD_TEMPLATES } from '../../setup/config.ts';
-import { isSearchRun } from '../search/search-box.ts';
+import { isSearchRun } from '../search/helpers.ts';
+import { imageMetadata } from '../utils/api/media-api.ts';
+import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
+import { PLAIN_IMAGE } from '../utils/single-image.ts';
 
 type Field = 'title' | 'description';
 interface ImageMetadata {
@@ -16,7 +18,7 @@ interface ImageMetadata {
 }
 
 /** Uploaded by someone other than the test accounts, so only full access may edit it. */
-const SOURCE_IMAGE = findSeededImage('with no usage rights category', hasNoUsageRights)._source;
+const SOURCE_IMAGE = PLAIN_IMAGE._source;
 const SOURCE_METADATA = SOURCE_IMAGE.metadata as ImageMetadata;
 
 const FIELD_TERMS: Record<Field, string> = { title: 'Title', description: 'Description' };
@@ -65,11 +67,6 @@ const descriptionOption = (page: Page, option: string): Locator =>
 const descriptionOptionLabel = (page: Page, option: string): Locator =>
   metadataLine(page, 'description').locator('gr-radio-list label').filter({ hasText: option });
 
-const metadataTemplateSelect = (page: Page): Locator =>
-  page
-    .getByRole('region', { name: 'Metadata templates', exact: true })
-    .getByRole('combobox', { name: 'Metadata template' });
-
 const searchResult = (page: Page, id: string): Locator =>
   page
     .getByRole('main', { name: 'Image search results' })
@@ -82,7 +79,8 @@ const searchResult = (page: Page, id: string): Locator =>
 
 /**
  * Index a disposable copy of an image with `metadata` merged over the source's, recording its
- * id for later steps. Copies are uploaded "now" so they sort first in search results.
+ * id for later steps; the first is also `imageId`, for the shared single image view steps.
+ * Copies are uploaded "now" so they sort first in search results.
  */
 async function seedImageWithMetadata(
   seedImage: SeedImage,
@@ -98,53 +96,31 @@ async function seedImageWithMetadata(
     originalMetadata: merged,
     uploadTime: new Date().toISOString(),
   });
-  testContext.metadataImageIds = [...(testContext.metadataImageIds ?? []), id];
+  const context = testContext.imageTitleAndDescription;
+  context.imageIds = [...(context.imageIds ?? []), id];
+  testContext.imageId ??= id;
   return id;
 }
 
 function seededImageIds(testContext: TestContext, count?: number): string[] {
-  const ids = testContext.metadataImageIds ?? [];
+  const ids = testContext.imageTitleAndDescription.imageIds ?? [];
   if (ids.length === 0 || (count !== undefined && ids.length !== count)) {
     throw new Error(`Expected ${count ?? 'some'} image(s) seeded by an earlier step, got ${ids.length}`);
   }
   return ids;
 }
 
-async function openSingleImageView(page: Page, testContext: TestContext): Promise<void> {
-  const [id] = seededImageIds(testContext, 1);
-  await page.goto(`${KAHUNA_APP_URL}/images/${id}`);
-  await expect(page.getByRole('complementary', { name: 'Image information' })).toBeVisible();
-  await expect(titleRegion(page)).toBeVisible();
-}
-
-/** Search for `query` and wait until every seeded image is among the results. */
+/** Search for `query` and wait until every seeded image is among the results, for selecting them. */
 async function showInSearchResults(page: Page, testContext: TestContext, query: string): Promise<void> {
   const searched = page.waitForRequest(isSearchRun);
   // The copies are payable, which Kahuna's default "free only" search filters out.
   await page.goto(`${KAHUNA_APP_URL}/search?query=${encodeURIComponent(query)}&nonFree=true`);
   await searched;
-  for (const id of seededImageIds(testContext)) {
+  const ids = seededImageIds(testContext);
+  for (const id of ids) {
     await expect(searchResult(page, id)).toBeVisible();
   }
-}
-
-async function selectSearchResults(page: Page, testContext: TestContext, count: number): Promise<void> {
-  const ids = seededImageIds(testContext, count);
-  for (const [index, id] of ids.entries()) {
-    const result = searchResult(page, id);
-    await result.hover();
-    if (index === 0) {
-      // The checkbox itself is hidden; its icon label, revealed on hover, is what users click.
-      await result.locator('label').filter({ hasText: 'check_box' }).click();
-    } else {
-      // Once an image is selected, clicking another's preview adds it to the selection.
-      await result.locator('ui-preview-image').click();
-    }
-    await expect(result.getByRole('checkbox', { includeHidden: true })).toBeChecked();
-  }
-  // The info panel showing the selection starts collapsed on the search page.
-  await page.getByRole('button', { name: 'Show info panel' }).click();
-  await expect(titleRegion(page)).toBeVisible();
+  testContext.searchImageIds = ids;
 }
 
 /** Kahuna only reveals a line's edit button while it is hovered. */
@@ -191,18 +167,10 @@ async function expectNoSaves(page: Page, testContext: TestContext, act: () => Pr
   expect(saves, 'cancelling must not save the metadata').toEqual([]);
 }
 
-/** The image's metadata as media-api serves it, which reflects an edit once thrall has applied it. */
-async function storedMetadata(page: Page, id: string): Promise<ImageMetadata> {
-  const response = await page.request.get(`https://api.media.${DOMAIN}/images/${id}`);
-  expect(response.ok(), `fetching image ${id}`).toBeTruthy();
-  const { data } = (await response.json()) as { data: { metadata: ImageMetadata } };
-  return data.metadata;
-}
-
 async function expectStoredValues(page: Page, testContext: TestContext, field: Field, values: string[]): Promise<void> {
   const ids = seededImageIds(testContext, values.length);
   await expect
-    .poll(async () => Promise.all(ids.map(async (id) => (await storedMetadata(page, id))[field])))
+    .poll(async () => Promise.all(ids.map(async (id) => (await imageMetadata(page, id))[field])))
     .toEqual(values);
 }
 
@@ -218,29 +186,6 @@ function findTemplate(fields: Partial<Record<Field, string>>): string {
     throw new Error(`No metadata template in setup/config.ts sets exactly ${JSON.stringify(fields)}`);
   }
   return template.templateName;
-}
-
-/**
- * Kahuna applies a template's selection once it has fetched the collections tree, which it
- * only requests on the first selection after the page loads.
- */
-async function selectTemplate(page: Page, testContext: TestContext): Promise<void> {
-  const name = testContext.metadataTemplateName;
-  if (!name) throw new Error('No metadata template was chosen by an earlier step');
-  const select = metadataTemplateSelect(page);
-  // Templates are baked into Kahuna's config at boot, so a stale stack won't list this one.
-  await expect(
-    select.getByRole('option', { name, exact: true }),
-    'restart the stack if the template is missing',
-  ).toHaveCount(1);
-  const [collections] = await Promise.all([
-    page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return url.hostname === `media-collections.${DOMAIN}` && url.pathname === '/collections';
-    }),
-    select.selectOption({ label: name }),
-  ]);
-  expect(collections.ok(), 'fetching collections for the metadata template').toBeTruthy();
 }
 
 async function expectHighlightedPreview(page: Page, field: Field, value: string): Promise<void> {
@@ -312,45 +257,17 @@ Given(
 Given(
   'a metadata template sets the title {string} and the description {string}',
   async ({ testContext }, title: string, description: string) => {
-    testContext.metadataTemplateName = findTemplate({ title, description });
+    testContext.metadataTemplate = findTemplate({ title, description });
   },
 );
 
 Given('a metadata template sets only the title {string}', async ({ testContext }, title: string) => {
-  testContext.metadataTemplateName = findTemplate({ title });
-});
-
-// ---------------------------------------------------------------------------
-// Navigation and selection
-// ---------------------------------------------------------------------------
-
-When('I open the single image view of the image', async ({ page, testContext }) => {
-  await openSingleImageView(page, testContext);
-});
-
-Given('I have opened the single image view of the image', async ({ page, testContext }) => {
-  await openSingleImageView(page, testContext);
-});
-
-When('I select both images', async ({ page, testContext }) => {
-  await selectSearchResults(page, testContext, 2);
-});
-
-Given('I have selected both images', async ({ page, testContext }) => {
-  await selectSearchResults(page, testContext, 2);
-});
-
-Given('I have selected the image', async ({ page, testContext }) => {
-  await selectSearchResults(page, testContext, 1);
+  testContext.metadataTemplate = findTemplate({ title });
 });
 
 // ---------------------------------------------------------------------------
 // Display
 // ---------------------------------------------------------------------------
-
-Then('I see {string} in the {string} region', async ({ page }, text: string, region: string) => {
-  await expect(page.getByRole('region', { name: region, exact: true })).toContainText(text);
-});
 
 Then('I see {string} as the description', async ({ page }, description: string) => {
   await expect(shownValue(page, 'description')).toHaveText(description);
@@ -414,14 +331,14 @@ When(/^I click the (title|description) edit button$/, async ({ page }, field: st
   await openEditor(page, asField(field));
 });
 
-Then('a text field containing {string} is shown', async ({ page }, value: string) => {
+Then('the title editor shows a text field containing {string}', async ({ page }, value: string) => {
   const field = editor(page, 'title');
   await expect(field).toBeVisible();
   await expect(field).toHaveJSProperty('tagName', 'INPUT');
   await expect(field).toHaveValue(value);
 });
 
-Then('a text area containing {string} is shown', async ({ page }, value: string) => {
+Then('the description editor shows a text area containing {string}', async ({ page }, value: string) => {
   const field = editor(page, 'description');
   await expect(field).toBeVisible();
   await expect(field).toHaveJSProperty('tagName', 'TEXTAREA');
@@ -441,7 +358,7 @@ Then('the cursor is at the end of the description', async ({ page }) => {
     .toBe(true);
 });
 
-Then('{string} and {string} buttons are shown', async ({ page }, first: string, second: string) => {
+Then('the description editor shows {string} and {string} buttons', async ({ page }, first: string, second: string) => {
   for (const name of [first, second]) {
     await expect(editorButton(page, 'description', name)).toBeVisible();
   }
@@ -552,12 +469,8 @@ Then(
 // Metadata template preview
 // ---------------------------------------------------------------------------
 
-When('I select that metadata template', async ({ page, testContext }) => {
-  await selectTemplate(page, testContext);
-});
-
 Given('I have selected that metadata template', async ({ page, testContext }) => {
-  await selectTemplate(page, testContext);
+  await chooseThatMetadataTemplate(page, testContext);
   await expect(preview(page, 'title')).toBeVisible();
 });
 
