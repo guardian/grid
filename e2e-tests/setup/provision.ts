@@ -74,11 +74,10 @@ async function waitForProvisioning({ name, timeoutMs, signal, isReady }: {
 }
 
 /**
- * Provisions the Grid core infrastructure inside LocalStack: applies the CloudFormation
- * core stack, waits for completion, reads the created resource names, and seeds the
- * buckets with the config files the services expect (similar to dev/script/setup.sh).
+ * Applies a CloudFormation template in LocalStack, waits for completion,
+ * and returns the physical resource IDs by logical name.
  */
-async function createStack(
+async function createCloudFormationStack(
   cfn: CloudFormationClient,
   { stackName, templatePath, signal }: {
     stackName: string;
@@ -125,7 +124,7 @@ async function describeStack(cfn: CloudFormationClient, stackName: string, signa
 }
 
 export function createCoreStack(cfn: CloudFormationClient, signal: AbortSignal): Promise<StackProps> {
-  return createStack(cfn, {
+  return createCloudFormationStack(cfn, {
     stackName: CORE_STACK_NAME,
     templatePath: path.join(REPO_ROOT, 'dev', 'cloudformation', 'grid-dev-core.yml'),
     signal,
@@ -137,7 +136,7 @@ export function describeCoreStack(cfn: CloudFormationClient, signal?: AbortSigna
 }
 
 export function createAuthStack(cfn: CloudFormationClient, signal: AbortSignal): Promise<StackProps> {
-  return createStack(cfn, {
+  return createCloudFormationStack(cfn, {
     stackName: AUTH_STACK_NAME,
     templatePath: path.join(REPO_ROOT, 'dev', 'cloudformation', 'grid-dev-auth.yml'),
     signal,

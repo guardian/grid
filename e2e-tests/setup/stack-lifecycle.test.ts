@@ -1,47 +1,92 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { createStackResources, settleAll } from './stack-lifecycle.ts';
+import { createStackResources } from './stack-lifecycle.ts';
+import { createCleanupTaskRunner, createStartupTaskRunner, parallel, sequence } from './stack-tasks.ts';
 
-const reporter = {
-  step<T>(_name: string, run: () => Promise<T>) { return run(); },
+const diagnostics = {
+  live: false,
+  recordStep<T>(_name: string, run: () => Promise<T>) { return run(); },
 };
 
-test('startup failure keeps the first error and cleans up successful and failed starts', async () => {
-  const resources = createStackResources(reporter);
-  const stops: string[] = [];
-  const failure = new Error('failed to build image');
-  const startup = settleAll([
-    () => resources.startContainer('slow', async () => {
-      await setImmediate();
-      return { async stop() { stops.push('slow'); } };
-    }, async () => { stops.push('unexpected fallback'); }),
-    () => resources.startContainer('partial', async () => {
-      await setImmediate();
-      throw new Error('failed to copy a file');
-    }, async () => { stops.push('partial'); }),
-    async () => { throw failure; },
-  ]).finally(resources.stopAll);
+for (const scenario of ['a failed step', 'an interruption']) {
+  test(`${scenario} waits for outstanding starts before cleanup and keeps the original error`, async () => {
+    const resources = createStackResources();
+    const controller = new AbortController();
+    const { step, run } = createStartupTaskRunner(diagnostics, controller);
+    const slowStart = Promise.withResolvers<void>();
+    const releaseStart = Promise.withResolvers<void>();
+    const polling = Promise.withResolvers<never>();
+    const stops: string[] = [];
+    let gridStarted = false;
+    const failure = new Error(scenario === 'a failed step' ? 'image build failed' : 'Grid interrupted by SIGINT');
 
-  await assert.rejects(startup, (error) => error === failure);
+    const startup = run([
+      parallel('Stack components', [
+        sequence('Grid', [
+          step('start:slow', () => resources.startContainer('slow', async () => {
+            slowStart.resolve();
+            await releaseStart.promise;
+            return { async stop() { stops.push('slow'); } };
+          }, async () => { stops.push('unexpected fallback'); })),
+          step('start:grid', async () => { gridStarted = true; }),
+        ]),
+        step('start:partial', () => resources.startContainer('partial', async () => {
+          await slowStart.promise;
+          if (scenario === 'a failed step') throw failure;
+          return polling.promise;
+        }, async () => { stops.push('partial'); })),
+      ]),
+    ], {}).finally(async () => {
+      const { containers } = resources.getOwnedResources();
+      await Promise.all(containers.map(({ stop }) => stop()));
+    });
 
-  assert.deepEqual(stops.sort(), ['partial', 'slow']);
+    const rejected = assert.rejects(startup, (error) => error === failure);
+    await slowStart.promise;
+    if (scenario === 'an interruption') {
+      await setImmediate();
+      controller.abort(failure);
+      polling.reject(new DOMException('The operation was aborted', 'AbortError'));
+    }
+    await setImmediate();
+    assert.equal(controller.signal.reason, failure);
+    assert.deepEqual(stops, []);
+
+    releaseStart.resolve();
+    await rejected;
+    assert.equal(gridStarted, false, 'startup should skip the pending Grid start');
+    assert.deepEqual(stops.sort(), ['partial', 'slow']);
+  });
+}
+
+test('the startup runner reports a failure from a raw Listr2 task', async () => {
+  const failure = new Error('startup task failed');
+  const { run } = createStartupTaskRunner(diagnostics, new AbortController());
+
+  await assert.rejects(run([
+    { title: 'Start service', task() { throw failure; } },
+  ], {}), (error) => error === failure);
 });
 
-test('interruption preserves the reason when an in-flight check throws AbortError', async () => {
-  const startup = new AbortController();
-  const exited = new Error('Grid services container exited with status 1');
-  const poll = Promise.withResolvers<void>();
-  const result = settleAll([() => poll.promise], startup);
+test('the startup runner succeeds when a raw Listr2 task passes on retry', async () => {
+  const { run } = createStartupTaskRunner(diagnostics, new AbortController());
+  let attempts = 0;
 
-  startup.abort(exited);
-  poll.reject(new DOMException('The operation was aborted', 'AbortError'));
+  await run([{
+    title: 'Start service',
+    retry: 1,
+    task() {
+      attempts++;
+      if (attempts === 1) throw new Error('try again');
+    },
+  }], {});
 
-  await assert.rejects(result, (error) => error === exited);
+  assert.equal(attempts, 2);
 });
 
-test('stopAll waits for containers before removing the network and counts each failure once', async () => {
-  const resources = createStackResources(reporter);
+test('cleanup waits for all container stops before removing the network and counts each failure once', async () => {
+  const resources = createStackResources();
   const stops: string[] = [];
   const finishSlow = Promise.withResolvers<void>();
   const removeFailedStart = async () => { assert.fail('the container started successfully'); };
@@ -56,15 +101,22 @@ test('stopAll waits for containers before removing the network and counts each f
     async stop() { stops.push('slow'); await finishSlow.promise; },
   }), removeFailedStart);
 
-  const stopped = Promise.all([resources.stopAll(), resources.stopAll()]);
+  const { containers, network } = resources.getOwnedResources();
+  assert.ok(network);
+  const { step, run } = createCleanupTaskRunner(diagnostics);
+  const stopped = run([
+    sequence('Cleanup', [
+      parallel('Stop containers', containers.map(({ name, stop }) => step(name, stop))),
+      step('remove:network', () => network.stop()),
+      step('remove:config', async () => { stops.push('config'); }),
+    ]),
+  ], {});
 
   await setImmediate();
-
   const beforeSlowFinished = [...stops];
-
   finishSlow.resolve();
 
-  assert.deepEqual(await stopped, [2, 2]);
+  assert.equal(await stopped, 2);
   assert.deepEqual(beforeSlowFinished.sort(), ['broken', 'slow']);
-  assert.deepEqual(stops.slice(beforeSlowFinished.length), ['network']);
+  assert.deepEqual(stops.slice(beforeSlowFinished.length), ['network', 'config']);
 });

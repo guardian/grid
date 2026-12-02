@@ -26,6 +26,12 @@ export function createStackDiagnostics(
     const secrets = new Set<string>();
     const reportedErrors = new Set<unknown>();
     const flushers = new Set<() => void>();
+    const plainOutput =
+        !process.stdout.isTTY ||
+        debug ||
+        Boolean(process.env.CI) ||
+        process.env.TERM === "dumb" ||
+        process.env.E2E_PROGRESS === "plain";
     let writeFailed = false;
 
     function addSecrets(values: readonly string[]): void {
@@ -68,11 +74,13 @@ export function createStackDiagnostics(
         }
     }
 
-    function log(message: string): void {
-        const safe = redact(message);
+    function log(message: string, { plainOnly = false } = {}): void {
+        const redactedMessage = redact(message);
 
-        append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${safe}\n`);
-        console.log(safe);
+        append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${redactedMessage}\n`);
+        if (plainOutput || !plainOnly) {
+            console.log(redactedMessage);
+        }
     }
 
     function error(
@@ -86,20 +94,21 @@ export function createStackDiagnostics(
         log(`${name.padEnd(24)} ${"FAILED".padEnd(7)}${duration}${details}`);
     }
 
-    async function step<Result>(
+    async function recordStep<Result>(
         name: string,
         run: () => Promise<Result>,
+        { plainOnly = false } = {},
     ): Promise<Result> {
         const started = performance.now();
         const label = name.padEnd(24);
 
-        log(`${label} STARTED`);
+        log(`${label} STARTED`, { plainOnly });
 
         try {
             const result = await run();
             const duration = (performance.now() - started) / 1000;
 
-            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`);
+            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`, { plainOnly });
 
             return result;
         } catch (failure) {
@@ -120,10 +129,10 @@ export function createStackDiagnostics(
         let pending = "";
 
         function write(line: string): void {
-            const safe = redact(line);
-            append(file, `${safe}\n`);
+            const safeLine = redact(line);
+            append(file, `${safeLine}\n`);
             if (debug) {
-                process.stdout.write(`[${name}] ${safe}\n`);
+                process.stdout.write(`[${name}] ${safeLine}\n`);
             }
         }
 
@@ -160,5 +169,5 @@ export function createStackDiagnostics(
     }
 
     log(`diagnostics: ${directory}`);
-    return { runId, directory, log, error, step, capture, addSecrets, flush };
+    return { runId, directory, live: !plainOutput, log, error, recordStep, capture, addSecrets, flush };
 }

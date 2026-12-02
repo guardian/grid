@@ -87,12 +87,12 @@ export async function ensureStack(
   }
   diagnostics.log(`Reusing the healthy Grid stack at ${KAHUNA_URL}`);
   if (options.seed === true || process.env.GRID_RESEED === 'true') {
-    await diagnostics.step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, 60_000, signal));
-    await diagnostics.step('seed:images', async () => {
+    await diagnostics.recordStep('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, 60_000, signal));
+    await diagnostics.recordStep('seed:images', async () => {
       const { cfn, s3 } = provisioningClients(LOCALSTACK_URL);
       await seedImageFiles(s3, await describeCoreStack(cfn, signal), signal);
     });
-    await diagnostics.step('seed:collections', () => seedCollections(signal));
+    await diagnostics.recordStep('seed:collections', () => seedCollections(signal));
   }
   return { baseUrl: KAHUNA_URL, mediaApiUrl: MEDIA_API_URL, stop: async () => { } };
 }

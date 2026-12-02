@@ -56,7 +56,7 @@ test('an unwritable log directory preserves the original failure and redacts its
 
   const failure = new Error('build failed: private-fixture', { cause: new Error('original cause') });
 
-  await assert.rejects(diagnostics.step('build', async () => { throw failure; }), (error) => error === failure);
+  await assert.rejects(diagnostics.recordStep('build', async () => { throw failure; }), (error) => error === failure);
 
   assert.equal(warnings.mock.callCount(), 1);
 

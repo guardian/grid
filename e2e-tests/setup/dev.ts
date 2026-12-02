@@ -24,7 +24,10 @@ async function dev(): Promise<void> {
     const exitCode = signal === 'SIGINT' ? 130 : 143;
     if (shutdown.signal.aborted) process.exit(exitCode);
     if (!environment) process.exitCode = exitCode;
+    const showShutdownSpacing = diagnostics.live && environment !== undefined;
+    if (showShutdownSpacing && signal === 'SIGINT') console.log();
     diagnostics.log(`Received ${signal}, stopping Grid`);
+    if (showShutdownSpacing) console.log();
     shutdown.abort(new Error(`Grid interrupted by ${signal}`));
     stopped.resolve();
   };
@@ -43,6 +46,7 @@ async function dev(): Promise<void> {
 
     environment = await startStack({}, diagnostics, shutdown.signal);
 
+    if (diagnostics.live) console.log();
     for (const [name, { port }] of Object.entries(SERVICE_CONFIGS)) {
       diagnostics.log(`${name.padEnd(24)} http://localhost:${port}`);
     }
@@ -50,7 +54,11 @@ async function dev(): Promise<void> {
     diagnostics.log(`${'localstack'.padEnd(24)} ${LOCALSTACK_URL}`);
     diagnostics.log(`${'elasticsearch'.padEnd(24)} ${ELASTICSEARCH_URL}`);
     diagnostics.log(`${'oidc-provider'.padEnd(24)} ${OIDC_ISSUER}`);
-    diagnostics.log(`Config at ${environment.configDir}\nPress Ctrl-C to stop Grid.`);
+    if (diagnostics.live) console.log();
+    diagnostics.log(`Config at ${environment.configDir}`);
+    if (diagnostics.live) console.log();
+    diagnostics.log('Press Ctrl-C to stop Grid.');
+    if (diagnostics.live) console.log();
     keepAlive = setInterval(() => { }, 2_000_000_000);
     await stopped.promise;
   } catch (error) {

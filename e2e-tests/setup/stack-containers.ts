@@ -11,9 +11,10 @@ import {
   ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL, MEDIA_API_URL,
   OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
 } from './constants.ts';
-import { buildImage, dockerBuildEnvironment } from './docker-build.ts';
+import { buildImage, resolveDockerBuildEnv } from './docker-build.ts';
 import {
   createAuthStack, createCoreStack, provisioningClients, seedAuthBuckets, seedBuckets, seedKclLeaseTable,
+  type StackProps,
 } from './provision.ts';
 import { seedCollections } from './seed-collections.ts';
 import { seedElasticsearch } from './seed-elasticsearch.ts';
@@ -22,7 +23,8 @@ import {
   chekovContainer, elasticsearchContainer, gridContainer, imgopsContainer, localstackContainer, oidcContainer,
 } from './stack/containers.ts';
 import { formatDuration, type StackDiagnostics } from './stack-diagnostics.ts';
-import { createStackResources, settleAll } from './stack-lifecycle.ts';
+import { createStackResources } from './stack-lifecycle.ts';
+import { createCleanupTaskRunner, createStartupTaskRunner, parallel, sequence } from './stack-tasks.ts';
 import type { GridEnvironment } from './state.ts';
 
 const START_ATTEMPT_LABEL = 'uk.co.guardian.grid.e2e.start-attempt';
@@ -90,6 +92,18 @@ async function watchGridExit(container: StartedTestContainer, startup: AbortCont
   }
 }
 
+/** Results that earlier startup steps hand to later ones. */
+interface StartupContext {
+  network: StartedNetwork;
+  buildEnv: NodeJS.ProcessEnv;
+  aws: ReturnType<typeof provisioningClients>;
+  core: StackProps;
+  auth: StackProps;
+  /** Only set when the Chekov proxy is enabled. */
+  caRoot?: string;
+  chekov?: StartedTestContainer;
+}
+
 export async function startStack(
   options: StartStackOptions,
   diagnostics: StackDiagnostics,
@@ -99,8 +113,9 @@ export async function startStack(
   const timeoutMs = Number(process.env.GRID_STARTUP_TIMEOUT_MS ?? 300_000);
   const startup = new AbortController();
   const { signal } = startup;
-  const resources = createStackResources(diagnostics);
+  const resources = createStackResources();
   const interrupt = () => startup.abort(shutdownSignal?.reason);
+  const { step, run } = createStartupTaskRunner<StartupContext>(diagnostics, startup);
   let removeConfigDirectory: (() => Promise<void>) | undefined;
   let cleanup: Promise<void> | undefined;
 
@@ -111,18 +126,23 @@ export async function startStack(
   async function cleanupStack(): Promise<void> {
     const label = 'cleanup'.padEnd(24);
     const started = performance.now();
-    diagnostics.log(`${label} STARTED`);
-    let failures = await resources.stopAll();
-    if (removeConfigDirectory) {
-      try {
-        await diagnostics.step('remove:config', removeConfigDirectory);
-      } catch {
-        failures++;
-      }
-    }
+    diagnostics.log(`${label} STARTED`, { plainOnly: true });
+    const { containers, network } = resources.getOwnedResources();
+    const { step, run } = createCleanupTaskRunner(diagnostics);
+    const failures = await run([
+      sequence('Cleanup', [
+        {
+          ...parallel('Stop containers', containers.map(({ name, stop }) => step(`stop:${name}`, stop))),
+          enabled: containers.length > 0,
+        },
+        { ...step('remove:network', async () => network?.stop()), enabled: network !== undefined },
+        { ...step('remove:config', async () => removeConfigDirectory?.()), enabled: removeConfigDirectory !== undefined },
+      ]),
+    ], {}, shutdownSignal);
     const duration = formatDuration((performance.now() - started) / 1000);
     const status = failures ? 'FAILED' : 'DONE';
-    diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`);
+    diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`, { plainOnly: true });
+    if (diagnostics.live) console.log();
     diagnostics.log(`diagnostics retained: ${diagnostics.directory}`);
 
     if (failures) {
@@ -132,19 +152,6 @@ export async function startStack(
 
   function stop(): Promise<void> {
     return cleanup ??= cleanupStack();
-  }
-
-  function step<T>(name: string, run: () => Promise<T>): Promise<T> {
-    signal.throwIfAborted();
-
-    return diagnostics.step(name, async () => {
-      try {
-        return await run();
-      } catch (error) {
-        signal.throwIfAborted();
-        throw error;
-      }
-    });
   }
 
   function startContainer<T extends StartedTestContainer>(
@@ -159,134 +166,147 @@ export async function startStack(
     return resources.startContainer(name, () => definition.start(), () => removeFailedContainer(attempt));
   }
 
-  async function prepareGrid(network: StartedNetwork) {
-    const localstack = await startContainer('localstack', localstackContainer(network));
-    const { cfn, s3, dynamo, kinesis } = provisioningClients(localstack.getConnectionUri());
-    const core = await step('provision:core', () => createCoreStack(cfn, signal));
-    const auth = await step('provision:auth', () => createAuthStack(cfn, signal));
+  function createBuildAndStartTask(
+    name: string,
+    context: string,
+    tag: string,
+    define: (image: GenericContainer, network: StartedNetwork) => GenericContainer,
+    title = name,
+  ) {
+    let image: GenericContainer;
 
-    await step('seed:config', () => seedBuckets(s3, core, signal));
-    await step('seed:auth', () => seedAuthBuckets(s3, auth, {
-      oidcIssuer: getOidcIssuer(proxy),
-      addSecrets: diagnostics.addSecrets,
-      signal,
-    }));
+    return sequence(title, [
+      step(`build:${name}`, async ({ buildEnv }) => {
+        image = await buildImage({ name, context, tag, diagnostics, signal, env: buildEnv });
+      }),
+      step(`start:${name}`, ({ network }) => startContainer(name, define(image, network))),
+    ]);
+  }
 
-    if (seed) {
-      await step('seed:images', () => seedImageFiles(s3, core, signal));
-    }
+  function prepareGridConfigDirectory({ core, auth }: StartupContext): string | undefined {
+    const removeConfig = () => rmSync(CONFIG_DIR, { recursive: true, force: true });
+    removeConfig();
 
-    const leaseTableOptions = { dynamo, kinesis, signal };
-    await step('seed:kcl', () => settleAll([
-      () => seedKclLeaseTable({ ...leaseTableOptions, streamName: core.ThrallMessageStream }),
-      () => seedKclLeaseTable({ ...leaseTableOptions, streamName: core.ThrallLowPriorityMessageStream }),
-    ], startup));
-
-    const { configDir, caRoot } = await step('generate:config', async () => {
-      const removeConfig = () => rmSync(CONFIG_DIR, { recursive: true, force: true });
-      removeConfig();
-
-      // A forced exit cannot await stack teardown.
-      const removeConfigOnExit = () => {
-        try {
-          removeConfig();
-        } catch (error) {
-          diagnostics.error('remove:config', error);
-        }
-      };
-      process.once('exit', removeConfigOnExit);
-      removeConfigDirectory = async () => {
+    // A forced exit cannot await stack teardown.
+    const removeConfigOnExit = () => {
+      try {
         removeConfig();
-        process.off('exit', removeConfigOnExit);
-      };
+      } catch (error) {
+        diagnostics.error('remove:config', error);
+      }
+    };
+    process.once('exit', removeConfigOnExit);
+    removeConfigDirectory = async () => {
+      removeConfig();
+      process.off('exit', removeConfigOnExit);
+    };
 
-      generateServiceConfig(CONFIG_DIR, core, auth, proxy);
-      return { configDir: CONFIG_DIR, caRoot: proxy ? prepareChekov(CONFIG_DIR) : undefined };
-    });
-
-    return { configDir, caRoot, core };
+    generateServiceConfig(CONFIG_DIR, core, auth, proxy);
+    return proxy ? prepareChekov(CONFIG_DIR) : undefined;
   }
 
-  async function checkService(name: string, port: number): Promise<void> {
-    await step(`check:${name}`, () => waitForHealthy(port, timeoutMs, signal));
-    if (seed && name === 'collections') {
-      await step('seed:collections', () => seedCollections(signal));
-    }
+  function createKclSeedTask(stream: 'ThrallMessageStream' | 'ThrallLowPriorityMessageStream') {
+    return step(`seed:kcl:${stream}`, ({ aws: { dynamo, kinesis }, core }) => (
+      seedKclLeaseTable({ dynamo, kinesis, streamName: core[stream], signal })
+    ));
   }
 
-  async function startGrid(network: StartedNetwork) {
-    const [{ configDir, caRoot, core }] = await settleAll([
-      () => prepareGrid(network),
-      () => startContainer('elasticsearch', elasticsearchContainer(network)),
-    ], startup);
-    const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...s3BucketHosts(core)] : [];
-    const grid = await startContainer('grid', gridContainer(network, configDir, proxyHosts));
-
-    void watchGridExit(grid, startup);
-
-    const checks = Object.entries(SERVICE_CONFIGS).map(([name, { port }]) => () => checkService(name, port));
-
-    if (seed) {
-      // Media API creates Images_Current as it boots. Other services can still be coming up.
-      checks.push(() => step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, timeoutMs, signal)));
-    }
-
-    let chekov: StartedTestContainer | undefined;
-    if (caRoot) {
-      checks.push(async () => {
-        const started = await startContainer('chekov', chekovContainer(network, caRoot));
-        await step('check:localstack-routes', () => registerLocalstackAliases(started, core, signal));
-        chekov = started;
-      });
-    }
-
-    await settleAll(checks, startup);
-
-    return { configDir, chekov };
+  function createServiceHealthCheckTask(name: string) {
+    return step(`check:${name}`, () => waitForHealthy(SERVICE_CONFIGS[name].port, timeoutMs, signal));
   }
+
+  const otherServices = Object.keys(SERVICE_CONFIGS).filter((name) => name !== 'collections');
+
+  const startupTasks = [
+    step('create:network', async (ctx) => {
+      ctx.network = await resources.startNetwork(() => new Network().start());
+      signal.throwIfAborted();
+      ctx.buildEnv = await resolveDockerBuildEnv();
+    }),
+    parallel('Stack components', [
+      sequence('Grid', [
+        parallel('Grid prerequisites', [
+          sequence('LocalStack and config', [
+            step('start:localstack', async (ctx) => {
+              const localstack = await startContainer('localstack', localstackContainer(ctx.network));
+              ctx.aws = provisioningClients(localstack.getConnectionUri());
+            }),
+            step('provision:core', async (ctx) => {
+              ctx.core = await createCoreStack(ctx.aws.cfn, signal);
+            }),
+            step('provision:auth', async (ctx) => {
+              ctx.auth = await createAuthStack(ctx.aws.cfn, signal);
+            }),
+            step('seed:config', ({ aws, core }) => seedBuckets(aws.s3, core, signal)),
+            step('seed:auth', ({ aws, auth }) => seedAuthBuckets(aws.s3, auth, {
+              oidcIssuer: getOidcIssuer(proxy),
+              addSecrets: diagnostics.addSecrets,
+              signal,
+            })),
+            { ...step('seed:images', ({ aws, core }) => seedImageFiles(aws.s3, core, signal)), enabled: seed },
+            parallel('seed:kcl', [
+              createKclSeedTask('ThrallMessageStream'),
+              createKclSeedTask('ThrallLowPriorityMessageStream'),
+            ]),
+            step('generate:config', async (ctx) => {
+              ctx.caRoot = prepareGridConfigDirectory(ctx);
+            }),
+          ]),
+          step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
+        ]),
+        sequence('Grid services', [
+          step('start:grid', async ({ network, core }) => {
+            const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...s3BucketHosts(core)] : [];
+            const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyHosts));
+
+            void watchGridExit(grid, startup);
+          }),
+          parallel('Service readiness', [
+            ...otherServices.map(createServiceHealthCheckTask),
+            sequence('Collections', [
+              createServiceHealthCheckTask('collections'),
+              { ...step('seed:collections', () => seedCollections(signal)), enabled: seed },
+            ]),
+            // Media API creates Images_Current as it boots. Other services can still be coming up.
+            {
+              ...step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, timeoutMs, signal)),
+              enabled: seed,
+            },
+            {
+              ...sequence('Chekov', [
+                step('start:chekov', async (ctx) => {
+                  ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!));
+                }),
+                step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
+              ]),
+              enabled: proxy,
+            },
+          ]),
+        ]),
+      ]),
+      createBuildAndStartTask('imgops', IMGOPS_CONTEXT, IMGOPS_IMAGE,
+        (image, network) => imgopsContainer(image, network, proxy)),
+      createBuildAndStartTask('oidc', OIDC_CONTEXT, OIDC_IMAGE,
+        (image, network) => oidcContainer(image, network, proxy), 'OIDC provider'),
+    ]),
+    { ...step('check:routes', ({ chekov }) => registerChekovAliases(chekov!, signal)), enabled: proxy },
+  ];
 
   try {
-    return await diagnostics.step('startup', async () => {
-      const network = await resources.startNetwork(() => new Network().start());
-      signal.throwIfAborted();
-      const buildOptions = { diagnostics, signal, env: await dockerBuildEnvironment() };
-      const [gridConfig] = await settleAll([
-        () => startGrid(network),
-        async () => {
-          const image = await buildImage({
-            ...buildOptions,
-            name: 'imgops',
-            context: IMGOPS_CONTEXT,
-            tag: IMGOPS_IMAGE,
-          });
-          await startContainer('imgops', imgopsContainer(image, network, proxy));
-        },
-        async () => {
-          const image = await buildImage({
-            ...buildOptions,
-            name: 'oidc',
-            context: OIDC_CONTEXT,
-            tag: OIDC_IMAGE,
-          });
-          await startContainer('oidc', oidcContainer(image, network, proxy));
-        },
-      ], startup);
-
-      const { chekov, configDir } = gridConfig;
-
-      if (chekov) {
-        await step('check:routes', () => registerChekovAliases(chekov, signal));
-      }
-
-      signal.throwIfAborted();
+    await diagnostics.recordStep('startup', async () => {
+      if (diagnostics.live) console.log();
+      // Each step fills in the context that later steps read.
+      await run(startupTasks, {} as StartupContext, shutdownSignal);
+      if (diagnostics.live) console.log();
       diagnostics.log(`stack ready at https://media.${DOMAIN}`);
+    }, { plainOnly: true });
 
-      return { configDir, baseUrl: KAHUNA_URL, mediaApiUrl: MEDIA_API_URL, stop };
-    });
+    return { configDir: CONFIG_DIR, baseUrl: KAHUNA_URL, mediaApiUrl: MEDIA_API_URL, stop };
   } catch (error) {
     // An interrupted retry may throw a generic AbortError. Keep the original crash or signal.
     const cause = signal.aborted ? signal.reason : error;
     try {
+      if (diagnostics.live) console.log();
       await stop();
     } catch (cleanupError) {
       diagnostics.error('cleanup:stack', cleanupError);
