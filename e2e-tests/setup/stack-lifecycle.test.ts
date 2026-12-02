@@ -18,6 +18,7 @@ for (const scenario of ['a failed step', 'an interruption']) {
     const releaseStart = Promise.withResolvers<void>();
     const polling = Promise.withResolvers<never>();
     const stops: string[] = [];
+    let gridStarted = false;
     const failure = new Error(scenario === 'a failed step' ? 'image build failed' : 'Grid interrupted by SIGINT');
 
     const startup = run([
@@ -28,7 +29,7 @@ for (const scenario of ['a failed step', 'an interruption']) {
             await releaseStart.promise;
             return { async stop() { stops.push('slow'); } };
           }, async () => { stops.push('unexpected fallback'); })),
-          step('start:grid', async () => { assert.fail('startup should stop after aborting'); }),
+          step('start:grid', async () => { gridStarted = true; }),
         ]),
         step('start:partial', () => resources.startContainer('partial', async () => {
           await slowStart.promise;
@@ -54,9 +55,35 @@ for (const scenario of ['a failed step', 'an interruption']) {
 
     releaseStart.resolve();
     await rejected;
+    assert.equal(gridStarted, false, 'startup should skip the pending Grid start');
     assert.deepEqual(stops.sort(), ['partial', 'slow']);
   });
 }
+
+test('the startup runner reports a failure from a raw Listr2 task', async () => {
+  const failure = new Error('startup task failed');
+  const { run } = createStartupTaskRunner(diagnostics, new AbortController());
+
+  await assert.rejects(run([
+    { title: 'Start service', task() { throw failure; } },
+  ], {}), (error) => error === failure);
+});
+
+test('the startup runner succeeds when a raw Listr2 task passes on retry', async () => {
+  const { run } = createStartupTaskRunner(diagnostics, new AbortController());
+  let attempts = 0;
+
+  await run([{
+    title: 'Start service',
+    retry: 1,
+    task() {
+      attempts++;
+      if (attempts === 1) throw new Error('try again');
+    },
+  }], {});
+
+  assert.equal(attempts, 2);
+});
 
 test('cleanup waits for all container stops before removing the network and counts each failure once', async () => {
   const resources = createStackResources();

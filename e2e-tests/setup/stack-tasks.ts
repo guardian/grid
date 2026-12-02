@@ -1,4 +1,4 @@
-import { Listr, PRESET_TIMER, type ListrTask } from 'listr2';
+import { Listr, ListrErrorTypes, PRESET_TIMER, type ListrTask } from 'listr2';
 import type { StackDiagnostics } from './stack-diagnostics.ts';
 
 type Diagnostics = Pick<StackDiagnostics, 'live' | 'recordStep'>;
@@ -65,7 +65,7 @@ function createStepFactory<Context>(diagnostics: Diagnostics, startup?: AbortCon
 }
 
 /**
- * On failure or interruption, skip pending steps and wait for started steps to settle.
+ * On a failed step or interruption, skip pending steps and wait for started steps to settle.
  * `run` then rejects with the original reason.
  */
 export function createStartupTaskRunner<Context extends object>(diagnostics: Diagnostics, controller: AbortController) {
@@ -74,8 +74,12 @@ export function createStartupTaskRunner<Context extends object>(diagnostics: Dia
 
   async function run(tasks: ListrTask<Context>[], ctx: Context): Promise<Context> {
     signal.throwIfAborted();
-    const result = await createList(diagnostics, tasks, ctx).run();
+    const list = createList(diagnostics, tasks, ctx);
+    const result = await list.run();
     signal.throwIfAborted();
+    // Listr2 also records failed attempts that were retried successfully.
+    const failure = list.errors.find(({ type }) => type !== ListrErrorTypes.WILL_RETRY);
+    if (failure) throw failure.error;
     return result;
   }
 
