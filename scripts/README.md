@@ -3,42 +3,89 @@
 ## ImageIdsCleanUp
 
 `ImageIdsCleanUp` deletes images or, when deletion is refused because the image is in use,
-sets restrictive usage rights and a deny-use lease. It requires a `GRIDKEY` with
-`grid_access`, `edit_metadata`, `delete_image` and `delete_crops_or_usages`.
+sets restrictive usage rights and a deny-use lease. If you have supplier references
+rather than image IDs, use `SupplierRefsToImageIds` first to create an image-ID CSV.
 
+### 1. Create a key
+
+Both scripts can use the same `GRIDKEY`, with `grid_access`, `edit_metadata`,
+`delete_image` and `delete_crops_or_usages` permissions.
 To create a developer key that expires after one day, authenticate with AWS credentials
-for the target environment (the key creator uses the `media-service` profile), then run
-from the repository root:
+for the target environment (the key creator uses the `media-service` profile), find the
+bucket as described in [API key creation](../docs/03-apis/01-authentication.md#creating-a-key-v2),
+then run from the repository root:
 
 ```bash
 API_KEY_BUCKET=<bucket> bash scripts/create-image-cleanup-key.sh <name>
 ```
 
-Use a name containing letters, digits, dots, underscores or hyphens, starting with a
-letter or digit. The helper uploads the key directly to the specified bucket using
-`CreateKeyV2`, equivalent to:
+Choose a unique name containing letters, digits, dots, underscores or hyphens, starting
+with a letter or digit. The helper uploads the key but does not print it. Find the new
+object in the bucket (for example, in the S3 console); its name starts with `<name>-`.
+The **entire object name** is the key. Keep it secret and avoid sharing it in logs.
+Services may take up to 10 minutes to pick it up.
+
+Set `STAGE` to `PROD` or `TEST` and enter the key into `GRIDKEY` in your shell:
 
 ```bash
-API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 \
-  --name=<name> \
-  --type=developer \
-  --permissions=grid_access,edit_metadata,delete_image,delete_crops_or_usages \
-  --expiry=day"
+export STAGE=PROD
+read -rs GRIDKEY
+export GRIDKEY
 ```
 
-See [API key creation](../docs/03-apis/01-authentication.md#creating-a-key-v2) for finding
-the bucket. Use the generated S3 object name as `GRIDKEY`; services may take up to
-10 minutes to pick up the new key. Keep it secret.
+The `read` command waits for you to paste the key and press Enter without displaying it.
+Use credentials and a key for the same environment as `STAGE`.
 
-Set `GRIDKEY` and `STAGE` (`PROD` or `TEST`) in your environment, then first run with
-`DRYRUN` set to preview the operation:
+### 2. Find image IDs from supplier references (optional)
+
+If you already have image IDs, skip this step. Otherwise, prepare a CSV with a header
+row and supplier references in its first column, then run:
 
 ```bash
-DRYRUN=1 sbt "scripts/runMain com.gu.mediaservice.scripts.ImageIdsCleanUp <csv-path>"
+sbt "scripts/runMain com.gu.mediaservice.scripts.SupplierRefsToImageIds <supplier-refs.csv> <image-ids.csv>"
 ```
 
-The script reads image IDs from the CSV's first column and writes outcomes to
-`kill-notice-report.csv`. Unset `DRYRUN` to perform the cleanup.
+For `PROD`, this searches Grid and writes matching IDs to `<image-ids.csv>`. The
+reader skips the header, ignores empty values and removes duplicate references. It
+splits on commas rather than parsing quoted CSV fields, so references must not contain
+commas. The lookup does not follow search-result pagination, so check completeness if
+a supplier reference may match multiple images. If no IDs are found, the output
+contains only the `imageId` header.
+
+For `STAGE=TEST`, the script ignores the input and output arguments, searches a
+hard-coded set of test references, and writes `./test-out.csv` instead:
+
+```bash
+sbt "scripts/runMain com.gu.mediaservice.scripts.SupplierRefsToImageIds"
+```
+
+### 3. Review and preview cleanup
+
+Review the image-ID CSV before proceeding. The cleanup script reads the first column
+after a header row, ignores empty values and removes duplicate IDs. It uses the same
+simple comma splitting described above. For the test lookup, use `test-out.csv` as
+the input.
+
+Preview the cleanup with `DRYRUN` set:
+
+```bash
+DRYRUN=1 sbt "scripts/runMain com.gu.mediaservice.scripts.ImageIdsCleanUp <image-ids.csv>"
+```
+
+Dry run does not send cleanup requests; it writes `kill-notice-report.csv` with
+dry-run outcomes. A header-only input causes the script to exit without processing images.
+
+### 4. Run cleanup
+
+After reviewing the IDs, run without `DRYRUN` to perform the cleanup:
+
+```bash
+unset DRYRUN
+sbt "scripts/runMain com.gu.mediaservice.scripts.ImageIdsCleanUp <image-ids.csv>"
+```
+
+The cleanup overwrites `kill-notice-report.csv` with the outcomes; check it for any
+failures.
 
 ## Updating Elasticsearch
 
