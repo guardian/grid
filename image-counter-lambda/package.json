@@ -5,17 +5,20 @@
   "main": "index.js",
   "scripts": {
     "test": "jest",
-    "compile": "ncc build src/handler.ts -o dist -m -s && (cd dist; zip image-counter-lambda.zip *)"
+    "compile": "rm -rf /tmp/image-counter-lambda-ts dist && tsc --outDir /tmp/image-counter-lambda-ts && ncc build /tmp/image-counter-lambda-ts/src/handler.js -o dist -m -s && (cd dist; zip image-counter-lambda.zip *)"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@babel/core": "^7.29.7",
+    "@babel/preset-env": "^7.29.7",
+    "@babel/preset-typescript": "^7.29.7",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.6",
     "@vercel/ncc": "^0.45.0",
+    "babel-jest": "^30.5.2",
     "jest": "^30.5.2",
-    "ts-jest": "^29.4.15",
     "typescript": "^7.0.2"
   },
   "dependencies": {
