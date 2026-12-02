@@ -8,22 +8,21 @@ import play.api.Configuration
 import play.api.libs.typedmap.{TypedKey, TypedMap}
 import play.api.libs.ws.WSRequest
 import play.api.mvc.RequestHeader
+
 import scala.concurrent.{ExecutionContext, Future}
 
 object ApiKeyAuthenticationProvider extends ApiKeyAuthentication {
   val ApiKeyHeader: TypedKey[(String, String)] = TypedKey[(String, String)]("ApiKeyHeader")
 }
 
-class ApiKeyAuthenticationProvider(configuration: Configuration, resources: AuthenticationProviderResources) extends MachineAuthenticationProvider with StrictLogging with GridLogging {
+class ApiKeyAuthenticationProvider(configuration: Configuration, resources: AuthenticationProviderResources) extends MachineAuthenticationProvider with StrictLogging with GridLogging{
   implicit val executionContext: ExecutionContext = resources.controllerComponents.executionContext
   private val enabled = configuration.getOptional[Boolean]("enabled").getOrElse(true)
   var keyStorePlaceholder: Option[KeyStore] = _
 
   override def initialise(): Unit = {
-    val bucket = configuration.get[String]("authKeyStoreBucket")
-    val store = new KeyStore(bucket, resources.commonConfig)
+    val store = new KeyStore(configuration.get[String]("authKeyStoreBucket"), resources.commonConfig)
     store.scheduleUpdates(resources.actorSystem.scheduler)
-
     keyStorePlaceholder = Some(store)
   }
 
