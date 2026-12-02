@@ -46,12 +46,19 @@ script defaults to `media-service-DEV`. The lookup uses the `media-service` AWS 
 
 Then run the script, pointing `API_KEY_BUCKET` at that bucket:
 
+Example: create a one-day developer key with `grid_access` permission:
 ```bash
 API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 \
   --name=<name> \
   --type=developer \
   --permissions=grid_access \
   --expiry=day"
+```
+Example: create a machine key with no permissions and no expiry:
+```bash
+API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 \
+  --name=<name> \
+  --type=machine"
 ```
 
 Because the script uploads the key directly, you don't need to copy anything by hand or
