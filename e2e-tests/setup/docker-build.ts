@@ -3,7 +3,7 @@ import type DockerModem from 'docker-modem';
 import { GenericContainer, getContainerRuntimeClient } from 'testcontainers';
 import type { StackDiagnostics } from './stack-diagnostics.ts';
 
-export async function dockerBuildEnvironment(): Promise<NodeJS.ProcessEnv> {
+export async function resolveDockerBuildEnv(): Promise<NodeJS.ProcessEnv> {
   const { container, compose } = await getContainerRuntimeClient();
   const { socketPath, host, port, protocol } = container.dockerode.modem as DockerModem.ConstructorOptions;
   // Testcontainers keeps the CLI connection settings it resolved for Compose here.
@@ -41,30 +41,28 @@ export async function buildImage(options: {
 }): Promise<GenericContainer> {
   const { name, context, tag, diagnostics, signal, env } = options;
   signal.throwIfAborted();
-  return diagnostics.step(`build:${name}`, async () => {
-    const build = spawn('docker', ['build', '--progress=plain', '--load', '--tag', tag, context], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      signal,
-      env,
-    });
-
-    diagnostics.capture('builds', name, build.stdout);
-    diagnostics.capture('builds', name, build.stderr);
-
-    // Aborting emits an error before the process and its output streams close.
-    let processError: Error | undefined;
-    build.on('error', (error) => { processError ??= error; });
-    await new Promise<void>((resolve) => {
-      build.once('close', () => resolve());
-    });
-
-    signal.throwIfAborted();
-    if (processError) throw processError;
-    if (build.exitCode !== 0) {
-      const logFile = `${diagnostics.directory}/builds/${name}.log`;
-      throw new Error(`Docker build for ${name} exited with ${build.signalCode ?? build.exitCode}. See ${logFile}`);
-    }
-
-    return new GenericContainer(tag);
+  const build = spawn('docker', ['build', '--progress=plain', '--load', '--tag', tag, context], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    signal,
+    env,
   });
+
+  diagnostics.capture('builds', name, build.stdout);
+  diagnostics.capture('builds', name, build.stderr);
+
+  // Aborting emits an error before the process and its output streams close.
+  let processError: Error | undefined;
+  build.on('error', (error) => { processError ??= error; });
+  await new Promise<void>((resolve) => {
+    build.once('close', () => resolve());
+  });
+
+  signal.throwIfAborted();
+  if (processError) throw processError;
+  if (build.exitCode !== 0) {
+    const logFile = `${diagnostics.directory}/builds/${name}.log`;
+    throw new Error(`Docker build for ${name} exited with ${build.signalCode ?? build.exitCode}. See ${logFile}`);
+  }
+
+  return new GenericContainer(tag);
 }

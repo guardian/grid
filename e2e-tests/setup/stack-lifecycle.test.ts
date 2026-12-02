@@ -1,47 +1,65 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { createStackResources, runInParallel } from './stack-lifecycle.ts';
+import { createStackResources } from './stack-lifecycle.ts';
+import { createCleanupTaskRunner, createStartupTaskRunner, parallel, sequence } from './stack-tasks.ts';
 
-const reporter = {
-  step<T>(_name: string, run: () => Promise<T>) { return run(); },
+const diagnostics = {
+  live: false,
+  recordStep<T>(_name: string, run: () => Promise<T>) { return run(); },
 };
 
-test('startup failure keeps the first error and cleans up successful and failed starts', async () => {
-  const resources = createStackResources(reporter);
-  const stops: string[] = [];
-  const failure = new Error('failed to build image');
-  const startup = runInParallel([
-    () => resources.startContainer('slow', async () => {
+for (const scenario of ['a failed step', 'an interruption']) {
+  test(`${scenario} waits for outstanding starts before cleanup and keeps the original error`, async () => {
+    const resources = createStackResources();
+    const controller = new AbortController();
+    const { step, run } = createStartupTaskRunner(diagnostics, controller);
+    const slowStart = Promise.withResolvers<void>();
+    const releaseStart = Promise.withResolvers<void>();
+    const polling = Promise.withResolvers<never>();
+    const stops: string[] = [];
+    const failure = new Error(scenario === 'a failed step' ? 'image build failed' : 'Grid interrupted by SIGINT');
+
+    const startup = run([
+      parallel('Stack components', [
+        sequence('Grid', [
+          step('start:slow', () => resources.startContainer('slow', async () => {
+            slowStart.resolve();
+            await releaseStart.promise;
+            return { async stop() { stops.push('slow'); } };
+          }, async () => { stops.push('unexpected fallback'); })),
+          step('start:grid', async () => { assert.fail('startup should stop after aborting'); }),
+        ]),
+        step('start:partial', () => resources.startContainer('partial', async () => {
+          await slowStart.promise;
+          if (scenario === 'a failed step') throw failure;
+          return polling.promise;
+        }, async () => { stops.push('partial'); })),
+      ]),
+    ], {}).finally(async () => {
+      const { containers } = resources.getOwnedResources();
+      await Promise.all(containers.map(({ stop }) => stop()));
+    });
+
+    const rejected = assert.rejects(startup, (error) => error === failure);
+    await slowStart.promise;
+    if (scenario === 'an interruption') {
       await setImmediate();
-      return { async stop() { stops.push('slow'); } };
-    }, async () => { stops.push('unexpected fallback'); }),
-    () => resources.startContainer('partial', async () => {
-      await setImmediate();
-      throw new Error('failed to copy a file');
-    }, async () => { stops.push('partial'); }),
-    async () => { throw failure; },
-  ]).finally(resources.stopAll);
+      controller.abort(failure);
+      polling.reject(new DOMException('The operation was aborted', 'AbortError'));
+    }
+    await setImmediate();
+    assert.equal(controller.signal.reason, failure);
+    assert.deepEqual(stops, []);
 
-  await assert.rejects(startup, (error) => error === failure);
+    releaseStart.resolve();
+    await rejected;
+    assert.deepEqual(stops.sort(), ['partial', 'slow']);
+  });
+}
 
-  assert.deepEqual(stops.sort(), ['partial', 'slow']);
-});
-
-test('interruption preserves the reason when an in-flight check throws AbortError', async () => {
-  const startup = new AbortController();
-  const exited = new Error('Grid services container exited with status 1');
-  const poll = Promise.withResolvers<void>();
-  const result = runInParallel([() => poll.promise], startup);
-
-  startup.abort(exited);
-  poll.reject(new DOMException('The operation was aborted', 'AbortError'));
-
-  await assert.rejects(result, (error) => error === exited);
-});
-
-test('stopAll waits for containers before removing the network and counts each failure once', async () => {
-  const resources = createStackResources(reporter);
+test('cleanup waits for all container stops before removing the network and counts each failure once', async () => {
+  const resources = createStackResources();
   const stops: string[] = [];
   const finishSlow = Promise.withResolvers<void>();
   const removeFailedStart = async () => { assert.fail('the container started successfully'); };
@@ -56,15 +74,22 @@ test('stopAll waits for containers before removing the network and counts each f
     async stop() { stops.push('slow'); await finishSlow.promise; },
   }), removeFailedStart);
 
-  const stopped = Promise.all([resources.stopAll(), resources.stopAll()]);
+  const { containers, network } = resources.getOwnedResources();
+  assert.ok(network);
+  const { step, run } = createCleanupTaskRunner(diagnostics);
+  const stopped = run([
+    sequence('Cleanup', [
+      parallel('Stop containers', containers.map(({ name, stop }) => step(name, stop))),
+      step('remove:network', () => network.stop()),
+      step('remove:config', async () => { stops.push('config'); }),
+    ]),
+  ], {});
 
   await setImmediate();
-
   const beforeSlowFinished = [...stops];
-
   finishSlow.resolve();
 
-  assert.deepEqual(await stopped, [2, 2]);
+  assert.equal(await stopped, 2);
   assert.deepEqual(beforeSlowFinished.sort(), ['broken', 'slow']);
-  assert.deepEqual(stops.slice(beforeSlowFinished.length), ['network']);
+  assert.deepEqual(stops.slice(beforeSlowFinished.length), ['network', 'config']);
 });

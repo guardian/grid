@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { inspect, stripVTControlCharacters } from "node:util";
-import { createStackProgress } from "./stack-progress.ts";
 
 const OWNER_READ_WRITE = 0o600;
 const OWNER_READ_WRITE_EXECUTE = 0o700;
@@ -33,7 +32,6 @@ export function createStackDiagnostics(
         Boolean(process.env.CI) ||
         process.env.TERM === "dumb" ||
         process.env.E2E_PROGRESS === "plain";
-    const progress = plainOutput ? undefined : createStackProgress();
     let writeFailed = false;
 
     function addSecrets(values: readonly string[]): void {
@@ -80,7 +78,7 @@ export function createStackDiagnostics(
         const redactedMessage = redact(message);
 
         append(path.join(directory, "stack.log"), `${new Date().toISOString()} ${redactedMessage}\n`);
-        if (!progress || !plainOnly) {
+        if (plainOutput || !plainOnly) {
             console.log(redactedMessage);
         }
     }
@@ -96,20 +94,21 @@ export function createStackDiagnostics(
         log(`${name.padEnd(24)} ${"FAILED".padEnd(7)}${duration}${details}`);
     }
 
-    async function step<Result>(
+    async function recordStep<Result>(
         name: string,
         run: () => Promise<Result>,
+        { plainOnly = false } = {},
     ): Promise<Result> {
         const started = performance.now();
         const label = name.padEnd(24);
 
-        log(`${label} STARTED`, { plainOnly: true });
+        log(`${label} STARTED`, { plainOnly });
 
         try {
-            const result = await group(name, run);
+            const result = await run();
             const duration = (performance.now() - started) / 1000;
 
-            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`, { plainOnly: true });
+            log(`${label} ${"DONE".padEnd(7)} [${formatDuration(duration)}]`, { plainOnly });
 
             return result;
         } catch (failure) {
@@ -118,10 +117,6 @@ export function createStackDiagnostics(
             error(name, failure, duration);
             throw failure;
         }
-    }
-
-    function group<Result>(name: string, run: () => Promise<Result>): Promise<Result> {
-        return progress ? progress.step(name, run) : run();
     }
 
     function capture(category: "builds" | "containers", name: string, stream: Readable): void {
@@ -174,5 +169,5 @@ export function createStackDiagnostics(
     }
 
     log(`diagnostics: ${directory}`);
-    return { runId, directory, log, error, step, group, capture, addSecrets, flush };
+    return { runId, directory, live: !plainOutput, log, error, recordStep, capture, addSecrets, flush };
 }
