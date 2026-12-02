@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.util.HexFormat
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import com.gu.mediaservice.lib.auth.Tier
 
-case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String], principalType: Option[PrincipalType])
+
+case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String], principalType: Option[PrincipalType], tier: Tier)
 
 class ApiKeyTelemetry(telemetry: Telemetry, telemetrySecret: String) {
   require(telemetrySecret.nonEmpty, "Telemetry secret must not be empty")
@@ -33,7 +35,8 @@ class ApiKeyTelemetry(telemetry: Telemetry, telemetrySecret: String) {
         "lastModified" -> d.lastModified.toString,
         "version" -> d.version,
         "ttl" -> d.ttl.getOrElse("none"),
-        "principalType" -> d.principalType.map(_.toString).getOrElse("unknown")
+        "principalType" -> d.principalType.map(_.toString).getOrElse("unknown"),
+        "tier" -> Tier.toString(d.tier)
       ),
       "grid"
     ))

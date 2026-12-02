@@ -27,6 +27,14 @@ object Tier {
   def parseV2(permissions: Seq[PermissionDefinition]): Tier = {
     PermissionTier(permissions)
   }
+
+  def toString(tier: Tier): String = tier match {
+    case Administrator => "administrator"
+    case Internal => "internal"
+    case ReadOnly => "readonly"
+    case Syndication => "syndication"
+    case PermissionTier(permissions) => s"permissioned(${permissions.map(_.name).mkString(",")})"
+  }
 }
 
 case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant] = None, principalType: Option[PrincipalType]=None) {

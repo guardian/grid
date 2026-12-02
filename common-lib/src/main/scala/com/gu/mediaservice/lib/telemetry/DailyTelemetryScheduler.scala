@@ -59,7 +59,7 @@ class DailyTelemetryScheduler(bucket: String,
         val version = tags.getOrElse("schema", "v1")
         val ttl = tags.get("ttl")
         val accessor = ApiAccessor(k)
-        ApiKeyData(accessor.identity, e.lastModified, version, ttl, accessor.principalType)
+        ApiKeyData(accessor.identity, e.lastModified, version, ttl, accessor.principalType, accessor.tier)
       })
     }).toMap
   }
