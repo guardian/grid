@@ -168,9 +168,10 @@ it("uses approved copy, keeps uncheckable outcomes honest and expands redacted s
       submission: { outcome: "uncertain", stage: "transfer" } },
   ]);
   render(<UploadProgress split />);
-  fireEvent.click(screen.getByRole("button", { name: "Upload activity: 5 need attention" }));
+  fireEvent.click(screen.getByRole("button", { name: "Upload activity: 4 need attention" }));
   expect(screen.getByText("Image available; transfer not confirmed")).toBeTruthy();
   expect(screen.getByRole("button", { name: "existing.jpg" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Dismiss notice for existing.jpg" })).toBeNull();
   expect(screen.getByText("Server error")).toBeTruthy();
   expect(screen.queryByText("Upload permission is unavailable.")).toBeNull();
   expect(screen.getByText("Filesize exceeds max 666MB")).toBeTruthy();

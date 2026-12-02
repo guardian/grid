@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadBatchMembership } from "@/lib/browsing-context";
-import { acknowledgeUploadNavigation, checkUploadAttempt, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, retainUploadBatches, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets } from "./upload-jobs-store";
+import { acknowledgeUploadNavigation, checkUploadAttempt, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, outstandingBatch, retainUploadBatches, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets, type UploadBatch } from "./upload-jobs-store";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
 import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { invalidateGridSession, resetGridSessionForTests } from "@/lib/grid-api-instance";
@@ -690,6 +690,33 @@ describe("route-independent upload jobs", () => {
     expect(attempts.map(attempt => attempt.phase)).toEqual(["complete", "failed", "complete", "complete"]);
     expect(attempts[0].submission?.queued).toBe("rejected");
     expect(uploadBatchMembership.getState().batches.get(batch)?.ids).toEqual([id, "e".repeat(40)]);
+  });
+
+  it.each([true, false])("reports only missing metadata after a read-only upload recheck (has Description: %s)", async hasDescription => {
+    vi.useFakeTimers();
+    trackDescriptorWrites();
+    const statusId = "a".repeat(40);
+    const batch: UploadBatch = { id: "local-interrupted", createdAt: Date.now(), restored: true, attempts: [{
+      id: "unowned-attempt", name: "interrupted.jpg", size: 10, phase: "interrupted", statusId, presets: ["News"],
+      submission: { outcome: "uncertain", stage: "transfer" },
+    }] };
+    const followups = vi.fn();
+    configureUploadFollowups(followups);
+    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
+    vi.mocked(observeUploadedImage).mockResolvedValue(hasDescription ? { outcome: "visible", hasDescription: true } : { outcome: "visible" });
+    try {
+      useUploadJobsStore.setState({ batches: [batch] });
+      checkUploadAttempt(batch.attempts[0].id);
+      await vi.advanceTimersByTimeAsync(1);
+      const current = useUploadJobsStore.getState().batches[0];
+      const attempt = current.attempts[0];
+      expect(attempt).toMatchObject({ phase: "complete", imageId: statusId, submission: { outcome: "uncertain" } });
+      expect(uploadAttention(attempt)).toBe(!hasDescription);
+      expect(outstandingBatch(current)).toBe(!hasDescription);
+      expect(loadUploadBatches()[0].attempts[0].followupNeeds).toEqual(hasDescription ? undefined : [{ kind: "description", outcome: "unconfirmed" }]);
+      expect(followups).not.toHaveBeenCalled();
+      expect(submitGridUpload).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("keeps missing status uncertain and performs only reads on explicit reconciliation", async () => {

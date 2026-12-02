@@ -44,7 +44,7 @@ let runFollowups: ((imageId: string, filename: string | undefined, labels: reado
 export function configureUploadFollowups(run: typeof runFollowups): void { runFollowups = run; }
 export const uploadPending = (attempt: UploadAttempt) => activeUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.pending) === true;
 export const unconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" && !!attempt.statusId && attempt.submission?.outcome !== "accepted";
-export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || unconfirmedTransfer(attempt) || attempt.followups?.some(result => result.attention) === true;
+export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.attention) === true;
 /** Batches with unfinished or undismissed-problem work are never pruned. */
 export const outstandingBatch = (batch: UploadBatch) => batch.attempts.some(attempt => uploadPending(attempt)
   || uploadAttention(attempt) && !attempt.notificationDismissed);
@@ -296,8 +296,17 @@ async function observeAttempt(id: string): Promise<void> {
     if (controller.signal.aborted || !observation.has(id)) return;
     if (result.outcome === "visible") {
       // Only the tab that owns the batch sends follow-ups; another tab's recheck stays read-only.
-      const presets = ownedBatches.has(batch.id) ? attemptById(id)?.presets : undefined;
-      update(id, { phase: "complete", imageId: attempt.statusId, message: undefined, ...(presets && { presets: undefined }) });
+      const ownsBatch = ownedBatches.has(batch.id);
+      const presets = ownsBatch ? attemptById(id)?.presets : undefined;
+      const missingDescription = !ownsBatch && attempt.presets !== undefined && !result.hasDescription
+        && !attempt.followupNeeds?.some(need => need.kind === "description");
+      update(id, { phase: "complete", imageId: attempt.statusId, message: undefined, ...(presets && { presets: undefined }),
+        ...(missingDescription && {
+          followups: [...attempt.followups ?? [], { kind: "description", label: "Description",
+            summary: "No Description found. Open the image to review it.", pending: false, attention: true }],
+          followupNeeds: [...attempt.followupNeeds ?? [], { kind: "description", outcome: "unconfirmed" }],
+        }),
+      });
       observation.delete(id);
       if (presets) {
         const { hasDescription } = result;

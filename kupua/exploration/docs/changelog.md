@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 2 December 2026 - Show missing metadata instead of a transfer issue on recheck (KUP-064)
+
+A verified visible image no longer counts as an issue solely because its
+transfer acknowledgement is uncertain. Keep that receipt as history. If a
+read-only recheck finds the Description missing and follow-up intent was
+retained, show a metadata issue and let the user open the image. No edit or
+transfer is sent by the recheck.
+
 ### 1 December 2026 - Compact retained upload descriptors (KUP-063)
 
 Retain ordered upload attempts in a smaller tab-session format under the
