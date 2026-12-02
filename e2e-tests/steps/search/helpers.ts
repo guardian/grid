@@ -68,3 +68,112 @@ export function recordSearches(page: Page, testContext: TestContext): void {
     }
   });
 }
+
+/** The date range filter (kahuna/public/js/components/gu-date-range). Only one layout's copy is rendered at a time. */
+export const dateRange = (page: Page): Locator => page.locator('.gu-date-range');
+
+/** The button showing the current date range, which opens and closes the options. */
+export const dateRangeSummary = (page: Page): Locator =>
+  dateRange(page).getByRole('button', { name: /(Show|Hide) date range filter/ });
+
+export const dateRangeOptions = (page: Page): Locator => dateRange(page).locator('.gu-date-range__overlay');
+
+/** The From or To calendar's wrapper, holding its heading, Pikaday calendar and Clear button. */
+export const dateRangeCalendar = (page: Page, which: 'From' | 'To'): Locator =>
+  dateRangeOptions(page)
+    .locator('.gu-date-range__overlay__pikaday__wrapper')
+    .filter({ has: page.getByRole('heading', { name: which, exact: true }) });
+
+export async function openSearchFilters(page: Page, region: Locator = searchRegion(page)): Promise<void> {
+  // "Search filters" toggles the dropdown, so only click it when it's closed.
+  if (!(await dateRangeSummary(page).isVisible())) {
+    await region.getByRole('button', { name: 'Search filters' }).click();
+  }
+  await expect(dateRangeSummary(page)).toBeVisible();
+}
+
+export async function openDateRangeOptions(page: Page): Promise<void> {
+  await openSearchFilters(page);
+  if (!(await dateRangeOptions(page).isVisible())) {
+    await dateRangeSummary(page).click();
+  }
+  await expect(dateRangeOptions(page)).toBeVisible();
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A time relative to now, as written in the date range features: "today" or "<n> hours/days/months/years ago". */
+export const RELATIVE_TIME = /today|\d+ (?:hours?|days?|months?|years?) ago/;
+
+/** "today" is midnight at the start of today, matching Kahuna's "Today" preset; the rest count back from now. */
+export function relativeTime(text: string, now = new Date()): Date {
+  const date = new Date(now);
+  if (text === 'today') {
+    date.setHours(0, 0, 0, 0);
+    return date;
+  }
+  const match = /^(\d+) (hour|day|month|year)s? ago$/.exec(text);
+  if (!match) throw new Error(`Unrecognised relative time "${text}"`);
+  const amount = Number(match[1]);
+  switch (match[2]) {
+    case 'hour': date.setHours(date.getHours() - amount); break;
+    case 'day': date.setDate(date.getDate() - amount); break;
+    case 'month': date.setMonth(date.getMonth() - amount); break;
+    case 'year': date.setFullYear(date.getFullYear() - amount); break;
+  }
+  return date;
+}
+
+export function daysAgo(days: number): Date {
+  return relativeTime(`${days} days ago`);
+}
+
+export function startOfDay(date: Date): Date {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  return start;
+}
+
+export function endOfDay(date: Date): Date {
+  const end = new Date(date);
+  end.setHours(23, 59, 59, 999);
+  return end;
+}
+
+/** Kahuna's date range display format, DD-MMM-YYYY (gu-date-range.js). */
+export function formatDisplayDate(date: Date): string {
+  return `${String(date.getDate()).padStart(2, '0')}-${SHORT_MONTHS[date.getMonth()]}-${date.getFullYear()}`;
+}
+
+/** Replace each `{<relative time>}` in a summary with its display date, e.g. "from {7 days ago}". */
+export function expandDisplayDates(text: string): string {
+  return text.replace(/\{([^}]+)\}/g, (_, relative: string) => formatDisplayDate(relativeTime(relative)));
+}
+
+/** Show the month holding `date` in a Pikaday calendar, using its month and year selects. */
+async function showMonth(calendar: Locator, date: Date): Promise<void> {
+  await calendar.locator('.pika-select-year').selectOption(String(date.getFullYear()), { force: true });
+  await calendar.locator('.pika-select-month').selectOption(String(date.getMonth()), { force: true });
+}
+
+/**
+ * Assert `date` can't be picked. Pikaday disables whole months (and omits whole years) outside
+ * its min/max dates, so a day in one of those can't be shown, let alone picked.
+ */
+export async function expectDayUnavailable(calendar: Locator, date: Date): Promise<void> {
+  const year = calendar.locator(`.pika-select-year option[value="${date.getFullYear()}"]`);
+  if ((await year.count()) === 0) return;
+  await calendar.locator('.pika-select-year').selectOption(String(date.getFullYear()), { force: true });
+  if (await calendar.locator(`.pika-select-month option[value="${date.getMonth()}"]`).isDisabled()) return;
+  await expect(await calendarDay(calendar, date)).toHaveClass(/is-disabled/);
+}
+
+/** The calendar cell for `date`, after showing its month. */
+export async function calendarDay(calendar: Locator, date: Date): Promise<Locator> {
+  await showMonth(calendar, date);
+  return calendar.locator('td').filter({
+    has: calendar.page().locator(
+      `button[data-pika-year="${date.getFullYear()}"][data-pika-month="${date.getMonth()}"][data-pika-day="${date.getDate()}"]`,
+    ),
+  });
+}

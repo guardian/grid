@@ -14,6 +14,10 @@ import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.jdk.FutureConverters._
 import scala.util.control.NonFatal
 
+/**
+  * Requires GRIDKEY with edit_metadata, delete_image and delete_crops_or_usages.
+  * Create a one-day developer key with scripts/create-image-cleanup-key.sh; see scripts/README.md.
+  */
 object ImageIdsCleanUp {
   implicit val executionContext: ExecutionContext = ExecutionContext.global
 

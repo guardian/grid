@@ -20,13 +20,17 @@ const IMAGES_ALIAS = 'Images_Current';
  * Poll the alias until the Grid app has created the index and assigned it, so the bulk
  * insert below has a valid write target. Throws if it never appears within the timeout.
  */
-async function waitForAlias(esBaseUrl: string, timeoutMs: number): Promise<void> {
+async function waitForAlias(esBaseUrl: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
   await pollUntil(
     async () => {
       try {
-        const response = await fetch(`${esBaseUrl}/${IMAGES_ALIAS}`);
+        const response = await fetch(`${esBaseUrl}/${IMAGES_ALIAS}`, {
+          signal: AbortSignal.any([AbortSignal.timeout(2_000), ...(signal ? [signal] : [])]),
+        });
+        await response.body?.cancel();
         return { ok: response.ok, status: `HTTP ${response.status}` };
       } catch (error) {
+        signal?.throwIfAborted();
         return { ok: false, status: error instanceof Error ? error.message : String(error) };
       }
     },
@@ -34,6 +38,7 @@ async function waitForAlias(esBaseUrl: string, timeoutMs: number): Promise<void>
     {
       timeoutMs,
       intervalMs: 1_000,
+      signal,
       failure: ({ status }) =>
         `Elasticsearch alias '${IMAGES_ALIAS}' was not assigned within ${timeoutMs}ms (last: ${status})`,
     },
@@ -46,12 +51,11 @@ async function waitForAlias(esBaseUrl: string, timeoutMs: number): Promise<void>
 export async function seedElasticsearch(
   esBaseUrl: string,
   startupTimeoutMs: number,
-  report: (message: string) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const hits = loadImageFixtures();
 
-  report(`Waiting for the '${IMAGES_ALIAS}' alias`);
-  await waitForAlias(esBaseUrl, startupTimeoutMs);
+  await waitForAlias(esBaseUrl, startupTimeoutMs, signal);
 
   // NDJSON bulk body: an index action line (targeting the document's `_id`) followed by
   // the source document, repeated for every hit.
@@ -66,6 +70,7 @@ export async function seedElasticsearch(
     method: 'POST',
     headers: { 'Content-Type': 'application/x-ndjson' },
     body,
+    signal: AbortSignal.any([AbortSignal.timeout(startupTimeoutMs), ...(signal ? [signal] : [])]),
   });
 
   if (!response.ok) {
@@ -81,6 +86,4 @@ export async function seedElasticsearch(
     const firstError = result.items.find((item) => item.index?.error)?.index?.error;
     throw new Error(`Elasticsearch bulk seed reported errors: ${JSON.stringify(firstError)}`);
   }
-
-  report(`Seeded ${hits.length} image fixture(s) into Elasticsearch alias '${IMAGES_ALIAS}'`);
 }

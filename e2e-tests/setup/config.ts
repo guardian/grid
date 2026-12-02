@@ -31,6 +31,7 @@ const GENERATE_CONFIG_DIR = path.join(
 );
 
 const GRID_SERVICES = Object.keys(SERVICE_CONFIGS);
+export const PLAY_HTTP_SECRET = "testcontainers-e2e-application-secret-0123456789";
 
 type StackProps = Record<string, string>;
 
@@ -243,9 +244,9 @@ export function generateServiceConfig(
   fs.writeFileSync(
     path.join(configDir, "common.conf"),
     [
-      'play.http.secret.key = "testcontainers-e2e-application-secret-0123456789"',
-      'enforceUploadImagesPermission = true',
-      'image.record.download = true',
+      `play.http.secret.key = "${PLAY_HTTP_SECRET}"`,
+      "enforceUploadImagesPermission = true",
+      "image.record.download = true",
       `field.aliases = ${JSON.stringify(E2E_SEARCH_FIELD_ALIASES)}`,
       `usageRights.applicable = ${JSON.stringify([
         "com.gu.mediaservice.model.NoRights",
