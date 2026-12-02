@@ -8,8 +8,8 @@ import {
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from './config.ts';
 import {
-  CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL, MEDIA_API_URL, OIDC_CONTEXT,
-  OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
+  ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL, MEDIA_API_URL,
+  OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
 } from './constants.ts';
 import { buildImage, resolveDockerBuildEnv } from './docker-build.ts';
 import {
@@ -121,7 +121,7 @@ export async function startStack(
 
   shutdownSignal?.throwIfAborted();
   shutdownSignal?.addEventListener('abort', interrupt, { once: true });
-  diagnostics.addSecrets([PLAY_HTTP_SECRET]);
+  diagnostics.addSecrets([ADMIN_API_KEY, PLAY_HTTP_SECRET]);
 
   async function cleanupStack(): Promise<void> {
     const label = 'cleanup'.padEnd(24);
@@ -251,16 +251,6 @@ export async function startStack(
             step('generate:config', async (ctx) => {
               ctx.caRoot = prepareGridConfigDirectory(ctx);
             }),
-            {
-              ...step('start:chekov', async (ctx) => {
-                ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!));
-              }),
-              enabled: proxy,
-            },
-            {
-              ...step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
-              enabled: proxy,
-            },
           ]),
           step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
         ]),
@@ -281,6 +271,15 @@ export async function startStack(
             {
               ...step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, timeoutMs, signal)),
               enabled: seed,
+            },
+            {
+              ...sequence('Chekov', [
+                step('start:chekov', async (ctx) => {
+                  ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!));
+                }),
+                step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
+              ]),
+              enabled: proxy,
             },
           ]),
         ]),
