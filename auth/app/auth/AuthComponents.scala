@@ -21,23 +21,14 @@ class AuthComponents(context: Context) extends GridComponents(context, new AuthC
   val InnerServiceStatusCheckController = new InnerServiceStatusCheckController(auth, controllerComponents, config.services, wsClient)
 
   if(config.telemetryEnabled) {
-    SecretsManager.getSecret(config.telemtryHmacSecretName) match {
+    SecretsManager.getSecret(config.telemtryHmacSecretName).filter(_.nonEmpty) match {
       case None => logger.error(s"Telemetry is enabled but secret ${config.telemtryHmacSecretName} could not be retrieved from AWS Secrets Manager")
       case Some(secret) =>
-        val identitySecret = config.telemetryIdentitySecretName
-          .flatMap(SecretsManager.getSecret).filter(_.nonEmpty)
-        identitySecret match {
-          case Some(value) if value != secret =>
-            logger.info("Telemetry is enabled")
-            AuthTelemetry.start(providers.apiProvider, actorSystem.scheduler, applicationLifecycle) {
-              val bucket = config.configuration.get[String]("authentication.providers.machine.config.authKeyStoreBucket")
-              val telemetry = new Telemetry(config, new HMACClient(secret), HttpClient.newHttpClient())
-              new DailyTelemetryScheduler(bucket, config, telemetry, value)
-            }
-          case Some(_) =>
-            logger.error("Telemetry is disabled: identity and authentication secrets must be different")
-          case None =>
-            logger.error("Telemetry is disabled: telemetry.identity.secret.name must reference an available, non-empty secret")
+        logger.info("Telemetry is enabled")
+        AuthTelemetry.start(providers.apiProvider, actorSystem.scheduler, applicationLifecycle) {
+          val bucket = config.configuration.get[String]("authentication.providers.machine.config.authKeyStoreBucket")
+          val telemetry = new Telemetry(config, new HMACClient(secret), HttpClient.newHttpClient())
+          new DailyTelemetryScheduler(bucket, config, telemetry, secret)
         }
     }
   } else {

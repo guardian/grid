@@ -10,10 +10,14 @@ import javax.crypto.spec.SecretKeySpec
 
 case class ApiKeyData(identity: String, lastModified: Instant, version: String, ttl: Option[String], principalType: Option[PrincipalType])
 
-class ApiKeyTelemetry(telemetry: Telemetry, identitySecret: String) {
-  require(identitySecret.nonEmpty, "Telemetry identity secret must not be empty")
+class ApiKeyTelemetry(telemetry: Telemetry, telemetrySecret: String) {
+  require(telemetrySecret.nonEmpty, "Telemetry secret must not be empty")
 
-  private val identityKey = new SecretKeySpec(identitySecret.getBytes(UTF_8), "HmacSHA256")
+  private val identityKey = {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(new SecretKeySpec(telemetrySecret.getBytes(UTF_8), "HmacSHA256"))
+    new SecretKeySpec(mac.doFinal("grid/api-key-telemetry/identity/v1".getBytes(UTF_8)), "HmacSHA256")
+  }
 
   private def keyId(identity: String): String = {
     val mac = Mac.getInstance("HmacSHA256")

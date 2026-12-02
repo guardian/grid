@@ -68,6 +68,7 @@ abstract class GridComponents[Config <: CommonConfig](context: Context, val load
   )
 
   lazy val management = new Management(controllerComponents, buildInfo)
+
   private val authorisationProviderResources = AuthorisationProviderResources(commonConfig = config, wsClient = wsClient)
   private val authorisationProvider: AuthorisationProvider = config.configuration.get[AuthorisationProvider]("authorisation.provider")(AuthorisationProviderLoader.singletonConfigLoader(authorisationProviderResources, applicationLifecycle))
   val authorisation = new Authorisation(authorisationProvider, executionContext)
