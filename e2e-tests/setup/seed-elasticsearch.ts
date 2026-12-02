@@ -10,8 +10,8 @@
  * `hits.hits[]` as `{ _id, _source }`. Each document is (re)indexed under its `_id` — the
  * stale `_index` recorded in the fixture is ignored in favour of the live alias.
  */
-import { setTimeout as delay } from 'node:timers/promises';
 import { loadImageFixtures } from './image-fixtures.ts';
+import { pollUntil } from './poll.ts';
 
 /** Alias the Grid app assigns to the live images index (dev service-config `es.index.aliases.current`). */
 const IMAGES_ALIAS = 'Images_Current';
@@ -21,26 +21,27 @@ const IMAGES_ALIAS = 'Images_Current';
  * insert below has a valid write target. Throws if it never appears within the timeout.
  */
 async function waitForAlias(esBaseUrl: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let lastStatus = 'no response';
-  while (Date.now() < deadline) {
-    signal?.throwIfAborted();
-    try {
-      const response = await fetch(`${esBaseUrl}/${IMAGES_ALIAS}`, {
-        signal: AbortSignal.any([AbortSignal.timeout(2_000), ...(signal ? [signal] : [])]),
-      });
-      if (response.ok) {
-        return;
+  await pollUntil(
+    async () => {
+      try {
+        const response = await fetch(`${esBaseUrl}/${IMAGES_ALIAS}`, {
+          signal: AbortSignal.any([AbortSignal.timeout(2_000), ...(signal ? [signal] : [])]),
+        });
+        await response.body?.cancel();
+        return { ok: response.ok, status: `HTTP ${response.status}` };
+      } catch (error) {
+        signal?.throwIfAborted();
+        return { ok: false, status: error instanceof Error ? error.message : String(error) };
       }
-      lastStatus = `HTTP ${response.status}`;
-    } catch (error) {
-      signal?.throwIfAborted();
-      lastStatus = error instanceof Error ? error.message : String(error);
-    }
-    await delay(1000, undefined, { signal });
-  }
-  throw new Error(
-    `Elasticsearch alias '${IMAGES_ALIAS}' was not assigned within ${timeoutMs}ms (last: ${lastStatus})`,
+    },
+    ({ ok }) => ok,
+    {
+      timeoutMs,
+      intervalMs: 1_000,
+      signal,
+      failure: ({ status }) =>
+        `Elasticsearch alias '${IMAGES_ALIAS}' was not assigned within ${timeoutMs}ms (last: ${status})`,
+    },
   );
 }
 

@@ -42,12 +42,49 @@ type StackProps = Record<string, string>;
  */
 export const E2E_IMAGE_TYPES = ["Photograph", "Illustration", "Composite"];
 
+export const E2E_SEARCH_FIELD_ALIASES = [
+  {
+    alias: 'fixtureSubject',
+    label: 'Fixture subject',
+    elasticsearchPath: 'metadata.subjects',
+    displaySearchHint: true,
+    displayInAdditionalMetadata: false,
+    searchHintOptions: ['arts', 'news', 'sport'],
+  },
+  {
+    alias: 'fixtureReference',
+    label: 'Fixture reference',
+    elasticsearchPath: 'metadata.suppliersReference',
+    displaySearchHint: true,
+    displayInAdditionalMetadata: false,
+    searchHintOptions: [],
+  },
+  {
+    alias: 'fixtureHasPerson',
+    label: 'Fixture has person',
+    elasticsearchPath: 'metadata.peopleInImage',
+    displaySearchHint: true,
+    displayInAdditionalMetadata: false,
+    searchHintOptions: ['true', 'false'],
+    matchViaExistence: true,
+  },
+];
+
 export const E2E_METADATA_TEMPLATE = {
   templateName: "E2E Agency",
   fields: [
     { name: "byline", value: "E2E Byline" },
     { name: "credit", value: "E2E Agency" },
   ],
+};
+
+/**
+ * A template that only sets special instructions, for the special instructions preview and
+ * apply scenarios.
+ */
+export const E2E_SPECIAL_INSTRUCTIONS_TEMPLATE = {
+  templateName: "E2E Special instructions",
+  fields: [{ name: "specialInstructions", value: "E2E template special instructions" }],
 };
 
 /**
@@ -65,6 +102,16 @@ export const E2E_RIGHTS_TEMPLATE = {
 };
 
 /**
+ * Templates that only set leases, for the lease preview and apply scenarios. Those with
+ * `replace: false` add their lease to an image's existing leases; the other replaces them.
+ */
+export const E2E_LEASE_TEMPLATES = [
+  { templateName: "E2E Add deny syndication lease", replace: false, leaseType: "deny-syndication" },
+  { templateName: "E2E Replace with deny use lease", replace: true, leaseType: "deny-use" },
+  { templateName: "E2E Add allow syndication lease", replace: false, leaseType: "allow-syndication" },
+] as const;
+
+/**
  * media-api derives `usageInstructions` from an image's usageRights category via this map, so
  * an image whose category is `agency` (see the AAP-credited fixture) shows this text.
  */
@@ -78,29 +125,36 @@ export const E2E_UPLOAD_SUPPORT_EMAIL = `mailto:grid-e2e-upload-support@${EMAIL_
 
 /** Render the e2e-only Kahuna settings as HOCON to append to the generated `kahuna.conf`. */
 function kahunaE2eConfig(): string {
-  const metadataFields = E2E_METADATA_TEMPLATE.fields
-    .map(
-      (f) =>
-        `      { name = "${f.name}", value = "${f.value}", resolveStrategy = "replace" }`,
-    )
-    .join("\n");
+  const metadataFieldsTemplate = ({ templateName, fields }: typeof E2E_METADATA_TEMPLATE) => [
+    "  {",
+    `    templateName = "${templateName}"`,
+    "    metadataFields = [",
+    ...fields.map(
+      (f) => `      { name = "${f.name}", value = "${f.value}", resolveStrategy = "replace" }`,
+    ),
+    "    ]",
+    "  },",
+  ];
 
   return [
     // The e2e stack has no Bedrock access, so AI search requests would 500.
-    "ai.search.enabled = false",
+    'ai.search.enabled = false',
+    'useReaper = true',
     `links.uploadImagesPermissionSupportEmail = "${E2E_UPLOAD_SUPPORT_EMAIL}"`,
     `imageTypes = ${JSON.stringify(E2E_IMAGE_TYPES)}`,
     "metadata.templates = [",
-    "  {",
-    `    templateName = "${E2E_METADATA_TEMPLATE.templateName}"`,
-    "    metadataFields = [",
-    metadataFields,
-    "    ]",
-    "  },",
+    ...metadataFieldsTemplate(E2E_METADATA_TEMPLATE),
+    ...metadataFieldsTemplate(E2E_SPECIAL_INSTRUCTIONS_TEMPLATE),
     "  {",
     `    templateName = "${E2E_RIGHTS_TEMPLATE.templateName}"`,
     `    usageRights = ${JSON.stringify(E2E_RIGHTS_TEMPLATE.usageRights)}`,
-    "  }",
+    "  },",
+    ...E2E_LEASE_TEMPLATES.flatMap(({ templateName, replace, leaseType }) => [
+      "  {",
+      `    templateName = "${templateName}"`,
+      `    templateLeases = { replace = ${replace}, leases = [{ leaseType = "${leaseType}" }] }`,
+      "  },",
+    ]),
     "]",
     "",
   ].join("\n");
@@ -192,6 +246,8 @@ export function generateServiceConfig(
     [
       `play.http.secret.key = "${PLAY_HTTP_SECRET}"`,
       "enforceUploadImagesPermission = true",
+      "image.record.download = true",
+      `field.aliases = ${JSON.stringify(E2E_SEARCH_FIELD_ALIASES)}`,
       `usageRights.applicable = ${JSON.stringify([
         "com.gu.mediaservice.model.NoRights",
         "com.gu.mediaservice.model.PayToUse",
@@ -199,6 +255,9 @@ export function generateServiceConfig(
         "com.gu.mediaservice.model.Agency",
         "com.gu.mediaservice.model.PublisherPhotography",
         "com.gu.mediaservice.model.PublisherIllustration",
+        // Kahuna's `by:` chip suggestions read photographers from these two categories.
+        "com.gu.mediaservice.model.StaffPhotographer",
+        "com.gu.mediaservice.model.ContractPhotographer",
       ])}`,
       "",
     ].join("\n"),

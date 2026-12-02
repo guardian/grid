@@ -8,7 +8,7 @@ import {
   recordSearches,
   searchBoxReady,
   searchRegion,
-} from './search-box.ts';
+} from './helpers.ts';
 
 function enabledDisabled(value: string): boolean {
   if (value !== 'enabled' && value !== 'disabled') {

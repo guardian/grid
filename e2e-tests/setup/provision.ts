@@ -19,7 +19,10 @@ import { KinesisClient, ListShardsCommand } from '@aws-sdk/client-kinesis';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { PutObjectCommandInput } from '@aws-sdk/client-s3';
 import {
+  ADMIN_API_KEY,
+  ADMIN_API_KEY_NAME,
   API_KEY as API_KEY_PATH,
+  API_KEY_NAME,
   AUTH_STACK_NAME,
   CORE_STACK_NAME,
   DOMAIN,
@@ -150,7 +153,9 @@ export async function seedBuckets(s3: S3Client, props: StackProps, signal: Abort
 
   await Promise.all([
     // API key used by the machine authentication provider.
-    putObject(s3, { Bucket: props.KeyBucket, Key: API_KEY_PATH, Body: 'DEV Key' }, signal),
+    putObject(s3, { Bucket: props.KeyBucket, Key: API_KEY_PATH, Body: API_KEY_NAME }, signal),
+    // Administrator-tier key for cleanup (see ADMIN_API_KEY): the key's name, then its tier.
+    putObject(s3, { Bucket: props.KeyBucket, Key: ADMIN_API_KEY, Body: `${ADMIN_API_KEY_NAME}\nadministrator` }, signal),
     // Static config consumed by the services.
     ...['photographers.json', 'rcs-quota.json', 'usage_rights.json'].map((file) =>
       putObject(s3, {

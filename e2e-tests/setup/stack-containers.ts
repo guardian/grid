@@ -8,8 +8,8 @@ import {
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from './config.ts';
 import {
-  CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL, MEDIA_API_URL, OIDC_CONTEXT,
-  OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
+  ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL, MEDIA_API_URL,
+  OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
 } from './constants.ts';
 import { buildImage, dockerBuildEnvironment } from './docker-build.ts';
 import {
@@ -106,7 +106,7 @@ export async function startStack(
 
   shutdownSignal?.throwIfAborted();
   shutdownSignal?.addEventListener('abort', interrupt, { once: true });
-  diagnostics.addSecrets([PLAY_HTTP_SECRET]);
+  diagnostics.addSecrets([ADMIN_API_KEY, PLAY_HTTP_SECRET]);
 
   async function cleanupStack(): Promise<void> {
     const label = 'cleanup'.padEnd(24);
@@ -204,13 +204,7 @@ export async function startStack(
       return { configDir: CONFIG_DIR, caRoot: proxy ? prepareChekov(CONFIG_DIR) : undefined };
     });
 
-    if (!caRoot) return { configDir, proxyHosts: [] };
-
-    const chekov = await startContainer('chekov', chekovContainer(network, caRoot));
-
-    await step('check:localstack-routes', () => registerLocalstackAliases(chekov, core, signal));
-
-    return { configDir, chekov, proxyHosts: [...CHEKOV_HOSTS, ...s3BucketHosts(core)] };
+    return { configDir, caRoot, core };
   }
 
   async function checkService(name: string, port: number): Promise<void> {
@@ -221,11 +215,12 @@ export async function startStack(
   }
 
   async function startGrid(network: StartedNetwork) {
-    const [config] = await settleAll([
+    const [{ configDir, caRoot, core }] = await settleAll([
       () => prepareGrid(network),
       () => startContainer('elasticsearch', elasticsearchContainer(network)),
     ], startup);
-    const grid = await startContainer('grid', gridContainer(network, config.configDir, config.proxyHosts));
+    const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...s3BucketHosts(core)] : [];
+    const grid = await startContainer('grid', gridContainer(network, configDir, proxyHosts));
 
     void watchGridExit(grid, startup);
 
@@ -236,9 +231,18 @@ export async function startStack(
       checks.push(() => step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, timeoutMs, signal)));
     }
 
+    let chekov: StartedTestContainer | undefined;
+    if (caRoot) {
+      checks.push(async () => {
+        const started = await startContainer('chekov', chekovContainer(network, caRoot));
+        await step('check:localstack-routes', () => registerLocalstackAliases(started, core, signal));
+        chekov = started;
+      });
+    }
+
     await settleAll(checks, startup);
 
-    return config;
+    return { configDir, chekov };
   }
 
   try {

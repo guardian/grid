@@ -166,6 +166,10 @@ query.controller('SearchQueryCtrl', [
       //   - uploadedBy is set to their email (to allow unchecking the 'My uploads' checkbox), or
       //   - 'My uploads' checkbox is checked (overwrite other user's email with theirs).
       if (!ctrl.usePermissionsFilter) {
+        // Reconcile the filter after the session loads, without changing its URL or preference.
+        if (!ctrl.user) {
+          return;
+        }
         const myUploadsCheckbox = filter.uploadedByMe;
         const shouldOverwriteUploadedBy =
           !filter.uploadedBy || filter.uploadedBy === ctrl.user.email || myUploadsCheckbox;
@@ -695,23 +699,17 @@ query.controller('SearchQueryCtrl', [
       //-uploaded by me-
       const isUploadedByMe = storage.getJs("isUploadedByMe", true);
       ctrl.user = session.user;
-      if (ctrl.filter.uploadedBy === ctrl.user.email) {
-        ctrl.filter.uploadedByMe = true;
-        ctrl.filterMyUploads = true;
-        storage.setJs("isUploadedByMe", true);
-      } else if (isUploadedByMe === null) {
+      if (ctrl.filter.uploadedBy) {
         ctrl.filter.uploadedByMe = ctrl.filter.uploadedBy === ctrl.user.email;
         ctrl.filterMyUploads = ctrl.filter.uploadedByMe;
-        storage.setJs("isUploadedByMe",ctrl.filter.uploadedByMe);
+        storage.setJs("isUploadedByMe", ctrl.filter.uploadedByMe, true);
+      } else if (isUploadedByMe === null) {
+        ctrl.filter.uploadedByMe = false;
+        ctrl.filterMyUploads = false;
+        storage.setJs("isUploadedByMe", false, true);
       } else {
-        if ((ctrl.filter.uploadedBy === ctrl.user.email) && !isUploadedByMe ) {
-          ctrl.filter.uploadedByMe = true;
-          ctrl.filterMyUploads = ctrl.filter.uploadedByMe;
-          storage.setJs("isUploadedByMe",ctrl.filter.uploadedByMe);
-        } else {
-          ctrl.filter.uploadedByMe = isUploadedByMe;
-          ctrl.filterMyUploads = isUploadedByMe;
-        }
+        ctrl.filter.uploadedByMe = isUploadedByMe;
+        ctrl.filterMyUploads = isUploadedByMe;
       }
 
       syncMyUploadsProps();

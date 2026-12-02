@@ -27,8 +27,8 @@ import {
   usagesTab,
   usagesTabInput,
   usageWithStatus,
-} from './usages.ts';
-import type { ChildUsageStatus, SeedUsage, UsagePlatform, UsageReferenceType, UsageStatus } from './usages.ts';
+} from './helpers.ts';
+import type { ChildUsageStatus, SeedUsage, UsagePlatform, UsageReferenceType, UsageStatus } from './helpers.ts';
 
 interface SeedFixtures {
   page: Page;
@@ -39,14 +39,14 @@ interface SeedFixtures {
 /** Choose the usages the image will have; `group` is the one "that usage group" means. */
 function setUsages(testContext: TestContext, usages: SeedUsage[], group?: UsageStatus): void {
   const statuses = new Set(usages.map((u) => u.status));
-  testContext.usages = usages;
-  testContext.usageGroup = group ?? (statuses.size === 1 ? usages[0].status : undefined);
+  testContext.imageUsages.usages = usages;
+  testContext.imageUsages.usageGroup = group ?? (statuses.size === 1 ? usages[0].status : undefined);
 }
 
 /** Index a copy of an image with the chosen usages and open its single image view. */
 async function openImage({ page, seedImage, testContext }: SeedFixtures): Promise<void> {
-  expect(testContext.usages, "an earlier step chose the image's usages").toBeDefined();
-  testContext.usagesImageId = await openImageWithUsages(page, seedImage, testContext.usages!);
+  expect(testContext.imageUsages.usages, "an earlier step chose the image's usages").toBeDefined();
+  testContext.imageUsages.usagesImageId = await openImageWithUsages(page, seedImage, testContext.imageUsages.usages!);
 }
 
 const storyUsages = (count: number): SeedUsage[] =>
@@ -277,7 +277,7 @@ Then('the Usages tab is disabled', async ({ page }) => {
 // ---------------------------------------------------------------------------
 
 Then('I see one usage group per status', async ({ page, testContext }) => {
-  const statuses = new Set(testContext.usages?.map((u) => u.status));
+  const statuses = new Set(testContext.imageUsages.usages?.map((u) => u.status));
   await expect(usageGroupToggles(page)).toHaveCount(statuses.size);
   for (const status of statuses) {
     await expect.soft(usageGroup(page, status)).toHaveCount(1);
@@ -288,7 +288,7 @@ Then(
   'each group is headed with the status name and the number of usages in it',
   async ({ page, testContext }) => {
     const counts = new Map<UsageStatus, number>();
-    for (const { status } of testContext.usages ?? []) counts.set(status, (counts.get(status) ?? 0) + 1);
+    for (const { status } of testContext.imageUsages.usages ?? []) counts.set(status, (counts.get(status) ?? 0) + 1);
     for (const [status, count] of counts) {
       await expect
         .soft(usageGroupToggles(page).filter({ hasText: groupHeading(statusHeading(status), count) }))
@@ -306,7 +306,7 @@ Then('the usage groups appear in the order {usageStatuses}', async ({ page }, st
 });
 
 Then('the usages are listed with the most recently added first', async ({ page, testContext }) => {
-  const newestFirst = [...(testContext.usages ?? [])].sort((a, b) => b.dateAdded.localeCompare(a.dateAdded));
+  const newestFirst = [...(testContext.imageUsages.usages ?? [])].sort((a, b) => b.dateAdded.localeCompare(a.dateAdded));
   await expect(usageRecords(page)).toHaveText(
     newestFirst.map((u) => new RegExp(escapeRegExp(u.references[0].name!))),
   );
@@ -330,7 +330,7 @@ function theGroup(page: Page, usages: SeedUsage[] | undefined, status: UsageStat
 }
 
 async function expectGroupExpanded(page: Page, testContext: TestContext, expanded: boolean) {
-  const { group, size } = theGroup(page, testContext.usages, testContext.usageGroup);
+  const { group, size } = theGroup(page, testContext.imageUsages.usages, testContext.imageUsages.usageGroup);
   // Collapsing hides a group's records rather than removing them.
   await expect(recordsIn(group)).toHaveCount(size);
   if (expanded) {
@@ -341,7 +341,7 @@ async function expectGroupExpanded(page: Page, testContext: TestContext, expande
 }
 
 const groupToggle = (page: Page, testContext: TestContext) =>
-  theGroup(page, testContext.usages, testContext.usageGroup).group.getByRole('button');
+  theGroup(page, testContext.imageUsages.usages, testContext.imageUsages.usageGroup).group.getByRole('button');
 
 Then('that usage group is expanded', async ({ page, testContext }) => {
   await expectGroupExpanded(page, testContext, true);
@@ -397,7 +397,7 @@ Then('that usage is titled {string}', async ({ page }, title: string) => {
 Then(
   'instead of a title, the usage shows {string} followed by a link to the child image and who added it',
   async ({ page, testContext }, text: string) => {
-    const { childMediaId, addedBy } = theSeededUsage(testContext.usages).childUsageMetadata!;
+    const { childMediaId, addedBy } = theSeededUsage(testContext.imageUsages.usages).childUsageMetadata!;
     // Anchored, so nothing precedes the text, not even the fallback title. Regexes see raw whitespace.
     const words = [text, childMediaId, `(added by ${addedBy}).`].map(escapeRegExp).join('\\s+');
     await expect(usageRecords(page)).toHaveText(new RegExp(`^\\s*${words}`));
@@ -431,14 +431,14 @@ Then('the time has a tooltip showing the exact date and time it was added', asyn
     const pad = (n: number) => String(n).padStart(2, '0');
     return `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}, ` +
       `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  }, theSeededUsage(testContext.usages).dateAdded);
+  }, theSeededUsage(testContext.imageUsages.usages).dateAdded);
   await expect(usageRecords(page).getByTitle(exact, { exact: true })).toBeVisible();
 });
 
 Then(
   'the usage shows a {word} icon linking to the {word} reference',
   async ({ page, testContext }, icon: string, type: string) => {
-    const { uri } = theSeededUsage(testContext.usages).references.find((r) => r.type === type)!;
+    const { uri } = theSeededUsage(testContext.imageUsages.usages).references.find((r) => r.type === type)!;
     const link = usageRecords(page).getByTitle(`Open in ${type}`, { exact: true });
     await expect(link).toHaveAttribute('href', uri!);
     await expect(link.locator(`gr-${icon}-icon`)).toBeVisible();
@@ -447,7 +447,7 @@ Then(
 
 Then('each reference link opens in a new tab', async ({ page, testContext }) => {
   const links = usageRecords(page).getByTitle(/^Open in /);
-  await expect(links).toHaveCount(theSeededUsage(testContext.usages).references.filter((r) => r.uri).length);
+  await expect(links).toHaveCount(theSeededUsage(testContext.imageUsages.usages).references.filter((r) => r.uri).length);
   for (const link of await links.all()) {
     await expect.soft(link).toHaveAttribute('target', '_blank');
     await expect.soft(link).toHaveAttribute('rel', 'noopener');
@@ -475,7 +475,7 @@ Then('I do not see the {string} control', async ({ page }, text: string) => {
 
 When('I cancel deleting all usages', async ({ page, testContext }) => {
   const requests: string[] = [];
-  testContext.deleteUsagesRequests = requests;
+  testContext.imageUsages.deleteUsagesRequests = requests;
   page.on('request', (request) => {
     if (request.method() === 'DELETE' && new URL(request.url()).pathname.startsWith('/usages/media/')) {
       requests.push(request.url());
@@ -496,8 +496,8 @@ When('I cancel deleting all usages', async ({ page, testContext }) => {
 });
 
 Then('no usage information is deleted', async ({ page, testContext }) => {
-  await expect(usageRecords(page)).toHaveCount(testContext.usages!.length);
-  expect(testContext.deleteUsagesRequests).toEqual([]);
+  await expect(usageRecords(page)).toHaveCount(testContext.imageUsages.usages!.length);
+  expect(testContext.imageUsages.deleteUsagesRequests).toEqual([]);
 });
 
 // ---------------------------------------------------------------------------
@@ -509,7 +509,7 @@ Then('no usage information is deleted', async ({ page, testContext }) => {
  * would. Neither is in the stack; Kahuna polls the image until the usage appears.
  */
 When('I download the image', async ({ page, testContext }) => {
-  const id = testContext.usagesImageId;
+  const id = testContext.imageUsages.usagesImageId;
   expect(id, 'an earlier step opened the image').toBeDefined();
   const download = page.getByRole('link', { name: 'Download image' });
   // Kahuna only polls for the usage once it knows where to download from.
@@ -518,11 +518,11 @@ When('I download the image', async ({ page, testContext }) => {
 
   // Kahuna waits for a download by the signed-in user, added after the click.
   const downloaded = downloadUsage(TEST_ACCOUNTS.fullAccess, { dateAdded: new Date().toISOString() });
-  testContext.usages = [...(testContext.usages ?? []), downloaded];
-  await updateImageCopy(id!, { usages: storedUsages(testContext.usages, id!) });
+  testContext.imageUsages.usages = [...(testContext.imageUsages.usages ?? []), downloaded];
+  await updateImageCopy(id!, { usages: storedUsages(testContext.imageUsages.usages, id!) });
 });
 
 Then('the usages list includes my download', async ({ page, testContext }) => {
-  await expect(usageRecords(page)).toHaveCount(testContext.usages!.length);
+  await expect(usageRecords(page)).toHaveCount(testContext.imageUsages.usages!.length);
   await expect(usageGroup(page, 'downloaded')).toContainText(TEST_ACCOUNTS.fullAccess);
 });
