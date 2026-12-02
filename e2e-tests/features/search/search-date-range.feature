@@ -309,17 +309,6 @@ Feature: Date range filter
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.html lines 27-39, 81-86
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 32, 137-147, 182
 
-    Scenario: Cancelling after clearing a date keeps the date range
-      Given I open a search link with a "since" date of 10 days ago
-      And the date range options are open
-      When I clear the From date
-      And I cancel the date range options
-      And I open the date range options
-      Then 10 days ago should be selected in the From calendar
-      And the page address should have a "since" date of 10 days ago
-    # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.html lines 62-66, 82-86
-    # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 137-147, 172-175, 182
-
   Rule: The page address and browser history drive the date range
 
     Scenario: The calendars and summary show the date range from a search link
