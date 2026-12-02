@@ -12,6 +12,11 @@ import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.jdk.FutureConverters._
 import com.gu.mediaservice.common.CsvFile
 
+/**
+  * Requires GRIDKEY with grid_access. See docs/03-apis/01-authentication.md for key creation.
+  * For a key also usable by ImageIdsCleanUp, use scripts/create-image-cleanup-key.sh;
+  * see scripts/README.md for instructions.
+  */
 object SupplierRefsToImageIds extends App {
   implicit val executionContext: ExecutionContext = ExecutionContext.global
 

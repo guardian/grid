@@ -32,20 +32,33 @@ Keys are created with the `CreateKeyV2` script, which generates a random key fil
 builds the key config (name, permissions, expiry, principal type) and uploads it straight
 to the `KeyBucket`.
 
-First find your `KeyBucket`:
+Use the API key bucket name for your target environment if you already know it. You can
+also find it in the S3 console, or look up the `KeyBucket` resource from the repository
+root:
 
 ```bash
 ./get-stack-resource.sh KeyBucket <stack-name>
 ```
 
+`<stack-name>` is the name of the deployed CloudFormation stack, not the template file.
+You can find it in the CloudFormation console. Specify it explicitly: if omitted, the
+script defaults to `media-service-DEV`. The lookup uses the `media-service` AWS profile.
+
 Then run the script, pointing `API_KEY_BUCKET` at that bucket:
 
+Example: create a one-day developer key with `grid_access` permission:
 ```bash
 API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 \
   --name=<name> \
   --type=developer \
   --permissions=grid_access \
   --expiry=day"
+```
+Example: create a machine key with no permissions and no expiry:
+```bash
+API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 \
+  --name=<name> \
+  --type=machine"
 ```
 
 Because the script uploads the key directly, you don't need to copy anything by hand or
@@ -114,4 +127,3 @@ API keys are considered to have different "tiers" of access. Three are currently
 - syndication - Only allows GET requests on endpoints specifically required for the syndication workflows
 
 The key tier is set by setting one of the above values in the *second* line of the api key file. Not setting a tier will default the key to *internal*.
-
