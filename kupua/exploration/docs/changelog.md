@@ -32,6 +32,20 @@ read-only recheck finds the Description missing and follow-up intent was
 retained, show a metadata issue and let the user open the image. No edit or
 transfer is sent by the recheck.
 
+### 2 December 2026 - Protect upload history and prevent stale follow-up replay (KUP-063)
+
+Check the upload descriptor budget before evicting finished batches. A record
+that cannot fit alone or alongside protected work stays in memory without
+deleting history. Reuse one encoded descriptor across storage retries and
+report if a failed browser quota recovery removed finished records. A save
+covering multiple batches does not bring back a batch it just evicted.
+
+Keep live automatic metadata independent of storage. Reload can recheck
+accepted uploads but does not send automatic metadata from saved history.
+Report a verified missing Description for review when follow-up intent was
+saved and editing is enabled. Without a saved ID, show an unknown outcome
+that cannot be checked automatically.
+
 ### 1 December 2026 - Compact retained upload descriptors (KUP-063)
 
 Retain ordered upload attempts in a smaller tab-session format under the

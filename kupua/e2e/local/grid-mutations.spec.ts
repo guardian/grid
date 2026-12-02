@@ -1462,6 +1462,52 @@ test.describe("U3 isolated uploads", () => {
     } finally { await restore.evaluate(restoreStorage => restoreStorage()); await restore.dispose(); }
   });
 
+  test("KUP-063 live preset labels survive history failure without replay on reload", async ({ page }) => {
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem("kupua-allow-uploads", "true");
+      localStorage.setItem("kupua-allow-editing", "true");
+    });
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true, multiple: true,
+      embeddedDescription: { filename: "stale-preset.jpg", value: "Existing Description" } } });
+    await page.goto(`${origin}/__continuation?density=table`);
+    await new KupuaHelpers(page).waitForResults();
+    await page.getByRole("button", { name: "My recent uploads", exact: true }).click();
+    await page.getByRole("textbox", { name: "Preset label", exact: true }).fill("News");
+    await page.getByRole("button", { name: "Add label to all uploads", exact: true }).click();
+    await page.locator('input[type="file"]').setInputFiles({ name: "stale-preset.jpg", mimeType: "image/jpeg", buffer: Buffer.from("stale preset probe") });
+    const control = async () => (await (await page.request.get(`${origin}/__upload-control`)).json()) as {
+      writes: number; statusReads: number; labels: Record<string, string[]>; metadataWrites: { id: string; method: string }[];
+    };
+    await expect.poll(async () => (await control()).statusReads).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (this === sessionStorage && key.startsWith("kupua:uploadBatch:v2:")) throw new DOMException("Synthetic quota", "QuotaExceededError");
+        original.call(this, key, value);
+      };
+    });
+    await page.request.post(`${origin}/__upload-control`, { data: { status: "COMPLETED", visible: true, searchable: true } });
+    const activityComplete = page.getByRole("button", { name: "Upload activity: 1 completed", exact: true });
+    await expect(activityComplete).toBeVisible();
+    const live = await control();
+    const [id] = Object.keys(live.labels);
+    expect(live.labels[id]).toEqual(["News"]);
+    expect(live.metadataWrites.map(write => write.method)).toEqual(["POST"]);
+    expect((await page.request.delete(`${origin}/grid-metadata/metadata/${id}/labels/News`)).ok()).toBe(true);
+    expect((await control()).labels[id]).toEqual([]);
+    const acceptUnload = (dialog: Dialog) => dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss();
+    page.on("dialog", acceptUnload);
+    try { await page.reload(); } finally { page.off("dialog", acceptUnload); }
+
+    await expect(activityComplete).toBeVisible();
+    const after = await control();
+    expect(after.statusReads).toBeGreaterThan(live.statusReads);
+    expect(after.writes).toBe(1);
+    expect(after.labels[id]).toEqual([]);
+    expect(after.metadataWrites.map(write => write.method)).toEqual(["POST", "DELETE"]);
+  });
+
   test("U4 compiled-hosted batches use direct services and retain reload and detail history", async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     const outDir = testInfo.outputPath("hosted-u4");

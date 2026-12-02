@@ -10,6 +10,7 @@ export function redactUploadError(value: string): string {
 }
 
 export function uploadFailureLabel(attempt: UploadAttempt): string | null {
+  if (attempt.phase === "interrupted" && !attempt.statusId) return "Outcome unknown; can't check automatically";
   if (attempt.phase === "uncertain" || attempt.phase === "interrupted") return attempt.statusId ? null : "Not confirmed";
   if (attempt.serverError) return /\b(?:ImageProcessingException|JpegProcessingException|PngProcessingException|TiffProcessingException)\b/.test(attempt.serverError)
     ? "Image corrupted" : "Processing error";

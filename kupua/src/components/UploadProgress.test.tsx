@@ -163,7 +163,7 @@ it("uses approved copy, keeps uncheckable outcomes honest and expands redacted s
     { id: "corrupt", name: "broken.jpg", size: 1, phase: "failed", statusId: "c".repeat(40), serverError: `com.drew.imaging.ImageProcessingException: Invalid image ${target.href}` },
     { id: "server", name: "server.jpg", size: 1, phase: "blocked", message: "Upload permission is unavailable." },
     { id: "large", name: "large.tif", size: 742_000_000, phase: "failed", submission: { outcome: "failed", stage: "preparation", failureKind: "size", maxFileBytes: 666_000_000 } },
-    { id: "no-id", name: "unknown.jpg", size: 1, phase: "uncertain" },
+    { id: "no-id", name: "unknown.jpg", size: 1, phase: "interrupted" },
     { id: "existing", name: "existing.jpg", size: 1, phase: "complete", imageId: "f".repeat(40), statusId: "f".repeat(40),
       submission: { outcome: "uncertain", stage: "transfer" } },
   ]);
@@ -175,7 +175,7 @@ it("uses approved copy, keeps uncheckable outcomes honest and expands redacted s
   expect(screen.getByText("Server error")).toBeTruthy();
   expect(screen.queryByText("Upload permission is unavailable.")).toBeNull();
   expect(screen.getByText("Filesize exceeds max 666MB")).toBeTruthy();
-  expect(screen.getByText("Not confirmed")).toBeTruthy();
+  expect(screen.getByText("Outcome unknown; can't check automatically")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Image corrupted" }));
   const detail = screen.getByRole("region", { name: "Upload error for broken.jpg" });

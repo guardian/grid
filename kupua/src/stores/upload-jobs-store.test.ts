@@ -46,6 +46,7 @@ const trackDescriptorWrites = () => {
   vi.stubGlobal("sessionStorage", {
     get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
     getItem: (key: string) => stored.get(key) ?? null, setItem: persist,
+    removeItem: (key: string) => stored.delete(key),
   });
   return { stored, persist };
 };
@@ -79,8 +80,8 @@ describe("route-independent upload jobs", () => {
     const older = { id: "local-older", createdAt: 1, attempts: attempts.slice(0, 500) };
     const batch = { id: "local-large", createdAt: 2, attempts };
     try {
-      expect(saveUploadBatch(older, 1)).toBe(false);
-      expect(saveUploadBatch(batch, 2)).toBe(false);
+      saveUploadBatch(older, 1);
+      saveUploadBatch(batch, 2);
       expect(loadUploadBatches()).toEqual([{ ...older, restored: true, revision: 1 }, { ...batch, restored: true, revision: 2 }]);
       const bytes = [...stored].reduce((total, [key, value]) => total + 2 * (key.length + value.length), 0);
       expect(bytes).toBeLessThan(BATCH_STORAGE_BUDGET * 0.9);
@@ -388,6 +389,59 @@ describe("route-independent upload jobs", () => {
     } finally { disposeUploadJobs(); vi.unstubAllGlobals(); }
   });
 
+  it.each(["oversized", "protected work", "recoverable"] as const)("culls finished history only when it can help (%s)", scenario => {
+    const { stored } = trackDescriptorWrites();
+    const attempts: UploadBatch["attempts"] = Array.from({ length: 4_000 }, (_, index) => ({
+      id: `35f3b45a-c4aa-46b2-bd81-${String(index).padStart(12, "0")}`, name: `${"a".repeat(230)}-${index}.jpg`, size: 10, phase: "waiting",
+    }));
+    const old: UploadBatch = { id: "local-old", createdAt: Date.now(), attempts: [{ id: "old", name: "old.jpg", size: 10, phase: "complete" }] };
+    const previous = scenario === "oversized" ? [old] : [old, {
+      id: "local-prior", createdAt: Date.now(), attempts: attempts.slice(0, 2_000).map(attempt =>
+        scenario === "recoverable" ? { ...attempt, phase: "complete" as const } : attempt),
+    }];
+    const next: UploadBatch = { id: "local-next", createdAt: Date.now(), attempts: scenario === "oversized" ? attempts : attempts.slice(2_000) };
+    try {
+      useUploadJobsStore.setState({ batches: previous });
+      expect(stored.size).toBe(previous.length);
+      const snapshot = [...stored];
+      useUploadJobsStore.setState({ batches: [...previous, next] });
+      if (scenario === "recoverable") {
+        expect(useLocalPersistenceStore.getState().batchIssues[next.id]).toBeUndefined();
+        expect(loadUploadBatches().map(batch => batch.id)).toEqual([next.id]);
+        expect(useUploadJobsStore.getState().batches).toEqual([next]);
+      } else {
+        expect(useLocalPersistenceStore.getState().batchIssues[next.id]).toBeTruthy();
+        expect([...stored.keys()]).toEqual(snapshot.map(([key]) => key));
+        expect(snapshot.every(([key, value]) => stored.get(key) === value)).toBe(true);
+        expect(useUploadJobsStore.getState().batches).toEqual([...previous, next]);
+      }
+    } finally {
+      useUploadJobsStore.setState({ batches: [] });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not restore an evicted batch while saving multiple snapshots", () => {
+    const { stored, persist } = trackDescriptorWrites();
+    const active: UploadBatch = { id: "local-active", createdAt: Date.now(), attempts: [{
+      id: "active", name: "active.jpg", size: 10, phase: "waiting",
+    }] };
+    const done: UploadBatch = { id: "local-done", createdAt: Date.now(), attempts: [{
+      id: "done", name: "done.jpg", size: 10, phase: "complete", imageId: "a".repeat(40),
+    }] };
+    try {
+      useUploadJobsStore.setState({ batches: [active, done] });
+      persist.mockImplementation((key, value) => {
+        if (key.endsWith(active.id) && stored.size > 1) throw new DOMException("Quota", "QuotaExceededError");
+        stored.set(key, value);
+      });
+      disposeUploadJobs();
+      expect(loadUploadBatches().map(batch => batch.id)).toEqual([active.id]);
+      expect(uploadBatchMembership.getState().batches.has(done.id)).toBe(false);
+      expect(useLocalPersistenceStore.getState().batchIssues[done.id]).toBeUndefined();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("keeps new work in memory when descriptor storage refuses writes", async () => {
     const stored = new Map<string, string>();
     let refuse = false;
@@ -424,7 +478,7 @@ describe("route-independent upload jobs", () => {
     } finally { disposeUploadJobs(); vi.unstubAllGlobals(); }
   });
 
-  it("restores ordered known members and interrupted files after reload without replaying submissions", async () => {
+  it("restores ordered uploads and reads accepted jobs without automatically editing metadata after reload", async () => {
     vi.useFakeTimers();
     const stored = new Map<string, string>();
     vi.stubGlobal("sessionStorage", {
@@ -470,16 +524,15 @@ describe("route-independent upload jobs", () => {
       const membership = (await import("@/lib/browsing-context")).uploadBatchMembership.getState().batches.get(batchId);
       expect(membership?.ids).toEqual([readyId]);
       expect(membership?.revision).toBe(revision);
-      // An accepted upload resumes reading its status; nothing is resubmitted. Its unsent follow-ups still run.
       vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: object, callback: (lock: object) => unknown) => Promise.resolve(callback({})) } });
       vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
       restored.configureUploadFollowups(followup);
       await restored.resumeUploadWork();
       await vi.advanceTimersByTimeAsync(1);
-      expect(restored.useUploadJobsStore.getState().batches.find(item => item.id === batchId)?.attempts.map(attempt => attempt.phase))
-        .toEqual(["complete", "complete", "failed", "complete"]);
-      expect(followup).toHaveBeenCalledTimes(3);
-      expect(followup.mock.lastCall?.[1]).toBe("pending.jpg");
+      const recovered = restored.useUploadJobsStore.getState().batches.find(item => item.id === batchId)?.attempts;
+      expect(recovered?.map(attempt => attempt.phase)).toEqual(["complete", "complete", "failed", "complete"]);
+      expect(recovered?.find(attempt => attempt.name === "pending.jpg")?.followupNeeds).toEqual([{ kind: "description", outcome: "unconfirmed" }]);
+      expect(followup).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(submitGridUpload).toHaveBeenCalledTimes(4);
     } finally {
@@ -489,6 +542,70 @@ describe("route-independent upload jobs", () => {
       vi.unstubAllGlobals();
       vi.mocked(performance.getEntriesByType).mockRestore();
     }
+  });
+
+  it("submits live follow-ups despite storage failure but does not replay them or recheck an absent ID after reload", async () => {
+    vi.useFakeTimers();
+    const { persist, stored } = trackDescriptorWrites();
+    const knownId = "a".repeat(40);
+    const missingId = "b".repeat(40);
+    let refuse = false;
+    persist.mockImplementation((key, value) => {
+      if (refuse) throw new DOMException("Quota", "QuotaExceededError");
+      stored.set(key, value);
+    });
+    let acceptSecond!: () => void;
+    const secondAccepted = new Promise<void>(resolve => { acceptSecond = resolve; });
+    vi.mocked(submitGridUpload).mockImplementation(async input => {
+      if (input.name === "b.jpg") await secondAccepted;
+      return { outcome: "accepted", stage: "transfer", imageId: input.name === "a.jpg" ? knownId : missingId };
+    });
+    let completed = false;
+    vi.mocked(observeGridUpload).mockImplementation(async id => ({
+      outcome: "status", status: id === knownId && completed ? "COMPLETED" : "QUEUED",
+    }));
+    vi.mocked(observeUploadedImage).mockResolvedValue({ outcome: "visible", hasDescription: true });
+    const followups = vi.fn<NonNullable<Parameters<typeof configureUploadFollowups>[0]>>();
+    configureUploadFollowups(followups);
+    useUploadPresets.setState({ labels: ["News"] });
+    try {
+      const batchId = submitUploadFiles([file("a.jpg"), file("b.jpg")])!;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ statusId: knownId, submission: { outcome: "accepted" }, presets: ["News"] });
+      refuse = true;
+      completed = true;
+      acceptSecond();
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(useUploadJobsStore.getState().batches[0].attempts).toMatchObject([
+        { phase: "complete", imageId: knownId }, { statusId: missingId, submission: { outcome: "accepted" } },
+      ]);
+      expect(useLocalPersistenceStore.getState().batchIssues[batchId]).toBeTruthy();
+      expect(loadUploadBatches()[0].attempts[1].statusId).toBeUndefined();
+      expect(followups).toHaveBeenCalledExactlyOnceWith(knownId, undefined, ["News"], expect.any(Function));
+
+      disposeUploadJobs();
+      refuse = false;
+      vi.resetModules();
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "reload" } as PerformanceNavigationTiming]);
+      vi.stubGlobal("navigator", { locks: { request: (_name: string, _options: object, callback: (lock: object) => unknown) => Promise.resolve(callback({})) } });
+      const restored = await import("./upload-jobs-store");
+      try {
+        restored.configureUploadFollowups(followups);
+        vi.mocked(observeGridUpload).mockClear();
+        await restored.resumeUploadWork();
+        await vi.advanceTimersByTimeAsync(2_100);
+        expect(restored.useUploadJobsStore.getState().batches[0].attempts).toMatchObject([
+          { phase: "complete", imageId: knownId }, { phase: "interrupted", name: "b.jpg" },
+        ]);
+        expect(observeGridUpload).toHaveBeenCalledExactlyOnceWith(knownId, expect.any(AbortSignal));
+        expect(followups).toHaveBeenCalledExactlyOnceWith(knownId, undefined, ["News"], expect.any(Function));
+        expect(submitGridUpload).toHaveBeenCalledTimes(2);
+      } finally {
+        restored.disposeUploadJobs();
+        restored.configureUploadFollowups(undefined);
+        vi.mocked(performance.getEntriesByType).mockRestore();
+      }
+    } finally { acceptSecond(); vi.unstubAllGlobals(); }
   });
 
   it("drops preset follow-ups from batches copied into a duplicated tab, in memory and in storage", async () => {

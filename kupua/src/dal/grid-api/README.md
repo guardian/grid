@@ -228,12 +228,16 @@ membership revision and lightweight outcomes. It retains no bytes, capabilities,
 credentials, grants or complete images. Descriptors have a 2 MiB budget; history
 snapshots have 1 MiB and their existing 50-entry LRU. Full membership fingerprints
 remain qualified by revision; no snapshot-reference redesign was needed. A failed
-descriptor write keeps work in memory, warns and protects page closure, without
-deleting older records. The owning storage-retention action can retry persistence
+descriptor write keeps work in memory, warns and protects page closure. Finished
+history is not evicted if the new record and protected work alone exceed the
+budget. The owning storage-retention action can retry persistence
 without resubmitting uploads; the current activity popup has no upload-retry control.
 The compact descriptor format preserves attempt order and recovery facts, storing
 matching image IDs and repeated messages without copying their values. Older
 descriptor formats are not migrated or removed automatically.
+Live upload follow-ups do not depend on descriptor writes. On reload, accepted
+uploads with known IDs can resume status reads, not automatic metadata writes.
+A saved descriptor may no longer reflect the user's edits.
 Descriptor failures show a warning toast, unavailable requested history has its own
 warning, and history-only write problems are console diagnostics. Failed history
 writes retain in-page navigation within their existing reload limits.

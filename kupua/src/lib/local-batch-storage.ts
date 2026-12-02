@@ -130,29 +130,60 @@ export function loadUploadBatches(): Array<UploadBatch & { revision: number }> {
   return batches.sort((first, second) => first.createdAt - second.createdAt);
 }
 
-/** Returns true when the save failed only because storage is full. */
-export function saveUploadBatch(batch: UploadBatch, revision: number): boolean {
+function writeDescriptor(key: string, raw: string): boolean {
+  try {
+    sessionStorage.setItem(key, raw);
+    return true;
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "QuotaExceededError") throw error;
+    return false;
+  }
+}
+
+/** Returns the IDs of stored batches removed while making room. */
+export function saveUploadBatch(batch: UploadBatch, revision: number, getEvictableIds?: () => readonly string[]): ReadonlySet<string> | undefined {
+  let evicted: Set<string> | undefined;
   try {
     const descriptor = descriptorSchema.parse(encodeBatch(batch, revision));
     const key = BATCH_STORAGE_PREFIX + batch.id;
     const raw = JSON.stringify(descriptor);
     let bytes = 2 * (key.length + raw.length);
+    if (bytes > BATCH_STORAGE_BUDGET) throw new Error(OUT_OF_SPACE);
     for (let index = 0; index < sessionStorage.length; index++) {
       const previous = sessionStorage.key(index);
       if (previous?.startsWith(BATCH_STORAGE_PREFIX) && previous !== key) {
         bytes += 2 * (previous.length + (sessionStorage.getItem(previous)?.length ?? 0));
       }
     }
-    if (bytes > BATCH_STORAGE_BUDGET) throw new Error(OUT_OF_SPACE);
-    sessionStorage.setItem(key, raw);
+    if (bytes > BATCH_STORAGE_BUDGET || !writeDescriptor(key, raw)) {
+      const candidates = getEvictableIds?.().flatMap(id => {
+        const otherKey = BATCH_STORAGE_PREFIX + id;
+        const value = sessionStorage.getItem(otherKey);
+        return value === null ? [] : [{ id, key: otherKey, bytes: 2 * (otherKey.length + value.length) }];
+      }) ?? [];
+      // Protected descriptors can make eviction pointless even if this descriptor fits on its own.
+      const reclaimable = candidates.reduce((total, candidate) => total + candidate.bytes, 0);
+      if (bytes - reclaimable > BATCH_STORAGE_BUDGET) throw new Error(OUT_OF_SPACE);
+      let saved = false;
+      for (const candidate of candidates) {
+        sessionStorage.removeItem(candidate.key);
+        (evicted ??= new Set()).add(candidate.id);
+        bytes -= candidate.bytes;
+        if (bytes <= BATCH_STORAGE_BUDGET && writeDescriptor(key, raw)) {
+          saved = true;
+          break;
+        }
+      }
+      if (!saved) throw new Error(OUT_OF_SPACE);
+    }
     useLocalPersistenceStore.setState(state => ({ batchIssues: Object.fromEntries(
       Object.entries(state.batchIssues).filter(([id]) => id !== batch.id)),
     }));
-    return false;
-  } catch (error) {
+  } catch {
+    const historyLoss = evicted?.size ? " Some older finished batches were removed to try to free space." : "";
     useLocalPersistenceStore.setState(state => ({ batchIssues: { ...state.batchIssues,
-      [batch.id]: "This batch has changes that could not be retained. Keep this page open; reload may lose those changes. Older records were not removed.",
+      [batch.id]: `This batch has changes that could not be retained. Keep this page open; reload may lose those changes.${historyLoss}`,
     } }));
-    return error instanceof Error && error.message === OUT_OF_SPACE || error instanceof DOMException && error.name === "QuotaExceededError";
   }
+  return evicted;
 }
