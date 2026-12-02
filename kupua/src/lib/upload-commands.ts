@@ -180,10 +180,11 @@ export async function observeGridUpload(imageId: string, signal: AbortSignal): P
   } catch { return { outcome: "unavailable" }; }
 }
 
-export async function observeUploadedImage(imageId: string, signal: AbortSignal): Promise<UploadObservation> {
+export async function observeUploadedImage(imageId: string, signal: AbortSignal, pace?: (signal: AbortSignal) => Promise<void>): Promise<UploadObservation> {
   if (import.meta.env.VITE_USE_MEDIA_API !== "true" || !imageIdPattern.test(imageId) || isGridSessionInvalidated()) return { outcome: "unavailable" };
   try {
     const readSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+    await pace?.(readSignal);
     const response = await fetch(mediaApiUrl(`/images/${imageId}`), { credentials: "include", redirect: "error",
       signal: readSignal });
     if (response.status === 401 || response.status === 419) invalidateGridSession();
@@ -193,6 +194,7 @@ export async function observeUploadedImage(imageId: string, signal: AbortSignal)
     if (!resource.success || isGridSessionInvalidated()) return { outcome: "unavailable" };
     const body = buildReadBody({ nonFree: "true", imageScope: { key: `upload-visibility:${imageId}`, revision: 0, ids: [imageId] } });
     delete body.sort;
+    await pace?.(readSignal);
     const count = z.object({ total: z.number().int().nonnegative() }).safeParse(await postImageRead("/images/count", body, readSignal));
     if (!count.success || isGridSessionInvalidated()) return { outcome: "unavailable" };
     if (!count.data.total) return { outcome: "missing" };

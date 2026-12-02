@@ -4,12 +4,12 @@ import { uploadBatchMembership } from "@/lib/browsing-context";
 import { BATCH_STORAGE_PREFIX, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { mintKupuaKey } from "@/lib/orchestration/history-key";
 import { observeGridUpload, observeUploadedImage, submitGridUpload, type UploadSubmission } from "@/lib/upload-commands";
-import { getLastGridSessionLoss } from "@/lib/grid-api-instance";
+import { getLastGridSessionLoss, isGridSessionInvalidated, subscribeGridSessionChange } from "@/lib/grid-api-instance";
 import { sessionCause } from "@/lib/operation-issues";
 import { redactUploadError } from "@/lib/upload-error";
 import { claimWork, continuesRecordedWork, holdWork } from "@/lib/work-journal";
 
-export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "failed" | "blocked" | "uncertain" | "interrupted";
+export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "failed" | "blocked" | "uncertain" | "interrupted" | "paused";
 export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean; kind?: FollowupNeed["kind"]; notSent?: true };
 /** What a follow-up still owes the image, kept in the descriptor so a reload can say it; a copy only displays it. */
 export type FollowupNeed = { kind: "description" | "labels"; outcome: "not-sent" | "unconfirmed" | "interrupted"; count?: number; cause?: "editing-off" | "session-lost"; lostAt?: number };
@@ -38,6 +38,7 @@ export const useUploadJobsStore = create<{ batches: readonly UploadBatch[]; acti
 const reportedProblems = new Map<string, Set<string>>();
 /** When each attempt's follow-ups began, so a session loss can be told from an older one. */
 const followupStarted = new Map<string, number>();
+const followupSessions = new Map<string, ReturnType<typeof getLastGridSessionLoss>>();
 export const useUploadPresets = create<{ labels: readonly string[] }>(() => ({ labels: [] }));
 let runFollowups: ((imageId: string, filename: string | undefined, labels: readonly string[], report: (results: readonly UploadFollowup[]) => void) => void) | undefined;
 
@@ -47,7 +48,7 @@ export const unconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase ===
 export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.attention) === true;
 /** Batches with unfinished or undismissed-problem work are never pruned. */
 export const outstandingBatch = (batch: UploadBatch) => batch.attempts.some(attempt => uploadPending(attempt)
-  || uploadAttention(attempt) && !attempt.notificationDismissed);
+  || attempt.phase === "paused" || uploadAttention(attempt) && !attempt.notificationDismissed);
 const expiredBatch = (batch: UploadBatch) => Date.now() - batch.createdAt > UPLOAD_BATCH_MAX_AGE_MS && !outstandingBatch(batch);
 
 function dropBatches(drop: (batch: UploadBatch) => boolean, removeDescriptors = true): void {
@@ -58,7 +59,7 @@ function dropBatches(drop: (batch: UploadBatch) => boolean, removeDescriptors = 
   if (removeDescriptors) {
     for (const id of ids) { try { sessionStorage.removeItem(BATCH_STORAGE_PREFIX + id); } catch { /* storage unavailable */ } }
   }
-  for (const id of attemptIds) { reportedProblems.delete(id); followupStarted.delete(id); }
+  for (const id of attemptIds) { reportedProblems.delete(id); followupStarted.delete(id); followupSessions.delete(id); }
   uploadBatchMembership.setState(state => ({ batches: new Map([...state.batches].filter(([id]) => !ids.has(id))) }));
   useUploadJobsStore.setState(state => ({ batches: state.batches.filter(batch => !ids.has(batch.id)),
     activityAttemptIds: new Set([...state.activityAttemptIds].filter(id => !attemptIds.has(id))) }));
@@ -66,8 +67,13 @@ function dropBatches(drop: (batch: UploadBatch) => boolean, removeDescriptors = 
 const files = new Map<string, File>();
 const ownedBatches = new Set<string>();
 const requests = new Map<string, AbortController>();
-const observation = new Map<string, { due: number; deadline: number }>();
+const observation = new Map<string, { due: number; deadline?: number; unchanged?: number; last?: string }>();
 const OBSERVE_FOR = 5 * 60_000;
+const OBSERVE_INTERVAL = 2_000;
+const OBSERVE_FAST_CHECKS = 16;
+const OBSERVE_MAX_INTERVAL = 30_000;
+const OBSERVE_START_GAP = 50;
+let nextObservationStart = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let transferring = false;
 let observing = false;
@@ -216,7 +222,7 @@ export function submitUploadFiles(submitted: readonly File[]): string | undefine
   useUploadJobsStore.setState(state => {
     const previous = state.batches.flatMap(batch => batch.attempts).filter(attempt => state.activityAttemptIds.has(attempt.id));
     const continuing = previous.some(uploadPending);
-    const retained = previous.filter(attempt => continuing || uploadAttention(attempt));
+    const retained = previous.filter(attempt => continuing || uploadAttention(attempt) || attempt.phase === "paused");
     return { batches: [...state.batches, { id, createdAt: Date.now(), attempts }],
       activityAttemptIds: new Set([...retained.map(attempt => attempt.id), ...attempts.map(attempt => attempt.id)]) };
   });
@@ -236,6 +242,7 @@ async function transferNext(): Promise<void> {
       try {
         let reportedStatusId: string | undefined;
         const startedAt = Date.now();
+        const sessionLoss = getLastGridSessionLoss();
         const submission = await submitGridUpload(file, (stage, statusId) => {
           if (controller.signal.aborted) return;
           update(id, { phase: stage === "preparation" ? "preparing" : stage === "transfer" ? "transferring" : "processing",
@@ -249,7 +256,8 @@ async function transferNext(): Promise<void> {
           message: controller.signal.reason === "stop-transfer" ? "Transfer stopped; its outcome is not confirmed. No automatic retry." : controller.signal.aborted ? "This page was interrupted. Check status before taking further action." : submission.reason,
           phase: controller.signal.aborted ? "uncertain" : submission.outcome === "accepted" ? "processing" : submission.outcome });
         if (submission.outcome === "accepted" && submission.imageId && !controller.signal.aborted) {
-          observation.set(id, { due: Date.now(), deadline: Date.now() + OBSERVE_FOR });
+          followupSessions.set(id, sessionLoss);
+          observation.set(id, { due: Date.now() });
           scheduleObservation();
         }
       } catch {
@@ -271,46 +279,78 @@ export function stopUploadTransfer(id: string): void {
 function scheduleObservation(): void {
   if (timer) clearTimeout(timer);
   timer = undefined;
-  if (observing || !observation.size) return;
-  const next = [...observation.entries()].sort((first, second) => first[1].due - second[1].due)[0];
-  timer = setTimeout(() => { timer = undefined; void observeAttempt(next[0]); }, Math.max(0, next[1].due - Date.now()));
+  if (observing || !observation.size || isGridSessionInvalidated()) return;
+  let next: string | undefined;
+  let due = Infinity;
+  for (const [id, entry] of observation) {
+    if (entry.due < due) { next = id; due = entry.due; }
+  }
+  if (next === undefined) return;
+  const id = next;
+  timer = setTimeout(() => { timer = undefined; void observeAttempt(id); }, Math.max(0, Math.max(due, nextObservationStart) - Date.now()));
+}
+
+async function paceVisibilityRead(signal: AbortSignal): Promise<void> {
+  const delay = nextObservationStart - Date.now();
+  if (delay > 0) {
+    await new Promise<void>(resolve => {
+      const finish = () => { clearTimeout(wait); signal.removeEventListener("abort", finish); resolve(); };
+      const wait = setTimeout(finish, delay);
+      signal.addEventListener("abort", finish, { once: true });
+      if (signal.aborted) finish();
+    });
+  }
+  signal.throwIfAborted();
+  nextObservationStart = Date.now() + OBSERVE_START_GAP;
 }
 
 async function observeAttempt(id: string): Promise<void> {
   const batch = useUploadJobsStore.getState().batches.find(batch => batch.attempts.some(attempt => attempt.id === id));
   const attempt = batch?.attempts.find(attempt => attempt.id === id);
   const window = observation.get(id);
-  if (!batch || !attempt?.statusId || !window) return;
+  if (!batch || !attempt?.statusId || !window || isGridSessionInvalidated()) return;
   observing = true;
+  if (attempt.phase !== "visibility") nextObservationStart = Date.now() + OBSERVE_START_GAP;
   const controller = new AbortController();
   requests.set(id, controller);
   try {
-    let result = attempt.phase === "visibility" ? await observeUploadedImage(attempt.statusId, controller.signal)
+    let result = attempt.phase === "visibility" ? await observeUploadedImage(attempt.statusId, controller.signal, paceVisibilityRead)
       : await observeGridUpload(attempt.statusId, controller.signal);
+    const status = result.outcome === "status" ? result.status : result.outcome;
     const completed = result.outcome === "status" && result.status === "COMPLETED";
     const checkingVisibility = attempt.phase === "visibility" || completed;
     if (completed && !controller.signal.aborted) {
-      result = await observeUploadedImage(attempt.statusId, controller.signal);
+      result = await observeUploadedImage(attempt.statusId, controller.signal, paceVisibilityRead);
     } else if (result.outcome === "missing" && attempt.phase !== "visibility" && !controller.signal.aborted) {
-      const image = await observeUploadedImage(attempt.statusId, controller.signal);
+      const image = await observeUploadedImage(attempt.statusId, controller.signal, paceVisibilityRead);
       if (image.outcome === "visible") result = image;
     }
     if (controller.signal.aborted || !observation.has(id)) return;
     if (result.outcome === "visible") {
       // Only the tab that owns the batch sends follow-ups; another tab's recheck stays read-only.
-      const ownsBatch = ownedBatches.has(batch.id);
-      const presets = ownsBatch ? attemptById(id)?.presets : undefined;
+      const sessionLoss = getLastGridSessionLoss();
+      const ownsFollowup = ownedBatches.has(batch.id) && followupSessions.has(id);
+      const interruptedSession = ownsFollowup && followupSessions.get(id) !== sessionLoss;
+      const eligible = ownsFollowup && !interruptedSession && !isGridSessionInvalidated();
+      const presets = eligible ? attemptById(id)?.presets : undefined;
       const descriptionExpected = runFollowups !== undefined || attempt.submission?.outcome !== "accepted";
-      const missingDescription = !ownsBatch && descriptionExpected && attempt.presets !== undefined && !result.hasDescription
+      const missingDescription = !eligible && descriptionExpected && attempt.presets !== undefined && !result.hasDescription
         && !attempt.followupNeeds?.some(need => need.kind === "description");
-      update(id, { phase: "complete", imageId: attempt.statusId, message: undefined, ...(presets && { presets: undefined }),
-        ...(missingDescription && {
-          followups: [...attempt.followups ?? [], { kind: "description", label: "Description",
-            summary: "No Description found. Open the image to review it.", pending: false, attention: true }],
-          followupNeeds: [...attempt.followupNeeds ?? [], { kind: "description", outcome: "unconfirmed" }],
+      const missingLabels = interruptedSession && !!runFollowups && !!attempt.presets?.length;
+      const lost = { outcome: "not-sent", cause: "session-lost", lostAt: sessionLoss?.lostAt } as const;
+      observation.delete(id);
+      followupSessions.delete(id);
+      update(id, { phase: "complete", imageId: attempt.statusId, message: undefined, ...((presets || interruptedSession) && { presets: undefined }),
+        ...((missingDescription || missingLabels) && {
+          followups: [...attempt.followups ?? [],
+            ...missingDescription ? [{ kind: "description" as const, label: "Description",
+              summary: interruptedSession ? "Not sent. Open the image to review it." : "No Description found. Open the image to review it.", pending: false, attention: true }] : [],
+            ...missingLabels ? [{ kind: "labels" as const, label: "Preset labels", summary: "Not sent. Open the image to review them.", pending: false, attention: true }] : []],
+          followupNeeds: [...attempt.followupNeeds ?? [],
+            ...missingDescription ? [{ kind: "description" as const, ...(interruptedSession ? lost : { outcome: "unconfirmed" as const }) }] : [],
+            ...missingLabels ? [{ kind: "labels" as const, ...lost, count: attempt.presets?.length }] : []],
         }),
       });
-      observation.delete(id);
       if (presets) {
         const { hasDescription } = result;
         followupStarted.set(id, Date.now());
@@ -328,12 +368,13 @@ async function observeAttempt(id: string): Promise<void> {
     } else if (result.outcome === "failed") {
       update(id, { phase: "failed", message: "The loader reports processing failed.", serverError: result.errorMessage });
       observation.delete(id);
-    } else if (result.outcome === "unavailable" || (result.outcome === "missing" && !checkingVisibility)) {
+      followupSessions.delete(id);
+    } else if (window.deadline !== undefined && (result.outcome === "unavailable" || (result.outcome === "missing" && !checkingVisibility))) {
       update(id, { phase: "uncertain", ...(completed && { processingComplete: true }), message: result.outcome === "missing"
         ? "Upload status is missing or expired. This does not prove the upload failed."
         : "Status could not be checked. No upload was replayed." });
       observation.delete(id);
-    } else if (Date.now() >= window.deadline) {
+    } else if (window.deadline !== undefined && Date.now() >= window.deadline) {
       update(id, { phase: "uncertain", ...(completed && { processingComplete: true }),
         message: "Processing or search visibility is still unconfirmed. Check status again later." });
       observation.delete(id);
@@ -343,7 +384,11 @@ async function observeAttempt(id: string): Promise<void> {
       if (phase !== attempt.phase || processingComplete !== !!attempt.processingComplete || useLocalPersistenceStore.getState().batchIssues[batch.id]) {
         update(id, { phase, processingComplete });
       }
-      observation.set(id, { ...window, due: Date.now() + 2_000 });
+      const last = `${status}:${result.outcome}`;
+      const unchanged = window.last === last ? (window.unchanged ?? 0) + 1 : 1;
+      const delay = window.deadline !== undefined ? OBSERVE_INTERVAL
+        : Math.min(OBSERVE_INTERVAL * 2 ** Math.max(0, unchanged - OBSERVE_FAST_CHECKS), OBSERVE_MAX_INTERVAL);
+      observation.set(id, { ...window, last, unchanged, due: Date.now() + delay });
     }
   } finally {
     requests.delete(id);
@@ -352,19 +397,29 @@ async function observeAttempt(id: string): Promise<void> {
   }
 }
 
+export function stopUploadChecks(id: string): void {
+  if (!observation.delete(id)) return;
+  requests.get(id)?.abort();
+  update(id, { phase: "paused", message: undefined });
+  scheduleObservation();
+}
+
 export function checkUploadAttempt(id: string): void {
   const attempt = attemptById(id);
-  if (!attempt?.statusId || requests.has(id) || files.has(id) || observation.has(id)) return;
+  if (!attempt?.statusId || !["paused", "uncertain", "interrupted"].includes(attempt.phase) || files.has(id) || observation.has(id)) return;
   update(id, { phase: attempt.processingComplete ? "visibility" : "processing", interrupted: false, message: undefined });
-  observation.set(id, { due: Date.now(), deadline: Date.now() + OBSERVE_FOR });
+  const deadline = attempt.submission?.outcome === "accepted" ? undefined : Date.now() + OBSERVE_FOR;
+  observation.set(id, { due: Date.now(), deadline });
   scheduleObservation();
 }
 
 export function disposeUploadJobs(): void {
   if (timer) clearTimeout(timer);
   timer = undefined;
+  nextObservationStart = 0;
   for (const controller of requests.values()) controller.abort();
   observation.clear();
+  followupSessions.clear();
   files.clear();
   useUploadJobsStore.setState(state => ({ batches: state.batches.map(batch => ({ ...batch,
     attempts: batch.attempts.map(attempt => activeUploadPhases.has(attempt.phase)
@@ -390,6 +445,13 @@ export async function resumeUploadWork(): Promise<void> {
   }
 }
 
+subscribeGridSessionChange(() => {
+  if (isGridSessionInvalidated()) {
+    for (const id of observation.keys()) requests.get(id)?.abort();
+  }
+  scheduleObservation();
+});
+
 // Keep captured intent on reload for read-only issue reporting, but not in a copied tab.
 const retainedBatches = loadUploadBatches().filter(batch => {
   if (!expiredBatch(batch)) return true;
@@ -405,7 +467,7 @@ for (const batch of retainedBatches) {
   uploadBatchMembership.getState().set(batch.id, batch.attempts.flatMap(attempt => attempt.imageId ? [attempt.imageId] : []), batch.revision, true);
 }
 useUploadJobsStore.setState({ batches: retainedBatches,
-  activityAttemptIds: new Set(retainedBatches.flatMap(batch => batch.attempts.filter(attempt => uploadAttention(attempt) && !attempt.notificationDismissed).map(attempt => attempt.id))) });
+  activityAttemptIds: new Set(retainedBatches.flatMap(batch => batch.attempts.filter(attempt => (uploadAttention(attempt) || attempt.phase === "paused") && !attempt.notificationDismissed).map(attempt => attempt.id))) });
 useUploadJobsStore.subscribe((state, previous) => {
   if (state.batches === previous.batches) return;
   for (const batch of state.batches) {

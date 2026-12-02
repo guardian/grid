@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react/pure";
 import { UploadNotices, UploadProgress } from "./UploadProgress";
 import { UploadActivity, UploadDropzone, UploadEntry } from "./UploadActivity";
-import { checkUploadAttempt, stopUploadTransfer, useUploadJobsStore, type UploadAttempt } from "@/stores/upload-jobs-store";
+import { checkUploadAttempt, stopUploadChecks, stopUploadTransfer, useUploadJobsStore, type UploadAttempt } from "@/stores/upload-jobs-store";
 import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { useToastStore } from "@/stores/toast-store";
 import { getGridSessionPermissions } from "@/lib/grid-api-instance";
@@ -29,7 +29,7 @@ vi.mock("@/lib/site-settings", async original => ({
   siteSettings: () => ({ upload: { transport: "direct" } }),
 }));
 vi.mock("@/stores/upload-jobs-store", async original => ({
-  ...await original<typeof import("@/stores/upload-jobs-store")>(), checkUploadAttempt: vi.fn(), stopUploadTransfer: vi.fn(),
+  ...await original<typeof import("@/stores/upload-jobs-store")>(), checkUploadAttempt: vi.fn(), stopUploadChecks: vi.fn(), stopUploadTransfer: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -135,6 +135,25 @@ it("shows one priority status, orders errors before running and complete files, 
   expect(screen.getByRole("button", { name: "Upload activity: 1 in progress" })).toBeTruthy();
   expect(useUploadJobsStore.getState().batches[0].attempts.find(attempt => attempt.id === "unknown")?.notificationDismissed).toBe(true);
   expect(screen.queryByRole("button", { name: /Dismiss all/i })).toBeNull();
+});
+
+it("offers stop and recheck without calling paused work completed or failed", () => {
+  const attempt: UploadAttempt = { id: "late", name: "late.jpg", size: 2, phase: "processing", statusId: "a".repeat(40), submission: { outcome: "accepted", stage: "transfer" } };
+  load([attempt]);
+  render(<UploadProgress split />);
+  fireEvent.click(screen.getByRole("button", { name: /1 in progress/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop checking" }));
+  expect(stopUploadChecks).toHaveBeenCalledWith("late");
+
+  act(() => load([{ ...attempt, phase: "paused" }]));
+  expect(screen.getByRole("button", { name: "Upload activity: 1 paused" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /completed|attention/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(checkUploadAttempt).toHaveBeenCalledWith("late");
+  act(() => load([{ ...attempt, phase: "paused" }, { ...attempt, id: "pending-receipt", submission: undefined },
+    { ...attempt, id: "failed", phase: "failed" }]));
+  expect(screen.getByRole("button", { name: "Upload activity: 1 need attention, 1 in progress, 1 paused" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop checking" })).toBeNull();
 });
 
 it("keeps routine follow-ups quiet and only reveals problem details on demand", () => {

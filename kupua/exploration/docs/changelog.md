@@ -1,6 +1,6 @@
 # Kupua Development Changelog
 
-> Detailed development history extracted from AGENTS.md. This is the blow-by-blow
+> Detailed development history. This is the blow-by-blow
 > record of what was built, how bugs were found and fixed, and the reasoning behind
 > implementation choices. Useful for archaeology; not needed for day-to-day agent work.
 >
@@ -23,6 +23,14 @@ Before finishing, check the raw new entry: no nonblank heading or prose line may
 match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
+
+### 2 December 2026 - Keep checking accepted uploads that finish late (KUP-062)
+
+Keep checking accepted uploads without treating elapsed time or a temporary
+read failure as a processing error. Pace the serial checks and slow down
+unchanged results. Stop checking pauses observation without cancelling Grid
+processing; the pause survives reload and Check again never resends a file.
+Only the original eligible live page can start pending automatic metadata.
 
 ### 2 December 2026 - Show missing metadata instead of a transfer issue on recheck (KUP-064)
 

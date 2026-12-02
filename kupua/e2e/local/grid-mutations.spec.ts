@@ -1462,6 +1462,34 @@ test.describe("U3 isolated uploads", () => {
     } finally { await restore.evaluate(restoreStorage => restoreStorage()); await restore.dispose(); }
   });
 
+  test("KUP-062 stopping upload checks survives reload and recheck is read-only", async ({ page }) => {
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem("kupua-allow-uploads", "true");
+      localStorage.setItem("kupua-allow-editing", "true");
+    });
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
+    await page.goto(`${origin}/__continuation?density=table`);
+    await new KupuaHelpers(page).waitForResults();
+    await page.locator('input[type="file"]').setInputFiles({ name: "paused.jpg", mimeType: "image/jpeg", buffer: Buffer.from("paused") });
+    await page.getByRole("button", { name: "Upload activity: 1 in progress", exact: true }).click();
+    await page.getByRole("button", { name: "Stop checking", exact: true }).click();
+    await expect(page.getByText("Checks stopped", { exact: true })).toBeVisible();
+
+    const control = async () => (await (await page.request.get(`${origin}/__upload-control`)).json());
+    const stoppedReads = (await control()).statusReads;
+    await page.request.post(`${origin}/__upload-control`, { data: { status: "COMPLETED", visible: true, searchable: true } });
+    await page.reload();
+    await page.getByRole("button", { name: "Upload activity: 1 paused", exact: true }).click();
+    expect((await control()).statusReads).toBe(stoppedReads);
+    await page.getByRole("button", { name: "Check again", exact: true }).click();
+    await expect(page.getByRole("button", { name: "paused.jpg", exact: true })).toBeVisible();
+    const result = await control();
+    expect(result.statusReads).toBeGreaterThan(stoppedReads);
+    expect(result.writes).toBe(1);
+    expect(result.metadataWrites).toEqual([]);
+  });
+
   test("KUP-063 live preset labels survive history failure without replay on reload", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => {

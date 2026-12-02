@@ -143,6 +143,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-022](#grid-022) | Repeated crop saves regenerate shared assets and append duplicate export identities | Operator-reported UI repeat; source and read-only record inspection confirmed | Independent crop refresh/idempotency decision; local UI filtering is not a backend repair |
 | [GRID-023](#grid-023) | Distinguish unavailable saved crops from an empty crop list | Potential UX improvement; source-backed current behaviour | Preserve existing access policy; explanatory presentation not selected |
 | [GRID-024](#grid-024) | Signed-upload QUEUED condition compares incompatible DynamoDB types | Reproduced locally; [upstream fix #5259](https://github.com/guardian/grid/pull/5259) opened 21 November | Kupua reconciles availability independently; upstream deployment not verified |
+| [GRID-036](#grid-036) | Overlapping uploads with the same filename can lose an ingest object | Reproduced on disposable local Grid; production incidence unknown | Shared loader ingest-key integrity; no backend fix selected |
 | [GRID-035](#grid-035) | Local LocalStack Kinesis `PutRecord` stalls every metadata-editor write for 3.5-4.2s about every 8.6s | Reproduced without Grid (60 s script, 7 of 7 periods); local development only | Distorts every local edit timing and E2E for both Kupua and Kahuna; not a production finding |
 | [GRID-025](#grid-025) | Date overrides cannot explicitly clear an embedded Taken on value | Source-confirmed contract limitation; no live write trial | Date clearing temporarily disabled in Kupua; setting/replacement and other U5 metadata work can proceed |
 | [GRID-026](#grid-026) | SQS receive failure can terminate ingestion/consumer loops | Local terminal/runtime witness and source-confirmed mechanism; production incidence unmeasured | Deferred backend reliability work; no backend changes during Kupua tuning |
@@ -155,7 +156,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-033](#grid-033) | Photoshoot membership lookup stops after the first database page | Reproduced with a two-page SDK fixture and a single-page control | Follow the continuation key before computing rights |
 
 <details>
-<summary>Completed bounded repairs and verification: 59 IDs</summary>
+<summary>Completed bounded repairs and verification: 60 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -190,6 +191,7 @@ legacy-category expansion remains accepted lag.
 | Bounded reread for superseded edit authority during overlapping Upload arrows | [KUP-060](#kup-060) |
 | Manual metadata write and Rights derived write serialised per image | [KUP-059](#kup-059) |
 | Work journal write volume (header, state string, detail pages) | [KUP-058](#kup-058) |
+| Accepted uploads that finish beyond the old observation window | [KUP-062](#kup-062) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
 | Grid awaits syndication persistence/publication and Thrall's projection update | [GRID-009](#grid-009), [GRID-013](#grid-013) |
@@ -653,6 +655,266 @@ set -o pipefail; npm --prefix kupua run test:e2e -- --project=chromium density-c
 - **Disposition:** DONE (15 November 2026), test correction. No production code,
   timeout, retry policy or dependency changed; no product repair was required.
 
+#### KUP-064
+**A verified image can retain no Description after its interrupted upload loses
+the automatic filename follow-up.** In controlled local uploads, the storage
+PUT returned 200 but its response was held from the app across a reload. The
+image subsequently indexed with byte-identical original data and no Description.
+An explicit `Check again` found the image, but no filename Description was sent
+and no follow-up need was reported. This occurred with a small image, a 51 MB
+JPEG and a 450 MB synthetic TIFF. No uncertain transfer or metadata edit was
+replayed. The Description was never written in these witnesses; this is not a
+claim that existing metadata was erased.
+
+This is separate from [KUP-062](#kup-062)'s observation deadline: the interrupted
+transfer has no client-observed acknowledgement, and its later read-only recheck
+does not own automatic follow-ups. Preserve enough evidence of a follow-up that
+never started to make the missing work actionable after a verified recheck,
+without automatically replaying an uncertain transfer or edit, overwriting an
+existing Description, or assuming a copied tab owns the work. The exact recovery
+action remains to be selected. The status wording and reselect guidance for
+never-sent siblings belong to [Upload Activity](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
+
+**Disposition: DONE for reporting (2 December 2026), `9f7efc97b`.** Read-only
+recheck now treats the visible image as available and reports a missing
+Description when follow-up intent was retained. It sends no edit and does
+not infer that metadata was never previously sent. The user can open the
+image to review it; richer recovery belongs to Upload Activity. Controlled
+reproductions establish the reporting defect, not production incidence.
+
+#### KUP-063
+**An active upload can outgrow its retained descriptor, leaving known transfer
+identities unavailable for recovery after reload.** In a hosted local 3,480-file
+batch, all storage PUTs returned HTTP 200. The batch descriptor reached its
+2 MiB budget and stopped advancing while the live batch continued. At 607s,
+the mounted store knew all 3,480 status IDs, but the retained descriptor knew
+only 2,992; 488 still-processing attempts had no saved status ID. The storage
+boundary recorded an issue and emits an `Upload history saving error` toast.
+
+The original tab was not reloaded. A later two-file synthetic test confirmed
+that an accepted ID missing from saved history cannot be rechecked on reload.
+A Chromium fixture also reproduced one transfer and label POST, DELETE, POST
+when an older accepted receipt outlived the live label and its explicit removal.
+
+**Disposition: DONE (2 December 2026), `e115449db` and `e639d61db`.** Compact
+records retain a modeled 3,480-file batch plus 500 earlier attempts below the
+unchanged cap. Eviction does not run when the new record cannot fit alongside
+protected work, and a multi-batch save cannot resurrect an evicted record.
+Reload recovery reads known accepted IDs but does not send automatic metadata
+from upload history; live writes remain independent of that history. The
+patched Chromium fixture recorded one transfer, POST, DELETE, and no replay;
+the label stayed removed. Rows missing a saved ID explicitly say the outcome
+is unknown and cannot be checked automatically. A refused browser write can
+still lose information that never reached storage. Persistent batch warnings
+and manual review belong to [Upload Activity](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
+
+**Hosted large-batch check (2 December):** the compact descriptor retained the
+exact status ID for each of 3,000 acknowledged local transfers, at 1,233,528
+bytes including the key. This is one local workload, not a guarantee against a
+browser storage refusal or other descriptor mixes. [Method and limits](editing-performance-evidence.md#kup-062-3000-file-hosted-repeat-2-december).
+
+#### KUP-062
+**A large upload can finish indexing after observation times out without
+receiving its automatic filename Description.** In a hosted local 3,480-file
+batch, all storage PUTs returned HTTP 200, but 2,528 attempts reached the
+five-minute observation deadline and remained uncertain. After indexing caught
+up, independent media-api reads returned all 3,480 images: the 2,528 uncertain
+images had no Description, while all 952 completed attempts matched their
+filename Descriptions. The queued-status POSTs returned the known local 400;
+storage acknowledgement and indexed presence do not establish every upload
+stage's acknowledgement.
+
+One real Activity `Check again` stayed pending for at least 15 seconds, then
+completed; an independent read confirmed its filename Description. The other
+uncertain attempts were not rechecked, and no upload was replayed. Investigate
+how to make progress and preserve needed follow-ups for verified images without
+replaying uncertain transfers or weakening readiness and authorization checks.
+[Activity evidence](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions);
+[request counts and limits](editing-performance-evidence.md#3480-file-hosted-upload-1-december).
+
+**Earlier boundary repair (1 December 2026), `3f268f61c`.** A `COMPLETED` response gets one normal visibility
+check even at or after expiry. This does not extend polling for uploads still
+processing or establish how many of the original misses were due to the
+boundary. A [30-file full-resolution diagnostic](editing-performance-evidence.md#kup-062-full-resolution-upload-diagnostic-1-december)
+verified every Description; the last image was visible within 32.6 seconds of
+its observation start. The prior [500-file diagnostic](editing-performance-evidence.md#post-fix-500-file-upload-and-overlap-1-december)
+also verified all expected Descriptions. Neither run establishes a production
+limit. Defer explicit batch recheck to Activity; revisit polling only with
+evidence that ordinary uploads hit the remaining gap.
+
+**3,000-file repeat (2 December):** after compact-storage repair, all storage
+PUTs returned 200, but Upload settled at 1,832 complete and 1,168 unconfirmed.
+Independent local reads eventually found all 3,000 images; the 200 unconfirmed
+images whose inputs had no embedded Description still had no Description. All
+400 completed captionless images had their filename Descriptions. Ten affected
+images returned COMPLETED from the loader on a later read. No upload or metadata
+write was replayed. This reproduces the slow-batch residual, not its cause or a
+production frequency; [the evidence](editing-performance-evidence.md#kup-062-3000-file-hosted-repeat-2-december)
+describes the fixture mix, timing and limits. This was the residual before
+the observation repair below; batch recheck is still deferred to Activity.
+
+**Controlled late-processing check (2 December):** one actual upload's status
+responses were shown to Kupua as PREPARED through the real five-minute deadline,
+while the real loader and independent read already showed the image available.
+Kupua stopped checking and sent no Description. After the override ended, 69.934
+seconds passed without an automatic recheck; explicit **Check again** then
+observed COMPLETED and saved the filename Description once. No transfer or
+uncertain edit was replayed. [Methods and limits](editing-performance-evidence.md#kup-062-controlled-late-processing-and-recheck-2-december).
+
+**Disposition: DONE locally (2 December 2026) for accepted-upload observation.**
+Accepted uploads stay pending through slow or temporarily unavailable reads;
+checks are serial, paced, and back off on unchanged results. A loader-reported
+failure still ends observation. Stop checking retains the paused attempt without
+cancelling Grid processing; explicit recheck never resends bytes, and recheck
+after reload remains read-only. Session loss suspends checks and does not restore
+automatic metadata authority for interrupted work. See the
+[store regression](../../src/stores/upload-jobs-store.test.ts) and
+[synthetic Upload journey](../../e2e/local/grid-mutations.spec.ts). Cold review,
+full units, build and retry-free E2E completed. No hosted deployment or new
+large upload was tested. Backend terminal-state gaps and Activity batch recheck
+remain separate.
+
+**Hosted deadline verification (1 December).** With patched bundle
+`index-CG3usjT0.js`, two fresh captionless local images were uploaded once each.
+The first status response was controlled as PROCESSING, and the last poll began
+1,998 ms before its captured deadline. Its real COMPLETED response was released
+25 ms after that deadline, 16 ms into the request. One normal visibility check
+completed the upload and one metadata PUT returned 200; an independent read
+matched the filename Description. No further automatic poll or transfer was
+observed over 152 seconds.
+
+In the second case, the last poll also started 1,998 ms before its deadline;
+COMPLETED was released 25 ms after it, 23 ms into the request. The real image
+was already searchable, but its one app-visible search-count response was
+controlled to zero to simulate search invisibility. One visibility check left
+the attempt unconfirmed, with no metadata PUT, further automatic poll or repeat
+transfer over 66 seconds. An independent read found the real image with no
+Description. This is a simulated visibility delay, not an actual indexing delay.
+
+An older still-running hosted bundle, `index-BOI5K7q4.js`, provided a control
+with another fresh captionless image already searchable. The deadline was
+bracketed within 2 ms between queue acknowledgement and first status poll; the
+last poll started before the lower bound and COMPLETED was released 25 ms past
+the upper bound, 42 ms into the request. Upload marked it unconfirmed without an
+image GET, an ID-scoped visibility count or a metadata PUT. Its single transfer
+was not replayed, and independent reads showed the image remained captionless.
+Browser clock and response controls establish these interleavings, not their
+natural incidence or the cause of the original 2,528 timeouts.
+
+#### KUP-061
+**A restored selection can remain incomplete after interrupted edit recovery.**
+In hosted Kupua against the disposable local index, select three images with
+different Descriptions and append the same text. A browser probe held one
+successful metadata PUT response after the server returned 200; the other two
+also returned 200. Reload while that response is held. All three independent
+media-api reads showed the append exactly once, and the post-reload fetch probe
+saw no metadata PUT resubmission. Recovery finished with two acknowledged,
+observed items and one unknown acknowledgement at its observation deadline.
+
+After recovery, the selection still contained all three IDs, but the mounted
+Details panel had metadata for only two. It displayed empty field placeholders
+and disabled editing, although an independent media-api read returned all three
+images. This remained after a 12-second readiness check with no pending selection
+fetch shown in the panel state. The missing ID was the unknown recovery item.
+Using `Select only this image` brought its Details back; reselecting the other
+two restored the three-image editor without a write. A subsequent clean reload
+of the same selection loaded all three and enabled editing.
+
+**Read-order repeat:** a second held-response append on the same three images
+reproduced the incomplete panel after reload: the held image was again the
+missing cache entry, and editing stayed disabled with no pending panel read.
+A post-reload browser fetch observer recorded two concurrent three-target mget
+requests, both HTTP 200 and both returning all three IDs, followed by 19
+HTTP-200 single-target mgets returning the held ID while recovery ran. These
+counts identify browser requests and response identities, not which caller
+issued each read or the freshness decision. An independent read matched the
+new append exactly once on all three, and the observer recorded no post-reload
+metadata PUTs. The observer may affect timing.
+
+**Freshness trace:** a third controlled interrupted append reproduced the same
+two-of-three cache state after recovery. A hosted-bundle logpoint at the actual
+body-acceptance cutoff recorded the missing image's selection-cache reads with
+issue sequences 3 and 1, below its recovered operation sequence 5; both had no
+prior acceptable body to retain. The two acknowledged peers had already
+accepted bodies at sequence 7. Thus the older bodies were rejected by the
+operation cutoff, not by absent server results. The stack reached selection
+enrichment acceptance; this capture does not distinguish which of the two
+initial reads was hydration versus another selection read. Before the manual
+control, two three-image and 19 one-image mget responses were HTTP 200; no
+post-reload metadata PUT was sent. Independent reads showed the appended text
+exactly once on all three, while the UI retained the one-not-confirmed warning.
+
+After recovery, one explicit `ensureMetadata` read for the missing selected ID
+had issue sequence 47, passed the cutoff, populated the cache and restored the
+editor without a write. A subsequent clean reload also loaded all three. The
+logpoint and fetch observer may affect timing; this confirms the mechanism in
+this controlled interleaving, not its natural frequency or every prior case.
+
+**Repair and hosted verification (1 December 2026).** An
+initial selection body rejected by a restored edit's issue cutoff can trigger
+one fresh read after the operation and overlapping selection reads settle. Only
+still-selected IDs missing from the cache are fetched, using the existing read
+and permission checks. Clean reloads do not take this path. A failed repair does
+not retry automatically. The append stays unconfirmed and is not replayed; the
+controlled interleavings do not establish natural incidence or lost metadata.
+
+With hosted bundle `index-D2kyiXjL.js`, a three-image append held one HTTP 200
+response across reload. The missing body's read was issued at sequence 3,
+before recovered operation 5, with no prior accepted body. The instrumented
+selection repair dispatched exactly one read for that ID; its body was accepted
+at sequence 47. All three bodies returned to Details and editing was enabled.
+The disclosure still reported one unconfirmed Description, and its select-only
+action selected the held-response image. Independent reads found the append
+exactly once on all three; the reload observer saw no metadata PUT. There were
+two three-ID and 20 singleton mget starts, including the tagged repair; the
+other singleton callers were not tagged in this run. A clean reload loaded all
+three with one three-ID mget and no repair or PUT.
+
+**Separate edit-authority reproduction before its fix:** a second new append, again with
+one HTTP 200 response held across reload, returned all three cached bodies
+without a tagged repair, so it is not a reproduction of the rejected-body race.
+The actual read ordering was not captured. After recovery, Details nevertheless
+had no Description edit control: the mounted target for the held image lacked
+an edits link, while the other two targets retained theirs. An independent mget
+returned edits links for all three. One explicit fresh selection read restored
+editing with no metadata PUT; a clean reload also restored editing without a
+repair read. All three appended values matched exactly once, the held item
+remained unconfirmed, and no PUT was replayed. This run directly tagged one
+three-ID and 19 singleton recovery polls, distinct from repair reads. The
+browser observers and logpoints can affect ordering.
+
+**Authority mechanism and fix:** with
+hydration accepted after recovery admission, a later non-matching poll advances
+the authority cutoff without publishing its overlay. Details still has the body
+but its attached grant no longer passes the cutoff. This behavior already
+existed before the missing-body repair; the exact ordering in the hosted
+control was not captured. At the recovery deadline, the selection can now use
+an eligible already-fetched body and grant from the last completed poll, without
+changing the receipt, replaying the edit or adding a network read. A later
+omission or denial does not restore an earlier grant.
+
+**Hosted authority verification (1 December 2026).** Hosted bundle
+`index-BOI5K7q4.js` used the separate disposable local Search tab. Three
+selected images received a Description append; all three PUTs returned 200,
+and the first response was held across reload. After recovery, the mounted
+selection cache contained all three IDs, their edit targets all retained grants,
+and the Description editor opened with an enabled input. The issue disclosure
+identified the held target as the one unconfirmed image. Independent reads
+matched each original Description plus the append exactly once; no PUT was
+replayed. The observer recorded two three-ID and 19 single-ID mget starts;
+the singleton callers were not individually identified. A logpoint on selection
+`ensureMetadata` recorded no extra selection read or cache-gap repair dispatch;
+the same marker logged an ordinary selection read in a separate positive-control
+tab. The recovery run therefore exercised the requested cache-complete authority
+case, not the cache-gap repair. Instrumentation can affect timing; this does not
+establish natural incidence or identify the exact ordering of the earlier control.
+
+**Disposition: DONE (1 December 2026).** The cache-gap and edit-authority
+repairs both passed controlled hosted checks. An interrupted append remains
+unconfirmed and is not replayed. The full retry-free E2E run was not green
+(601 passed, three failed); those three passed on a separate retry-free
+single-worker rerun.
+
 #### KUP-060
 **Overlapping Upload arrows can finish with peers excluded.** In a local 100-image
 batch, a Byline arrow submitted during a Description arrow reported 80/99 peers
@@ -692,6 +954,13 @@ Bulk scalar preflight now revalidates and uses the newer observation when the
 reread agrees on metadata and grant. An older version, denied grant or failed
 read still excludes the peer. This adds no requests or waits and does not
 attribute either recorded partial batch.
+
+**Hosted follow-up (2 December):** an instrumented 99-image Search overlap on
+the later bundle completed both fields 99/99, with independent values matching.
+Both logged preflights admitted all targets without stale reads; Byline's
+preflight followed all Description PUT acknowledgements. This did not exercise
+the repaired races or establish the cause of either earlier exclusion. The
+residual remains open. [Methods and invalid controlled attempts](editing-performance-evidence.md#kup-060-hosted-preflight-follow-up-2-december).
 
 #### KUP-059
 **A manual publisher-field edit made about one request-latency after a Rights save starts could erase the derived Credit and Image type, with the receipt still reporting success.**
@@ -1343,6 +1612,37 @@ Going from 100 to 5,000 images means 50 times as many updates but **2,500 times 
 - **Second bound:** [Auth](../../../auth/app/auth/AuthController.scala#L110) puts the entire return URL in the Play session. Chrome and Firefox returned a synthetic Play-shaped cookie at 4,010 bytes (name plus value), but dropped it at 4,120; a 100-ID return URL produced a 5,650-byte cookie before other session data. This models the storage limit, not the deployed OAuth flow. [Kahuna also forwards the IDs in its search GET](../../../kahuna/public/js/services/api/media-api.js#L41); Kupua sends them in the search request body.
 - **Options:** Grid can ship a higher parser default in its [packaged configuration](../../../build.sbt#L307), but each request hop and any lower ingress limit still matter. For a meaningful increase, keep the return URL server-side during sign-in and carry only a short, expiring reference. Packing full hashes into URL-safe Base64 saves about a third but requires new receiver support and leaves 5,000 IDs at about 133 KB. For selections at that scale, a short link resolving to stored IDs under the recipient's normal permissions is a separate feature, not a redirect to a long query.
 - **Acceptance before raising the UI cap:** On an approved deployment, open an over-44 link signed in and signed out, in Chrome and Firefox, with recipients using each supported frontend. Verify the same expected accessible membership after login, not merely a successful page load. No truncation or capability grants.
+
+#### GRID-036
+**Overlapping same-name uploads can leave one image per pair unprocessed.**
+In hosted Kupua on the disposable local index, two distinct synthetic JPEGs
+with the same filename were first uploaded sequentially, waiting for the first
+to complete before sending the second. Both became readable with their own exact
+original bytes, 6,708 x 4,472 dimensions and filename Descriptions. A subsequent
+same-name pair was sent while the first loader status was still PREPARED: both
+storage PUTs returned 200, but one completed and the other remained PREPARED,
+absent from media-api and unconfirmed in Upload after its observation deadline.
+
+A further batch used six different filenames, each shared by two distinct,
+fresh 30-megapixel JPEGs of approximately 9.3 MB. Both PUTs in every pair
+returned 200; a status read started when each second transfer began returned
+PREPARED for the first. At over three minutes, one image in each pair was
+COMPLETED, independently readable and matched its own original bytes, dimensions
+and filename Description; after more than six minutes the other six remained
+PREPARED and absent from media-api, and Upload showed six needing attention.
+The local loader log contained one missing-ingest-object message for
+each synthetic pair filename. The queued-status POSTs all returned the separately
+known [GRID-024](#grid-024) 400. No uncertain transfer was replayed.
+
+The [signing code](../../../image-loader/app/lib/ImageLoaderStore.scala) uses
+the uploader and filename as the ingest key; the [consumer](../../../image-loader/app/controllers/ImageLoaderController.scala)
+reads and later deletes that key. This is a plausible shared-key race supported
+by the local missing-object logs, not a captured ordering of every S3 event.
+The status probes and browser instrumentation can affect timing. This synthetic
+local result does not establish deployment incidence, behavior for larger files,
+or identical behavior in other clients. Investigate backend object identity and
+event ownership before selecting a fix; do not treat PUT acknowledgement as
+ingestion success or automatically replay the unresolved transfers.
 
 #### GRID-035
 **Local LocalStack Kinesis stalls `PutRecord` for 3.5-4.2s about every 8.6s, which stalls every metadata-editor write**

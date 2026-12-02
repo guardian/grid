@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { uploadPending, uploadAttention, unconfirmedTransfer, checkUploadAttempt, dismissUploadAttempt, stopUploadTransfer, useUploadJobsStore, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
+import { uploadPending, uploadAttention, unconfirmedTransfer, checkUploadAttempt, dismissUploadAttempt, stopUploadChecks, stopUploadTransfer, useUploadJobsStore, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
 import { redactUploadError, uploadFailureLabel } from "@/lib/upload-error";
 import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { pushNavigate } from "@/lib/orchestration/search";
@@ -12,8 +12,9 @@ import { getCurrentKupuaKey } from "@/lib/orchestration/history-key";
 import { formatRecentGridDate } from "@/lib/format-grid-date";
 import { ProgressGlyph } from "./ProgressGlyph";
 
-export function StatusIcon({ status }: { status: "complete" | "active" | "error" }) {
+export function StatusIcon({ status }: { status: "complete" | "active" | "error" | "paused" }) {
   if (status === "active") return <ProgressGlyph className="upload-status-icon" />;
+  if (status === "paused") return <svg className="upload-status-icon" data-upload-status="paused" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3v14H7zm7 0h3v14h-3z" /></svg>;
   return <svg className="upload-status-icon" data-upload-status={status} viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d={status === "complete"
     ? "m424-296 282-282-56-56-226 226-114-114-56 56 170 170Zm56 216q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Z"
     : "M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q88 0 166.5 36T782-742L480-440v-360q-134 0-227 93t-93 227q0 134 93 227t227 93q69 0 132-28.5T720-270v110q-53 38-114 59T480-80Zm320-160v-320h80v320h-80Zm11.5 148.5Q800-103 800-120t11.5-28.5Q823-160 840-160t28.5 11.5Q880-137 880-120t-11.5 28.5Q857-80 840-80t-28.5-11.5Z"} /></svg>;
@@ -39,7 +40,9 @@ function ActivityRow({ attempt, batch, showBatch, onDismiss }: {
   const hasFollowupIssues = Boolean(followupIssues?.length);
   const uncertainTransfer = unconfirmedTransfer(attempt);
   const label = hasFollowupIssues ? uncertainTransfer ? "Metadata needs attention" : "Uploaded; metadata needs attention" : failed && !uncertainTransfer ? uploadFailureLabel(attempt) : null;
-  const recheckable = Boolean(attempt.statusId && (attempt.phase === "uncertain" || attempt.phase === "interrupted"));
+  const paused = attempt.phase === "paused";
+  const recheckable = Boolean(attempt.statusId && (paused || attempt.phase === "uncertain" || attempt.phase === "interrupted"));
+  const canStopChecks = attempt.statusId && attempt.submission && (attempt.phase === "processing" || attempt.phase === "visibility");
   const serverError = attempt.serverError ? redactUploadError(attempt.serverError) : undefined;
   const batchDate = formatRecentGridDate(batch.createdAt);
   const batchLabel = location.pathname === "/upload" && location.search.batch === batch.id ? "Current batch"
@@ -67,18 +70,22 @@ function ActivityRow({ attempt, batch, showBatch, onDismiss }: {
   };
   return <li className="upload-activity-row" data-upload-attempt={attempt.id}>
     <div className="upload-row-line">
-      <StatusIcon status={failed ? "error" : active ? "active" : "complete"} />
+      <StatusIcon status={failed ? "error" : active ? "active" : paused ? "paused" : "complete"} />
       {attempt.phase === "complete" && attempt.imageId
         ? <button type="button" className="upload-filename upload-link" title={attempt.name} onClick={openImage}>{attempt.name}</button>
         : <span className="upload-filename" title={attempt.name}>{attempt.name}</span>}
       {uncertainTransfer && <span className="upload-row-label">Image available; transfer not confirmed</span>}
       {serverError || hasFollowupIssues ? <button type="button" className="upload-link upload-row-action" aria-expanded={details} onClick={() => setDetails(value => !value)}>{label}</button>
         : label && <span className="upload-row-label">{label}</span>}
-      {recheckable && <button type="button" className="upload-link upload-row-action" onClick={() => checkUploadAttempt(attempt.id)}>Check again</button>}
+      {paused && <span className="upload-row-label">Checks stopped</span>}
+      {(recheckable || canStopChecks) && <button type="button" className="upload-link upload-row-action"
+        title={canStopChecks ? "Grid may still finish processing. Kupua will not start automatic metadata while checks are stopped." : undefined}
+        onClick={() => canStopChecks ? stopUploadChecks(attempt.id) : checkUploadAttempt(attempt.id)}>{canStopChecks ? "Stop checking" : "Check again"}</button>}
       {attempt.phase === "transferring" && <button type="button" className="upload-link upload-row-action" aria-label={`Stop transfer for ${attempt.name}`} onClick={() => stopUploadTransfer(attempt.id)}>Stop transfer</button>}
       {showBatch && <span className="upload-row-batch">{batchLabel}</span>}
       {failed && <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss notice for ${attempt.name}`} onClick={() => onDismiss(attempt.id)}><ToolIcon /></button>}
     </div>
+    {paused && <p className="text-xs text-grid-text-muted">Grid may still finish processing. Pending automatic metadata won’t start while checks are stopped.</p>}
     {details && hasFollowupIssues && attempt.followups?.filter(result => result.attention || result.pending).map((result, index) => <p key={index} className="text-xs text-grid-text-muted wrap-anywhere">{result.label}: {result.summary}</p>)}
     {details && serverError && <section className="upload-error-detail" role="region" aria-label={`Upload error for ${attempt.name}`}>
       <div className="flex items-center gap-2"><span className="text-xs text-grid-text-muted">Server response</span>
@@ -108,9 +115,11 @@ export function UploadProgress({ toolbar = false, split = false, renderBatchCont
   entries.sort((left, right) => priority(left.attempt) - priority(right.attempt));
   const errors = entries.filter(entry => uploadAttention(entry.attempt)).length;
   const running = entries.filter(entry => uploadPending(entry.attempt)).length;
-  const status = errors ? "error" : running ? "active" : "complete";
-  const count = errors || running || entries.length;
-  const statusLabel = errors ? `${errors} need attention` : running ? `${running} in progress` : `${count} completed`;
+  const paused = entries.filter(entry => entry.attempt.phase === "paused").length;
+  const status = errors ? "error" : running ? "active" : paused ? "paused" : "complete";
+  const count = errors || running || paused || entries.length;
+  const statusLabel = paused ? [errors && `${errors} need attention`, running && `${running} in progress`, `${paused} paused`].filter(Boolean).join(", ")
+    : errors ? `${errors} need attention` : running ? `${running} in progress` : `${count} completed`;
   const showBatch = new Set(entries.map(entry => entry.batch.id)).size > 1;
   useEffect(() => { setExpanded(false); }, [location.href]);
   useEffect(() => { if (!entries.length) setExpanded(false); }, [entries.length]);
