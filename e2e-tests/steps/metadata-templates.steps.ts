@@ -6,7 +6,12 @@ import {
   E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
 } from '../setup/config.ts';
 import { Given, When, expect } from './setup.ts';
-import { applyMetadataTemplate, configuredMetadataTemplates, metadataTemplates } from './utils/metadata-templates.ts';
+import {
+  applyMetadataTemplate,
+  chooseThatMetadataTemplate,
+  configuredMetadataTemplates,
+  metadataTemplates,
+} from './utils/metadata-templates.ts';
 
 // Templates are baked into Kahuna's config at boot, so a stale stack won't have new ones.
 Given('metadata templates are configured', async ({ page }) => {
@@ -16,6 +21,10 @@ Given('metadata templates are configured', async ({ page }) => {
   expect(names, 'the configured metadata templates; restart the stack if any are missing').toEqual(
     expect.arrayContaining(expected),
   );
+});
+
+When('I select that metadata template', async ({ page, testContext }) => {
+  await chooseThatMetadataTemplate(page, testContext);
 });
 
 When('I apply the metadata template', async ({ page }) => {

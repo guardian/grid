@@ -19,8 +19,8 @@ const infoPanelRegion = (page: Page, name: string) =>
 const infoPanelLeases = (page: Page) => infoPanelRegion(page, 'Leases');
 
 const searchImageIds = (testContext: TestContext): string[] => {
-  expect(testContext.leases.surfaceImageIds, 'no images were shown in search results by an earlier step').toBeDefined();
-  return testContext.leases.surfaceImageIds!;
+  expect(testContext.searchImageIds, 'no images were shown in search results by an earlier step').toBeDefined();
+  return testContext.searchImageIds!;
 };
 
 /** Seed an image for each entry of `leasesPerImage`, and search for exactly those images. */
@@ -29,7 +29,7 @@ async function showLeasedInSearch(
   leasesPerImage: SeedLease[][],
 ): Promise<void> {
   const ids = await Promise.all(leasesPerImage.map((leases) => seedLeasedImage(seedImage, leases)));
-  testContext.leases.surfaceImageIds = ids;
+  testContext.searchImageIds = ids;
   await showInSearch(page, ids);
 }
 
@@ -54,10 +54,6 @@ Given(
     ]);
   },
 );
-
-Given('I( have) select(ed) the/both image(s)', async ({ page, testContext }) => {
-  await selectImages(page, searchImageIds(testContext));
-});
 
 When('I add a(n) {string} lease from the info panel', async ({ page, dialogs, testContext }, access: string) => {
   await addLease(dialogs, testContext, infoPanelLeases(page), access);

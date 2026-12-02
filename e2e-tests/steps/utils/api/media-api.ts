@@ -66,13 +66,18 @@ export async function expectUsageRightsCategory(page: Page, imageId: string, cat
 export async function imageMetadata(
   page: Page,
   imageId: string,
-): Promise<{ specialInstructions?: string; usageInstructions?: string }> {
+): Promise<ImageMetadata> {
   const response = await page.request.get(`${await getMediaApiUrl(page)}/images/${imageId}`);
   expect(response.ok(), `fetching image ${imageId}`).toBeTruthy();
-  const { data } = (await response.json()) as {
-    data: { metadata: { specialInstructions?: string; usageInstructions?: string } };
-  };
+  const { data } = (await response.json()) as { data: { metadata: ImageMetadata } };
   return data.metadata;
+}
+
+interface ImageMetadata {
+  title?: string;
+  description?: string;
+  specialInstructions?: string;
+  usageInstructions?: string;
 }
 
 /** Wait for media-api to report the image's special instructions, once thrall has indexed them. */

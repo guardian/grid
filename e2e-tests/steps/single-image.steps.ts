@@ -21,6 +21,10 @@ Then('I see a(n) {string} region', async ({ page, testContext }, name: string) =
   await expect(testContext.region).toBeVisible();
 });
 
+Then('I see {string} in the {string} region', async ({ page }, text: string, region: string) => {
+  await expect(page.getByRole('region', { name: region, exact: true })).toContainText(text);
+});
+
 Then('I do not see a(n) {string} region', async ({ page }, name: string) => {
   // Once a sibling region has rendered, a missing region is not one still loading.
   await expect(page.getByRole('region', { name: 'Rights and restrictions', exact: true })).toBeVisible();

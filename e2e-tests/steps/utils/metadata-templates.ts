@@ -1,5 +1,6 @@
 import type { Locator, Page, Response } from '@playwright/test';
 import { expect } from '../setup.ts';
+import type { TestContext } from '../setup.ts';
 import type { MetadataTemplateConfig } from './test-config.ts';
 
 /** The template last chosen in each page's single image view, for applying it. */
@@ -45,6 +46,13 @@ export async function chooseMetadataTemplate(scope: Page | Locator, templateName
     select.selectOption({ label: templateName }),
   ]);
   expect(collections.ok(), 'fetching collections for the metadata template').toBeTruthy();
+}
+
+/** Select the template an earlier `Given` chose (`testContext.metadataTemplate`) in the single image view. */
+export async function chooseThatMetadataTemplate(page: Page, testContext: TestContext): Promise<void> {
+  expect(testContext.metadataTemplate, 'no metadata template was chosen by an earlier step').toBeDefined();
+  await expectMetadataTemplate(page, testContext.metadataTemplate!);
+  await chooseMetadataTemplate(page, testContext.metadataTemplate!);
 }
 
 /** The metadata templates Kahuna was configured with when the stack booted. */
