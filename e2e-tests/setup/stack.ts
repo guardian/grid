@@ -17,6 +17,7 @@ import { LocalstackContainer } from '@testcontainers/localstack';
 import { GenericContainer, Network, Wait, getContainerRuntimeClient } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
+  ADMIN_API_KEY,
   API_KEY,
   CONFIG_DIR,
   DOMAIN,
@@ -244,7 +245,6 @@ function dependencyCacheBindMounts(): { source: string; target: string; mode: 'r
 function gridContainer(
   network: StartedNetwork,
   configDir: string,
-  startupTimeoutMs: number,
   proxyHosts: string[],
 ): GenericContainer {
   return new GenericContainer(GRID_IMAGE)
@@ -417,15 +417,13 @@ function localstackTasks(seed: boolean, proxy: boolean): ListrTask<BootContext>[
 /** Start the whole stack, tearing down anything already started if a later step fails. */
 export async function startStack(options: StartStackOptions = {}): Promise<GridEnvironment> {
   const { proxy = process.env.GRID_PROXY !== 'false', seed = true, diagnostics = createStackDiagnostics(E2E_ROOT) } = options;
-  diagnostics.addSecrets([API_KEY, OIDC_CLIENT_SECRET, PLAY_HTTP_SECRET]);
+  diagnostics.addSecrets([API_KEY, ADMIN_API_KEY, OIDC_CLIENT_SECRET, PLAY_HTTP_SECRET]);
 
   const startupTimeoutMs = Number(process.env.GRID_STARTUP_TIMEOUT_MS ?? 300_000);
   const context: BootContext = { containers: [], diagnostics };
 
   const gridTasks: ListrTask<BootContext>[] = [
     {
-      // These three share only the network, and Elasticsearch is by far the slowest to come
-      // up, so provisioning LocalStack costs nothing beyond it.
       title: 'Start infrastructure',
       task: (_, task) =>
         task.newListr(
@@ -492,19 +490,6 @@ export async function startStack(options: StartStackOptions = {}): Promise<GridE
       },
     },
     {
-      title: 'Start Chekov reverse proxy',
-      skip: () => !proxy && 'using external dev-nginx',
-      task: async (ctx) => {
-        ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network!, ctx.caRoot!), diagnostics);
-        ctx.containers.push(ctx.chekov);
-      },
-    },
-    {
-      title: 'Register LocalStack routes',
-      skip: () => !proxy && 'using direct LocalStack endpoints',
-      task: (ctx) => registerLocalstackAliases(ctx.chekov!, ctx.coreStackProps!),
-    },
-    {
       title: 'Start Grid services',
       task: (_, task) =>
         task.newListr([
@@ -512,13 +497,13 @@ export async function startStack(options: StartStackOptions = {}): Promise<GridE
             title: 'Start container',
             task: async (ctx) => {
               const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...s3BucketHosts(ctx.coreStackProps!)] : [];
-              const definition = gridContainer(ctx.network!, ctx.configDir!, startupTimeoutMs, proxyHosts);
+              const definition = gridContainer(ctx.network!, ctx.configDir!, proxyHosts);
               const started = await startContainer('grid', definition, diagnostics);
               ctx.containers.push(started);
               // A clean boot never awaits this, so sink it to avoid an unhandled rejection
               // when the container finally stops during teardown.
               ctx.gridCrashed = rejectWhenExited(started);
-              ctx.gridCrashed.catch(() => {});
+              ctx.gridCrashed.catch(() => { });
             },
           },
           {
@@ -557,6 +542,25 @@ export async function startStack(options: StartStackOptions = {}): Promise<GridE
                     );
                   },
                 },
+                {
+                  title: 'Start Chekov reverse proxy',
+                  task: (_, task) => task.newListr([
+                    {
+                      title: 'Start Chekov reverse proxy',
+                      skip: () => !proxy && 'using external dev-nginx',
+                      task: async (ctx) => {
+                        ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network!, ctx.caRoot!), diagnostics);
+                        ctx.containers.push(ctx.chekov);
+                      },
+                    },
+                    {
+                      title: 'Register LocalStack routes',
+                      skip: () => !proxy && 'using direct LocalStack endpoints',
+                      task: (ctx) => registerLocalstackAliases(ctx.chekov!, ctx.coreStackProps!),
+                    },
+                  ],
+                    { concurrent: false })
+                }
               ];
 
               return services.newListr(readiness, { concurrent: true });

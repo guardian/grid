@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { Given, Then, When, expect } from '../setup.ts';
-import { expectSearchBoxEmpty, searchBoxEditable } from './search-box.ts';
+import { expectSearchBoxEmpty, searchBoxEditable } from './helpers.ts';
 
 async function typeAndWaitForSearch(page: Page, text: string, query: string) {
     await searchBoxEditable(page).pressSequentially(text);

@@ -100,6 +100,7 @@ function getCommonConfig(config) {
         |      "Spotlight" // Rex/Shutterstock
         |    ]
         |}
+        |telemetry.enabled=false
         |`;
 }
 
