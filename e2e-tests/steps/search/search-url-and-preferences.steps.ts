@@ -3,7 +3,7 @@ import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
-import { searchBoxReady, searchCheckbox } from './helpers.ts';
+import { openSearchLink, searchBoxReady, searchCheckbox } from './helpers.ts';
 
 const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
 
@@ -16,11 +16,6 @@ async function afterAddressChange(page: Page, action: () => Promise<void>): Prom
 
 async function openSearchPage(page: Page): Promise<void> {
   await page.goto(`${KAHUNA_APP_URL}/search`);
-  await searchBoxReady(page);
-}
-
-async function openSearchLink(page: Page, nonFree: 'true' | 'false'): Promise<void> {
-  await page.goto(`${KAHUNA_APP_URL}/search?nonFree=${nonFree}`);
   await searchBoxReady(page);
 }
 
@@ -62,11 +57,11 @@ Given('AI search is enabled', async ({ page }) => {
 });
 
 Given('I open a search link that includes payable images', async ({ page }) => {
-  await openSearchLink(page, 'true');
+  await openSearchLink(page, { nonFree: 'true' });
 });
 
 When('I open a search link that excludes payable images', async ({ page }) => {
-  await openSearchLink(page, 'false');
+  await openSearchLink(page, { nonFree: 'false' });
 });
 
 When('I open the image search page again', async ({ page }) => {

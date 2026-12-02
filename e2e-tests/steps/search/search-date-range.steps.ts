@@ -1,7 +1,7 @@
-import type { Page, Request } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { defineParameterType } from 'playwright-bdd';
 import type { DataTable } from 'playwright-bdd';
-import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
+import { Given, Then, When, expect } from '../setup.ts';
 import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
@@ -11,13 +11,13 @@ import {
   dateRangeCalendar,
   dateRangeOptions,
   dateRangeSummary,
-  daysAgo,
   endOfDay,
   expandDisplayDates,
   expectDayUnavailable,
   isSearchRun,
   openDateRangeOptions,
   openSearchFilters,
+  openSearchLink,
   relativeTime,
   searchBoxReady,
   startOfDay,
@@ -28,19 +28,18 @@ defineParameterType({ name: 'calendar', regexp: /From|To/, transformer: (text) =
 
 const DATE_RANGE_PARAMS = ['since', 'until', 'takenSince', 'takenUntil', 'modifiedSince', 'modifiedUntil', 'dateField'];
 
+/** The page address parameters each date field's range is kept in (kahuna/public/js/search/query.js). */
+const DATE_FIELD_PARAMS: Record<string, { since: string; until: string; dateField?: string }> = {
+  'Upload time': { since: 'since', until: 'until' },
+  'Date taken': { since: 'takenSince', until: 'takenUntil', dateField: 'taken' },
+  'Last modified': { since: 'modifiedSince', until: 'modifiedUntil', dateField: 'modified' },
+};
+
 // Kahuna and the steps each read the clock, so allow for the time between them.
 const CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
 
-function expectCloseTo(actual: string | null, expected: Date) {
-  expect(actual, 'date parameter').not.toBeNull();
-  expect(Math.abs(new Date(actual!).getTime() - expected.getTime())).toBeLessThan(CLOCK_TOLERANCE_MS);
-}
-
-async function openSearchLink(page: Page, params: Record<string, string>) {
-  const searched = page.waitForRequest(isSearchRun);
-  await page.goto(`${KAHUNA_APP_URL}/search?${new URLSearchParams(params)}`);
-  await searched;
-  await searchBoxReady(page);
+function msFrom(actual: string | null, expected: Date): number {
+  return actual === null ? Infinity : Math.abs(new Date(actual).getTime() - expected.getTime());
 }
 
 async function pickDate(page: Page, which: 'From' | 'To', time: string) {
@@ -53,11 +52,8 @@ async function choosePreset(page: Page, preset: string) {
   await dateRangeOptions(page).getByRole('button', { name: preset, exact: true }).click();
 }
 
-/** Start waiting for the next search run, without failing the scenario if none comes. */
-function expectNextSearch(page: Page): Promise<Request> {
-  const next = page.waitForRequest(isSearchRun);
-  next.catch(() => undefined);
-  return next;
+async function applyDateRangeFilter(page: Page) {
+  await dateRangeOptions(page).getByRole('button', { name: 'Filter', exact: true }).click();
 }
 
 /** The image fields media-api's date range filters read (media-api QueryBuilder.scala). */
@@ -87,8 +83,7 @@ When('I click the date range summary', async ({ page }) => {
   await dateRangeSummary(page).click();
 });
 
-When('I choose the {string} date range preset', async ({ page, testContext }, preset: string) => {
-  testContext.search.nextSearch = expectNextSearch(page);
+When('I choose the {string} date range preset', async ({ page }, preset: string) => {
   await choosePreset(page, preset);
 });
 
@@ -122,9 +117,8 @@ When('I clear the {calendar} date', async ({ page }, which: 'From' | 'To') => {
   await dateRangeCalendar(page, which).getByRole('button', { name: 'Clear' }).click();
 });
 
-When('I apply the date range filter', async ({ page, testContext }) => {
-  testContext.search.nextSearch = expectNextSearch(page);
-  await dateRangeOptions(page).getByRole('button', { name: 'Filter', exact: true }).click();
+When('I apply the date range filter', async ({ page }) => {
+  await applyDateRangeFilter(page);
 });
 
 When('I cancel the date range options', async ({ page }) => {
@@ -138,7 +132,7 @@ Given(
     await pickDate(page, 'From', start);
     await pickDate(page, 'To', end);
     const searched = page.waitForRequest(isSearchRun);
-    await dateRangeOptions(page).getByRole('button', { name: 'Filter', exact: true }).click();
+    await applyDateRangeFilter(page);
     await searched;
     await expect(page).toHaveURL((url) => url.searchParams.has('until'));
   },
@@ -234,9 +228,29 @@ Then('the date range presets should be:', async ({ page }, table: DataTable) => 
 });
 
 Then('the page address should have a {string} date of {relativeTime}', async ({ page }, param: string, time: string) => {
-  await expect(page).toHaveURL((url) => url.searchParams.has(param));
-  expectCloseTo(new URL(page.url()).searchParams.get(param), relativeTime(time));
+  // Poll rather than wait for the parameter to appear: a link may already have an older value for it.
+  await expect
+    .poll(() => msFrom(new URL(page.url()).searchParams.get(param), relativeTime(time)))
+    .toBeLessThan(CLOCK_TOLERANCE_MS);
 });
+
+Then(
+  'the page address should have a/an {string} range from the start of {relativeTime} to the end of {relativeTime}',
+  async ({ page }, field: string, start: string, end: string) => {
+    const fieldParams = DATE_FIELD_PARAMS[field];
+    expect(fieldParams, `Unknown date field "${field}"`).toBeTruthy();
+    const expected: Record<string, string | null> = Object.fromEntries(DATE_RANGE_PARAMS.map((param) => [param, null]));
+    expected[fieldParams.since] = startOfDay(relativeTime(start)).toISOString();
+    expected[fieldParams.until] = endOfDay(relativeTime(end)).toISOString();
+    expected.dateField = fieldParams.dateField ?? null;
+    await expect
+      .poll(() => {
+        const params = new URL(page.url()).searchParams;
+        return Object.fromEntries(DATE_RANGE_PARAMS.map((param) => [param, params.get(param)]));
+      })
+      .toEqual(expected);
+  },
+);
 
 Then(
   'the page address should have a/an {string} date at the start of {relativeTime}',
@@ -270,23 +284,6 @@ Then('the page address should not have a date field', async ({ page }) => {
   await expect(page).toHaveURL((url) => !url.searchParams.has('dateField'));
 });
 
-Then(
-  'a search should be run with a/an {string} date of {relativeTime}',
-  async ({ testContext }, param: string, time: string) => {
-    const search = await testContext.search.nextSearch!;
-    expectCloseTo(new URL(search.url()).searchParams.get(param), relativeTime(time));
-  },
-);
-
-Then(
-  'a search should be run from the start of {relativeTime} to the end of {relativeTime}',
-  async ({ testContext }, start: string, end: string) => {
-    const params = new URL((await testContext.search.nextSearch!).url()).searchParams;
-    expect(params.get('since'), 'since').toBe(startOfDay(relativeTime(start)).toISOString());
-    expect(params.get('until'), 'until').toBe(endOfDay(relativeTime(end)).toISOString());
-  },
-);
-
 Then('no images should be shown', async ({ page }) => {
   await expect(page.locator('.image-results-count').getByText('0 matches', { exact: true })).toBeVisible();
   await expect(page.locator('.result')).toHaveCount(0);
@@ -309,10 +306,10 @@ Then('the From and To calendars should start the week on Monday', async ({ page 
   }
 });
 
-Then('{int} days ago should not be available in the To calendar', async ({ page }, days: number) => {
-  await expectDayUnavailable(dateRangeCalendar(page, 'To'), daysAgo(days));
+Then('{relativeTime} should not be available in the To calendar', async ({ page }, time: string) => {
+  await expectDayUnavailable(dateRangeCalendar(page, 'To'), relativeTime(time));
 });
 
-Then('{int} days ago should be selected in the {calendar} calendar', async ({ page }, days: number, which: 'From' | 'To') => {
-  await expect(await calendarDay(dateRangeCalendar(page, which), daysAgo(days))).toHaveClass(/is-selected/);
+Then('{relativeTime} should be selected in the {calendar} calendar', async ({ page }, time: string, which: 'From' | 'To') => {
+  await expect(await calendarDay(dateRangeCalendar(page, which), relativeTime(time))).toHaveClass(/is-selected/);
 });

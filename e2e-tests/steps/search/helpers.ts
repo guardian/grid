@@ -1,6 +1,6 @@
 import type { Keyboard, Locator, Page, Request } from '@playwright/test';
 import { DOMAIN } from '../../setup/constants.ts';
-import { expect } from '../setup.ts';
+import { KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 
 /** The top bar region holding the search box and its filters (kahuna/public/js/search/view.html). */
@@ -69,6 +69,20 @@ export function recordSearches(page: Page, testContext: TestContext): void {
   });
 }
 
+/**
+ * Open the search page with these page address parameters, and wait for the link's own search
+ * so later steps don't mistake it for a new one.
+ */
+export async function openSearchLink(page: Page, params: Record<string, string>): Promise<void> {
+  const searched = page.waitForRequest(isSearchRun);
+  const query = Object.entries(params)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  await page.goto(`${KAHUNA_APP_URL}/search?${query}`);
+  await searched;
+  await searchBoxReady(page);
+}
+
 /** The date range filter (kahuna/public/js/components/gu-date-range). Only one layout's copy is rendered at a time. */
 export const dateRange = (page: Page): Locator => page.locator('.gu-date-range');
 
@@ -131,10 +145,6 @@ export function relativeTime(text: string, now = new Date()): Date {
     case 'year': date.setFullYear(date.getFullYear() - amount); break;
   }
   return date;
-}
-
-export function daysAgo(days: number): Date {
-  return relativeTime(`${days} days ago`);
 }
 
 export function startOfDay(date: Date): Date {
