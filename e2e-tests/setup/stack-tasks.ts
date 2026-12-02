@@ -1,5 +1,6 @@
 import { Listr, ListrErrorTypes, PRESET_TIMER, type ListrTask } from 'listr2';
 import type { StackDiagnostics } from './stack-diagnostics.ts';
+import { StackRenderer } from './stack-renderer.ts';
 
 type Diagnostics = Pick<StackDiagnostics, 'live' | 'recordStep'>;
 
@@ -20,16 +21,17 @@ function createList<Context extends object>(
   diagnostics: Diagnostics,
   tasks: ListrTask<Context>[],
   ctx: Context,
+  shutdownSignal?: AbortSignal,
 ) {
-  return new Listr<Context, 'default' | 'silent', 'silent'>(tasks, {
+  return new Listr<Context, typeof StackRenderer | 'silent', 'silent'>(tasks, {
     ctx,
     // Finish any work already in progress before closing the tree or starting cleanup.
     exitOnError: false,
     collectErrors: 'minimal',
-    renderer: diagnostics.live ? 'default' : 'silent',
+    renderer: diagnostics.live ? StackRenderer : 'silent',
     fallbackRenderer: 'silent',
     // Diagnostics prints the redacted error, so the live view only marks the failed task.
-    rendererOptions: { collapseSubtasks: false, showErrorMessage: false, timer: PRESET_TIMER },
+    rendererOptions: { collapseSubtasks: false, showErrorMessage: false, timer: PRESET_TIMER, shutdownSignal },
     // Callers own Ctrl-C so they can clean up. listr2's handler would exit the process.
     registerSignalListeners: false,
   });
@@ -72,9 +74,9 @@ export function createStartupTaskRunner<Context extends object>(diagnostics: Dia
   const { signal } = controller;
   const step = createStepFactory<Context>(diagnostics, controller);
 
-  async function run(tasks: ListrTask<Context>[], ctx: Context): Promise<Context> {
+  async function run(tasks: ListrTask<Context>[], ctx: Context, shutdownSignal?: AbortSignal): Promise<Context> {
     signal.throwIfAborted();
-    const list = createList(diagnostics, tasks, ctx);
+    const list = createList(diagnostics, tasks, ctx, shutdownSignal);
     const result = await list.run();
     signal.throwIfAborted();
     // Listr2 also records failed attempts that were retried successfully.
@@ -90,8 +92,8 @@ export function createStartupTaskRunner<Context extends object>(diagnostics: Dia
 export function createCleanupTaskRunner<Context extends object>(diagnostics: Diagnostics) {
   const step = createStepFactory<Context>(diagnostics);
 
-  async function run(tasks: ListrTask<Context>[], ctx: Context): Promise<number> {
-    const list = createList(diagnostics, tasks, ctx);
+  async function run(tasks: ListrTask<Context>[], ctx: Context, shutdownSignal?: AbortSignal): Promise<number> {
+    const list = createList(diagnostics, tasks, ctx, shutdownSignal);
     await list.run();
     return list.errors.length;
   }

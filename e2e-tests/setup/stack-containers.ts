@@ -138,10 +138,11 @@ export async function startStack(
         { ...step('remove:network', async () => network?.stop()), enabled: network !== undefined },
         { ...step('remove:config', async () => removeConfigDirectory?.()), enabled: removeConfigDirectory !== undefined },
       ]),
-    ], {});
+    ], {}, shutdownSignal);
     const duration = formatDuration((performance.now() - started) / 1000);
     const status = failures ? 'FAILED' : 'DONE';
     diagnostics.log(`${label} ${status.padEnd(7)} [${duration}] failures=${failures}`, { plainOnly: true });
+    if (diagnostics.live) console.log();
     diagnostics.log(`diagnostics retained: ${diagnostics.directory}`);
 
     if (failures) {
@@ -294,8 +295,10 @@ export async function startStack(
 
   try {
     await diagnostics.recordStep('startup', async () => {
+      if (diagnostics.live) console.log();
       // Each step fills in the context that later steps read.
-      await run(startupTasks, {} as StartupContext);
+      await run(startupTasks, {} as StartupContext, shutdownSignal);
+      if (diagnostics.live) console.log();
       diagnostics.log(`stack ready at https://media.${DOMAIN}`);
     }, { plainOnly: true });
 
@@ -304,6 +307,7 @@ export async function startStack(
     // An interrupted retry may throw a generic AbortError. Keep the original crash or signal.
     const cause = signal.aborted ? signal.reason : error;
     try {
+      if (diagnostics.live) console.log();
       await stop();
     } catch (cleanupError) {
       diagnostics.error('cleanup:stack', cleanupError);
