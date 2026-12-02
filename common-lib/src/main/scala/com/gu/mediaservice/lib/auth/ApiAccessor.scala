@@ -31,6 +31,10 @@ object Tier {
 
 case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant] = None) {
   def hasExpired: Boolean = expiresAt.exists(_.isBefore(Instant.now()))
+  val version = tier match {
+    case PermissionTier(_) => 2
+    case _ => 1
+  }
 }
 
 object ApiAccessor extends ArgoHelpers with GridLogging {

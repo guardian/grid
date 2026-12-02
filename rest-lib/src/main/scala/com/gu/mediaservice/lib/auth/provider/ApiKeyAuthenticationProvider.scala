@@ -56,7 +56,7 @@ class ApiKeyAuthenticationProvider(configuration: Configuration, resources: Auth
               // valid api key which has access
               // store the header that was used in the attributes map of the principal for use in onBehalfOf calls
               val accessor = MachinePrincipal(apiKey, TypedMap(ApiKeyAuthenticationProvider.ApiKeyHeader -> (ApiKeyAuthenticationProvider.apiKeyHeaderName -> key)))
-              logger.info(apiKeyMarkers(apiKey), s"Using api key with name ${apiKey.identity} and tier ${apiKey.tier}")
+              logger.info(apiKeyMarkers(apiKey), s"Using api key with name ${apiKey.identity} and tier ${apiKey.tier}, version: ${apiKey.version}")
               Authenticated(accessor)
             } else {
               // valid api key which doesn't have access
