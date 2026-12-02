@@ -1,12 +1,12 @@
-import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
+import { Given, Then, When, expect } from '../setup.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import {
   cqlInput,
   cqlPlaceholder,
   expectSearchBoxEmpty,
   openSearchLink,
+  openSearchPage,
   recordSearches,
-  searchBoxReady,
   searchRegion,
 } from './helpers.ts';
 
@@ -18,8 +18,7 @@ function enabledDisabled(value: string): boolean {
 }
 
 Given('I have opened the image search page', async ({ page }) => {
-  await page.goto(`${KAHUNA_APP_URL}/search`);
-  await searchBoxReady(page);
+  await openSearchPage(page);
 });
 
 Given('the search box is empty', async ({ page }) => {

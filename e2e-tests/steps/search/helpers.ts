@@ -69,6 +69,12 @@ export function recordSearches(page: Page, testContext: TestContext): void {
   });
 }
 
+/** Open the search page with no page address parameters. */
+export async function openSearchPage(page: Page): Promise<void> {
+  await page.goto(`${KAHUNA_APP_URL}/search`);
+  await searchBoxReady(page);
+}
+
 /**
  * Open the search page with these page address parameters, and wait for the link's own search
  * so later steps don't mistake it for a new one.

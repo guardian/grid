@@ -1,9 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
-import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
+import { Given, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
-import { openSearchLink, searchBoxReady, searchCheckbox } from './helpers.ts';
+import { openSearchLink, openSearchPage, searchBoxReady, searchCheckbox } from './helpers.ts';
 
 const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
 
@@ -12,11 +12,6 @@ async function afterAddressChange(page: Page, action: () => Promise<void>): Prom
   const before = page.url();
   await action();
   await page.waitForURL((url) => url.href !== before);
-}
-
-async function openSearchPage(page: Page): Promise<void> {
-  await page.goto(`${KAHUNA_APP_URL}/search`);
-  await searchBoxReady(page);
 }
 
 /**

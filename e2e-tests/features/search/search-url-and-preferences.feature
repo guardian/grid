@@ -16,7 +16,7 @@ Feature: Search filters kept in the page address and saved preferences
       When I open the search filters
       Then the "Free to use only" checkbox should not be ticked
     # Evidence: kahuna/public/js/search/query.html lines 47-52
-    # Evidence: kahuna/public/js/search/query.js lines 61-65, 100-106, 110-113, 563-578, 728-730
+    # Evidence: kahuna/public/js/search/query.js lines 63-66, 100-106, 110-113, 563-578, 729-731
     # Evidence: kahuna/app/controllers/KahunaController.scala lines 84-85
 
     Scenario: Unticking "Free to use only" is kept in the page address after a reload
@@ -26,7 +26,7 @@ Feature: Search filters kept in the page address and saved preferences
       And the page address should include payable images
     # Evidence: kahuna/public/js/search/query.html lines 47-52
     # Evidence: kahuna/public/js/search/index.js lines 166-189
-    # Evidence: kahuna/public/js/search/query.js lines 61-65, 110-118, 314-320, 348-395, 627-629, 728-730
+    # Evidence: kahuna/public/js/search/query.js lines 63-66, 110-118, 314-320, 348-395, 627-629, 729-731
 
     Scenario: Going back restores the "Free to use only" checkbox
       Given I have unticked the "Free to use only" checkbox
@@ -65,7 +65,7 @@ Feature: Search filters kept in the page address and saved preferences
         | permission | toggle | address     |
         | with       | on     | include     |
         | without    | off    | not include |
-    # Evidence: kahuna/public/js/search/query.js lines 91-95, 110-116, 718-724
+    # Evidence: kahuna/public/js/search/query.js lines 91-95, 110-116, 720-728
     # Evidence: auth/app/auth/AuthController.scala lines 54, 69
     # Evidence: e2e-tests/fixtures/permissions/permissions.json lines 94-105
     # Evidence: kahuna/public/js/components/gr-permissions-filter/gr-permissions-filter.tsx lines 263-275
@@ -75,7 +75,7 @@ Feature: Search filters kept in the page address and saved preferences
       When I open a search link that excludes payable images
       Then the "Show payable images" toggle should be off
       And the page address should not include payable images
-    # Evidence: kahuna/public/js/search/query.js lines 91-95, 110-113, 725-727
+    # Evidence: kahuna/public/js/search/query.js lines 91-95, 110-113, 729-731
     # Evidence: kahuna/public/js/components/gr-permissions-filter/gr-permissions-filter.tsx lines 164-170
 
   Rule: Filter preferences are saved for the browser tab
@@ -145,17 +145,20 @@ Feature: Search filters kept in the page address and saved preferences
     # Evidence: kahuna/public/js/search/query.js lines 202-220, 503-513
     # Evidence: kahuna/public/js/components/gr-permissions-filter/gr-permissions-filter.tsx lines 107-109, 141-142, 263-275
 
-    Scenario: Clicking the logo turns off "My uploads" and AI search
+    Scenario Outline: Clicking the logo unticks the "<checkbox>" checkbox
       Given AI search is enabled
-      And I have ticked the "My uploads" checkbox
-      And I have ticked the "AI search" checkbox
+      And I have ticked the "<checkbox>" checkbox
       When I click the logo
-      Then the "My uploads" checkbox should not be ticked
-      And the "AI search" checkbox should not be ticked
-      And the page address should not have an uploader
-      And the page address should not ask for AI search
+      Then the "<checkbox>" checkbox should not be ticked
+      And the page address should <address>
     # Evidence: kahuna/public/js/search/query.html lines 2-10, 66-72
     # Evidence: kahuna/public/js/search/query.js lines 120-127, 162-189, 202-220, 656-678
+
+      # title-format: Clicking the logo unticks the "<checkbox>" checkbox
+      Examples:
+        | checkbox   | address               |
+        | My uploads | not have an uploader  |
+        | AI search  | not ask for AI search |
 
     Scenario: A filter I change straight after clicking the logo is kept
       Given I have clicked the logo
