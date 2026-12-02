@@ -1,6 +1,5 @@
 package com.gu.mediaservice.lib.auth
 
-import com.gu.permissions.PermissionDefinition
 import play.api.libs.json.{Format, JsError, JsNull, JsString, JsSuccess, OFormat, Reads, Writes, __}
 import java.time.Instant
 
@@ -72,15 +71,6 @@ object ApiKeyConfig {
     val resolved = resolveExpiry(requestedExpiry, principalType)
     ApiKeyConfig(name, tier, expiresAt(resolved), principalType)
   }
-
-  // Temporary compatibility for the permission-based key creator: such keys are read-only.
-  def apply(name: String, permissions: Seq[PermissionDefinition],
-            principalType: PrincipalType, requestedExpiry: Option[Expiry]): ApiKeyConfig =
-    apply(name, ReadOnly, principalType, requestedExpiry)
-
-  def apply(name: String, permissions: Seq[PermissionDefinition],
-            expiresAt: Option[Instant], principalType: PrincipalType): ApiKeyConfig =
-    ApiKeyConfig(name, ReadOnly, expiresAt, principalType)
 
   private val tierFormat: Format[Tier] = Format(
     Reads {
