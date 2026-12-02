@@ -8,9 +8,8 @@
     "alwaysStrict": true,
     "allowJs": true,
     "sourceMap": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
-    "downlevelIteration": true
   },
   "include": [
     "global.d.ts",
