@@ -284,6 +284,19 @@ Then('the page address should not have a date field', async ({ page }) => {
   await expect(page).toHaveURL((url) => !url.searchParams.has('dateField'));
 });
 
+Then(
+  'a search should be run with a/an {string} date of {relativeTime}',
+  async ({ page }, param: string, time: string) => {
+    const expected = relativeTime(time);
+    await expect
+      .poll(async () => {
+        const searches = (await page.requests()).filter(isSearchRun);
+        return searches.some((search) => msFrom(new URL(search.url()).searchParams.get(param), expected) < CLOCK_TOLERANCE_MS);
+      }, { message: `a search with a "${param}" date of ${time}` })
+      .toBe(true);
+  },
+);
+
 Then('no images should be shown', async ({ page }) => {
   await expect(page.locator('.image-results-count').getByText('0 matches', { exact: true })).toBeVisible();
   await expect(page.locator('.result')).toHaveCount(0);
