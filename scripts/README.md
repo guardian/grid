@@ -20,10 +20,7 @@ options. Run from the repository root:
 API_KEY_BUCKET=<bucket> bash scripts/create-image-cleanup-key.sh <name>
 ```
 
-Choose a unique name containing letters, digits, dots, underscores or hyphens, starting
-with a letter or digit. The helper uploads the key but does not print it. Find the new
-object in the bucket (for example, in the S3 console); its name starts with `<name>-`.
-The **entire object name** is the key. Keep it secret and avoid sharing it in logs.
+Choose a unique name. The **entire object name** is the key. Keep it secret and avoid sharing it in logs.
 Services may take up to 10 minutes to pick it up.
 
 Set `STAGE` to `PROD` or `TEST` and enter the key into `GRIDKEY` in your shell:
