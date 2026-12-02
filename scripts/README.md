@@ -11,9 +11,10 @@ rather than image IDs, use `SupplierRefsToImageIds` first to create an image-ID 
 Both scripts can use the same `GRIDKEY`, with `grid_access`, `edit_metadata`,
 `delete_image` and `delete_crops_or_usages` permissions.
 To create a developer key that expires after one day, authenticate with AWS credentials
-for the target environment (the key creator uses the `media-service` profile), find the
-bucket as described in [API key creation](../docs/03-apis/01-authentication.md#creating-a-key-v2),
-then run from the repository root:
+for the target environment (the key creator uses the `media-service` profile), then
+use the API key bucket name for that environment. If you don't know it, see
+[API key creation](../docs/03-apis/01-authentication.md#creating-a-key-v2) for lookup
+options. Run from the repository root:
 
 ```bash
 API_KEY_BUCKET=<bucket> bash scripts/create-image-cleanup-key.sh <name>
