@@ -59,14 +59,21 @@ class S3(bucket: String) {
     s3.deleteObject(builder => builder.bucket(bucket).key(key))
   }
 
-  def fetchAll(): Map[String, ApiAccessor] = {
+  def objectTags(key: String): Map[String, String] = {
+    s3.getObjectTagging(
+      GetObjectTaggingRequest.builder().bucket(bucket).key(key).build()
+    ).tagSet().asScala.map(t => t.key() -> t.value()).toMap
+  }
+
+  def fetchAll(): Map[String, (ApiAccessor, Option[String])] = {
     val contents = s3.listObjectsV2(ListObjectsV2Request.builder().bucket(bucket).build())
       .contents().asScala.toList
       .filterNot(obj => obj.key().endsWith("/") && obj.size() == 0L)
     contents.map(_.key()).flatMap { key =>
+      val schema = objectTags(key).get("schema")
       getObjectAsString(key).flatMap({ content =>
         try {
-          Some(key -> ApiAccessor(content))
+          Some(key -> (ApiAccessor(content), schema))
         } catch {
           case e: Exception =>
             println(s"Failed to parse ApiAccessor from key $key: ${e.getMessage}")

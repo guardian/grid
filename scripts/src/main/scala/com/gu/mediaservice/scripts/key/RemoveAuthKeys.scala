@@ -21,7 +21,7 @@ object RemoveAuthKeys extends App {
   println(s"Running in delete mode: ${delete} on bucket ${bucket}")
 
 
-  val deleteDecision = keysInTheBucket.map({ case (key, apiAccessor) => shouldDelete(key, apiAccessor) })
+  val deleteDecision = keysInTheBucket.map({ case (key, (apiAccessor, schema)) => shouldDelete(key, apiAccessor, schema) })
 
   val (toDelete, toKeep) = deleteDecision.partition(_.shouldRemove)
 
@@ -60,13 +60,13 @@ object RemoveAuthKeys extends App {
     println(s"Deleted keys written to $filePath")
   }
 
-  def shouldDelete(key: String, accessor: ApiAccessor): DeletionDecision = {
+  def shouldDelete(key: String, accessor: ApiAccessor, schema: Option[String]): DeletionDecision = {
     if (protectedNames.contains(accessor.identity)) {
       DeletionDecision(shouldRemove = false, "Protected name", accessor.identity, key)
-    } else if (accessor.version == 1) {
-      DeletionDecision(shouldRemove = true, "V1 key", accessor.identity, key)
+    } else if (schema.isEmpty && accessor.version == 1) {
+      DeletionDecision(shouldRemove = true, "V1 Key", accessor.identity, key)
     } else {
-      DeletionDecision(shouldRemove = false, "Valid Key", accessor.identity, key)
+      DeletionDecision(shouldRemove = false, "Schema version v2", accessor.identity, key)
     }
   }
 }
