@@ -21,7 +21,7 @@ class S3(bucket: String) {
   private  def buildTag(name: String, value: String): Tag = {
     Tag.builder().key(name).value(value).build()
   }
-  private def taggging(tags: List[Tag]): Tagging = {
+  private def tagging(tags: List[Tag]): Tagging = {
     Tagging.builder().tagSet(tags: _*).build()
   }
   def upload(key: String, config: ApiKeyConfig, ttl: Option[Expiry]): Unit = {
@@ -32,7 +32,7 @@ class S3(bucket: String) {
     val request = PutObjectRequest.builder()
       .bucket(bucket)
       .key(s3key)
-      .tagging(taggging(tags))
+      .tagging(tagging(tags))
       .build()
 
     val body = RequestBody.fromString(Json.stringify(Json.toJson(config)))
@@ -65,21 +65,21 @@ class S3(bucket: String) {
     ).tagSet().asScala.map(t => t.key() -> t.value()).toMap
   }
 
-  def fetchAll(): Map[String, (ApiAccessor, Option[String])] = {
+  def fetchAll(): List[KeyData] = {
     val contents = s3.listObjectsV2(ListObjectsV2Request.builder().bucket(bucket).build())
       .contents().asScala.toList
       .filterNot(obj => obj.key().endsWith("/") && obj.size() == 0L)
     contents.map(_.key()).flatMap { key =>
-      val schema = objectTags(key).get("schema")
+      val schema =  objectTags(key).get("schema")
       getObjectAsString(key).flatMap({ content =>
         try {
-          Some(key -> (ApiAccessor(content), schema))
+          Some(KeyData(key, ApiAccessor(content), schema))
         } catch {
           case e: Exception =>
             println(s"Failed to parse ApiAccessor from key $key: ${e.getMessage}")
             None
         }
       })
-    }.toMap
+    }
   }
 }

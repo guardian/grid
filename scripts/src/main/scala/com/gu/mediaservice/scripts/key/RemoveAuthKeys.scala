@@ -1,10 +1,10 @@
 package com.gu.mediaservice.scripts.key
 import com.gu.mediaservice.lib.auth.ApiAccessor
 
-import java.util.Date
-
-
 case class DeletionDecision(shouldRemove: Boolean, reason: String, name: String, key: String)
+case class DeletedResult(success: Boolean, key: String)
+
+case class KeyData(key: String, apiAccessor: ApiAccessor, schema: Option[String])
 
 object RemoveAuthKeys extends App {
   private val protectedNames = Set("facia-tool", "In Design (Testing)", "Print Usage", "RCS")
@@ -18,14 +18,18 @@ object RemoveAuthKeys extends App {
   val keysInTheBucket = s3.fetchAll()
 
   println(s"Found ${keysInTheBucket.size} keys in the bucket")
-  println(s"Running in delete mode: ${delete} on bucket ${bucket}")
+  println(s"Running in delete mode: $delete on bucket $bucket")
 
-
-  val deleteDecision = keysInTheBucket.map({ case (key, (apiAccessor, schema)) => shouldDelete(key, apiAccessor, schema) })
+  val deleteDecision = keysInTheBucket.map(shouldDelete)
 
   val (toDelete, toKeep) = deleteDecision.partition(_.shouldRemove)
 
   println(s"Found ${toDelete.size} keys to delete and ${toKeep.size} keys to keep")
+
+  toDelete.foreach(d => {
+    if(delete) println(s"Key ${d.name} with key ${d.key} will be deleted because ${d.reason}")
+    else println(s"DRY MODE: Key ${d.name} with key ${d.key} would be deleted because ${d.reason}")
+  })
 
   val confirmed = !delete || {
     println(s"Type 'yes' to continue deleting ${toDelete.size} keys from bucket '$bucket'; anything else cancels:")
@@ -35,32 +39,33 @@ object RemoveAuthKeys extends App {
   if (!confirmed) {
     println("Deletion cancelled; no keys were deleted.")
   } else {
-    val deletedNames = toDelete.map(
-      d => {
-        if (delete) {
-          println(s"Deleting key ${d.name} with key ${d.key} because ${d.reason}")
-          s3.delete(d.key)
-        }
-        else {
-          println(s"Would delete key ${d.name} with key ${d.key} because ${d.reason}")
-        }
-        d.name
+    if(delete) {
+      val deletedResults = toDelete.map(d => deleteFromS3(d.key))
+      val (successes, failures) = deletedResults.partition(_.success)
+      println(s"Deleted ${successes.size} keys successfully")
+      if (failures.nonEmpty) {
+        println(s"Failed to delete ${failures.size} keys: ${failures.map(_.key).mkString(", ")}")
       }
-    ).toList
-    toKeep.foreach(d => println(s"Kept key ${d.name} with key ${d.key} because ${d.reason}"))
-
-    writeResultsCsv(deletedNames)
+    } else {
+      println(s"DRY MODE: Would have deleted ${toDelete.size} keys")
+    }
   }
 
-  def writeResultsCsv(deletedNames: List[String]): Unit = {
-    val csvContent = deletedNames.mkString("\n")
-    val filePath = s"deleted_keys_${new Date().getTime}.csv"
-    import java.nio.file.{Files, Paths}
-    Files.write(Paths.get(filePath), csvContent.getBytes)
-    println(s"Deleted keys written to $filePath")
+  def deleteFromS3(key: String): DeletedResult = {
+    try {
+      s3.delete(key)
+      println(s"Deleted key $key from S3")
+      DeletedResult(success = true, key)
+    } catch {
+      case e: Exception =>
+        println(s"Failed to delete key $key from S3: ${e.getMessage}")
+        DeletedResult(success = false, key)
+    }
   }
 
-  def shouldDelete(key: String, accessor: ApiAccessor, schema: Option[String]): DeletionDecision = {
+  def shouldDelete(keyData: KeyData): DeletionDecision = {
+    val KeyData(key, accessor, schema) = keyData
+
     if (protectedNames.contains(accessor.identity)) {
       DeletionDecision(shouldRemove = false, "Protected name", accessor.identity, key)
     } else if (schema.isEmpty && accessor.version == 1) {
