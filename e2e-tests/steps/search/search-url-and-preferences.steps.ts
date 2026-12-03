@@ -3,9 +3,7 @@ import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
-import { openSearchLink, openSearchPage, searchBoxReady, searchCheckbox } from './helpers.ts';
-
-const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
+import { addressParam, openSearchLink, openSearchPage, searchBoxReady, searchCheckbox } from './helpers.ts';
 
 /** Wait for Kahuna to move to a new page address, after an action that changes the filters. */
 async function afterAddressChange(page: Page, action: () => Promise<void>): Promise<void> {
@@ -140,20 +138,20 @@ Then('the {string} toggle should be off', async ({ page }, name: string) => {
 });
 
 Then('the page address should include payable images', async ({ page }) => {
-  await expect.poll(() => param(page, 'nonFree')).toBe('true');
+  await expect.poll(() => addressParam(page, 'nonFree')).toBe('true');
 });
 
 // Kahuna leaves out nonFree or sets it to "false" for free images only; media-api treats both alike.
 Then('the page address should not include payable images', async ({ page }) => {
-  await expect.poll(() => param(page, 'nonFree') ?? 'false').toBe('false');
+  await expect.poll(() => addressParam(page, 'nonFree') ?? 'false').toBe('false');
 });
 
 Then('the page address should have me as the uploader', async ({ page }) => {
-  await expect.poll(() => param(page, 'uploadedBy')).toBe(TEST_ACCOUNTS.fullAccess);
+  await expect.poll(() => addressParam(page, 'uploadedBy')).toBe(TEST_ACCOUNTS.fullAccess);
 });
 
 Then('the page address should not have an uploader', async ({ page }) => {
-  await expect.poll(() => param(page, 'uploadedBy')).toBeNull();
+  await expect.poll(() => addressParam(page, 'uploadedBy')).toBeNull();
 });
 
 Then('the page address should ask for AI search', async ({ page }) => {
@@ -161,5 +159,5 @@ Then('the page address should ask for AI search', async ({ page }) => {
 });
 
 Then('the page address should not ask for AI search', async ({ page }) => {
-  await expect.poll(() => param(page, 'useAISearch')).not.toBe('true');
+  await expect.poll(() => addressParam(page, 'useAISearch')).not.toBe('true');
 });

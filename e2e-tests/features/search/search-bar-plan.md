@@ -46,23 +46,36 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 
 ## Classic layout only
 
-- [ ] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
+- [x] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
       from config, and the checked/unchecked meaning flips depending on
       `costFilterChargeable`. Ticking and unticking it with the default config,
       and how it's kept in the URL and browser storage, are covered in
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-- [ ] **My uploads checkbox** (in the filters dropdown): only shown if the user
+      Feature file:
+      [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
+- [x] **My uploads checkbox** (in the filters dropdown): only shown if the user
       can upload, and a URL that names another uploader is respected. Filtering
       by my own email, saving the choice and the logo reset are covered in
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-- [ ] **Org-owned checkbox** (in the filters dropdown): only shown if
+      Feature file:
+      [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
+- [x] **Org-owned checkbox** (in the filters dropdown): only shown if
       `maybeOrgOwnedValue` is configured. It adds or removes the `is:<org>`
-      chip, and the checkbox and chip stay in step.
-- [ ] **Sort control**: hidden during AI search.
-  - Changes the sort order.
+      chip, and the checkbox and chip stay in step. Feature file:
+      [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
+- [x] **Sort control**: hidden during AI search. Feature file:
+      [search-classic-sort.feature](./search-classic-sort.feature).
+  - Changes the sort order. Clicking the logo puts it back to the default.
   - Searching a collection (`~"..."`) switches automatically to collection sort.
-  - Sorting by date taken reverts to the default sort when the query has no
-    `has:dateTaken` filter.
+    The scenarios search a collection from the Collections panel: typing
+    `~"..."` into the CQL box escapes the quotes (`~"\"...\""`), which the
+    sort control doesn't recognise as a collection.
+    Opening a link that already has a collection query doesn't switch the
+    page address; only a change to a collection query does.
+  - Sorting by date taken is **kept** in this layout. The revert to the default
+    sort when the query has no `has:dateTaken` filter only runs when
+    `usePermissionsFilter` is on (`query.js` lines 328-339), so it belongs in
+    the permissions-filter layout.
 
 ## Permissions-filter layout only
 
@@ -71,8 +84,11 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [ ] **My uploads toggle**: a component in the second bar rather than a
       checkbox.
-- [ ] **No sort control**: there's no sort control in this layout. This could
-      be one scenario that checks it's absent.
+- [ ] **No sort control in the top bar**: the classic sort control isn't in
+      this layout, but an extended sort control (with the date taken tabs) sits
+      in the results toolbar (`results.html` lines 154-156). Sorting by date
+      taken reverts to the default sort when the query has no `has:dateTaken`
+      filter.
 - [ ] **No cost or org-owned checkboxes**: an `is:<org>` chip can still be
       typed into the search box.
 
