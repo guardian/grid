@@ -62,6 +62,7 @@ class S3(bucket: String) {
   def fetchAll(): Map[String, ApiAccessor] = {
     val contents = s3.listObjectsV2(ListObjectsV2Request.builder().bucket(bucket).build())
       .contents().asScala.toList
+      .filterNot(obj => obj.key().endsWith("/") && obj.size() == 0L)
     contents.map(_.key()).flatMap { key =>
       getObjectAsString(key).flatMap({ content =>
         try {
