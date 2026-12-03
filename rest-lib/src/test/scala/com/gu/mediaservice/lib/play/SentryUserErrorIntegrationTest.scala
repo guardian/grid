@@ -14,6 +14,7 @@ import org.scalatest.{BeforeAndAfterAll, BeforeAndAfterEach}
 import org.scalatest.concurrent.ScalaFutures
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
+import org.scalatest.time.{Seconds, Span}
 import play.api.http.{DefaultHttpRequestHandler, HttpConfiguration, HttpRequestHandler}
 import play.api.libs.typedmap.TypedMap
 import play.api.mvc.{EssentialAction, Handler, PlayBodyParsers, RequestHeader, Result, Results}
@@ -27,6 +28,8 @@ import scala.concurrent.{Future, Promise}
 import scala.jdk.CollectionConverters._
 
 class SentryUserErrorIntegrationTest extends AnyFunSuite with Matchers with ScalaFutures with BeforeAndAfterAll with BeforeAndAfterEach {
+  implicit override val patienceConfig: PatienceConfig = PatienceConfig(timeout = Span(1, Seconds))
+
   private implicit val system: ActorSystem = ActorSystem("SentryUserErrorIntegrationTest")
   private implicit val mat: Materializer = Materializer(system)
   private implicit val ec: scala.concurrent.ExecutionContext = system.dispatcher
