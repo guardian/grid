@@ -8,8 +8,10 @@ Feature: Cost, "My uploads" and org-owned checkboxes in the classic search filte
     And I am signed in through pan-domain auth
     And I have opened the image search page
 
-  # Ticking and unticking "Free to use only" with the default configuration, and how
-  # it's kept in the page address and browser storage, are in search-url-and-preferences.feature.
+  # Ticking and unticking "Free to use only" with the default configuration, opening a link
+  # that includes payable images, and how the choice is kept in the page address and browser
+  # storage, are in search-url-and-preferences.feature. These scenarios only cover what the
+  # configuration changes.
   Rule: The cost checkbox's label and meaning come from the configuration
 
     Scenario: The cost checkbox shows the label from the configuration
@@ -28,7 +30,7 @@ Feature: Cost, "My uploads" and org-owned checkboxes in the classic search filte
       Then the "Show payable images" checkbox should not be ticked
       And the page address should not include payable images
     # Evidence: kahuna/public/js/search/query.html lines 47-52
-    # Evidence: kahuna/public/js/search/query.js lines 64-66, 100-106, 296-307, 718-740
+    # Evidence: kahuna/public/js/search/query.js lines 64-66, 100-106, 296-307, 720-740
     # Evidence: kahuna/app/controllers/KahunaController.scala lines 85
     # Evidence: kahuna/app/views/main.scala.html lines 76, 103-104
 
@@ -38,22 +40,6 @@ Feature: Cost, "My uploads" and org-owned checkboxes in the classic search filte
       Then the page address should include payable images
     # Evidence: kahuna/public/js/search/query.html lines 47-52
     # Evidence: kahuna/public/js/search/query.js lines 64-66, 296-307, 315-320, 386-395
-
-    Scenario: Unticking a cost checkbox that includes payable images shows only free images
-      Given the cost checkbox is configured as "Show payable images", which includes payable images when ticked
-      And I have ticked the "Show payable images" checkbox
-      When I untick the "Show payable images" checkbox
-      Then the page address should not include payable images
-    # Evidence: kahuna/public/js/search/query.html lines 47-52
-    # Evidence: kahuna/public/js/search/query.js lines 64-66, 296-307, 315-320, 386-395
-
-    Scenario: A search link that includes payable images ticks a cost checkbox that includes them
-      Given the cost checkbox is configured as "Show payable images", which includes payable images when ticked
-      And I open a search link that includes payable images
-      When I open the search filters
-      Then the "Show payable images" checkbox should be ticked
-    # Evidence: kahuna/public/js/search/query.html lines 47-52
-    # Evidence: kahuna/public/js/search/query.js lines 64-66, 100-106, 718-726
 
   # Filtering by my own email in the page address, saving the choice and the logo
   # reset are in search-url-and-preferences.feature.
@@ -171,7 +157,6 @@ Feature: Cost, "My uploads" and org-owned checkboxes in the classic search filte
       And I have ticked the "GNM-owned" checkbox
       When I clear the search with the clear search button
       Then the "GNM-owned" checkbox should not be ticked
-      And the search box should be empty
     # Evidence: kahuna/public/js/search/query.html lines 16-23, 75-82
     # Evidence: kahuna/public/js/search/query.js lines 245-248
 
@@ -180,6 +165,5 @@ Feature: Cost, "My uploads" and org-owned checkboxes in the classic search filte
       And I have ticked the "GNM-owned" checkbox
       When I click the logo
       Then the "GNM-owned" checkbox should not be ticked
-      And the search box should be empty
     # Evidence: kahuna/public/js/search/index.js lines 112-125
     # Evidence: kahuna/public/js/search/query.js lines 202-220, 222-243

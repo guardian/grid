@@ -7,6 +7,7 @@ import {
   openSearchLink,
   openSearchPage,
   recordSearches,
+  searchCheckbox,
   searchRegion,
 } from './helpers.ts';
 
@@ -48,6 +49,10 @@ Then('a {string} filter chip should be shown', async ({ page }, key: string) => 
     .locator('chip-wrapper')
     .filter({ has: page.locator('chip-key', { hasText: key }) });
   await expect(chip).toBeVisible();
+});
+
+Then('the {string} checkbox should be shown', async ({ page }, name: string) => {
+  await expect(await searchCheckbox(page, name)).toBeVisible();
 });
 
 Then('the {string} checkbox should not be shown', async ({ page }, name: string) => {

@@ -55,11 +55,13 @@ Feature: Sort control in the classic search layout
       Given I have chosen the "Upload date (old to new)" sort order
       When I click the logo
       Then the sort order should be "Upload date (new to old)"
-      And the page address should sort by "newest"
+      And the page address should not have a sort order
     # Evidence: kahuna/public/js/search/index.js lines 112-125
     # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control.tsx lines 57-61
     # Evidence: kahuna/public/js/search/query.js lines 420-426
 
+  # Collections are searched from the Collections panel. Typing ~"..." into the search box
+  # escapes the quotes (~"\"...\""), which the sort control doesn't recognise as a collection.
   Rule: Searching a collection switches to collection order
 
     Scenario: The collection sort order is only offered when searching a collection
@@ -69,15 +71,16 @@ Feature: Sort control in the classic search layout
     # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control-config.ts lines 34-39
 
     Scenario: Searching a collection switches to the collection sort order
-      When I type "~\"e2e collection\"" into the search box
+      When I search the "e2e-batch" collection from the collections panel
       Then the sort order should be "Added to collection (new to old)"
       And the page address should sort by "dateAddedToCollection"
+    # Evidence: kahuna/public/js/components/gr-collections-panel/gr-collections-panel-node.html lines 29-34
     # Evidence: kahuna/public/js/search/query.js lines 250-252, 315-325, 374-386
     # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control.tsx lines 63-75
     # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control-config.ts lines 34-39, 43
 
     Scenario: The collection sort order is offered while searching a collection
-      Given I have searched for "~\"e2e collection\""
+      Given I open a search link with the query '~"e2e-batch"'
       When I open the sort options
       Then the sort options should include "Added to collection (new to old)"
     # Evidence: kahuna/public/js/components/gr-sort-control/base-sort-control.tsx lines 193-211

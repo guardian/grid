@@ -11,8 +11,10 @@ type ClientConfig = {
   recordDownloadAsUsage: boolean;
   showSendToPhotoSales: boolean;
   metadataTemplates: MetadataTemplateConfig[];
-  maybeOrgOwnedValue: string | undefined;
+  maybeOrgOwnedValue: string | null | undefined;
   usePermissionsFilter: boolean;
+  costFilterLabel: string;
+  costFilterChargeable: boolean;
 };
 
 /** A metadata template as Kahuna's server config gives it to the client. */
