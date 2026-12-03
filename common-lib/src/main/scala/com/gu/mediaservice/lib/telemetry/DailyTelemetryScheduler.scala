@@ -60,7 +60,7 @@ class DailyTelemetryScheduler(bucket: String,
         val ttl = tags.get("ttl")
         try {
           val accessor = ApiAccessor(k)
-          Some(k -> ApiKeyData(accessor.identity, e.lastModified, version, ttl))
+          Some(k -> ApiKeyData(accessor, e.lastModified, version, ttl))
         } catch {
           case NonFatal(_) =>
             logger.error("Skipping invalid API key configuration in telemetry")
