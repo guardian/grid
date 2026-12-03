@@ -3,7 +3,7 @@ import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
-import { openSearchLink, openSearchPage, searchBoxReady, searchCheckbox } from './helpers.ts';
+import { openSearchLink, openSearchPage, searchBoxReady, searchCheckbox, searchRegion } from './helpers.ts';
 
 const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
 
@@ -46,8 +46,29 @@ Given('I am signed in without show paid permission', async ({ page }) => {
   await searchBoxReady(page);
 });
 
+Given('I am signed in without upload permission', async ({ page }) => {
+  await switchAccount(page, TEST_ACCOUNTS.noUpload);
+  await searchBoxReady(page);
+});
+
+Given('I am signed in with upload permission', async ({ page }) => {
+  await switchAccount(page, TEST_ACCOUNTS.fullAccess);
+  await searchBoxReady(page);
+});
+
 Given('AI search is enabled', async ({ page }) => {
   await setTestClientConfig(page, { aiSearchEnabled: true });
+  await searchBoxReady(page);
+});
+
+Given('the GNM-owned filter is turned off', async ({ page }) => {
+  // The stack turns it on (dev/script/generate-config/service-config.js).
+  await setTestClientConfig(page, { maybeOrgOwnedValue: null });
+  await searchBoxReady(page);
+});
+
+Given('the GNM-owned filter is turned on', async ({ page }) => {
+  await setTestClientConfig(page, { maybeOrgOwnedValue: 'GNM-owned' });
   await searchBoxReady(page);
 });
 
@@ -125,6 +146,16 @@ Then('the {string} checkbox should be ticked', async ({ page }, name: string) =>
 
 Then('the {string} checkbox should not be ticked', async ({ page }, name: string) => {
   await expect(await searchCheckbox(page, name)).not.toBeChecked();
+});
+
+// Kahuna removes a checkbox it doesn't show (ng-if, or the whole classic filters list in the
+// permissions filter layout); includeHidden also counts one in the closed filters dropdown.
+Then('the {string} checkbox should not be shown', async ({ page }, name: string) => {
+  // Wait for the search box first so "not shown" isn't just "not rendered yet".
+  await expect(searchRegion(page).locator('gr-structured-query')).toBeVisible();
+  await expect(
+    searchRegion(page).getByRole('checkbox', { name, exact: true, includeHidden: true }),
+  ).toHaveCount(0);
 });
 
 Then('the {string} checkbox should be ticked in the new tab', async ({ testContext }, name: string) => {

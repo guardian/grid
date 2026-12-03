@@ -49,9 +49,3 @@ Then('a {string} filter chip should be shown', async ({ page }, key: string) => 
     .filter({ has: page.locator('chip-key', { hasText: key }) });
   await expect(chip).toBeVisible();
 });
-
-Then('the {string} checkbox should not be shown', async ({ page }, name: string) => {
-  // Wait for the search box first so "not shown" isn't just "not rendered yet".
-  await expect(searchRegion(page).locator('gr-structured-query')).toBeVisible();
-  await expect(searchRegion(page).getByRole('checkbox', { name })).toHaveCount(0);
-});

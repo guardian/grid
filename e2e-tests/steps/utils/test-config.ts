@@ -11,7 +11,7 @@ type ClientConfig = {
   recordDownloadAsUsage: boolean;
   showSendToPhotoSales: boolean;
   metadataTemplates: MetadataTemplateConfig[];
-  maybeOrgOwnedValue: string | undefined;
+  maybeOrgOwnedValue: string | null | undefined;
   usePermissionsFilter: boolean;
 };
 
