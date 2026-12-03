@@ -1,7 +1,7 @@
 /** Steps for viewing and editing an image's special instructions. */
 import { defineParameterType } from 'playwright-bdd';
 import {
-  E2E_METADATA_TEMPLATE,
+  E2E_IMAGE_METADATA_TEMPLATE,
   E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
   E2E_USAGE_INSTRUCTIONS,
 } from '../../setup/config.ts';
@@ -285,10 +285,10 @@ When('I choose a metadata template that sets different special instructions', as
 When(
   'I choose a metadata template that changes the byline but not the special instructions',
   async ({ page }) => {
-    const fields = E2E_METADATA_TEMPLATE.fields.map(({ name }) => name);
-    expect(fields, `the fields the "${E2E_METADATA_TEMPLATE.templateName}" template sets`).toContain('byline');
+    const fields = E2E_IMAGE_METADATA_TEMPLATE.fields.map(({ name }) => name);
+    expect(fields, `the fields the "${E2E_IMAGE_METADATA_TEMPLATE.templateName}" template sets`).toContain('byline');
     expect(fields).not.toContain('specialInstructions');
-    await chooseMetadataTemplate(page, E2E_METADATA_TEMPLATE.templateName);
+    await chooseMetadataTemplate(page, E2E_IMAGE_METADATA_TEMPLATE.templateName);
   },
 );
 

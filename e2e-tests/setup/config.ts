@@ -116,7 +116,7 @@ export const E2E_METADATA_FIELD_TEMPLATES = [
 ];
 
 /**
- * A template that only sets usage rights, kept separate from `E2E_METADATA_TEMPLATE` so the
+ * A template that only sets usage rights, kept separate from `E2E_IMAGE_METADATA_TEMPLATE` so the
  * upload page's metadata template scenarios don't also open a rights preview. Pay to use has
  * no required properties, so the template's rights are complete: templates can't set the
  * `supplier` that Agency requires (only `suppliers`), and the metadata editor would reject it.

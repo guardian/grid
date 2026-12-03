@@ -1,6 +1,6 @@
 /** Steps for the single image view that more than one feature uses. */
 import { Given, Then, expect } from './setup.ts';
-import { PLAIN_IMAGE, openSeededImage } from './utils/single-image.ts';
+import { PLAIN_IMAGE, imageInformation, openSeededImage } from './utils/single-image.ts';
 
 // A disposable copy, so scenarios that save rights, leases or templates don't change a shared
 // fixture. A fresh copy has no leases.
@@ -26,8 +26,14 @@ Then('I see {string} in the {string} region', async ({ page }, text: string, reg
 });
 
 Then('I do not see a(n) {string} region', async ({ page }, name: string) => {
-  // Once a sibling region has rendered, a missing region is not one still loading.
-  await expect(page.getByRole('region', { name: 'Rights and restrictions', exact: true })).toBeVisible();
+  // Once a sibling region has rendered, a missing region is not one still loading. The
+  // "Image metadata" section holds the other regions, so for it wait for the surface that
+  // would host it: the single image view's information, or the search results.
+  const sibling =
+    name === 'Image metadata'
+      ? imageInformation(page).or(page.getByRole('region', { name: 'Matched image search results' })).first()
+      : page.getByRole('region', { name: 'Rights and restrictions', exact: true });
+  await expect(sibling).toBeVisible();
   await expect(page.getByRole('region', { name, exact: true })).toBeHidden();
 });
 

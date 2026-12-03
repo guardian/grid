@@ -56,6 +56,29 @@ export function selectedImageIds(testContext: TestContext): string[] {
 }
 
 /**
+ * Toggle the selection of `imageId` by its checkbox. The checkbox only shows while the card is
+ * hovered. Kahuna hides the input itself with `visibility: hidden` (main.css), so it has no role
+ * to find it by; users click the icon label that sits over it.
+ */
+async function clickSelectCheckbox(page: Page, imageId: string): Promise<void> {
+  const card = resultCard(page, imageId);
+  await card.hover();
+  await card.locator('.result__select__checkbox__label').click();
+}
+
+/** Deselect `imageId` by its checkbox, as a user would. */
+export async function deselectImage(page: Page, imageId: string): Promise<void> {
+  await clickSelectCheckbox(page, imageId);
+  await expect(resultCard(page, imageId).getByRole('checkbox', { includeHidden: true })).not.toBeChecked();
+}
+
+/** Select `imageId` by its checkbox, as a user would, leaving the info panel as it is. */
+export async function selectImage(page: Page, imageId: string): Promise<void> {
+  await clickSelectCheckbox(page, imageId);
+  await expect(resultCard(page, imageId).getByRole('checkbox', { includeHidden: true })).toBeChecked();
+}
+
+/**
  * Select each image, as a user would: the first by its checkbox, the rest by clicking them, then
  * open the info panel.
  */
@@ -63,11 +86,7 @@ export async function selectImages(page: Page, ids: string[]): Promise<void> {
   for (const [index, id] of ids.entries()) {
     const card = resultCard(page, id);
     if (index === 0) {
-      // The checkbox only shows while the card is hovered. Kahuna hides the input itself with
-      // `visibility: hidden` (main.css), so it has no role to find it by; users click the icon
-      // label that sits over it.
-      await card.hover();
-      await card.locator('.result__select__checkbox__label').click();
+      await clickSelectCheckbox(page, id);
     } else {
       // Once an image is selected, clicking another image toggles its selection.
       await card.click();

@@ -2,7 +2,8 @@
 Feature: Viewing and editing an image's core metadata
   This lets a user see when an image was taken, who made it, where it was taken, who owns it,
   who uploaded it and who is in it, search for other images sharing those values, and lets
-  users who may edit the image change those values for one image or a selection of images.
+  users who may edit the image change those values. Behaviour that is specific to the search
+  results panel, such as selecting several images, is in image-metadata-surfaces.feature.
 
 
   # ---------------------------------------------------------------------------
@@ -128,26 +129,6 @@ Feature: Viewing and editing an image's core metadata
     Then the "Location" field shows "Kings Cross, London, England, United Kingdom"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 505-517
 
-  Scenario: Shift-clicking a metadata value narrows the current search
-    Given I am signed in without edit metadata permission
-    And I have searched for "cats"
-    And I have selected an image with the credit "Reuters" in the search results
-    When I shift-click the "Reuters" link in the "Credit" field of the info panel
-    Then I see search results for the query "cats credit:Reuters"
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 477-481
-  # Evidence: kahuna/public/js/search/query-filter.js lines 24-53
-  # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
-
-  Scenario: Alt-clicking a metadata value excludes it from the current search
-    Given I am signed in without edit metadata permission
-    And I have searched for "cats"
-    And I have selected an image with the credit "Reuters" in the search results
-    When I alt-click the "Reuters" link in the "Credit" field of the info panel
-    Then I see search results for the query "cats -credit:Reuters"
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 477-481
-  # Evidence: kahuna/public/js/search/query-filter.js lines 24-53
-  # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
-
   # ---------------------------------------------------------------------------
   # Upload information
   # ---------------------------------------------------------------------------
@@ -158,15 +139,6 @@ Feature: Viewing and editing an image's core metadata
     Then the "Uploaded" field shows "1 May 2024, 09:05"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 660-665
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 456-460
-
-  Scenario: The upload time is hidden when several images are selected
-    Given I am signed in without edit metadata permission
-    And 2 images are shown in search results
-    When I select both images
-    Then I do not see the "Uploaded" field in the info panel
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 660-661
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 456-460
-  # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
 
   Scenario: The uploader is shown without their email domain
     Given I am signed in without edit metadata permission
@@ -186,14 +158,6 @@ Feature: Viewing and editing an image's core metadata
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 670-672
   # Evidence: kahuna/public/js/search/query-filter.js lines 18-22, 55-57
 
-  Scenario: The uploader is hidden when the selected images have different uploaders
-    Given I am signed in without edit metadata permission
-    And 2 images uploaded by different people are shown in search results
-    When I select both images
-    Then I do not see the "Uploader" field in the info panel
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 667-668
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 526-538
-
   Scenario: The original filename is shown
     Given I am signed in without edit metadata permission
     And the image was uploaded from the file "IMG_0001.jpg"
@@ -208,14 +172,6 @@ Feature: Viewing and editing an image's core metadata
     When I open the single image view of the image
     Then I do not see the "Filename" field
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 676-677
-
-  Scenario: The filename is hidden when the selected images have different filenames
-    Given I am signed in without edit metadata permission
-    And 2 images uploaded from different files are shown in search results
-    When I select both images
-    Then I do not see the "Filename" field in the info panel
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 676-677
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 526-538
 
   # ---------------------------------------------------------------------------
   # Subjects
@@ -244,74 +200,6 @@ Feature: Viewing and editing an image's core metadata
     Then I cannot remove the subject "sport"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 689-694
   # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 16-22
-
-  # ---------------------------------------------------------------------------
-  # Multiple selected images
-  # ---------------------------------------------------------------------------
-  Scenario Outline: Differing values across selected images are summarised
-    Given I am signed in <access> edit metadata permission
-    And 2 images with different <field> values are shown in search results
-    When I select both images
-    Then the "<label>" field in the info panel shows "<summary>"
-
-    # title-format: Differing <field> values are summarised for a user <access> edit permission
-    Examples:
-      | access  | field      | label     | summary                                   |
-      | with    | date taken | Taken on  | Multiple dates (click ✎ to edit all)      |
-      | with    | byline     | By        | Multiple bylines (click ✎ to edit all)    |
-      | with    | credit     | Credit    | Multiple credits (click ✎ to edit all)    |
-      | with    | copyright  | Copyright | Multiple copyrights (click ✎ to edit all) |
-      | without | date taken | Taken on  | Multiple dates                            |
-      | without | byline     | By        | Multiple bylines                          |
-      | without | credit     | Credit    | Multiple credits                          |
-      | without | copyright  | Copyright | Multiple copyrights                       |
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 375-381, 419-425, 468-474, 638-644
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 502-513
-  # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
-  # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 53-59
-
-  Scenario Outline: A differing location part is summarised among the shared parts
-    Given I am signed in without edit metadata permission
-    And 2 images in "<shared>" with different <part> values are shown in search results
-    When I select both images
-    Then the "Location" field in the info panel shows "<shown>"
-
-    # title-format: A differing <part> is summarised in the location
-    Examples:
-      | part        | shared                | shown                                  |
-      | sublocation | London, England, UK   | (Multiple subLocations), London, England, UK |
-      | city        | England, UK           | (Multiple cities), England, UK         |
-      | state       | UK                    | (Multiple states), UK                  |
-      | country     |                       | (Multiple countries)                   |
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 491-498, 505-517
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 551-556
-
-  Scenario: Editing a differing value overwrites it on every selected image
-    Given I am signed in with edit metadata permission
-    And 2 images with different credit values are shown in search results
-    And I have selected both images
-    When I change the credit in the info panel to "Reuters"
-    Then both images have the credit "Reuters"
-    And the "Credit" field in the info panel shows "Reuters"
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 451-466
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-247
-  # Evidence: kahuna/public/js/edits/service.js lines 345-351
-
-  Scenario Outline: The location editor hints at differing values across selected images
-    Given I am signed in with edit metadata permission
-    And 2 images with different <part> values are shown in search results
-    And I have selected both images
-    When I start editing the location in the info panel
-    Then I am told there are "<placeholder>" across the selection
-
-    # title-format: The <label> input hints at differing values
-    Examples:
-      | part        | label       | placeholder           |
-      | sublocation | Sublocation | Multiple sublocations |
-      | city        | City        | Multiple cities       |
-      | state       | State       | Multiple states       |
-      | country     | Country     | Multiple countries    |
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 532-540, 550-558, 568-576, 586-593
 
   # ---------------------------------------------------------------------------
   # Editing single values
@@ -438,25 +326,6 @@ Feature: Viewing and editing an image's core metadata
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 301-317, 329
   # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 16-22
   # Evidence: kahuna/public/js/edits/list-editor.js lines 92-106
-
-  Scenario: An editor applies a person tagged on some selected images to all of them
-    Given I am signed in with edit metadata permission
-    And 2 images are shown in search results and only one has the person "Ada Lovelace"
-    And I have selected both images
-    When I choose "Apply person to all" for "Ada Lovelace" in the info panel
-    Then both images have the person "Ada Lovelace"
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 723-731
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 318-326, 330
-  # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-9
-  # Evidence: kahuna/public/js/edits/list-editor.js lines 66-90
-
-  Scenario: A viewer cannot apply a partially tagged person to all selected images
-    Given I am signed in without edit metadata permission
-    And 2 images are shown in search results and only one has the person "Ada Lovelace"
-    When I select both images
-    Then "Ada Lovelace" is shown as applying to some of the selection
-    And there is no "Apply person to all" button
-  # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-9
 
   # ---------------------------------------------------------------------------
   # Metadata template preview

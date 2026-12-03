@@ -17,27 +17,14 @@ const infoPanelRegion = (page: Page, name: string) =>
   infoPanel(page).getByRole('region', { name, exact: true });
 
 const infoPanelLeases = (page: Page) => infoPanelRegion(page, 'Leases');
-
-<<<<<<< HEAD
-const searchImageIds = (testContext: TestContext): string[] => {
-  expect(testContext.searchImageIds, 'no images were shown in search results by an earlier step').toBeDefined();
-  return testContext.searchImageIds!;
-};
-
-=======
->>>>>>> ee2e8aef3 (Write initial steps, add metadata fixture helper (strategy for checking API edits is still in question), and add/adjust helpers for remaining planned steps)
 /** Seed an image for each entry of `leasesPerImage`, and search for exactly those images. */
 async function showLeasedInSearch(
   { page, seedImage, testContext }: { page: Page; seedImage: SeedImage; testContext: TestContext },
   leasesPerImage: SeedLease[][],
 ): Promise<void> {
   const ids = await Promise.all(leasesPerImage.map((leases) => seedLeasedImage(seedImage, leases)));
-<<<<<<< HEAD
-  testContext.searchImageIds = ids;
-  await showInSearch(page, ids);
-=======
+
   await showForSelection(page, testContext, ids);
->>>>>>> ee2e8aef3 (Write initial steps, add metadata fixture helper (strategy for checking API edits is still in question), and add/adjust helpers for remaining planned steps)
 }
 
 Given('an image with no leases is shown in search results', async ({ page, seedImage, testContext }) => {

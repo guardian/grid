@@ -2,7 +2,6 @@
 import {
   E2E_IMAGE_METADATA_TEMPLATE,
   E2E_LEASE_TEMPLATES,
-  E2E_METADATA_TEMPLATE,
   E2E_RIGHTS_TEMPLATE,
   E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
 } from '../setup/config.ts';
@@ -18,9 +17,8 @@ import {
 Given('metadata templates are configured', async ({ page }) => {
   const names = (await configuredMetadataTemplates(page)).map(({ templateName }) => templateName);
   const expected = [
-    E2E_METADATA_TEMPLATE,
-    E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
     E2E_IMAGE_METADATA_TEMPLATE,
+    E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
     E2E_RIGHTS_TEMPLATE,
     ...E2E_LEASE_TEMPLATES,
   ]

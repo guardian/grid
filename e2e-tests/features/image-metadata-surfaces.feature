@@ -7,71 +7,42 @@ Feature: Image metadata in the single image view and the search results panel
   panel can reach: narrowing a search, and selecting several images.
 
   # ---------------------------------------------------------------------------
-  # Smoke: the section works on each surface
+  # Smoke: the section works in the search results panel
+  # (image-metadata.feature covers the same behaviour in the single image view)
   # ---------------------------------------------------------------------------
-  Scenario Outline: The image metadata section is shown
+  Scenario: The image metadata section is shown in the search results panel
     Given I am signed in without edit metadata permission
     And the image has the credit "Reuters"
-    When I open the image in the <surface>
+    When I open the image in the search results panel
     Then I see an "Image metadata" region
     And the "Credit" field shows "Reuters"
-
-    # title-format: The image metadata section is shown in the <surface>
-    Examples:
-      | surface              |
-      | single image view    |
-      | search results panel |
-  # Evidence: kahuna/public/js/image/view.html lines 169-172
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 441, 476-481
 
-  Scenario Outline: An editor changes a field
+  Scenario: An editor changes a field in the search results panel
     Given I am signed in with edit metadata permission
     And the image has the credit "Reuters"
-    And I have opened the image in the <surface>
+    And I have opened the image in the search results panel
     When I change the credit to "Getty"
     Then the "Credit" field shows "Getty"
     And the image's credit is saved as "Getty"
-
-    # title-format: An editor changes a field in the <surface>
-    Examples:
-      | surface              |
-      | single image view    |
-      | search results panel |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 451-466
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178, 229, 242-247
   # Evidence: kahuna/public/js/edits/service.js lines 345-351
 
-  Scenario Outline: Clicking a metadata value searches for images sharing it
+  Scenario: Clicking a metadata value in the search results panel searches for it
     Given I am signed in without edit metadata permission
     And the image has the credit "Reuters"
-    And I have opened the image in the <surface>
+    And I have opened the image in the search results panel
     When I search for other images with the credit "Reuters"
     Then I see search results for the query "credit:Reuters"
-
-    # title-format: Clicking a metadata value in the <surface> searches for it
-    Examples:
-      | surface              |
-      | single image view    |
-      | search results panel |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 477-481
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 544-549
   # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
 
   # ---------------------------------------------------------------------------
-  # When each surface shows the section
+  # When the search results panel shows the section
   # ---------------------------------------------------------------------------
-  Scenario: The single image view only shows the section on the Metadata tab
-    Given I am signed in without edit metadata permission
-    And the image has 3 usages
-    And I open the image
-    When I select the "Usages (3)" tab
-    Then I do not see an "Image metadata" region
-    When I select the "Metadata" tab
-    Then I see an "Image metadata" region
-  # Evidence: kahuna/public/js/image/view.html lines 166-173
-  # Evidence: kahuna/public/js/image/controller.js lines 154-159, 201-205
-
   Scenario: The search results panel only shows the section once an image is selected
     Given I am signed in without edit metadata permission
     And 2 images are shown in search results
@@ -113,21 +84,6 @@ Feature: Image metadata in the single image view and the search results panel
   # ---------------------------------------------------------------------------
   # Metadata templates
   # ---------------------------------------------------------------------------
-  Scenario Outline: Metadata templates are offered for one image
-    Given I am signed in with edit metadata permission
-    And metadata templates are configured
-    And the image has the credit "Reuters"
-    When I open the image in the <surface>
-    Then I see a "Metadata templates" region
-
-    # title-format: Metadata templates are offered in the <surface>
-    Examples:
-      | surface              |
-      | single image view    |
-      | search results panel |
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2-15
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 64, 75, 456-460
-
   Scenario: Metadata templates are not offered when several images are selected
     Given I am signed in with edit metadata permission
     And metadata templates are configured
