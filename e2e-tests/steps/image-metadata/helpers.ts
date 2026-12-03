@@ -64,12 +64,22 @@ const FIELDS_BY_NAME = new Map(FIELDS.map((field) => [field.name, field]));
 /** The parts of a location, in the order Kahuna shows them. */
 export const LOCATION_PARTS = ['sublocation', 'city', 'state', 'country'].map((name) => FIELDS_BY_NAME.get(name)!);
 
+// Longest first, so a name is never matched by a shorter one it starts with.
+const fieldName = oneOf([...FIELDS_BY_NAME.keys()].sort((a, b) => b.length - a.length));
+const LIST_SEPARATOR = /, | and | or /;
+
 /** A metadata field named as in image-metadata.feature, e.g. `the image has no {metadataField} metadata`. */
 defineParameterType({
   name: 'metadataField',
-  // Longest first, so a name is never matched by a shorter one it starts with.
-  regexp: oneOf([...FIELDS_BY_NAME.keys()].sort((a, b) => b.length - a.length)),
+  regexp: fieldName,
   transformer: (name): MetadataField => FIELDS_BY_NAME.get(name)!,
+});
+
+/** One or more metadata fields, e.g. `byline, credit and copyright` or `byline or credit`. */
+defineParameterType({
+  name: 'metadataFields',
+  regexp: new RegExp(`(?:${fieldName.source})(?:(?:${LIST_SEPARATOR.source})(?:${fieldName.source}))*`),
+  transformer: (names): MetadataField[] => names.split(LIST_SEPARATOR).map(fieldNamed),
 });
 
 /** The field named `name` in the feature file, e.g. a row of a location table. */
@@ -139,6 +149,16 @@ export async function expectSectionShown(scope: Page | Locator): Promise<void> {
 /** Check the field shows `text`, ignoring the hidden ✎ button and editors. */
 export async function expectFieldShows(scope: Page | Locator, label: string, text: string): Promise<void> {
   await expect(fieldValue(scope, label)).toHaveText(text, { useInnerText: true });
+}
+
+/**
+ * Check each row's field (by heading) shows its text, softly, so one failure doesn't hide the
+ * rest. A blank text cell is read as an empty string.
+ */
+export async function expectFieldsShow(scope: Page | Locator, rows: string[][]): Promise<void> {
+  for (const [label, text] of rows) {
+    await expect.soft(fieldValue(scope, label), `the "${label}" field`).toHaveText(text, { useInnerText: true });
+  }
 }
 
 function editButtonRole(field: MetadataField) {

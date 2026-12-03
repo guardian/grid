@@ -41,40 +41,30 @@ Feature: Viewing and editing an image's core metadata
   # ---------------------------------------------------------------------------
   # Empty values
   # ---------------------------------------------------------------------------
-  Scenario Outline: An empty field is shown as Unknown and invites an editor to add a value
-    Given I am signed in <access> edit metadata permission
-    And the image has no <field> metadata
+  Scenario: Empty fields are shown as Unknown and invite an editor to add a value
+    Given I am signed in with edit metadata permission
+    And the image has no date taken, byline, credit, location or copyright metadata
     When I open the single image view of the image
-    Then the "<label>" field shows "<shown>"
-
-    # title-format: An empty <label> field shows "<shown>" to a user <access> edit permission
-    Examples:
-      | access  | field      | label     | shown                    |
-      | with    | date taken | Taken on  | Unknown (click ✎ to add) |
-      | with    | byline     | By        | Unknown (click ✎ to add) |
-      | with    | credit     | Credit    | Unknown (click ✎ to add) |
-      | with    | location   | Location  | Unknown (click ✎ to add) |
-      | with    | copyright  | Copyright | Unknown (click ✎ to add) |
-      | without | date taken | Taken on  | Unknown                  |
-      | without | credit     | Credit    | Unknown                  |
+    Then the fields show:
+      | Taken on  | Unknown (click ✎ to add) |
+      | By        | Unknown (click ✎ to add) |
+      | Credit    | Unknown (click ✎ to add) |
+      | Location  | Unknown (click ✎ to add) |
+      | Copyright | Unknown (click ✎ to add) |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 357, 383, 388-389, 394-395, 427, 434, 441, 476, 483-484, 491-498, 519-525, 613-614, 646, 653
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 445-454, 515-524
 
-  Scenario Outline: An empty optional field is hidden from a user who cannot edit
+  # Taken on and Credit are always shown; the other fields are optional.
+  Scenario: Empty fields are shown as Unknown, or hidden if optional, to a user who cannot edit
     Given I am signed in without edit metadata permission
-    And the image has no <field> metadata
+    And the image has no date taken, byline, credit, location, copyright or people metadata
     When I open the single image view of the image
-    Then I do not see the "<label>" field
-
-    # title-format: An empty <label> field is hidden from a viewer
-    Examples:
-      | field     | label     |
-      | byline    | By        |
-      | location  | Location  |
-      | copyright | Copyright |
-      | people    | People    |
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 394-395, 491-498, 613-614, 697-699
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 328, 338-340, 445-454
+    Then the fields show:
+      | Taken on | Unknown |
+      | Credit   | Unknown |
+    And I do not see the "By", "Location", "Copyright" or "People" fields
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 357, 383, 394-395, 441, 476, 491-498, 613-614, 697-699
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 328, 338-340, 445-454, 515-524
 
   Scenario: An editor sees the People field even when nobody is tagged
     Given I am signed in with edit metadata permission
@@ -330,19 +320,18 @@ Feature: Viewing and editing an image's core metadata
   # ---------------------------------------------------------------------------
   # Metadata template preview
   # ---------------------------------------------------------------------------
-  Scenario Outline: Choosing a metadata template previews its value for adjustment
+  Scenario: Choosing a metadata template previews its values for adjustment
     Given I am signed in with edit metadata permission
-    And a metadata template that sets the <field> to "<value>" is configured
-    And I have opened the single image view of an image with a different <field>
-    When I choose that metadata template
-    Then the <field> is previewed as "<value>" and can be adjusted
-
-    # title-format: A template preview shows the <field> for adjustment
-    Examples:
-      | field     | value        |
+    And a metadata template that sets these values is configured:
       | byline    | Staff        |
       | credit    | The Guardian |
       | copyright | GNM          |
+    And I have opened the single image view of an image with a different byline, credit and copyright
+    When I choose that metadata template
+    Then these values are previewed and can be adjusted:
+      | By        | Staff        |
+      | Credit    | The Guardian |
+      | Copyright | GNM          |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2-15, 396-402, 443-449, 615-621
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 63, 588-597
 

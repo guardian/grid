@@ -1,5 +1,6 @@
 /** Steps for the "Image metadata" section of the search page's info panel, for several selected images. */
 import type { Page } from '@playwright/test';
+import type { DataTable } from 'playwright-bdd';
 import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
@@ -9,6 +10,7 @@ import {
   LOCATION_PARTS,
   enterValue,
   expectFieldShows,
+  expectFieldsShow,
   expectSectionShown,
   expectStoredMetadata,
   fieldHeading,
@@ -45,28 +47,31 @@ Given('{int} images are shown in search results', async ({ page, seedImage, test
 });
 
 Given(
-  '{int} images with different {metadataField} values are shown in search results',
-  async ({ page, seedImage, testContext }, count: number, field: MetadataField) => {
-    const values = differentValues(field, count);
-    await show({ page, seedImage, testContext }, values.map((value) => ({ metadata: metadataWith(field, value) })));
+  '{int} images with different {metadataFields} values are shown in search results',
+  async ({ page, seedImage, testContext }, count: number, fields: MetadataField[]) => {
+    const valuesByField = fields.map((field) => ({ field, values: differentValues(field, count) }));
+    await show(
+      { page, seedImage, testContext },
+      nOf(count, (i) => ({
+        metadata: Object.assign({}, ...valuesByField.map(({ field, values }) => metadataWith(field, values[i]))),
+      })),
+    );
   },
 );
 
-// `shared` lists the parts after `part`, e.g. "England, UK" for a city, which every image has.
+// One row per image, headed by the location parts; a blank cell leaves that part out.
 Given(
-  '{int} images in {string} with different {metadataField} values are shown in search results',
-  async ({ page, seedImage, testContext }, count: number, shared: string, part: MetadataField) => {
-    const index = LOCATION_PARTS.indexOf(part);
-    const sharedParts = LOCATION_PARTS.slice(index + 1);
-    const sharedValues = shared ? shared.split(', ') : [];
-    if (index < 0 || sharedValues.length !== sharedParts.length) {
-      throw new Error(`"${shared}" should give the location parts after the ${part.name}`);
-    }
-    const location = Object.fromEntries(LOCATION_PARTS.map((p) => [p.keys[0], undefined]));
-    sharedParts.forEach((p, i) => Object.assign(location, metadataWith(p, sharedValues[i])));
+  'images with these locations are shown in search results:',
+  async ({ page, seedImage, testContext }, table: DataTable) => {
     await show(
       { page, seedImage, testContext },
-      differentValues(part, count).map((value) => ({ metadata: { ...location, ...metadataWith(part, value) } })),
+      table.hashes().map((row) => {
+        const location = Object.fromEntries(LOCATION_PARTS.map((p) => [p.keys[0], undefined]));
+        for (const [part, value] of Object.entries(row)) {
+          Object.assign(location, metadataWith(fieldNamed(part), value || undefined));
+        }
+        return { metadata: location };
+      }),
     );
   },
 );
@@ -101,6 +106,10 @@ Given(
 
 Then('the {string} field in the info panel shows {string}', async ({ page }, label: string, text: string) => {
   await expectFieldShows(infoPanel(page), label, text);
+});
+
+Then('the fields in the info panel show:', async ({ page }, table: DataTable) => {
+  await expectFieldsShow(infoPanel(page), table.raw());
 });
 
 Then('I do not see the {string} field in the info panel', async ({ page }, label: string) => {

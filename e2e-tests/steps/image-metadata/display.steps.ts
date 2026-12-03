@@ -1,9 +1,11 @@
 /** Steps for what the "Image metadata" section shows, and which edit controls it offers. */
 import type { Page } from '@playwright/test';
+import type { DataTable } from 'playwright-bdd';
 import { Then, expect } from '../setup.ts';
 import {
   editButton,
   expectFieldShows,
+  expectFieldsShow,
   expectSectionShown,
   fieldHeading,
   fieldValue,
@@ -66,6 +68,10 @@ Then('the {string} field shows {string}', async ({ page }, label: string, text: 
   await expectFieldShows(page, label, text);
 });
 
+Then('the fields show:', async ({ page }, table: DataTable) => {
+  await expectFieldsShow(page, table.raw());
+});
+
 Then('I see the {string} field', async ({ page }, label: string) => {
   await expect(fieldHeading(page, label)).toBeVisible();
 });
@@ -74,6 +80,16 @@ Then('I do not see the {string} field', async ({ page }, label: string) => {
   await expectSectionShown(page);
   await expect(fieldHeading(page, label)).toHaveCount(0);
 });
+
+Then(
+  'I do not see the {string}, {string}, {string} or {string} fields',
+  async ({ page }, a: string, b: string, c: string, d: string) => {
+    await expectSectionShown(page);
+    for (const label of [a, b, c, d]) {
+      await expect.soft(fieldHeading(page, label), `the "${label}" field`).toHaveCount(0);
+    }
+  },
+);
 
 Then('the {string} field lists {string}', async ({ page }, label: string, value: string) => {
   await expect(searchLink(page, fieldWithLabel(label), value)).toBeVisible();

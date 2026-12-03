@@ -7,8 +7,9 @@ import type { MetadataField } from './helpers.ts';
 
 const plainUploadInfo = (PLAIN_IMAGE._source.uploadInfo ?? {}) as Record<string, unknown>;
 
-Given('the image has no {metadataField}( metadata)', async ({ seedImage, testContext }, field: MetadataField) => {
-  await seedTheImage({ seedImage, testContext }, { metadata: metadataWith(field, undefined) });
+Given('the image has no {metadataFields}( metadata)', async ({ seedImage, testContext }, fields: MetadataField[]) => {
+  const metadata = Object.assign({}, ...fields.map((field) => metadataWith(field, undefined)));
+  await seedTheImage({ seedImage, testContext }, { metadata });
 });
 
 Given(

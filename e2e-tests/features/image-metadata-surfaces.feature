@@ -160,41 +160,50 @@ Feature: Image metadata in the single image view and the search results panel
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 676-677
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 526-538
 
-  Scenario Outline: Differing values across selected images are summarised
-    Given I am signed in <access> edit metadata permission
-    And 2 images with different <field> values are shown in search results
+  Scenario: Differing values across selected images are summarised for an editor
+    Given I am signed in with edit metadata permission
+    And 2 images with different date taken, byline, credit and copyright values are shown in search results
     When I select both images
-    Then the "<label>" field in the info panel shows "<summary>"
-
-    # title-format: Differing <field> values are summarised for a user <access> edit permission
-    Examples:
-      | access  | field      | label     | summary                                   |
-      | with    | date taken | Taken on  | Multiple dates (click ✎ to edit all)      |
-      | with    | byline     | By        | Multiple bylines (click ✎ to edit all)    |
-      | with    | credit     | Credit    | Multiple credits (click ✎ to edit all)    |
-      | with    | copyright  | Copyright | Multiple copyrights (click ✎ to edit all) |
-      | without | date taken | Taken on  | Multiple dates                            |
-      | without | byline     | By        | Multiple bylines                          |
-      | without | credit     | Credit    | Multiple credits                          |
-      | without | copyright  | Copyright | Multiple copyrights                       |
+    Then the fields in the info panel show:
+      | Taken on  | Multiple dates (click ✎ to edit all)      |
+      | By        | Multiple bylines (click ✎ to edit all)    |
+      | Credit    | Multiple credits (click ✎ to edit all)    |
+      | Copyright | Multiple copyrights (click ✎ to edit all) |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 375-381, 419-425, 468-474, 638-644
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 502-513
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 53-59
 
-  Scenario Outline: A differing location part is summarised among the shared parts
+  Scenario: Differing values across selected images are summarised for a user who cannot edit
     Given I am signed in without edit metadata permission
-    And 2 images in "<shared>" with different <part> values are shown in search results
+    And 2 images with different date taken, byline, credit and copyright values are shown in search results
+    When I select both images
+    Then the fields in the info panel show:
+      | Taken on  | Multiple dates      |
+      | By        | Multiple bylines    |
+      | Credit    | Multiple credits    |
+      | Copyright | Multiple copyrights |
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 375-381, 419-425, 468-474, 638-644
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 502-513
+  # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
+  # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 53-59
+
+  # A selection has one location, so the four parts are split across two scenarios. Each
+  # alternates differing and shared parts, to check a summary keeps its place among them.
+  Scenario Outline: Differing location parts are summarised among the shared parts
+    Given I am signed in without edit metadata permission
+    And images with these locations are shown in search results:
+      | sublocation   | city   | state   | country   |
+      | <sublocation> | <city> | <state> | <country> |
+      | Soho          | London | England | UK        |
     When I select both images
     Then the "Location" field in the info panel shows "<shown>"
 
-    # title-format: A differing <part> is summarised in the location
+    # title-format: Differing <differing> are summarised in the location
     Examples:
-      | part        | shared                | shown                                  |
-      | sublocation | London, England, UK   | (Multiple subLocations), London, England, UK |
-      | city        | England, UK           | (Multiple cities), England, UK         |
-      | state       | UK                    | (Multiple states), UK                  |
-      | country     |                       | (Multiple countries)                   |
+      | differing               | sublocation | city       | state   | country | shown                                                  |
+      | sublocations and states | Kings Cross | London     | Wales   | UK      | (Multiple subLocations), London, (Multiple states), UK |
+      | cities and countries    | Soho        | Manchester | England | France  | Soho, (Multiple cities), England, (Multiple countries) |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 491-498, 505-517
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 551-556
 
