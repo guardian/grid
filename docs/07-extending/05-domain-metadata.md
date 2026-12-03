@@ -34,8 +34,8 @@ Prefixing the alias with the specification name (e.g. `programmeTitle`, `program
 
 String fields can opt in to the `Overwrite` / `Add before` / `Add after` edit options via `allowEditOptions` (see below).
 
-A field can also set `readOnly = true` to remove its edit controls in Kahuna. Kahuna displays it only when its value is
-truthy.
+A field can also set `hidden = true` so Kahuna neither displays nor edits it. The field is still configured, so its
+value is kept on metadata updates.
 
 For example, the configuration below specifies two specifications `specificationa` and `specificationb`, each with their respective fields.
 
@@ -78,8 +78,8 @@ domainMetadata.specifications = [
         # allowEditOptions = true
 
         # Optional boolean, defaulting to false.
-        # When true, Kahuna offers no edit control and displays the field only when its value is truthy.
-        # readOnly = true
+        # When true, Kahuna neither displays nor edits the field. A specification whose fields are all hidden is omitted.
+        # hidden = true
 
         # List of options rendered in the drop-down list / select field.
         # Mandatory for 'select' type.

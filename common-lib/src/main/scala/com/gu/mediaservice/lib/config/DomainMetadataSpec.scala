@@ -13,8 +13,8 @@ case class DomainMetadataField(
   // When set on a string field, editing the field across a multi-image selection offers the
   // same overwrite / add before / add after choices as the core metadata fields.
   allowEditOptions: Boolean = false,
-  // Prevents Kahuna from offering edit controls.
-  readOnly: Boolean = false
+  // Prevents Kahuna from displaying or editing the field.
+  hidden: Boolean = false
 )
 
 object DomainMetadataField {
@@ -38,7 +38,7 @@ object DomainMetadataSpec {
         val fields = config.getConfigList("fields").asScala.map(config => {
           val fieldOptions = if (config.hasPath("options")) Some(config.getStringList("options").asScala.toList) else None
           val allowEditOptions = config.hasPath("allowEditOptions") && config.getBoolean("allowEditOptions")
-          val readOnly = config.hasPath("readOnly") && config.getBoolean("readOnly")
+          val hidden = config.hasPath("hidden") && config.getBoolean("hidden")
 
           DomainMetadataField(
             config.getString("name"),
@@ -46,7 +46,7 @@ object DomainMetadataSpec {
             config.getString("type"),
             fieldOptions,
             allowEditOptions,
-            readOnly
+            hidden
           )
         }).toSeq
 
