@@ -99,7 +99,7 @@ jobs:
         run: sbt "${{ matrix.service }}/Docker/publishLocal"
 
       - name: Publish image to ECR
-        uses: guardian/actions-ecr/push@v1.1.0
+        uses: guardian/actions-ecr/push@kmp/silence_multiple_comments
         with:
           dryRun: true
           app: ${{ matrix.service }}
