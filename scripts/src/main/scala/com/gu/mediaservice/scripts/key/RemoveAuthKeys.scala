@@ -26,9 +26,15 @@ object RemoveAuthKeys extends App {
 
   println(s"Found ${toDelete.size} keys to delete and ${toKeep.size} keys to keep")
 
+  println("\n====== KEYS TO DELETE ======\n")
   toDelete.foreach(d => {
     if(delete) println(s"Key ${d.name} with key ${d.key} will be deleted because ${d.reason}")
     else println(s"DRY MODE: Key ${d.name} with key ${d.key} would be deleted because ${d.reason}")
+  })
+
+  println("\n====== KEYS TO KEEP ======\n")
+  toKeep.foreach(d => {
+    println(s"Key ${d.name} with key ${d.key} will be kept because ${d.reason}")
   })
 
   val confirmed = !delete || {
@@ -70,8 +76,10 @@ object RemoveAuthKeys extends App {
       DeletionDecision(shouldRemove = false, "Protected name", accessor.identity, key)
     } else if (schema.isEmpty && accessor.version == 1) {
       DeletionDecision(shouldRemove = true, "V1 Key", accessor.identity, key)
+    } else if (schema.contains("v2") && accessor.version == 2) {
+      DeletionDecision(shouldRemove = false, "Schema tag present and parsed as v2", accessor.identity, key)
     } else {
-      DeletionDecision(shouldRemove = false, "Schema version v2", accessor.identity, key)
+      DeletionDecision(shouldRemove = false, "Key in unclear state", accessor.identity, key)
     }
   }
 }
