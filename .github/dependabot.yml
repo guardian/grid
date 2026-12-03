@@ -57,6 +57,16 @@ updates:
       interval: 'weekly'
     commit-message:
       prefix: "chore(deps): "
+    ignore:
+      # @guardian/stand@0.0.73 only supports react-aria-components up to 1.20.0.
+      - dependency-name: "react-aria-components"
+        versions: [">1.20.0"]
+      # 9.2.0 causes TS5055 errors in the production webpack build.
+      - dependency-name: "fork-ts-checker-webpack-plugin"
+        versions: ["9.2.0"]
+      # 6.0.3 breaks Kahuna tests; 7.x exceeds @guardian/stand's peer range.
+      - dependency-name: "typescript"
+        versions: [">=6.0.0"]
     groups:
       minor-and-patch:
         update-types:
