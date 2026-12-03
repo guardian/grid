@@ -92,7 +92,8 @@ async function seedImageWithMetadata(
     if (merged[key] === undefined) delete merged[key];
   }
   const id = await seedImage(SOURCE_IMAGE, {
-    metadata: merged as ImageSource['metadata'],
+    // seedImage merges this over the source's metadata and removes the fields set to undefined.
+    metadata: metadata as ImageSource['metadata'],
     originalMetadata: merged,
     uploadTime: new Date().toISOString(),
   });
@@ -120,7 +121,7 @@ async function showInSearchResults(page: Page, testContext: TestContext, query: 
   for (const id of ids) {
     await expect(searchResult(page, id)).toBeVisible();
   }
-  testContext.searchImageIds = ids;
+  testContext.selectedImages = ids;
 }
 
 /** Kahuna only reveals a line's edit button while it is hovered. */
@@ -128,6 +129,19 @@ async function openEditor(page: Page, field: Field): Promise<void> {
   await metadataLine(page, field).hover();
   await editButton(page, field).click();
   await expect(editor(page, field)).toBeVisible();
+}
+
+/**
+ * Replace the value in a field's open editor. xeditable focuses the input after a delay, then
+ * moves the cursor to the end, which can undo the select-all `fill` replaces the value with, so
+ * fill until the input holds just `value`.
+ */
+async function fillEditor(page: Page, field: Field, value: string): Promise<void> {
+  const input = editor(page, field);
+  await expect(async () => {
+    await input.fill(value);
+    await expect(input).toHaveValue(value, { timeout: 1_000 });
+  }).toPass();
 }
 
 const isMetadataSave = (id: string) => (response: Response) => {
@@ -375,7 +389,7 @@ async function editField(
 ): Promise<void> {
   await openEditor(page, field);
   const input = editor(page, field);
-  await input.fill(value);
+  await fillEditor(page, field, value);
   if (saves) {
     await expectSavesAccepted(page, testContext, () => finish(input));
     // Wait for thrall to apply the edit, so the scenario's cleanup can't race it.
@@ -451,7 +465,7 @@ When(
   'I enter the description {string} with the {string} option and save',
   async ({ page, testContext }, description: string, option: string) => {
     await openEditor(page, 'description');
-    await editor(page, 'description').fill(description);
+    await fillEditor(page, 'description', description);
     await descriptionOptionLabel(page, option).click();
     await expect(descriptionOption(page, option)).toBeChecked();
     await expectSavesAccepted(page, testContext, () => editorButton(page, 'description', 'Save').click());

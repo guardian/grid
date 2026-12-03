@@ -47,8 +47,6 @@ export interface TestContext {
   upload: UploadContext;
   /** The metadata template a `Given` chose, for a later step to select or apply. */
   metadataTemplate?: string;
-  /** Ids of the images an earlier step showed in search results, for a later step to select. */
-  searchImageIds?: string[];
 }
 
 /** Index a disposable copy of `source`, with `overrides` applied, and return its id. */

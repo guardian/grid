@@ -89,7 +89,6 @@ export const E2E_SPECIAL_INSTRUCTIONS_TEMPLATE = {
 };
 
 /**
-<<<<<<< HEAD
  * Templates that replace an image's title (and description), for the single image view's
  * title and description preview scenarios. They set no usage rights, so selecting them
  * doesn't open a rights preview.
@@ -171,9 +170,7 @@ function kahunaE2eConfig(): string {
     `links.uploadImagesPermissionSupportEmail = "${E2E_UPLOAD_SUPPORT_EMAIL}"`,
     `imageTypes = ${JSON.stringify(E2E_IMAGE_TYPES)}`,
     "metadata.templates = [",
-    ...metadataFieldsTemplate(E2E_IMAGE_METADATA_TEMPLATE),
-    ...metadataFieldsTemplate(E2E_SPECIAL_INSTRUCTIONS_TEMPLATE),
-    ...metadataFieldsTemplate(E2E_IMAGE_METADATA_TEMPLATE),
+    ...E2E_METADATA_FIELD_TEMPLATES.flatMap(metadataFieldsTemplate),
     "  {",
     `    templateName = "${E2E_RIGHTS_TEMPLATE.templateName}"`,
     `    usageRights = ${JSON.stringify(E2E_RIGHTS_TEMPLATE.usageRights)}`,
