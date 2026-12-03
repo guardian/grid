@@ -66,11 +66,14 @@ object ApiAccessor extends ArgoHelpers with GridLogging {
     ApiAccessor(name, tier)
   }
 
-  def hasAccess(apiKey: ApiAccessor, request: RequestHeader, services: Services): Boolean = apiKey.tier match {
-    case Internal => request.method != "DELETE" && !(request.method == "POST" && imageUploadPaths.contains(request.path))
-    case ReadOnly => request.method == "GET"
-    case Syndication => request.method == "GET" && request.host == services.apiHost && request.path.startsWith("/images")
-    case Administrator => true
-    case _ => true // Pass through for future permissioned tiers, which will be handled by the PermissionsAuthorisationProvider
+  def hasAccess(apiKey: ApiAccessor, request: RequestHeader, services: Services): Boolean = (apiKey.tier, request.method) match {
+    case (Internal, "DELETE") => false
+    case (Internal, "POST")   => !imageUploadPaths.contains(request.path)
+    case (Internal, _)        => true
+    case (ReadOnly, method)   => method == "GET"
+    case (Syndication, method) =>
+      method == "GET" && request.host == services.apiHost && request.path.startsWith("/images")
+    case (Administrator, _) => true
+    case _ => true // Permission tiers are handled by the permissions authorisation provider
   }
 }
