@@ -4,6 +4,7 @@ Feature: Search filters kept in the page address and saved preferences
   the browser tab, and is reset when I click the logo
 
   #                     | AI search                    | Free to use only                     | My uploads            | GNM-owned
+  # --------------------------------------------------------------------------------------------------------------------------------------------------
   # When it's shown     | AI search is turned on in    | Classic layout only                  | User can upload       | Org-owned filter is turned on
   #                     | config                       |                                      |                       | in config
   # Default             | Unticked                     | Ticked                               | Unticked              | Unticked
