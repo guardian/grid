@@ -15,6 +15,7 @@
 - [Running locally](02-running/01-running-locally.md)
 - [Kahuna](02-running/02-kahuna.md)
 - [Accessing logs](02-running/03-logging.md)
+- [Search filter checkboxes and URL parameters](02-running/04-search-filter-checkboxes.md)
 
 ## [Apis](03-apis/)
 - [Authentication](03-apis/01-authentication.md)
