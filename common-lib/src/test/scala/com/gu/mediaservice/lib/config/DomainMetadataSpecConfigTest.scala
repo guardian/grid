@@ -39,8 +39,13 @@ class DomainMetadataSpecConfigTest extends AnyFreeSpec with Matchers {
               "name" -> "a.e",
               "label" -> "A.E",
               "type" -> "string",
-              "allowEditOptions" -> true,
-              "readOnly" -> true
+              "allowEditOptions" -> true
+            ),
+            Map(
+              "name" -> "a.f",
+              "label" -> "A.F",
+              "type" -> "boolean",
+              "hidden" -> true
             )
           )
         ),
@@ -72,13 +77,13 @@ class DomainMetadataSpecConfigTest extends AnyFreeSpec with Matchers {
       specificationA.name shouldBe "a"
       specificationA.label shouldBe "A"
       specificationA.description shouldBe Some("Description of A")
-      specificationA.fields.length shouldBe 5
-      specificationA.fields.map(_.name) shouldBe List("a.a", "a.b", "a.c", "a.d", "a.e")
-      specificationA.fields.map(_.label) shouldBe List("A.A", "A.B", "A.C", "A.D", "A.E")
-      specificationA.fields.map(_.fieldType) shouldBe List("string", "datetime", "integer", "select", "string")
+      specificationA.fields.length shouldBe 6
+      specificationA.fields.map(_.name) shouldBe List("a.a", "a.b", "a.c", "a.d", "a.e", "a.f")
+      specificationA.fields.map(_.label) shouldBe List("A.A", "A.B", "A.C", "A.D", "A.E", "A.F")
+      specificationA.fields.map(_.fieldType) shouldBe List("string", "datetime", "integer", "select", "string", "boolean")
       specificationA.fields.find(_.options.nonEmpty).flatMap(_.options) shouldBe Some(List("Option 1", "Option 2"))
-      specificationA.fields.map(_.allowEditOptions) shouldBe List(false, false, false, false, true)
-      specificationA.fields.map(_.readOnly) shouldBe List(false, false, false, false, true)
+      specificationA.fields.map(_.allowEditOptions) shouldBe List(false, false, false, false, true, false)
+      specificationA.fields.map(_.hidden) shouldBe List(false, false, false, false, false, true)
 
 
       domainMetadataSpecifications.lastOption.nonEmpty shouldBe true
@@ -88,6 +93,7 @@ class DomainMetadataSpecConfigTest extends AnyFreeSpec with Matchers {
       specificationB.label shouldBe "B"
       specificationB.description shouldBe Some("Description of B")
       specificationB.fields.length shouldBe 1
+      specificationB.fields.head.hidden shouldBe false
     }
   }
 

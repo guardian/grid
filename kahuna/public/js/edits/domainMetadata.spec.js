@@ -3,8 +3,7 @@ import {
   findDomainMetadataFieldAlias,
   getDistinctDomainMetadataValues,
   getNewDomainMetadataFieldValue,
-  hasDisplayableDomainMetadataValue,
-  isReadOnly,
+  filterVisibleDomainMetadataSpecs,
   readDomainMetadataFieldValue,
   supportsEditOptions
 } from './domainMetadata';
@@ -205,25 +204,48 @@ describe('supportsEditOptions', () => {
   });
 });
 
-describe('isReadOnly', () => {
-  it('is true only when the field explicitly opts in', () => {
-    expect(isReadOnly({ readOnly: true })).toBe(true);
-    expect(isReadOnly({ readOnly: false })).toBe(false);
-    expect(isReadOnly({})).toBe(false);
-    expect(isReadOnly({ readOnly: 'true' })).toBe(false);
-  });
-});
+describe('filterVisibleDomainMetadataSpecs', () => {
+  it('keeps fields visible when hidden is not configured', () => {
+    const specifications = [
+      {
+        name: 'programmes',
+        fields: [{ name: 'title' }]
+      }
+    ];
 
-describe('hasDisplayableDomainMetadataValue', () => {
-  it('is true when any distinct selected value is truthy', () => {
-    expect(hasDisplayableDomainMetadataValue([true])).toBe(true);
-    expect(hasDisplayableDomainMetadataValue([true, false])).toBe(true);
+    expect(filterVisibleDomainMetadataSpecs(specifications)).toStrictEqual(specifications);
   });
 
-  it('is false for false, absent, or empty values', () => {
-    [[false], [undefined], [false, undefined], []].forEach(values => {
-      expect(hasDisplayableDomainMetadataValue(values)).toBe(false);
-    });
+  it('filters hidden fields regardless of value and omits empty specifications', () => {
+    const specifications = [
+      {
+        name: 'imagesToolkit',
+        fields: [
+          { name: 'origin', hidden: true, value: true },
+          { name: 'noReuse', hidden: true, value: false },
+          { name: 'unknown', hidden: true }
+        ]
+      },
+      {
+        name: 'programmes',
+        fields: [
+          { name: 'title' },
+          { name: 'channel', hidden: false }
+        ]
+      },
+      { name: 'empty', fields: [] }
+    ];
+
+    expect(filterVisibleDomainMetadataSpecs(specifications)).toStrictEqual([
+      {
+        name: 'programmes',
+        fields: [
+          { name: 'title' },
+          { name: 'channel', hidden: false }
+        ]
+      }
+    ]);
+    expect(specifications[0].fields).toHaveLength(3);
   });
 });
 
