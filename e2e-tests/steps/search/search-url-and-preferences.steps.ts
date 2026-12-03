@@ -3,7 +3,14 @@ import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
-import { openSearchLink, openSearchPage, searchBoxReady, searchCheckbox, searchRegion } from './helpers.ts';
+import {
+  openSearchFilters,
+  openSearchLink,
+  openSearchPage,
+  searchBoxReady,
+  searchCheckbox,
+  searchRegion,
+} from './helpers.ts';
 
 const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
 
@@ -13,17 +20,6 @@ async function afterAddressChange(page: Page, action: () => Promise<void>): Prom
   await action();
   await page.waitForURL((url) => url.href !== before);
 }
-
-/**
- * The "Show payable images" toggle in the permissions filter (gr-permissions-filter.tsx). It has a
- * full and a short copy for different screen widths, and only one of them is displayed.
- */
-const payableToggle = (page: Page, name: string): Locator =>
-  page.getByRole('banner', { name: 'Second top bar' }).getByLabel(name).filter({ visible: true });
-
-// The toggle's label ends "Selected" or " Not Selected".
-const TOGGLE_ON = (name: string) => new RegExp(`^${name} Selected$`);
-const TOGGLE_OFF = (name: string) => new RegExp(`^${name}\\s+Not Selected$`);
 
 const logo = (page: Page): Locator => page.getByRole('link', { name: 'Go to Home' });
 
@@ -58,6 +54,16 @@ Given('I am signed in with upload permission', async ({ page }) => {
 
 Given('AI search is enabled', async ({ page }) => {
   await setTestClientConfig(page, { aiSearchEnabled: true });
+  await searchBoxReady(page);
+});
+
+Given('AI search is disabled', async ({ page }) => {
+  await setTestClientConfig(page, { aiSearchEnabled: false });
+  await searchBoxReady(page);
+});
+
+Given('the classic layout is enabled', async ({ page }) => {
+  await setTestClientConfig(page, { usePermissionsFilter: false });
   await searchBoxReady(page);
 });
 
@@ -125,18 +131,7 @@ Given('I have unticked the {string} checkbox', async ({ page }, name: string) =>
   await afterAddressChange(page, () => checkbox.uncheck());
 });
 
-Given('I have turned off the {string} toggle', async ({ page }, name: string) => {
-  const toggle = payableToggle(page, name);
-  await expect(toggle).toHaveAttribute('aria-label', TOGGLE_ON(name));
-  await afterAddressChange(page, () => toggle.click());
-  await expect(toggle).toHaveAttribute('aria-label', TOGGLE_OFF(name));
-});
-
 When('I click the logo', async ({ page }) => {
-  await clickLogo(page);
-});
-
-Given('I have clicked the logo', async ({ page }) => {
   await clickLogo(page);
 });
 
@@ -148,26 +143,26 @@ Then('the {string} checkbox should not be ticked', async ({ page }, name: string
   await expect(await searchCheckbox(page, name)).not.toBeChecked();
 });
 
-// Kahuna removes a checkbox it doesn't show (ng-if, or the whole classic filters list in the
-// permissions filter layout); includeHidden also counts one in the closed filters dropdown.
+Then('the {string} checkbox should be shown', async ({ page }, name: string) => {
+  await expect(await searchCheckbox(page, name)).toBeVisible();
+});
+
 Then('the {string} checkbox should not be shown', async ({ page }, name: string) => {
   // Wait for the search box first so "not shown" isn't just "not rendered yet".
-  await expect(searchRegion(page).locator('gr-structured-query')).toBeVisible();
-  await expect(
-    searchRegion(page).getByRole('checkbox', { name, exact: true, includeHidden: true }),
-  ).toHaveCount(0);
+  await searchBoxReady(page);
+  // Open the filters dropdown, so a checkbox inside it would be shown. The permissions filter
+  // layout has its dropdown in the second top bar instead (kahuna/public/js/search/view.html).
+  const secondTopBar = page.getByRole('banner', { name: 'Second top bar' });
+  await openSearchFilters(page, (await secondTopBar.count()) > 0 ? secondTopBar : searchRegion(page));
+  await expect(page.getByRole('checkbox', { name, exact: true })).toHaveCount(0);
 });
 
 Then('the {string} checkbox should be ticked in the new tab', async ({ testContext }, name: string) => {
   await expect(await searchCheckbox(testContext.search.newTab!, name)).toBeChecked();
 });
 
-Then('the {string} toggle should be on', async ({ page }, name: string) => {
-  await expect(payableToggle(page, name)).toHaveAttribute('aria-label', TOGGLE_ON(name));
-});
-
-Then('the {string} toggle should be off', async ({ page }, name: string) => {
-  await expect(payableToggle(page, name)).toHaveAttribute('aria-label', TOGGLE_OFF(name));
+Then('the {string} checkbox should not be ticked in the new tab', async ({ testContext }, name: string) => {
+  await expect(await searchCheckbox(testContext.search.newTab!, name)).not.toBeChecked();
 });
 
 Then('the page address should include payable images', async ({ page }) => {

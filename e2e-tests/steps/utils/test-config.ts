@@ -29,8 +29,9 @@ declare global {
   }
 }
 
+/** Set on the browser context, so a tab a scenario opens later gets the same config. */
 export async function setTestClientConfig(page: Page, config: Partial<ClientConfig>) {
-  await page.addInitScript((config) => {
+  await page.context().addInitScript((config) => {
     window._testClientConfig = config;
   }, config);
   await page.reload();

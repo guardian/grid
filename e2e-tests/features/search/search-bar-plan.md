@@ -34,13 +34,13 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       week, Past 6 months, Past year), a custom start and end date, and the
       date field (Upload time, Date taken or Last modified). Feature file:
       [search-date-range.feature](./search-date-range.feature).
-- [x] **URL and saved preferences**: filters are restored on reload and with
-      the back button, and preferences are saved in browser storage. Clicking
-      the logo resets the non-free filter to its default. The non-free
-      fallback differs slightly between the two layouts. Feature file:
+- [x] **URL and saved preferences**: for each classic-layout checkbox, when
+      it's shown, its default, how the URL records it, opening a link and going
+      back, whether it's saved for the browser tab, and what clicking the logo
+      does. Feature file:
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-      Two classic-layout scenarios are `@fixme`: reopening search in the same
-      tab loses the saved "Free to use only" and "My uploads" choices.
+      The "Free to use only" saved-for-the-tab example is `@fixme`: reopening
+      search in the same tab loses the saved choice.
 - [ ] **Tracking**: query tracking and change events. Probably not worth
       testing in BDD scenarios.
 
@@ -67,8 +67,9 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 ## Permissions-filter layout only
 
 - [ ] **Permissions filter**: preset permission options rewrite the query
-      chips. The "Show payable images" toggle (`nonFree`) is covered in
-      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
+      chips. The "Show payable images" toggle (`nonFree`) still needs
+      scenarios: following my show paid permission on a first search, a link
+      overriding it, being saved for the tab, going back, and the logo reset.
 - [ ] **My uploads toggle**: a component in the second bar rather than a
       checkbox.
 - [ ] **No sort control**: there's no sort control in this layout. This could
