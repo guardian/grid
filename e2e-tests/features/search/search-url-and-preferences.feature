@@ -11,30 +11,59 @@ Feature: Search filters kept in the page address and saved preferences
 
   Rule: The filters are kept in the page address
 
-    Scenario: Opening a search link that includes payable images unticks "Free to use only"
-      Given I open a search link that includes payable images
-      When I open the search filters
-      Then the "Free to use only" checkbox should not be ticked
-    # Evidence: kahuna/public/js/search/query.html lines 47-52
-    # Evidence: kahuna/public/js/search/query.js lines 63-66, 100-106, 110-113, 563-578, 729-731
-    # Evidence: kahuna/app/controllers/KahunaController.scala lines 84-85
+    # Each checkbox keeps its state in the page address in its own way:
+    #   AI search        - ticking adds useAISearch=true
+    #   Free to use only - ticked by default; unticking adds nonFree=true
+    #   My uploads       - ticking adds uploadedBy=<my email>
+    #   GNM-owned        - ticking adds an is:GNM-owned chip to the query
 
-    Scenario: Unticking "Free to use only" is kept in the page address after a reload
-      Given I have unticked the "Free to use only" checkbox
-      When I reload the page
-      Then the "Free to use only" checkbox should not be ticked
-      And the page address should include payable images
-    # Evidence: kahuna/public/js/search/query.html lines 47-52
-    # Evidence: kahuna/public/js/search/index.js lines 166-189
-    # Evidence: kahuna/public/js/search/query.js lines 63-66, 110-118, 314-320, 348-395, 627-629, 729-731
+    Scenario Outline: Opening a search link <link> changes the "<checkbox>" checkbox
+      Given all the search filter checkboxes are shown
+      When I open a search link <link>
+      Then the "<checkbox>" checkbox should <changed state>
+    # Evidence: kahuna/public/js/search/query.html lines 2-10, 47-52, 66-72, 76-83
+    # Evidence: kahuna/public/js/search/query.js lines 63-67, 100-116, 120-127, 553-574, 727-743
+    # Evidence: kahuna/app/controllers/KahunaController.scala lines 84-90
 
-    Scenario: Going back restores the "Free to use only" checkbox
-      Given I have unticked the "Free to use only" checkbox
+      # title-format: Opening a search link <link> changes the "<checkbox>" checkbox
+      Examples:
+        | checkbox         | link                          | changed state |
+        | AI search        | that asks for AI search       | be ticked     |
+        | Free to use only | that includes payable images  | not be ticked |
+        | My uploads       | that has me as the uploader   | be ticked     |
+        | GNM-owned        | with the query "is:GNM-owned" | be ticked     |
+
+    Scenario Outline: Changing the "<checkbox>" checkbox updates the page address
+      Given all the search filter checkboxes are shown
+      When I <change> the "<checkbox>" checkbox
+      Then the page address should <changed address>
+    # Evidence: kahuna/public/js/search/query.html lines 2-10, 47-52, 66-72, 76-83
+    # Evidence: kahuna/public/js/search/query.js lines 162-189, 226-247, 300-311, 319-400, 631-633, 660-680
+
+      # title-format: Changing the "<checkbox>" checkbox updates the page address
+      Examples:
+        | checkbox         | change | changed address               |
+        | AI search        | tick   | ask for AI search             |
+        | Free to use only | untick | include payable images        |
+        | My uploads       | tick   | have me as the uploader       |
+        | GNM-owned        | tick   | have the query "is:GNM-owned" |
+
+    Scenario Outline: Going back restores the "<checkbox>" checkbox
+      Given all the search filter checkboxes are shown
+      And I have <changed> the "<checkbox>" checkbox
       When I go back in the browser
-      Then the "Free to use only" checkbox should be ticked
-      And the page address should not include payable images
-    # Evidence: kahuna/public/js/search/query.js lines 100-106, 563-581
-    # Evidence: kahuna/public/js/search/query.html lines 47-52
+      Then the "<checkbox>" checkbox should <default state>
+      And the page address should <default address>
+    # Evidence: kahuna/public/js/search/query.html lines 2-10, 47-52, 66-72, 76-83
+    # Evidence: kahuna/public/js/search/query.js lines 100-106, 567-600, 646-658
+
+      # title-format: Going back restores the "<checkbox>" checkbox
+      Examples:
+        | checkbox         | changed  | default state | default address            |
+        | AI search        | ticked   | not be ticked | not ask for AI search      |
+        | Free to use only | unticked | be ticked     | not include payable images |
+        | My uploads       | ticked   | not be ticked | not have an uploader       |
+        | GNM-owned        | ticked   | not be ticked | not have a query           |
 
     Scenario: Going back restores the payable images toggle in the permissions filter layout
       Given the permissions filter layout is enabled

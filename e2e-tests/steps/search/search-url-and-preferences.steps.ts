@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { Given, Then, When, expect } from '../setup.ts';
+import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
@@ -51,8 +51,25 @@ Given('AI search is enabled', async ({ page }) => {
   await searchBoxReady(page);
 });
 
+// GNM is the stack's default staffPhotographerOrganisation; Kahuna shows the org-owned checkbox
+// only when shouldDisplayOrgOwnedCountAndFilterCheckbox is set (KahunaController.scala).
+Given('all the search filter checkboxes are shown', async ({ page }) => {
+  await setTestClientConfig(page, { aiSearchEnabled: true, maybeOrgOwnedValue: 'GNM-owned' });
+  await searchBoxReady(page);
+});
+
 Given('I open a search link that includes payable images', async ({ page }) => {
   await openSearchLink(page, { nonFree: 'true' });
+});
+
+// openSearchLink waits for a non-AI search, which an AI search link never runs.
+When('I open a search link that asks for AI search', async ({ page }) => {
+  await page.goto(`${KAHUNA_APP_URL}/search?useAISearch=true`);
+  await searchBoxReady(page);
+});
+
+When('I open a search link that has me as the uploader', async ({ page }) => {
+  await openSearchLink(page, { uploadedBy: TEST_ACCOUNTS.fullAccess });
 });
 
 When('I open a search link that excludes payable images', async ({ page }) => {
@@ -69,13 +86,12 @@ When('I open the image search page in a new browser tab', async ({ page, testCon
   await openSearchPage(newTab);
 });
 
-When('I reload the page', async ({ page }) => {
-  await page.reload();
-  await searchBoxReady(page);
-});
-
 When('I tick the {string} checkbox', async ({ page }, name: string) => {
   await (await searchCheckbox(page, name)).check();
+});
+
+When('I untick the {string} checkbox', async ({ page }, name: string) => {
+  await (await searchCheckbox(page, name)).uncheck();
 });
 
 Given('I have ticked the {string} checkbox', async ({ page }, name: string) => {
@@ -138,6 +154,10 @@ Then('the page address should have me as the uploader', async ({ page }) => {
 
 Then('the page address should not have an uploader', async ({ page }) => {
   await expect.poll(() => param(page, 'uploadedBy')).toBeNull();
+});
+
+Then('the page address should ask for AI search', async ({ page }) => {
+  await expect.poll(() => param(page, 'useAISearch')).toBe('true');
 });
 
 Then('the page address should not ask for AI search', async ({ page }) => {
