@@ -7,6 +7,7 @@ import {
   openSearchLink,
   openSearchPage,
   recordSearches,
+  searchCheckbox,
   searchRegion,
 } from './helpers.ts';
 

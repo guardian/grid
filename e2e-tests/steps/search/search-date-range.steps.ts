@@ -14,6 +14,7 @@ import {
   endOfDay,
   expandDisplayDates,
   expectDayUnavailable,
+  expectOnlyImageShown,
   isSearchRun,
   openDateRangeOptions,
   openSearchFilters,
@@ -164,17 +165,17 @@ Given(
   async ({ seedImage, testContext }, first: string, second: string, field: string) => {
     const fieldSource = DATE_FIELD_SOURCES[field];
     expect(fieldSource, `Unknown date field "${field}"`).toBeTruthy();
-    const datedImages: Record<string, string> = {};
+    const seededImages: Record<string, string> = {};
     for (const time of [first, second]) {
-      datedImages[time] = await seedImage(PLAIN_IMAGE._source, fieldSource(PLAIN_IMAGE._source, relativeTime(time).toISOString()));
+      seededImages[time] = await seedImage(PLAIN_IMAGE._source, fieldSource(PLAIN_IMAGE._source, relativeTime(time).toISOString()));
     }
-    testContext.search.datedImages = datedImages;
+    testContext.search.seededImages = seededImages;
   },
 );
 
 Given('I am searching only those images', async ({ page, testContext }) => {
   // Every usage right is included because the copies have none, which the default free filter hides.
-  await openSearchLink(page, { ids: Object.values(testContext.search.datedImages!).join(','), nonFree: 'true' });
+  await openSearchLink(page, { ids: Object.values(testContext.search.seededImages!).join(','), nonFree: 'true' });
 });
 
 Given('the permissions filter layout is enabled', async ({ page }) => {
@@ -303,11 +304,7 @@ Then('no images should be shown', async ({ page }) => {
 });
 
 Then('only the image dated {relativeTime} should be shown', async ({ page, testContext }, time: string) => {
-  const results = page.locator('.result');
-  const shownId = testContext.search.datedImages![time];
-  await expect(page.locator('.image-results-count').getByText('1 matches', { exact: true })).toBeVisible();
-  await expect(results).toHaveCount(1);
-  await expect(results.locator(`[id^="id-${shownId}-result__select__checkbox--"]`)).toBeAttached();
+  await expectOnlyImageShown(page, testContext.search.seededImages![time]);
 });
 
 Then('the From and To calendars should start the week on Monday', async ({ page }) => {

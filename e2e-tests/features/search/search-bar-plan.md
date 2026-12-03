@@ -46,29 +46,30 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 
 ## Classic layout only
 
-Scenarios for these are written; step definitions are still to do.
-
-- [ ] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
+- [x] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
       from config, and the checked/unchecked meaning flips depending on
       `costFilterChargeable`. Ticking and unticking it with the default config,
       and how it's kept in the URL and browser storage, are covered in
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
       Feature file:
       [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
-- [ ] **My uploads checkbox** (in the filters dropdown): only shown if the user
+- [x] **My uploads checkbox** (in the filters dropdown): only shown if the user
       can upload, and a URL that names another uploader is respected. Filtering
       by my own email, saving the choice and the logo reset are covered in
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
       Feature file:
       [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
-- [ ] **Org-owned checkbox** (in the filters dropdown): only shown if
+- [x] **Org-owned checkbox** (in the filters dropdown): only shown if
       `maybeOrgOwnedValue` is configured. It adds or removes the `is:<org>`
       chip, and the checkbox and chip stay in step. Feature file:
       [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
-- [ ] **Sort control**: hidden during AI search. Feature file:
+- [x] **Sort control**: hidden during AI search. Feature file:
       [search-classic-sort.feature](./search-classic-sort.feature).
   - Changes the sort order. Clicking the logo puts it back to the default.
   - Searching a collection (`~"..."`) switches automatically to collection sort.
+    The scenarios search a collection from the Collections panel: typing
+    `~"..."` into the CQL box escapes the quotes (`~"\"...\""`), which the
+    sort control doesn't recognise as a collection.
     Opening a link that already has a collection query doesn't switch the
     page address; only a change to a collection query does.
   - Sorting by date taken is **kept** in this layout. The revert to the default

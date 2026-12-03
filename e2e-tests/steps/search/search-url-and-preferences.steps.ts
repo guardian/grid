@@ -166,20 +166,20 @@ Then('the {string} checkbox should not be ticked in the new tab', async ({ testC
 });
 
 Then('the page address should include payable images', async ({ page }) => {
-  await expect.poll(() => param(page, 'nonFree')).toBe('true');
+  await expect.poll(() => addressParam(page, 'nonFree')).toBe('true');
 });
 
 // Kahuna leaves out nonFree or sets it to "false" for free images only; media-api treats both alike.
 Then('the page address should not include payable images', async ({ page }) => {
-  await expect.poll(() => param(page, 'nonFree') ?? 'false').toBe('false');
+  await expect.poll(() => addressParam(page, 'nonFree') ?? 'false').toBe('false');
 });
 
 Then('the page address should have me as the uploader', async ({ page }) => {
-  await expect.poll(() => param(page, 'uploadedBy')).toBe(TEST_ACCOUNTS.fullAccess);
+  await expect.poll(() => addressParam(page, 'uploadedBy')).toBe(TEST_ACCOUNTS.fullAccess);
 });
 
 Then('the page address should not have an uploader', async ({ page }) => {
-  await expect.poll(() => param(page, 'uploadedBy')).toBeNull();
+  await expect.poll(() => addressParam(page, 'uploadedBy')).toBeNull();
 });
 
 Then('the page address should ask for AI search', async ({ page }) => {
@@ -187,5 +187,5 @@ Then('the page address should ask for AI search', async ({ page }) => {
 });
 
 Then('the page address should not ask for AI search', async ({ page }) => {
-  await expect.poll(() => param(page, 'useAISearch')).not.toBe('true');
+  await expect.poll(() => addressParam(page, 'useAISearch')).not.toBe('true');
 });

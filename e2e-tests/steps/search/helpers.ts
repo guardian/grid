@@ -69,6 +69,9 @@ export function recordSearches(page: Page, testContext: TestContext): void {
   });
 }
 
+/** A parameter in the page's current address. */
+export const addressParam = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
+
 /** Open the search page with no page address parameters. */
 export async function openSearchPage(page: Page): Promise<void> {
   await page.goto(`${KAHUNA_APP_URL}/search`);
@@ -87,6 +90,22 @@ export async function openSearchLink(page: Page, params: Record<string, string>)
   await page.goto(`${KAHUNA_APP_URL}/search?${query}`);
   await searched;
   await searchBoxReady(page);
+}
+
+/** The search results (kahuna/public/js/search/results.html), in the order they're shown. */
+export const searchResults = (page: Page): Locator => page.locator('.result');
+
+/** Matches inside the search result for this image: its select checkbox's id starts with the image id. */
+export const resultMarker = (id: string): string => `[id^="id-${id}-result__select__checkbox--"]`;
+
+/** The search result for the image with this id. */
+export const resultForImage = (page: Page, id: string): Locator =>
+  searchResults(page).filter({ has: page.locator(resultMarker(id)) });
+
+export async function expectOnlyImageShown(page: Page, id: string): Promise<void> {
+  await expect(page.locator('.image-results-count').getByText('1 matches', { exact: true })).toBeVisible();
+  await expect(searchResults(page)).toHaveCount(1);
+  await expect(resultForImage(page, id)).toHaveCount(1);
 }
 
 /** The date range filter (kahuna/public/js/components/gu-date-range). Only one layout's copy is rendered at a time. */
