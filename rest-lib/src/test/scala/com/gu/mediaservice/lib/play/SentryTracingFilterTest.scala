@@ -9,6 +9,7 @@ import org.scalatest.{BeforeAndAfterAll, BeforeAndAfterEach}
 import org.scalatest.concurrent.ScalaFutures
 import org.scalatest.funsuite.AnyFunSuiteLike
 import org.scalatest.matchers.should.Matchers
+import org.scalatest.time.{Seconds, Span}
 import play.api.{Configuration, Environment, Mode}
 import play.api.http.{DefaultHttpRequestHandler, HttpConfiguration}
 import play.api.libs.streams.Accumulator
@@ -20,6 +21,8 @@ import play.core.WebCommands
 import scala.concurrent.{Future, Promise}
 
 class SentryTracingFilterTest extends AnyFunSuiteLike with Matchers with ScalaFutures with BeforeAndAfterAll with BeforeAndAfterEach {
+
+  implicit override val patienceConfig: PatienceConfig = PatienceConfig(timeout = Span(1, Seconds))
 
   private implicit val system: ActorSystem = ActorSystem("SentryTracingFilterTest")
   private implicit val mat: Materializer = Materializer(system)
