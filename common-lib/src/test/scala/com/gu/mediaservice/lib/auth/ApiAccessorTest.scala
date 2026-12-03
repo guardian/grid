@@ -60,19 +60,49 @@ class ApiAccessorTest extends AnyFunSpec {
         when(services.apiHost).thenReturn("api.example.com")
         assert(ApiAccessor.hasAccess(apiAccessor, request, services))
       }
-      it("should allow Internal tier access to any POST request") {
+      it("should allow Internal tier access to unrelated POST requests") {
         val apiAccessor = ApiAccessor("internal-user", Internal)
         val request = mockRequest("POST", "api.example.com", "/images/some-image")
         val services = mock[Services]
         when(services.apiHost).thenReturn("api.example.com")
         assert(ApiAccessor.hasAccess(apiAccessor, request, services))
       }
-      it("should deny Internal tier access to any request if the tier is Internal") {
+      it("should deny Internal tier access to DELETE requests") {
         val apiAccessor = ApiAccessor("internal-user", Internal)
         val request = mockRequest("DELETE", "api.example.com", "/images/some-image")
         val services = mock[Services]
         when(services.apiHost).thenReturn("api.example.com")
         assert(!ApiAccessor.hasAccess(apiAccessor, request, services))
+      }
+      it("should deny Internal tier access to image upload and restore endpoints") {
+        val apiAccessor = ApiAccessor("internal-user", Internal)
+        val services = mock[Services]
+        List("/prepare", "/images", "/enqueueDerivativeImage", "/images/restore").foreach { path =>
+          assert(!ApiAccessor.hasAccess(apiAccessor, mockRequest("POST", "loader.example.com", path), services), path)
+        }
+      }
+      it("should not block other methods or similar paths for Internal tier") {
+        val apiAccessor = ApiAccessor("internal-user", Internal)
+        val services = mock[Services]
+        val requests = List(
+          mockRequest("GET", "loader.example.com", "/images"),
+          mockRequest("PUT", "loader.example.com", "/images"),
+          mockRequest("POST", "loader.example.com", "/images/other"),
+          mockRequest("POST", "loader.example.com", "/prepare-extra"),
+          mockRequest("POST", "cropper.example.com", "/crops"),
+          mockRequest("POST", "usage.example.com", "/usages/print")
+        )
+        requests.foreach(request => assert(ApiAccessor.hasAccess(apiAccessor, request, services)))
+      }
+      it("should not change other tiers' access to image upload paths") {
+        val services = mock[Services]
+        List("/prepare", "/images", "/enqueueDerivativeImage", "/images/restore").foreach { path =>
+          val request = mockRequest("POST", "loader.example.com", path)
+          assert(ApiAccessor.hasAccess(ApiAccessor("admin", Administrator), request, services))
+          assert(ApiAccessor.hasAccess(ApiAccessor("permissioned", PermissionTier(Nil)), request, services))
+          assert(!ApiAccessor.hasAccess(ApiAccessor("readonly", ReadOnly), request, services))
+          assert(!ApiAccessor.hasAccess(ApiAccessor("syndication", Syndication), request, services))
+        }
       }
       it("should allow ReadOnly tier access to GET requests") {
         val apiAccessor = ApiAccessor("readonly-user", ReadOnly)
