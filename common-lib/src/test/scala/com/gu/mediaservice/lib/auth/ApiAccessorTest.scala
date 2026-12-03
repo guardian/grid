@@ -43,13 +43,14 @@ class ApiAccessorTest extends AnyFunSpec {
         assert(apiAccessor.tier == ReadOnly)
         assert(apiAccessor.version == 2)
       }
-      it("uses explicit tiers in preference to legacy permissions") {
+      it("uses explicit tiers in preference to legacy permissions and sets the principal type") {
         val tiers = List("internal" -> Internal, "administrator" -> Administrator, "readonly" -> ReadOnly, "syndication" -> Syndication)
         tiers.foreach { case (name, tier) =>
           val key = s"""{"name":"test","principalType":"machine","tier":"$name","permissions":["unknown"]}"""
           val accessor = ApiAccessor(key)
           assert(accessor.tier == tier)
           assert(accessor.version == 2)
+          assert(accessor.principalType.contains(Machine))
         }
       }
       it("rejects malformed or invalid V2 keys instead of falling back to V1") {

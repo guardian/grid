@@ -28,7 +28,8 @@ trait GridLogging extends StrictLogging {
   def apiKeyMarkers(apiKey: ApiAccessor): Map[String, String] = Map(
     "key-tier" -> apiKey.tier.toString,
     "key-name" -> apiKey.identity,
-    "key-version" -> apiKey.version.toString
+    "key-version" -> apiKey.version.toString,
+    "key-principal-type" -> apiKey.principalType.map(_.toString).getOrElse("unknown")
   )
 
   def imageIdMarker(imageId: String): Map[String, String] = Map("image-id" -> imageId)

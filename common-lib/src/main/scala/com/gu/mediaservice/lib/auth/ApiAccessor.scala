@@ -28,7 +28,7 @@ object Tier {
   def parseV1(value: String): Tier = parse(value).getOrElse(ReadOnly)
 }
 
-case class ApiAccessor(identity: String, tier: Tier, expiresAt: Option[Instant] = None, version: Int = 1) {
+case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant] = None, version: Int = 1, principalType: Option[PrincipalType] = None) {
   def hasExpired: Boolean = expiresAt.exists(_.isBefore(Instant.now()))
 }
 
@@ -44,7 +44,7 @@ object ApiAccessor extends ArgoHelpers with GridLogging {
     }
     json.validate[ApiKeyConfig] match {
       case JsSuccess(config, _) =>
-        ApiAccessor(config.name, config.tier, config.expiresAt, version = 2)
+        ApiAccessor(config.name, config.tier, config.expiresAt, version = 2, principalType = Some(config.principalType))
       case JsError(_) =>
         throw new IllegalArgumentException("Invalid V2 API key configuration")
     }
