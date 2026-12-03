@@ -1,5 +1,39 @@
 # Scripts
 
+## RemoveAuthKeys
+
+`RemoveAuthKeys` inventories the bucket named by the `API_KEY_BUCKET` environment
+variable. It parses every listed object as an API key and selects parsed v1 keys,
+except those whose names exactly match `facia-tool`, `In Design (Testing)`,
+`Print Usage`, or `RCS`. Because non-JSON content is parsed as v1, do not run this
+against a bucket containing non-key objects or folder markers without first
+updating the script to exclude them. The current listing also reads only one page
+of S3 results.
+
+The script uses the `media-service` AWS profile in `eu-west-1`; it needs permissions
+to list and read objects in the bucket and (for deletion) delete objects. Set the
+bucket explicitly when running it. Preview and review the candidates first:
+
+```bash
+API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.RemoveAuthKeys"
+```
+
+To delete, run with `--delete`. At the prompt, type the exact lowercase word `yes`
+to continue; any other input cancels without deleting:
+
+```bash
+API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.RemoveAuthKeys --delete"
+```
+
+The script skips objects it cannot parse, but object keys and parsed names are
+printed to the console and written to a CSV report. Treat those outputs as
+credentials and do not share them. Review the candidates and verify that the four
+integrations remain protected before proceeding.
+
+Only current objects are deleted; older versions in a versioned bucket remain.
+Review versioning and retention separately. Deletion revokes access after services
+refresh their key stores, which can take up to 10 minutes.
+
 ## ImageIdsCleanUp
 
 `ImageIdsCleanUp` deletes images or, when deletion is refused because the image is in use,
