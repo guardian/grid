@@ -1,12 +1,12 @@
-import { Given, Then, When, KAHUNA_APP_URL, expect } from '../setup.ts';
+import { Given, Then, When, expect } from '../setup.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import {
   cqlInput,
   cqlPlaceholder,
   expectSearchBoxEmpty,
-  isSearchRun,
+  openSearchLink,
+  openSearchPage,
   recordSearches,
-  searchBoxReady,
   searchRegion,
 } from './helpers.ts';
 
@@ -18,8 +18,7 @@ function enabledDisabled(value: string): boolean {
 }
 
 Given('I have opened the image search page', async ({ page }) => {
-  await page.goto(`${KAHUNA_APP_URL}/search`);
-  await searchBoxReady(page);
+  await openSearchPage(page);
 });
 
 Given('the search box is empty', async ({ page }) => {
@@ -32,11 +31,7 @@ When('I type {string} into the search box', async ({ page, testContext }, text: 
 });
 
 When('I open a search link with the query {string}', async ({ page }, query: string) => {
-  // Wait for the link's own search so later steps don't mistake it for a new one.
-  const searched = page.waitForRequest(isSearchRun);
-  await page.goto(`${KAHUNA_APP_URL}/search?query=${encodeURIComponent(query)}`);
-  await searched;
-  await searchBoxReady(page);
+  await openSearchLink(page, { query });
 });
 
 Then('the search box placeholder should read {string}', async ({ page }, text: string) => {
@@ -53,10 +48,6 @@ Then('a {string} filter chip should be shown', async ({ page }, key: string) => 
     .locator('chip-wrapper')
     .filter({ has: page.locator('chip-key', { hasText: key }) });
   await expect(chip).toBeVisible();
-});
-
-Then('the {string} checkbox should be ticked', async ({ page }, name: string) => {
-  await expect(searchRegion(page).getByRole('checkbox', { name })).toBeChecked();
 });
 
 Then('the {string} checkbox should not be shown', async ({ page }, name: string) => {

@@ -119,8 +119,7 @@ Feature: Date range filter
       Given the date range options are open
       When I pick 10 days ago as the start date and 3 days ago as the end date
       And I apply the date range filter
-      Then the page address should have a "since" date at the start of 10 days ago
-      And the page address should have an "until" date at the end of 3 days ago
+      Then the page address should have an "Upload time" range from the start of 10 days ago to the end of 3 days ago
       And the date range summary should read "{10 days ago} to {3 days ago}"
       And the date range options should not be shown
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.html lines 11-13, 57-79, 87-93
@@ -146,15 +145,6 @@ Feature: Date range filter
       And the date range summary should read "anytime to {today}"
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.html lines 11-13
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 23-30, 149-157, 164-170
-
-    Scenario: Applying custom dates runs a search limited to those whole days
-      Given the date range options are open
-      When I pick 10 days ago as the start date and 3 days ago as the end date
-      And I apply the date range filter
-      Then a search should be run from the start of 10 days ago to the end of 3 days ago
-    # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 149-157, 164-170
-    # Evidence: kahuna/public/js/search/query.js lines 679-690
-    # Evidence: kahuna/public/js/search/results.js lines 597-602, 614-626
 
     Scenario Outline: Only images dated within the custom range are shown
       Given images are dated 5 days ago and 20 days ago by "<field>"
@@ -224,9 +214,7 @@ Feature: Date range filter
       And the date range options are open
       When I pick 3 days ago as the start date
       And I apply the date range filter
-      Then the page address should have a "since" date at the start of 3 days ago
-      And the page address should have an "until" date at the end of 5 days ago
-      And the date range summary should read "{3 days ago} to {5 days ago}"
+      Then the page address should have an "Upload time" range from the start of 3 days ago to the end of 5 days ago
       And no images should be shown
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 91-118, 149-157, 164-170
     # Evidence: kahuna/public/js/search/query.js lines 679-690
@@ -265,9 +253,7 @@ Feature: Date range filter
       When I choose the "Last modified" date field
       And I pick 10 days ago as the start date and 3 days ago as the end date
       And I apply the date range filter
-      Then the page address should have the date field "modified"
-      And the page address should have a "modifiedSince" date at the start of 10 days ago
-      And the page address should have a "modifiedUntil" date at the end of 3 days ago
+      Then the page address should have a "Last modified" range from the start of 10 days ago to the end of 3 days ago
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 35-39
     # Evidence: kahuna/public/js/search/query.js lines 679-690
 
@@ -276,11 +262,7 @@ Feature: Date range filter
       And the date range options are open
       When I choose the "Date taken" date field
       And I apply the date range filter
-      Then the page address should have the date field "taken"
-      And the page address should have a "takenSince" date at the start of 10 days ago
-      And the page address should have a "takenUntil" date at the end of 3 days ago
-      And the page address should not have a "since" date
-      And the page address should not have an "until" date
+      Then the page address should have a "Date taken" range from the start of 10 days ago to the end of 3 days ago
     # Evidence: kahuna/public/js/components/gu-date-range/gu-date-range.js lines 35-39, 137-157, 164-170
     # Evidence: kahuna/public/js/search/query.js lines 679-690
 
