@@ -9,7 +9,7 @@ case class KeyData(key: String, apiAccessor: ApiAccessor, schema: Option[String]
 object RemoveAuthKeys extends App {
   private val protectedNames = Set("facia-tool", "In Design (Testing)", "Print Usage", "RCS")
 
-  val delete = args.contains("--delete")
+  val deleteMode = args.contains("--delete")
 
   val bucket = sys.env.getOrElse("API_KEY_BUCKET", throw new IllegalArgumentException("API_KEY_BUCKET environment variable is not set"))
 
@@ -18,17 +18,17 @@ object RemoveAuthKeys extends App {
   val keysInTheBucket = s3.fetchAll()
 
   println(s"Found ${keysInTheBucket.size} keys in the bucket")
-  println(s"Running in delete mode: $delete on bucket $bucket")
+  println(s"Running in delete mode: $deleteMode on bucket $bucket")
 
-  val deleteDecision = keysInTheBucket.map(shouldDelete)
+  val deleteDecisions = keysInTheBucket.map(shouldDelete)
 
-  val (toDelete, toKeep) = deleteDecision.partition(_.shouldRemove)
+  val (toDelete, toKeep) = deleteDecisions.partition(_.shouldRemove)
 
   println(s"Found ${toDelete.size} keys to delete and ${toKeep.size} keys to keep")
 
   println("\n====== KEYS TO DELETE ======\n")
   toDelete.foreach(d => {
-    if(delete) println(s"Key ${d.name} with key ${d.key} will be deleted because ${d.reason}")
+    if(deleteMode) println(s"Key ${d.name} with key ${d.key} will be deleted because ${d.reason}")
     else println(s"DRY MODE: Key ${d.name} with key ${d.key} would be deleted because ${d.reason}")
   })
 
@@ -37,7 +37,7 @@ object RemoveAuthKeys extends App {
     println(s"Key ${d.name} with key ${d.key} will be kept because ${d.reason}")
   })
 
-  val confirmed = !delete || {
+  val confirmed = !deleteMode || {
     println(s"Type 'yes' to continue deleting ${toDelete.size} keys from bucket '$bucket'; anything else cancels:")
     scala.io.StdIn.readLine() == "yes"
   }
@@ -45,7 +45,7 @@ object RemoveAuthKeys extends App {
   if (!confirmed) {
     println("Deletion cancelled; no keys were deleted.")
   } else {
-    if(delete) {
+    if(deleteMode) {
       val deletedResults = toDelete.map(d => deleteFromS3(d.key))
       val (successes, failures) = deletedResults.partition(_.success)
       println(s"Deleted ${successes.size} keys successfully")
