@@ -53,14 +53,20 @@ class DailyTelemetryScheduler(bucket: String,
     val s3Entity = contents.map( c => S3Entity(c.key(), c.lastModified()))
 
     s3Entity.flatMap(e => {
-      s3.getObjectAsString(bucket, e.key).map(k => k -> {
+      s3.getObjectAsString(bucket, e.key).flatMap { k =>
         val tags = objectTags(bucket, e.key)
 
         val version = tags.getOrElse("schema", "v1")
         val ttl = tags.get("ttl")
-        val accessor = ApiAccessor(k)
-        ApiKeyData(accessor.identity, e.lastModified, version, ttl)
-      })
+        try {
+          val accessor = ApiAccessor(k)
+          Some(k -> ApiKeyData(accessor.identity, e.lastModified, version, ttl))
+        } catch {
+          case NonFatal(_) =>
+            logger.error("Skipping invalid API key configuration in telemetry")
+            None
+        }
+      }
     }).toMap
   }
 

@@ -1,7 +1,6 @@
 package com.gu.mediaservice.lib.auth
 
 import com.gu.mediaservice.lib.config.Services
-import com.gu.mediaservice.auth.Permissions
 import org.scalatest.funspec.AnyFunSpec
 import org.scalatestplus.mockito.MockitoSugar.mock
 import org.mockito.Mockito.when
@@ -31,16 +30,38 @@ class ApiAccessorTest extends AnyFunSpec {
     }
 
     describe("v2 key format") {
-      it("ApiAccessor should parse a key with a tier") {
+      it("permission-only keys default to read-only while preserving expiry and version") {
         val apiAccessor = ApiAccessor(TestKeys.v2KeyWithPermissions)
         assert(apiAccessor.identity == "name")
-        assert(apiAccessor.tier == PermissionTier(List(Permissions.EditMetadata, Permissions.GridAccess)))
+        assert(apiAccessor.tier == ReadOnly)
+        assert(apiAccessor.version == 2)
         assert(apiAccessor.expiresAt.contains(java.time.Instant.parse("2027-02-01T00:00:00Z")))
       }
       it("ApiAccessor should parse a key with an empty permissions") {
         val apiAccessor = ApiAccessor(TestKeys.v2KeyNoPermissions)
         assert(apiAccessor.identity == "name")
-        assert(apiAccessor.tier == PermissionTier(Nil))
+        assert(apiAccessor.tier == ReadOnly)
+        assert(apiAccessor.version == 2)
+      }
+      it("uses explicit tiers in preference to legacy permissions") {
+        val tiers = List("internal" -> Internal, "administrator" -> Administrator, "readonly" -> ReadOnly, "syndication" -> Syndication)
+        tiers.foreach { case (name, tier) =>
+          val key = s"""{"name":"test","principalType":"machine","tier":"$name","permissions":["unknown"]}"""
+          val accessor = ApiAccessor(key)
+          assert(accessor.tier == tier)
+          assert(accessor.version == 2)
+        }
+      }
+      it("rejects malformed or invalid V2 keys instead of falling back to V1") {
+        List(
+          """{"name":"test","principalType":"machine","tier":"unknown"}""",
+          """{"name":"test","principalType":"machine","tier":42}""",
+          """{"name":"test","principalType":"machine","tier":null}""",
+          """{"name":"test","principalType":"invalid"}""",
+          """{"name":"test","principalType":"machine","expiresAt":"invalid"}""",
+          """{"name":"test","tier":"internal"}""",
+          """{"name":"test""""
+        ).foreach(key => intercept[IllegalArgumentException](ApiAccessor(key)))
       }
     }
 

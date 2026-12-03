@@ -37,7 +37,7 @@ class S3(bucket: String) {
 
     val body = RequestBody.fromString(Json.stringify(Json.toJson(config)))
     s3.putObject(request, body)
-    println(s"Created key: ${s3key} with permission ${config.permissions.map(_.name).mkString(", ")} and expiry ${ttl.map(_.days).getOrElse("none")}")
+    println(s"Created key: ${s3key} with tier ${config.tier} and expiry ${ttl.map(_.days).getOrElse("none")}")
   }
 
   def getKey(key: String)= {
