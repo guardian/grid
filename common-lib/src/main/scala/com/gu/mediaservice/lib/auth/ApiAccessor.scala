@@ -34,6 +34,7 @@ case class ApiAccessor(identity: String, tier: Tier, expiresAt: Option[Instant] 
 
 object ApiAccessor extends ArgoHelpers with GridLogging {
   def apply(content: String): ApiAccessor = {
+    // Determine if the content is in V1 or V2 format based on the presence of JSON structure
     if (content.trim.startsWith("{") || content.trim.startsWith("[")) parseContentV2(content)
     else parseContentV1(content)
   }
