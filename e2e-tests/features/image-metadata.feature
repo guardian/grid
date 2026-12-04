@@ -1,0 +1,369 @@
+@image-metadata
+Feature: Viewing and editing an image's core metadata
+  This lets a user see when an image was taken, who made it, where it was taken, who owns it,
+  who uploaded it and who is in it, search for other images sharing those values, and lets
+  users who may edit the image change those values. Behaviour that is specific to the search
+  results panel, such as selecting several images, is in image-metadata-surfaces.feature.
+
+
+  # ---------------------------------------------------------------------------
+  # Section shell
+  # ---------------------------------------------------------------------------
+  Scenario: The image metadata section is shown on the Metadata tab
+    Given I am signed in without edit metadata permission
+    When I open the single image view of an image
+    Then I see an "Image metadata" region
+    And it lists "Taken on", "Credit", "Uploaded" and "Uploader"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 355-357, 441, 660, 667
+  # Evidence: kahuna/public/js/image/view.html lines 169-172
+
+  # ---------------------------------------------------------------------------
+  # Edit permission
+  # ---------------------------------------------------------------------------
+  Scenario: A user with edit permission sees an edit control for each editable field
+    Given I am signed in with edit metadata permission
+    When I open the single image view of an image
+    Then I can edit the "Taken on", "By", "Credit", "Location" and "Copyright" fields
+    And I can add people to the image
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 359-364, 404-409, 451-456, 499-503, 623-628, 701-710
+  # Evidence: kahuna/public/js/image/controller.js lines 180-182
+  # Evidence: kahuna/public/js/edits/service.js lines 245-248
+
+  Scenario: A user without edit permission sees no edit controls
+    Given I am signed in without edit metadata permission
+    When I open the single image view of an image
+    Then I cannot edit any image metadata
+    And I cannot add people to the image
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 361, 406, 453, 501, 625, 706
+  # Evidence: kahuna/public/js/image/controller.js lines 180-182
+  # Evidence: kahuna/public/js/edits/service.js lines 245-248
+
+  # ---------------------------------------------------------------------------
+  # Empty values
+  # ---------------------------------------------------------------------------
+  Scenario: Empty fields are shown as Unknown and invite an editor to add a value
+    Given I am signed in with edit metadata permission
+    And the image has no date taken, byline, credit, location or copyright metadata
+    When I open the single image view of the image
+    Then the fields show:
+      | Taken on  | Unknown (click ✎ to add) |
+      | By        | Unknown (click ✎ to add) |
+      | Credit    | Unknown (click ✎ to add) |
+      | Location  | Unknown (click ✎ to add) |
+      | Copyright | Unknown (click ✎ to add) |
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 357, 383, 388-389, 394-395, 427, 434, 441, 476, 483-484, 491-498, 519-525, 613-614, 646, 653
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 445-454, 515-524
+
+  # Taken on and Credit are always shown; the other fields are optional.
+  Scenario: Empty fields are shown as Unknown, or hidden if optional, to a user who cannot edit
+    Given I am signed in without edit metadata permission
+    And the image has no date taken, byline, credit, location, copyright or people metadata
+    When I open the single image view of the image
+    Then the fields show:
+      | Taken on | Unknown |
+      | Credit   | Unknown |
+    And I do not see the "By", "Location", "Copyright" or "People" fields
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 357, 383, 394-395, 441, 476, 491-498, 613-614, 697-699
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 328, 338-340, 445-454, 515-524
+
+  Scenario: An editor sees the People field even when nobody is tagged
+    Given I am signed in with edit metadata permission
+    And the image has no people metadata
+    When I open the single image view of the image
+    Then I see the "People" field
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 697-699
+
+  # ---------------------------------------------------------------------------
+  # Displaying values and searching from them
+  # ---------------------------------------------------------------------------
+  Scenario: The date taken is shown to the minute
+    Given I am signed in without edit metadata permission
+    And the image was taken at "2024-03-15T10:30:45Z"
+    When I open the single image view of the image
+    Then the "Taken on" field shows "15 Mar 2024, 10:30"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 383-386
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 81, 188-194
+
+  Scenario Outline: Clicking a metadata value searches for images sharing it
+    Given I am signed in without edit metadata permission
+    And the image has the <field> "<value>"
+    And I have opened the single image view of the image
+    When I search for other images with the <field> "<value>"
+    Then I see search results for the query '<query>'
+
+    # title-format: Clicking the <field> searches with <query>
+    Examples:
+      | field       | value         | query                   |
+      | byline      | Jane Doe      | by:"Jane Doe"           |
+      | credit      | Reuters       | credit:Reuters          |
+      | copyright   | GNM           | copyright:GNM           |
+      | sublocation | Kings Cross   | location:"Kings Cross"  |
+      | city        | London        | city:London             |
+      | state       | England       | state:England           |
+      | country     | France        | country:France          |
+      | subject     | sport         | subject:sport           |
+      | person      | Ada Lovelace  | person:"Ada Lovelace"   |
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 428-432, 477-481, 505-516, 647-651, 683-695, 697-699, 723-731
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 437, 544-549
+  # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
+  # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 10-15
+
+  Scenario: The location parts are shown in order separated by commas
+    Given I am signed in without edit metadata permission
+    And the image was taken in:
+      | sublocation | Kings Cross    |
+      | city        | London         |
+      | state       | England        |
+      | country     | United Kingdom |
+    When I open the single image view of the image
+    Then the "Location" field shows "Kings Cross, London, England, United Kingdom"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 505-517
+
+  # ---------------------------------------------------------------------------
+  # Upload information
+  # ---------------------------------------------------------------------------
+  Scenario: The upload time is shown for a single image
+    Given I am signed in without edit metadata permission
+    And the image was uploaded at "2024-05-01T09:05:00Z"
+    When I open the single image view of the image
+    Then the "Uploaded" field shows "1 May 2024, 09:05"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 660-665
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 456-460
+
+  Scenario: The uploader is shown without their email domain
+    Given I am signed in without edit metadata permission
+    And the image was uploaded by "jane.doe@example.com"
+    When I open the single image view of the image
+    Then the "Uploader" field shows "jane.doe"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 667-674
+  # Evidence: kahuna/public/js/main.js lines 432-434
+  # Evidence: kahuna/public/js/services/image-accessor.js lines 43-48
+
+  Scenario: Clicking the uploader searches for images they uploaded
+    Given I am signed in without edit metadata permission
+    And the image was uploaded by "jane.doe@example.com"
+    And I have opened the single image view of the image
+    When I search for other images uploaded by "jane.doe"
+    Then I see search results for the query "uploader:jane.doe@example.com"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 670-672
+  # Evidence: kahuna/public/js/search/query-filter.js lines 18-22, 55-57
+
+  Scenario: The original filename is shown
+    Given I am signed in without edit metadata permission
+    And the image was uploaded from the file "IMG_0001.jpg"
+    When I open the single image view of the image
+    Then the "Filename" field shows "IMG_0001.jpg"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 676-681
+  # Evidence: kahuna/public/js/services/image-accessor.js lines 43-48
+
+  Scenario: The filename is hidden when the image has no recorded filename
+    Given I am signed in without edit metadata permission
+    And the image has no recorded upload filename
+    When I open the single image view of the image
+    Then I do not see the "Filename" field
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 676-677
+
+  # ---------------------------------------------------------------------------
+  # Subjects
+  # ---------------------------------------------------------------------------
+  Scenario: Subjects are shown when the image has any
+    Given I am signed in without edit metadata permission
+    And the image has the subjects "sport" and "football"
+    When I open the single image view of the image
+    Then the "Subjects" field lists "sport" and "football"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 683-695
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 336-340
+  # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-15
+
+  Scenario: The Subjects field is hidden when the image has none
+    Given I am signed in without edit metadata permission
+    And the image has no subjects
+    When I open the single image view of the image
+    Then I do not see the "Subjects" field
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 683, 687
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 336-340
+
+  Scenario: Subjects cannot be removed even by an editor
+    Given I am signed in with edit metadata permission
+    And the image has the subject "sport"
+    When I open the single image view of the image
+    Then I cannot remove the subject "sport"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 689-694
+  # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 16-22
+
+  # ---------------------------------------------------------------------------
+  # Editing single values
+  # ---------------------------------------------------------------------------
+  Scenario: An editor changes the date taken
+    Given I am signed in with edit metadata permission
+    And the image was taken at "2024-03-15T10:30:00Z"
+    And I have opened the single image view of the image
+    When I change the date taken to "2024-03-16T08:15"
+    Then the "Taken on" field shows "16 Mar 2024, 08:15"
+    And the image's date taken is saved
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 359-373, 383-386
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-233, 242-247
+
+  Scenario Outline: An editor changes a text field
+    Given I am signed in with edit metadata permission
+    And the image has the <field> "<old>"
+    And I have opened the single image view of the image
+    When I change the <field> to "<new>"
+    Then the "<label>" field shows "<new>"
+    And the image's <field> is saved as "<new>"
+
+    # title-format: An editor changes the <field>
+    Examples:
+      | field     | label     | old      | new         |
+      | byline    | By        | Jane Doe | John Smith  |
+      | credit    | Credit    | Reuters  | Getty       |
+      | copyright | Copyright | GNM      | Jane Doe    |
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 404-417, 451-466, 623-636
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229, 242-247
+  # Evidence: kahuna/public/js/edits/service.js lines 345-351
+
+  Scenario: Cancelling an edit leaves the value unchanged
+    Given I am signed in with edit metadata permission
+    And the image has the byline "Jane Doe"
+    And I have opened the single image view of the image
+    And I have started changing the byline to "John Smith"
+    When I cancel the edit
+    Then the "By" field shows "Jane Doe"
+    And no metadata change is saved
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 404-417
+
+  # Note: known bug. The editor asks for suggestions with `e:typeahead`, but angular-ui-bootstrap
+  # 2.x only provides `uib-typeahead`, so the credit editor never looks up or offers suggestions.
+  # Tagged @fail until the editor uses `e:uib-typeahead`.
+  @fail
+  Scenario: The credit editor suggests previously used credits
+    Given I am signed in with edit metadata permission
+    And images with the credits "Reuters" and "Reuters Pictures" exist
+    And I have opened the single image view of another image
+    When I start editing the credit and type "Reu"
+    Then I am offered "Reuters" and "Reuters Pictures" as suggestions
+    And I am offered no more than 8 suggestions
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 459-461
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 196-204
+  # Evidence: kahuna/public/js/services/api/media-api.js lines 107
+
+  # ---------------------------------------------------------------------------
+  # Editing location
+  # ---------------------------------------------------------------------------
+  Scenario: Opening the location editor shows a field for each part of the location
+    Given I am signed in with edit metadata permission
+    And I have opened the single image view of an image
+    When I start editing the location
+    Then I see "Sublocation", "City", "State" and "Country" inputs
+    And I see "Cancel" and "Save" buttons
+    And the location summary is hidden
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 491-494, 499-505, 519, 528-608
+
+  Scenario: An editor saves a changed location
+    Given I am signed in with edit metadata permission
+    And the image was taken in:
+      | city    | London         |
+      | country | United Kingdom |
+    And I have opened the single image view of the image
+    When I change the location city to "Manchester" and save
+    Then the "Location" field shows "Manchester, United Kingdom"
+    And the image's location is saved with the city "Manchester"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 505-517, 529, 550-563, 604-606
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 220-227, 242-247
+
+  Scenario: Cancelling the location editor leaves the location unchanged
+    Given I am signed in with edit metadata permission
+    And the image was taken in:
+      | city    | London         |
+      | country | United Kingdom |
+    And I have opened the single image view of the image
+    And I have started changing the location city to "Manchester"
+    When I cancel the edit
+    Then the "Location" field shows "London, United Kingdom"
+    And no metadata change is saved
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 599-602
+
+  # ---------------------------------------------------------------------------
+  # People
+  # ---------------------------------------------------------------------------
+  Scenario: People in the image are shown read-only to a user who cannot edit
+    Given I am signed in without edit metadata permission
+    And the image has the person "Ada Lovelace"
+    When I open the single image view of the image
+    Then the "People" field lists "Ada Lovelace"
+    And I cannot remove the person "Ada Lovelace"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 697-699, 723-731
+  # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-22
+
+  Scenario: An editor adds a person to the image
+    Given I am signed in with edit metadata permission
+    And the image has no people metadata
+    And I have opened the single image view of the image
+    When I add the person "Ada Lovelace"
+    Then the "People" field lists "Ada Lovelace"
+    And the image's people are saved as "Ada Lovelace"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 701-722
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-236, 301-311, 318-326, 328-330
+
+  Scenario: An editor removes a person from the image
+    Given I am signed in with edit metadata permission
+    And the image has the people "Ada Lovelace" and "Alan Turing"
+    And I have opened the single image view of the image
+    When I remove the person "Alan Turing"
+    Then the "People" field lists only "Ada Lovelace"
+    And the image's people are saved as "Ada Lovelace"
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 723-731
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 301-317, 329
+  # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 16-22
+  # Evidence: kahuna/public/js/edits/list-editor.js lines 92-106
+
+  # ---------------------------------------------------------------------------
+  # Metadata template preview
+  # ---------------------------------------------------------------------------
+  Scenario: Choosing a metadata template previews its values for adjustment
+    Given I am signed in with edit metadata permission
+    And a metadata template that sets these values is configured:
+      | byline    | Staff        |
+      | credit    | The Guardian |
+      | copyright | GNM          |
+    And I have opened the single image view of an image with a different byline, credit and copyright
+    When I choose that metadata template
+    Then these values are previewed and can be adjusted:
+      | By        | Staff        |
+      | Credit    | The Guardian |
+      | Copyright | GNM          |
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2-15, 396-402, 443-449, 615-621
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 63, 588-597
+
+  Scenario: Edit controls are hidden while a metadata template is being previewed
+    Given I am signed in with edit metadata permission
+    And a metadata template that sets the credit to "The Guardian" is configured
+    And I have opened the single image view of an image with a different credit
+    When I choose that metadata template
+    Then I cannot edit any image metadata
+    And I cannot add people to the image
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 361, 406, 453, 501, 625, 706
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-597
+
+  Scenario: Cancelling a metadata template preview restores the original values and edit controls
+    Given I am signed in with edit metadata permission
+    And a metadata template that sets the credit to "The Guardian" is configured
+    And the image has the credit "Reuters"
+    And I have opened the single image view of the image
+    And I have chosen that metadata template
+    When I cancel the metadata template
+    Then the "Credit" field shows "Reuters"
+    And I can edit the "Credit" field
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 443-456, 477-481
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-655
+
+  Scenario: Applying a metadata template restores the edit controls
+    Given I am signed in with edit metadata permission
+    And a metadata template that sets the credit to "The Guardian" is configured
+    And I have opened the single image view of an image with a different credit
+    And I have chosen that metadata template
+    When I apply the metadata template
+    Then the "Credit" field shows "The Guardian"
+    And I can edit the "Credit" field
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 450-456, 477-481
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 638-645

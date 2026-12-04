@@ -19,12 +19,16 @@ const EDITS_TABLE = 'EditsTable';
 const documentUrl = (id: string) =>
   `http://localhost:${ELASTICSEARCH_PORT}/${IMAGES_ALIAS}/_doc/${id}`;
 
-/** Fields to replace on a copy, or a function of the copy's id that returns them. */
+/**
+ * Fields to replace on a copy, or a function of the copy's id that returns them. `metadata` is
+ * the exception: its fields are merged into the copy's metadata, and a field set to
+ * `undefined` is removed, e.g. `{ metadata: { byline: undefined } }` for an image with no byline.
+ */
 export type ImageOverrides = Partial<ImageSource> | ((id: string) => Partial<ImageSource>);
 
 /**
- * Index a copy of `source` (e.g. a fixture from `findSeededImage`), with `overrides` replacing
- * top-level fields (e.g. `usageRights`), and return its id. Searchable once this resolves.
+ * Index a copy of `source` (e.g. a fixture from `findSeededImage`), with `overrides` applied
+ * (see ImageOverrides), and return its id. Searchable once this resolves.
  * The copy starts with no leases, collections, exports, usages or edits.
  */
 export async function indexImageCopy(
@@ -33,6 +37,7 @@ export async function indexImageCopy(
 ): Promise<string> {
   // Media ids are SHA-1 hex digests, so keep the copy's id the same shape.
   const id = randomBytes(20).toString('hex');
+  const { metadata, ...fields } = structuredClone(typeof overrides === 'function' ? overrides(id) : overrides);
   const image: ImageSource = {
     ...structuredClone(source),
     id,
@@ -40,11 +45,12 @@ export async function indexImageCopy(
     collections: [],
     exports: [],
     usages: [],
-    ...structuredClone(typeof overrides === 'function' ? overrides(id) : overrides),
+    ...fields,
   };
   // Edits belong to the metadata editor's record for this id, which starts out empty.
   delete image.userMetadata;
   delete image.userMetadataLastModified;
+  if (metadata) mergeMetadata(image, metadata);
 
   const response = await fetch(`${documentUrl(id)}?op_type=create&refresh=wait_for`, {
     method: 'PUT',
@@ -55,6 +61,19 @@ export async function indexImageCopy(
     throw new Error(`Indexing image copy ${id} failed: HTTP ${response.status} ${await response.text()}`);
   }
   return id;
+}
+
+function mergeMetadata(image: ImageSource, patch: NonNullable<ImageSource['metadata']>): void {
+  const merged = { ...image.metadata, ...patch };
+  for (const [key, value] of Object.entries(merged)) {
+    if (value === undefined) delete merged[key];
+  }
+  image.metadata = merged;
+  // Grid indexes the credit again for credit suggestions, so keep the copy consistent.
+  if ('credit' in patch) {
+    if (merged.credit === undefined) delete image.suggestMetadataCredit;
+    else image.suggestMetadataCredit = merged.credit;
+  }
 }
 
 /** Replace top-level fields on an image copy, as thrall would. Readable once this resolves. */
