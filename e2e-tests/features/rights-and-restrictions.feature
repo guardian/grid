@@ -1,3 +1,4 @@
+@rights-and-restrictions
 Feature: Viewing and editing an image's rights and restrictions in the single image view
   This lets a user see the usage rights category of the image they are viewing, with
   an optional at-a-glance usage summary, and lets users who may edit the image change

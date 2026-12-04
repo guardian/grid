@@ -1,8 +1,6 @@
 package com.gu.mediaservice.lib.auth
 
-import com.gu.mediaservice.auth.Permissions
-import com.gu.permissions.PermissionDefinition
-import play.api.libs.json.{Format, JsString, OFormat, Writes, __}
+import play.api.libs.json.{Format, JsError, JsNull, JsString, JsSuccess, OFormat, Reads, Writes, __}
 import java.time.Instant
 
 sealed trait Expiry {
@@ -41,12 +39,19 @@ object PrincipalType {
   }
 
   implicit val format: Format[PrincipalType] = Format(
-    __.read[String].map(a => fromString(a)),
+    Reads {
+      case JsString(value) => value.toLowerCase(java.util.Locale.ROOT) match {
+        case "developer" => JsSuccess(Developer)
+        case "machine" => JsSuccess(Machine)
+        case _ => JsError("Invalid principal type")
+      }
+      case _ => JsError("Invalid principal type")
+    },
     Writes(p => JsString(p.toString))
   )
 }
 
-case class ApiKeyConfig(name: String, permissions: Seq[PermissionDefinition], expiresAt: Option[Instant], principalType: PrincipalType) {
+case class ApiKeyConfig(name: String, tier: Tier, expiresAt: Option[Instant], principalType: PrincipalType) {
   def isExpired: Boolean = expiresAt.exists(_.isBefore(Instant.now()))
 }
 
@@ -61,26 +66,37 @@ object ApiKeyConfig {
   private def expiresAt(expiry: Option[Expiry]): Option[Instant] =
     expiry.map(e => Instant.now().plusSeconds(60L * 60 * 24 * e.days))
 
-  def apply(name: String, permissions: Seq[PermissionDefinition],
+  def apply(name: String, tier: Tier,
             principalType: PrincipalType, requestedExpiry: Option[Expiry]): ApiKeyConfig = {
     val resolved = resolveExpiry(requestedExpiry, principalType)
-    ApiKeyConfig(name, permissions, expiresAt(resolved), principalType)
+    ApiKeyConfig(name, tier, expiresAt(resolved), principalType)
   }
 
-  private val byName: Map[String, PermissionDefinition] =
-    Permissions.all.map(p => p.name -> p).toMap
-
-  private def resolve(name: String): PermissionDefinition =
-    byName.getOrElse(name, throw new IllegalArgumentException(s"Unknown permission '$name'"))
+  private val tierFormat: Format[Tier] = Format(
+    Reads {
+      case JsString(value) => Tier.parse(value).fold[play.api.libs.json.JsResult[Tier]](JsError("Invalid access tier"))(JsSuccess(_))
+      case _ => JsError("Invalid access tier")
+    },
+    Writes(tier => JsString(tier.toString.toLowerCase(java.util.Locale.ROOT)))
+  )
 
   implicit val apiKeyConfigFormat: OFormat[ApiKeyConfig] = {
     import play.api.libs.functional.syntax._
-    (
+    val format: OFormat[ApiKeyConfig] = (
       (__ \ "name").format[String] and
-        (__ \ "permissions").format[Seq[String]]
-          .inmap[Seq[PermissionDefinition]](_.map(resolve), _.map(_.name)) and
+        (__ \ "tier").formatWithDefault[Tier](ReadOnly)(tierFormat) and
         (__ \ "expiresAt").formatNullable[Instant] and
         (__ \ "principalType").format[PrincipalType]
-      )(ApiKeyConfig.apply _ , a => (a.name, a.permissions, a.expiresAt, a.principalType))
+      )((name, tier, expiresAt, principalType) => ApiKeyConfig(name, tier, expiresAt, principalType),
+        a => (a.name, a.tier, a.expiresAt, a.principalType))
+    OFormat(
+      Reads { json =>
+        (json \ "tier").toOption match {
+          case Some(JsNull) => JsError("Invalid access tier")
+          case _ => format.reads(json)
+        }
+      },
+      format
+    )
   }
 }

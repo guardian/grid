@@ -14,4 +14,4 @@ fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-exec sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 --name=$name --type=developer --permissions=edit_metadata,delete_image,delete_crops_or_usages --expiry=day"
+exec sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 --name=$name --type=developer --tier=administrator --expiry=day"

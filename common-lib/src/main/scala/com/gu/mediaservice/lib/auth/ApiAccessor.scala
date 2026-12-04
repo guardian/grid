@@ -3,57 +3,51 @@ package com.gu.mediaservice.lib.auth
 import com.gu.mediaservice.lib.argo.ArgoHelpers
 import com.gu.mediaservice.lib.config.Services
 import com.gu.mediaservice.lib.logging.GridLogging
-import com.gu.permissions.PermissionDefinition
 import play.api.libs.json.{JsError, JsSuccess, Json}
 import play.api.mvc.RequestHeader
 
 import java.time.Instant
+import java.util.Locale
+import scala.util.control.NonFatal
 
 sealed trait Tier
 case object Administrator extends Tier
 case object Internal extends Tier
 case object ReadOnly extends Tier
 case object Syndication extends Tier
-case class PermissionTier(permissions: Seq[PermissionDefinition]) extends Tier
 
 object Tier {
+  def parse(value: String): Option[Tier] = value.toLowerCase(Locale.ROOT) match {
+    case "internal" => Some(Internal)
+    case "syndication" => Some(Syndication)
+    case "administrator" => Some(Administrator)
+    case "readonly" => Some(ReadOnly)
+    case _ => None
+  }
 
-  def parseV1(value: String): Tier = value.toLowerCase match {
-    case "internal" => Internal
-    case "syndication" => Syndication
-    case "administrator" => Administrator
-    case _ => ReadOnly // readonly by default
-  }
-  def parseV2(permissions: Seq[PermissionDefinition]): Tier = {
-    PermissionTier(permissions)
-  }
+  def parseV1(value: String): Tier = parse(value).getOrElse(ReadOnly)
 }
 
-case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant] = None) {
+case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant] = None, version: Int = 1, principalType: Option[PrincipalType] = None) {
   def hasExpired: Boolean = expiresAt.exists(_.isBefore(Instant.now()))
-  val version = tier match {
-    case PermissionTier(_) => 2
-    case _ => 1
-  }
 }
 
 object ApiAccessor extends ArgoHelpers with GridLogging {
   def apply(content: String): ApiAccessor = {
-    parseContentV2(content) getOrElse parseContentV1(content)
+    // Determine if the content is in V1 or V2 format based on the presence of JSON structure
+    if (content.trim.startsWith("{") || content.trim.startsWith("[")) parseContentV2(content)
+    else parseContentV1(content)
   }
 
-  private def parseContentV2(content: String): Option[ApiAccessor] = {
-    try {
-      val json = Json.parse(content)
-      json.validate[ApiKeyConfig] match {
-        case JsSuccess(config, _) =>
-          Some(ApiAccessor(config.name, Tier.parseV2(config.permissions), config.expiresAt))
-        case JsError(_) =>
-          None
-      }
-    } catch {
-      case e: Exception =>
-        None
+  private def parseContentV2(content: String): ApiAccessor = {
+    val json = try Json.parse(content) catch {
+      case NonFatal(_) => throw new IllegalArgumentException("Invalid V2 API key JSON")
+    }
+    json.validate[ApiKeyConfig] match {
+      case JsSuccess(config, _) =>
+        ApiAccessor(config.name, config.tier, config.expiresAt, version = 2, principalType = Some(config.principalType))
+      case JsError(_) =>
+        throw new IllegalArgumentException("Invalid V2 API key configuration")
     }
   }
 
@@ -69,6 +63,5 @@ object ApiAccessor extends ArgoHelpers with GridLogging {
     case ReadOnly => request.method == "GET"
     case Syndication => request.method == "GET" && request.host == services.apiHost && request.path.startsWith("/images")
     case Administrator => true
-    case _ => true // Pass through for future permissioned tiers, which will be handled by the PermissionsAuthorisationProvider
   }
 }

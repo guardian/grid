@@ -29,7 +29,7 @@ When running locally, the `setup.sh` creates an API key `dev-`.
 ### Creating a Key V2
 
 Keys are created with the `CreateKeyV2` script, which generates a random key filename,
-builds the key config (name, permissions, expiry, principal type) and uploads it straight
+builds the key config (name, tier, expiry, principal type) and uploads it straight
 to the `KeyBucket`.
 
 Use the API key bucket name for your target environment if you already know it. You can
@@ -46,15 +46,15 @@ script defaults to `media-service-DEV`. The lookup uses the `media-service` AWS 
 
 Then run the script, pointing `API_KEY_BUCKET` at that bucket:
 
-Example: create a one-day developer key with `grid_access` permission:
+Example: create a one-day developer key with the `internal` tier:
 ```bash
 API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 \
   --name=<name> \
   --type=developer \
-  --permissions=grid_access \
+  --tier=internal \
   --expiry=day"
 ```
-Example: create a machine key with no permissions and no expiry:
+Example: create a read-only machine key with no expiry:
 ```bash
 API_KEY_BUCKET=<bucket> sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 \
   --name=<name> \
@@ -70,12 +70,11 @@ delete a local key file afterwards.
 |--------|----------|---------|-------------|
 | `--name=<name>` | yes | – | Name of the user or application that will use the key |
 | `--type=<type>` | no | `developer` | `developer` or `machine` |
-| `--permissions=<csv>` | no | none | Comma-separated list of permissions (see below), case-insensitive |
+| `--tier=<tier>` | no | `readonly` | `readonly`, `internal`, `syndication`, or `administrator` (case-insensitive) |
 | `--expiry=<expiry>` | no | 1 day for developer keys; none for machine keys | 'day', 'week', or 'month' (default is 'day' for developer keys, no expiry for machine keys) |
-| `--help` | no | – | Print usage, including the list of available permissions |
+| `--help` | no | – | Print usage, including the available tiers |
 
-Run with `--help` to see the authoritative list of permissions, which is derived from
-`Permissions.all`:
+Run with `--help` to see the available options:
 
 ```bash
 sbt "scripts/runMain com.gu.mediaservice.scripts.key.CreateKeyV2 --help"
@@ -119,11 +118,18 @@ You can always redeploy the application if impatient!
 
 ### API Key Tiers
 
-API keys are considered to have different "tiers" of access. Three are currently considered:
+API keys have four tiers of access:
 
 - administrator - Allowed to call any endpoint
 - internal - Allowed to call any endpoint except delete
 - readonly - Only allows GET requests
 - syndication - Only allows GET requests on endpoints specifically required for the syndication workflows
 
-The key tier is set by setting one of the above values in the *second* line of the api key file. Not setting a tier will default the key to *internal*.
+V2 keys store their tier in the `tier` field and default to `readonly` when it is absent.
+The old `--permissions` option is no longer accepted. Existing V2 keys with a permissions
+list but no tier are read-only; when both fields exist, the tier takes precedence. Expiry
+still applies.
+
+V1 keys set their tier on the *second* line of the key file and default to `internal` when
+it is absent. Before issuing tier-based V2 keys, ensure all Grid services have been updated
+to understand the new format; older services do not interpret it correctly.

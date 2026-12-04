@@ -1,7 +1,7 @@
 import { Given, Then, When, expect } from '../setup.ts';
 import type { DataTable } from 'playwright-bdd';
 import type { Locator, Page } from '@playwright/test';
-import { E2E_IMAGE_TYPES, E2E_METADATA_TEMPLATE, E2E_USAGE_INSTRUCTIONS } from '../../setup/config.ts';
+import { E2E_IMAGE_TYPES, E2E_IMAGE_METADATA_TEMPLATE, E2E_USAGE_INSTRUCTIONS } from '../../setup/config.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { E2E_COLLECTION } from '../../setup/seed-collections.ts';
 import { expectNoEditPermission, waitForMetadataSave } from '../utils/api/media-api.ts';
@@ -231,13 +231,13 @@ Then('I should see suggestions matching existing credits', async ({ page }) => {
 });
 
 When('a metadata template is selected', async ({ page }) => {
-  await chooseMetadataTemplate(uploadPage(page).currentUploads, E2E_METADATA_TEMPLATE.templateName);
+  await chooseMetadataTemplate(uploadPage(page).currentUploads, E2E_IMAGE_METADATA_TEMPLATE.templateName);
 });
 
 Then('the affected fields should be populated and made read-only', async ({ page }) => {
   const editor = uploadPage(page);
-  const byline = E2E_METADATA_TEMPLATE.fields.find((f) => f.name === 'byline')!.value;
-  const credit = E2E_METADATA_TEMPLATE.fields.find((f) => f.name === 'credit')!.value;
+  const byline = E2E_IMAGE_METADATA_TEMPLATE.fields.find((f) => f.name === 'byline')!.value;
+  const credit = E2E_IMAGE_METADATA_TEMPLATE.fields.find((f) => f.name === 'credit')!.value;
   await expect(editor.metadataField.byline).toHaveValue(byline);
   await expect(editor.metadataField.credit).toHaveValue(credit);
   await expect(editor.metadataField.byline).toHaveJSProperty('readOnly', true);
@@ -251,7 +251,7 @@ Given('a field is edited', async ({ page, testContext }) => {
 });
 
 When('a metadata template is selected and then removed', async ({ page }) => {
-  await chooseMetadataTemplate(uploadPage(page).currentUploads, E2E_METADATA_TEMPLATE.templateName);
+  await chooseMetadataTemplate(uploadPage(page).currentUploads, E2E_IMAGE_METADATA_TEMPLATE.templateName);
   await expect(uploadPage(page).metadataField.byline).toHaveJSProperty('readOnly', true);
   await uploadPage(page).metadataTemplateSelect.selectOption('');
 });

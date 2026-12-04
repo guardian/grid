@@ -62,14 +62,16 @@ export async function expectUsageRightsCategory(page: Page, imageId: string, cat
     .toBe(category);
 }
 
-/** The image's metadata as media-api serves it, including the usage instructions it derives. */
+/** The image's metadata as media-api serves it, with edits applied and the usage instructions it derives. */
 export async function imageMetadata(
   page: Page,
   imageId: string,
-): Promise<ImageMetadata> {
+): Promise<{ specialInstructions?: string; usageInstructions?: string; [field: string]: unknown }> {
   const response = await page.request.get(`${await getMediaApiUrl(page)}/images/${imageId}`);
   expect(response.ok(), `fetching image ${imageId}`).toBeTruthy();
-  const { data } = (await response.json()) as { data: { metadata: ImageMetadata } };
+  const { data } = (await response.json()) as {
+    data: { metadata: { specialInstructions?: string; usageInstructions?: string; [field: string]: unknown } };
+  };
   return data.metadata;
 }
 
