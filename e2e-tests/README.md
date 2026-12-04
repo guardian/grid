@@ -83,11 +83,12 @@ development retains the provider's `http://localhost:9014` default and does not
 enable proxy trust.
 
 Sign-in happens once per run, in the `auth` setup project
-([`setup/auth.setup.ts`](setup/auth.setup.ts)), which saves the session to
-`playwright/.auth/`. Every `chromium` scenario starts from that session. Scenarios that
-need a different user's permissions call `switchAccount()` (or `openUploadPageAs()`),
-which clears cookies and signs in again. In `npm run test:ui`, select the `auth` project
-as well, or the saved session won't exist.
+([`setup/auth.setup.ts`](setup/auth.setup.ts)), which signs in every test account and saves
+their sessions to `playwright/.auth/`. Every `chromium` scenario starts from the full-access
+account's session. Scenarios that need a different user's permissions call `switchAccount()`
+(or `openUploadPageAs()`), which swaps in that account's saved cookies, or signs in again if
+they have expired. In `npm run test:ui`, select the `auth` project as well, or the saved
+sessions won't exist.
 
 ### 2. Dev (live recompilation)
 
