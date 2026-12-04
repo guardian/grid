@@ -20,6 +20,8 @@ import type { SpecialInstructionsContext } from './special-instructions/context.
 import type { UploadContext } from './upload/context.ts';
 
 export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
+/** media-api on its Grid domain, where requests from the page's context carry the Panda cookie. */
+export const MEDIA_API_APP_URL = `https://api.media.${DOMAIN}`;
 
 /**
  * Mutable per-scenario state shared between steps (e.g. the image seeded in a `Given` step and

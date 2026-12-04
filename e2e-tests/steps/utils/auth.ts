@@ -36,11 +36,28 @@ export async function signIn(page: Page, account: TestAccount): Promise<void> {
   await authenticate(page, account);
 }
 
+/** Panda's session cookie: `<base64 data>.<signature>`, the data a query string of the user's details. */
+const PANDA_COOKIE = 'gutoolsAuth-assym';
+
+/** The account the page's Panda session is for, or undefined if it has none that is unexpired. */
+async function signedInAccount(page: Page): Promise<string | undefined> {
+  const cookie = (await page.context().cookies(KAHUNA_APP_URL)).find((c) => c.name === PANDA_COOKIE);
+  if (!cookie) return undefined;
+  const [data] = decodeURIComponent(cookie.value).split('.');
+  const user = new URLSearchParams(Buffer.from(data, 'base64').toString());
+  return Number(user.get('expires')) > Date.now() ? user.get('email') ?? undefined : undefined;
+}
+
 /**
- * Clearing cookies drops both the Panda and OIDC sessions, so we sign in afresh. Signing in
- * lands on the search page, so we return to the Kahuna page the scenario was on.
+ * Does nothing if `account` is already signed in, as it is for most scenarios: they start
+ * from the full-access session saved by setup/auth.setup.ts.
+ *
+ * Otherwise clearing cookies drops both the Panda and OIDC sessions, so we sign in afresh.
+ * Signing in lands on the search page, so we return to the Kahuna page the scenario was on.
  */
 export async function switchAccount(page: Page, account: TestAccount): Promise<void> {
+  if ((await signedInAccount(page)) === account) return;
+
   const previousUrl = page.url();
 
   await page.context().clearCookies();
