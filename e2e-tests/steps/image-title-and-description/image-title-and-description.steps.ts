@@ -9,6 +9,7 @@ import { isSearchRun } from '../search/helpers.ts';
 import { imageMetadata } from '../utils/api/media-api.ts';
 import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
+import { domainEditButton, domainModel, domainSection } from '../domain-metadata/helpers.ts';
 
 type Field = 'title' | 'description';
 interface ImageMetadata {
@@ -445,7 +446,16 @@ Then('both images have the title {string}', async ({ page, testContext }, title:
 
 Then(
   /^I (see|do not see) the "(.*)", "(.*)" and "(.*)" options$/,
-  async ({ page }, see: string, first: string, second: string, third: string) => {
+  async ({ page, testContext }, see: string, first: string, second: string, third: string) => {
+    if (testContext.domainMetadata.model) {
+      const section = domainSection(page, domainModel(testContext).label);
+      for (const option of [first, second, third]) {
+        const label = section.locator('gr-radio-list label').filter({ hasText: option });
+        if (see === 'see') await expect(label).toBeVisible();
+        else await expect(label).toHaveCount(0);
+      }
+      return;
+    }
     await expect(editor(page, 'description')).toBeVisible();
     for (const option of [first, second, third]) {
       if (see === 'see') {
@@ -485,7 +495,12 @@ Then(
 
 Given('I have selected that metadata template', async ({ page, testContext }) => {
   await chooseThatMetadataTemplate(page, testContext);
-  await expect(preview(page, 'title')).toBeVisible();
+  if (testContext.domainMetadata.model) {
+    const model = domainModel(testContext);
+    await expect(domainEditButton(page, model.label, 'Producer')).toHaveCount(0);
+  } else {
+    await expect(preview(page, 'title')).toBeVisible();
+  }
 });
 
 Then('{string} is shown highlighted as a title preview', async ({ page }, title: string) => {

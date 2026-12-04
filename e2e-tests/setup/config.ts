@@ -70,6 +70,79 @@ export const E2E_SEARCH_FIELD_ALIASES = [
   },
 ];
 
+/** Domain metadata field types as the feature files name them, mapped to Grid's config `type`. */
+export const E2E_DOMAIN_METADATA_FIELD_TYPES = {
+  text: 'string',
+  date: 'datetime',
+  number: 'integer',
+  choice: 'select',
+} as const;
+
+export type E2eDomainMetadataFieldType = keyof typeof E2E_DOMAIN_METADATA_FIELD_TYPES;
+
+const camelCase = (label: string): string =>
+  label
+    .split(/\s+/)
+    .map((word, index) => (index === 0 ? word.toLowerCase() : word[0].toUpperCase() + word.slice(1).toLowerCase()))
+    .join('');
+
+/** The name a domain metadata model labelled `label` is stored under, e.g. "production". */
+export const e2eDomainMetadataModelName = camelCase;
+
+/**
+ * The name a domain metadata field is stored under. The type is part of the name because
+ * Elasticsearch maps each domain metadata field from the first value it indexes, and the
+ * image index is shared: a number saved to a field that had held text would be rejected.
+ */
+export const e2eDomainMetadataFieldName = (label: string, type: E2eDomainMetadataFieldType): string =>
+  `${camelCase(label)}${type[0].toUpperCase()}${type.slice(1)}`;
+
+/**
+ * Every domain metadata field the e2e scenarios use, by model label. The metadata editor
+ * drops any saved field its config doesn't list, so these are configured for it at stack
+ * boot. Kahuna isn't given them: each scenario gives Kahuna only the model it describes (see
+ * steps/domain-metadata/helpers.ts), so other features' pages show no domain metadata.
+ */
+export const E2E_DOMAIN_METADATA_FIELDS: Record<string, { label: string; type: E2eDomainMetadataFieldType }[]> = {
+  Production: [
+    { label: 'Producer', type: 'text' },
+    { label: 'Budget', type: 'text' },
+    { label: 'Budget', type: 'number' },
+    { label: 'Field', type: 'text' },
+    { label: 'Field', type: 'date' },
+    { label: 'Field', type: 'number' },
+    { label: 'Field', type: 'choice' },
+    { label: 'Genre', type: 'choice' },
+    { label: 'Notes', type: 'text' },
+  ],
+};
+
+/** Search aliases for domain metadata fields, which media-api needs at boot to search by them. */
+export const E2E_DOMAIN_METADATA_ALIASES = [
+  {
+    alias: 'producer',
+    label: 'Producer',
+    elasticsearchPath: `metadata.domainMetadata.${e2eDomainMetadataModelName('Production')}.${e2eDomainMetadataFieldName('Producer', 'text')}`,
+    // Keep it out of the search chips and the additional metadata other features check.
+    displaySearchHint: false,
+    displayInAdditionalMetadata: false,
+    searchHintOptions: [],
+  },
+];
+
+/** E2E_DOMAIN_METADATA_FIELDS in the shape of Grid's `domainMetadata.specifications` config. */
+function domainMetadataSpecifications() {
+  return Object.entries(E2E_DOMAIN_METADATA_FIELDS).map(([label, fields]) => ({
+    name: e2eDomainMetadataModelName(label),
+    label,
+    fields: fields.map((field) => ({
+      name: e2eDomainMetadataFieldName(field.label, field.type),
+      label: field.label,
+      type: E2E_DOMAIN_METADATA_FIELD_TYPES[field.type],
+    })),
+  }));
+}
+
 export const E2E_IMAGE_METADATA_TEMPLATE = {
   templateName: "E2E Image metadata",
   fields: [
@@ -196,6 +269,11 @@ function mediaApiE2eConfig(): string {
   ].join("\n");
 }
 
+/** Render the e2e-only metadata-editor settings as HOCON to append to the generated `metadata-editor.conf`. */
+function metadataEditorE2eConfig(): string {
+  return [`domainMetadata.specifications = ${JSON.stringify(domainMetadataSpecifications())}`, ""].join("\n");
+}
+
 /**
  * Route runtime AWS endpoints and queue URLs through Chekov when enabled.
  */
@@ -257,6 +335,7 @@ export function generateServiceConfig(
   const extraConfig: Record<string, string> = {
     kahuna: kahunaE2eConfig(),
     "media-api": mediaApiE2eConfig(),
+    "metadata-editor": metadataEditorE2eConfig(),
   };
 
   fs.mkdirSync(configDir, { recursive: true });
@@ -273,7 +352,7 @@ export function generateServiceConfig(
       `play.http.secret.key = "${PLAY_HTTP_SECRET}"`,
       "enforceUploadImagesPermission = true",
       "image.record.download = true",
-      `field.aliases = ${JSON.stringify(E2E_SEARCH_FIELD_ALIASES)}`,
+      `field.aliases = ${JSON.stringify([...E2E_SEARCH_FIELD_ALIASES, ...E2E_DOMAIN_METADATA_ALIASES])}`,
       `usageRights.applicable = ${JSON.stringify([
         "com.gu.mediaservice.model.NoRights",
         "com.gu.mediaservice.model.PayToUse",
