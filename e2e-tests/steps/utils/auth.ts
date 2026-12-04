@@ -62,6 +62,11 @@ async function savedSession(account: TestAccount): Promise<Cookie[] | undefined>
   }
 }
 
+/** The account the page's Panda session is for, or undefined if it has no unexpired one. */
+export async function signedInAccount(page: Page): Promise<string | undefined> {
+  return pandaAccount(await page.context().cookies(KAHUNA_APP_URL));
+}
+
 /**
  * Does nothing if `account` is already signed in, as it is for most scenarios: they start
  * from the full-access session saved by setup/auth.setup.ts.
@@ -73,7 +78,7 @@ async function savedSession(account: TestAccount): Promise<Cookie[] | undefined>
  */
 export async function switchAccount(page: Page, account: TestAccount): Promise<void> {
   const context = page.context();
-  if (pandaAccount(await context.cookies(KAHUNA_APP_URL)) === account) return;
+  if ((await signedInAccount(page)) === account) return;
 
   const previousUrl = page.url();
   const onKahuna = new URL(previousUrl).origin === KAHUNA_APP_URL;

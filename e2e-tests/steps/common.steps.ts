@@ -2,7 +2,7 @@ import { Before, Given, KAHUNA_APP_URL, Then, expect } from './setup.ts';
 import { TEST_ACCOUNTS } from '../setup/constants.ts';
 import type { TestAccount } from '../setup/constants.ts';
 import type { Page } from '@playwright/test';
-import { switchAccount } from './utils/auth.ts';
+import { signedInAccount, switchAccount } from './utils/auth.ts';
 
 // Before any page loads, so steps can pause the clock and run on Kahuna's timers (see pauseClock)
 // instead of waiting for them. Time passes as normal until a step pauses it.
@@ -23,14 +23,12 @@ Given('the application stack is running', async ({ request }) => {
 });
 
 // The `auth` setup project signs in through Panda and OIDC once per run (setup/auth.setup.ts),
-// so here we only confirm the saved session holds the Panda cookie and is still accepted.
+// so here we only confirm the saved session is for the full-access account and unexpired.
+// Steps open the page they need, so this opens none.
 Given('I am signed in through pan-domain auth', async ({ page }) => {
-  const cookies = await page.context().cookies();
-  expect(cookies.map((cookie) => cookie.name)).toContain('gutoolsAuth-assym');
-
-  await page.goto(KAHUNA_APP_URL);
-  // A missing or expired session would have redirected us to the OIDC provider.
-  await expect(page).toHaveURL((url) => url.origin === KAHUNA_APP_URL);
+  expect(await signedInAccount(page), 'the Panda session saved by setup/auth.setup.ts').toBe(
+    TEST_ACCOUNTS.fullAccess,
+  );
 });
 
 Given('I am signed in without edit metadata permission', async ({ page }) => {
