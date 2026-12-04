@@ -24,6 +24,7 @@ AUTH_STACK_FILENAME=$(basename "$AUTH_STACK_FILE")
 
 LOCAL_AUTH=false
 NO_AUTH=false
+CHEKOV=false
 for arg in "$@"; do
   if [ "$arg" == "--clean" ]; then
     CLEAN=true
@@ -38,6 +39,10 @@ for arg in "$@"; do
     NO_AUTH=true
     shift
   fi
+  if [ "$arg" == "--chekov" ]; then
+    CHEKOV=true
+    shift
+  fi
 done
 
 clean() {
@@ -50,7 +55,11 @@ clean() {
   rm -rf "$ROOT_DIR/dev/.localstack"
   echo "  removed historical localstack data"
 
-  docker compose down -v
+  if [[ $CHEKOV == true ]]; then
+    docker compose --profile containers down -v
+  else
+    docker compose down -v
+  fi
   echo "  removed docker containers"
 
   docker compose build
@@ -61,6 +70,22 @@ startDocker() {
   # localstack is seeded (core stack, config files, api key) by its ready hook in dev/localstack/ready.d
   # and docker compose waits for that to complete, so this also reseeds after localstack is recreated
   docker compose up -d --wait
+}
+
+setupChekov() {
+  caRoot=${CAROOT:-$(mkcert -CAROOT)}
+  if [[ ! -f "$caRoot/rootCA.pem" || ! -f "$caRoot/rootCA-key.pem" ]]; then
+    echo "Missing mkcert CA in $caRoot; run mkcert -install first"
+    exit 1
+  fi
+
+  CAROOT="$caRoot" docker compose --profile containers up -d --wait chekov
+  for alias in localstack.media grid-dev-imagebucket.s3 grid-dev-imageoriginbucket.s3; do
+    docker compose exec -T chekov curl --fail-with-body --silent --show-error \
+      --data-urlencode "sourceHostname=4566.grid-localstack.$DOMAIN" \
+      --data-urlencode "alias=$alias.$DOMAIN" \
+      http://127.0.0.1:18080/api/aliases
+  done
 }
 
 setupDevNginx() {
@@ -213,6 +238,10 @@ checkForJavaHome() {
 }
 
 main() {
+  if [[ $CHEKOV == true && ${LOCALSTACK_BIND_ADDRESS:-127.0.0.1} != 0.0.0.0 ]]; then
+    echo "Set LOCALSTACK_BIND_ADDRESS=0.0.0.0 for host Chekov to reach the devcontainer"
+    exit 1
+  fi
   checkForJavaHome
   clean
   startDocker
@@ -225,7 +254,11 @@ main() {
     fi
   fi
 
-  setupDevNginx
+  if [[ $CHEKOV == true ]]; then
+    setupChekov
+  else
+    setupDevNginx
+  fi
   generateConfig
   echo "Setup complete. You're now able to start Grid!"
 }

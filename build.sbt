@@ -287,8 +287,8 @@ val buildInfo = Seq(
   )
 )
 
-// Image manipulation binaries used by ImageOperations (GraphicsMagick/im4java, ExifTool, libvips)
-val imageToolingPackages = Seq("graphicsmagick", "exiftool", "vips")
+// im4java calls identify and convert directly for TIFFs; GraphicsMagick does not supply them.
+val imageToolingPackages = Seq("graphicsmagick", "imagemagick", "exiftool", "vips", "pngquant")
 
 def dockerSettings(projectName: String, extraApkPackages: Seq[String]) = Seq(
   Docker / defaultLinuxInstallLocation := s"/usr/share/$projectName",

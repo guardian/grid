@@ -1,4 +1,20 @@
 {
+  "portsAttributes": {
+    "9001": { "label": "api.media" },
+    "9002": { "label": "thrall.media" },
+    "9003": { "label": "loader.media" },
+    "9005": { "label": "media" },
+    "9006": { "label": "cropper.media" },
+    "9007": { "label": "media-metadata" },
+    "9008": { "label": "media-imgops" },
+    "9009": { "label": "media-usage" },
+    "9010": { "label": "media-collections" },
+    "9011": { "label": "media-auth" },
+    "9012": { "label": "media-leases" },
+    "9014": { "label": "oidc" },
+    "9016": { "label": "media-imgproxy" },
+    "4566": { "label": "grid-localstack" }
+  },
   "remoteEnv": {
     "PATH": "/home/vscode/.local/share/mise/shims:/home/vscode/.local/bin:${containerEnv:PATH}"
   },
