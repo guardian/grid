@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 4 December 2026 - Refine search, image detail and Upload controls
+
+Compact Settings opens above Browse and below Filters. Admin is a full-width disclosure with the panel chevron and hover styling. Description modes share Crop's centered segments and inset selection underline without changing the default modes. Image detail matches search's Library sizing: Add and Kept share a width, and Remove grows to fit.
+
+Grid label and collection badges clip at their group's edge with a 5 px fade, retaining the badge cap and add-label slot. Collection badges use the same white highlight for configured and fallback colors. Grid and Form share a single Kahuna-style thumbnail action stack: Crop follows the detail eligibility policy; Pop out opens a separate tab even for invalid Form images. Form hover covers the visible card but not its margins, without a thumbnail-only tint. View image uses a triangle; only Unusable shows the question mark.
+
+Thumbnail actions follow the active image when a slot is reused. Keyboard focus keeps the active stack available independently of pointer movement, while hover mounts are deferred during virtual scrolling. Native middle-click on Pop out does not trigger the in-place fullscreen preview.
+
 ### 2 December 2026 - Keep checking accepted uploads that finish late (KUP-062)
 
 Keep checking accepted uploads without treating elapsed time or a temporary

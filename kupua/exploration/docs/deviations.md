@@ -20,6 +20,8 @@ Hosted Kupua does not use this route.
 
 ## From Grid / Kahuna
 
+**Thumbnail Pop out:** Unlike Kahuna Form, Kupua offers Pop out on invalid images so users can inspect them in a separate tab. Crop still requires the existing crop eligibility checks.
+
 **Search label and collection previews:** show a bounded prefix rather than mounting a complete clipped list. Reserve room for both families in Grid and a label Plus even on empty editable images. Hover titles describe visible values only; duplicate collection leaf names keep canonical paths. Table pill clicks search without transferring the click to the row. Literal values containing a double quote remain readable but are not converted to an ambiguous CQL search. Image-only densities and touch result editing remain excluded.
 
 **Inline Library badges:** Search extends the thumbnail action to Table's Badges column on fine, hover-capable pointers. Coarse-pointer results remain informational to preserve touch selection and avoid small edit targets. Unlike Kahuna's read-only selection branch, retained-status badges keep their reason tooltips.

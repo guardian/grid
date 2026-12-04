@@ -1684,6 +1684,14 @@ test("integrated selection Actions preserve their hit areas and leave the page i
   const shade = (await backdrop.boundingBox())!;
   expect(shade.y).toBeCloseTo(bounds.y, 0);
   expect(shade.height).toBeCloseTo(bounds.height, 0);
+  const settings = page.getByRole("toolbar", { name: "Search and filter controls" })
+    .getByRole("button", { name: "Settings", exact: true });
+  await settings.tap();
+  const menu = page.getByRole("menu");
+  await menu.getByRole("menuitemcheckbox").first().tap({ trial: true, timeout: 3_000 });
+  await expect(drawer).toBeVisible();
+  await settings.tap();
+  await expect(menu).toHaveCount(0);
   await page.touchscreen.tap(shade.x + shade.width - 8, Math.max(shade.y, expandedCard.y) + 12);
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Collapse Details" })).toBeVisible();

@@ -62,6 +62,7 @@ import { createJustifiedZoomTransition, type JustifiedZoomTransition } from "@/l
 import { bindJustifiedZoomGestures } from "@/lib/justified-zoom-gestures";
 import { Tickbox } from "@/components/Tickbox";
 import { ResultPillStrip } from "./ResultPillStrip";
+import { ThumbnailActions } from "./ThumbnailActions";
 import { useMetadataSearch } from "@/components/metadata-primitives";
 import { CostBadge, buildCostTooltip } from "@/components/CostBadge";
 import { SyndicationBadge } from "@/components/SyndicationBadge";
@@ -216,6 +217,7 @@ function GraphicRevealButton() {
 
 interface GridCellProps {
   openOnly?: boolean;
+  thumbnailActionsFocusable?: boolean;
   image: Image | undefined;
   terminal?: boolean;
   isFocused: boolean;
@@ -249,6 +251,7 @@ interface GridCellProps {
 const GridCell = memo(function GridCell({
   inlineLibrary,
   openOnly,
+  thumbnailActionsFocusable,
   image,
   terminal,
   isFocused,
@@ -343,7 +346,7 @@ const GridCell = memo(function GridCell({
       className={`shrink-0 relative flex flex-col bg-grid-cell rounded overflow-hidden cursor-pointer transition-shadow ${
         isFocused
           ? "ring-2 ring-grid-accent shadow-lg bg-grid-hover/40"
-          : "hover:bg-grid-hover/15"
+          : openOnly ? "" : "hover:bg-grid-hover/15"
       } ${animationClass ?? ""}`}
       style={{ width: openOnly ? "100%" : cellWidth, height: imageOnlyHeight !== undefined && dateLineOnly ? imageOnlyHeight + GRID_DATE_LINE_HEIGHT : imageOnlyHeight ?? cellHeight }}
       draggable={draggable}
@@ -356,6 +359,10 @@ const GridCell = memo(function GridCell({
       {/* Thumbnail area — 190px block, flex-centred so img element hugs actual
            image content (border wraps the visible image, not the container). */}
       <div
+        data-thumbnail-actions={image.id}
+        tabIndex={thumbnailActionsFocusable ? 0 : undefined}
+        role={thumbnailActionsFocusable ? "group" : undefined}
+        aria-label={thumbnailActionsFocusable ? "Thumbnail actions" : undefined}
         className={`relative overflow-hidden flex items-center justify-center group${isPotentiallyGraphic ? " graphic-preview" : ""}`}
         onPointerEnter={isPotentiallyGraphic ? event => {
           if (event.pointerType === "mouse") event.currentTarget.removeAttribute("data-touch-reveal");
@@ -1001,8 +1008,8 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
   // -------------------------------------------------------------------------
 
   /** Navigate to image detail overlay (shared by single-click in phantom, double-click in explicit). */
-  const enterDetail = useCallback(
-    (imageId: string) => {
+  const enterImage = useCallback(
+    (imageId: string, cropping: boolean) => {
       const currentParams = searchParamsRef.current;
       beginTraceInteraction("open-detail", { imageId });
       setFocusedImageId(imageId);
@@ -1019,12 +1026,19 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
       pushNavigate(navigate, {
         to: path,
         search: (prev: Record<string, unknown>) => ({ ...prev, image: imageId,
+          ...(cropping ? { cropping: "true" } : {}),
           ...(path === "/upload" ? { section: searchParamsRef.current.recentUploadScope?.batch?.ids.includes(imageId) ? "batch" : "other" } : {}) }),
         state: { _detailEntryImageId: imageId },
       });
     },
     [navigate, path, setFocusedImageId, findImageIndex, getImage, bufferOffset, twoTier],
   );
+  const enterDetail = useCallback((imageId: string) => enterImage(imageId, false), [enterImage]);
+  const enterThumbnailCrop = useCallback((imageId: string) => enterImage(imageId, true), [enterImage]);
+  const resolveThumbnailImage = useCallback((imageId: string) => {
+    const index = findImageIndex(imageId);
+    return index < 0 ? undefined : getImage(index);
+  }, [findImageIndex, getImage]);
 
   /**
    * Build an interpretClick context for a given image ID and modifier.
@@ -1131,8 +1145,9 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
   useEffect(() => {
     const el = parentRef.current;
     if (!el) return;
-    const previewTarget = (target: Element) => target.closest("[data-measured-cell]")
-      ? target.closest('[data-cell-id][aria-label="Open image"]') : target.closest("[data-image-id]");
+    const previewTarget = (target: Element) => target.closest(".thumbnail-actions") ? null
+      : target.closest("[data-measured-cell]")
+        ? target.closest('[data-cell-id][aria-label="Open image"]') : target.closest("[data-image-id]");
     const onMiddleUp = (e: MouseEvent) => {
       if ((e.target as Element).closest("[data-inline-library],[data-result-pill],[data-result-label-add]")) return;
       if (e.button !== 1 || (e.target as Element).closest("[data-form-content]")) return;
@@ -1227,6 +1242,10 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
     ? (justifiedLayout?.getRow(visibleRange.startIndex) ?? getLayoutRow(fixedGeometry, visibleRange.startIndex)).firstItemIndex + (twoTier ? 0 : bufferOffset) : -1;
   const lastVisible = visibleRange
     ? (justifiedLayout?.getRow(visibleRange.endIndex) ?? getLayoutRow(fixedGeometry, visibleRange.endIndex)).lastItemIndex + (twoTier ? 0 : bufferOffset) : -1;
+  const indexOffset = twoTier ? 0 : bufferOffset;
+  const keyboardFocusIndex = !variableLayout && focusedImageId ? findImageIndex(focusedImageId) : -1;
+  const thumbnailTabIndex = keyboardFocusIndex >= 0 && keyboardFocusIndex + indexOffset >= firstVisible
+    && keyboardFocusIndex + indexOffset <= lastVisible ? keyboardFocusIndex : Math.max(0, firstVisible - indexOffset);
   const terminalView = visibleRange && terminalStart !== null && lastVisible < terminalStart ? "start"
     : visibleRange && terminalEnd !== null && firstVisible >= terminalEnd ? "end" : null;
 
@@ -1252,6 +1271,9 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
       onBeforeInputCapture={measuredCells ? captureInput : undefined}
     >
       {library.entry}
+      {(!variableLayout || measuredCells) && <ThumbnailActions containerRef={parentRef}
+        hideCrop={!measuredCells && inSelectionMode} scrolling={virtualizer.isScrolling}
+        resolveImage={resolveThumbnailImage} onCrop={enterThumbnailCrop} />}
       <div
         style={{ height: justifiedLayout?.height ?? virtualizer.getTotalSize() }}
         className="relative w-full"
@@ -1303,6 +1325,7 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
                       key={measuredCells && image ? image.id : variableLayout ? imageIdx : getItemColumn(fixedGeometry, imageIdx)}
                       image={image}
                       openOnly={!!measuredCells}
+                      thumbnailActionsFocusable={!variableLayout && imageIdx === thumbnailTabIndex}
                       terminal={!image && ((terminalStart !== null && imageIdx + (twoTier ? 0 : bufferOffset) < terminalStart)
                         || (terminalEnd !== null && imageIdx + (twoTier ? 0 : bufferOffset) >= terminalEnd))}
                       isFocused={!!image && image.id === focusedImageId && getEffectiveFocusMode() === "explicit" && !inSelectionMode}

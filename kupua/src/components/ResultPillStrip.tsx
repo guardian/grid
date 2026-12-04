@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Image } from "@/types/image";
 import type { EnrichedImage } from "@/lib/derive-enriched-image";
 import { PILL_ACCENT, PILL_ACTION_ICONS, PILL_BASE } from "./SearchPill";
@@ -12,7 +13,8 @@ export function ResultPillStrip({ image, enriched, family, colours, onSearch }: 
   const canAdd = family !== "collections" && !image.softDeletedMetadata && !image.__availability && !enriched?.metadataStale && enriched?.resource?.links.some(link => link.rel === "edits" && link.href);
   const pill = (key: "label" | "collection", value: string, display: string, title: string, colour?: string) => (
     <button key={value} type="button" data-result-pill data-search-pill data-cql-key={key} data-cql-value={value} title={title}
-      className={(key === "label" ? PILL_ACCENT : PILL_BASE) + " result-value"} style={key === "collection" ? { backgroundColor: colour ?? "#555", color: "white" } : undefined}
+      className={(key === "label" ? PILL_ACCENT : PILL_BASE) + " result-value"}
+      style={colour ? { "--result-collection-colour": colour } as CSSProperties : undefined}
       disabled={value.includes('"')} onClick={onSearch ? event => {
         if (useSelectionStore.getState().selectedIds.size && event.currentTarget.closest('[data-selection-mode="true"]')) return;
         event.stopPropagation(); onSearch(key, value, event);

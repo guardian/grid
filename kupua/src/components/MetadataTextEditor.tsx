@@ -375,10 +375,11 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
         </button>}
         {description && <fieldset className="metadata-edit-modes" aria-label="Description change">
           {([['overwrite', 'Overwrite'], ['prepend', 'Add before'], ['append', 'Add after']] as const).map(([key, label]) =>
-            !editingMixed ? key === "overwrite" ? <span key={key} aria-hidden="true" /> : <button type="button" key={key} aria-pressed={mode === key}
+            !editingMixed ? key === "overwrite" ? null : <button type="button" key={key} aria-pressed={mode === key}
+              className="grid-segment" data-selected={mode === key}
               onClick={() => changeMode(mode === key ? "overwrite" : key)}>{label}</button> : <label key={key}>
               <input type="radio" name="description-change" checked={mode === key}
-                onChange={() => changeMode(key)} /><span>{label}</span>
+                onChange={() => changeMode(key)} /><span className="grid-segment" data-selected={mode === key}>{label}</span>
             </label>)}
         </fieldset>}
         <div className="ml-auto flex shrink-0 gap-1">

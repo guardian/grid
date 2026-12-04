@@ -900,6 +900,31 @@ test.describe("U3 isolated uploads", () => {
     await page.goto(`${origin}/upload`);
     await expect(page.getByRole("region", { name: "Image results form", exact: true })).toBeVisible();
     expect(new URL(page.url()).searchParams.get("batch")).toBe(newer);
+    const viewImage = page.getByRole("button", { name: "View image", exact: true });
+    const formCard = page.getByRole("region", { name: "Image results form" }).locator("[data-measured-cell]")
+      .filter({ has: viewImage }).first();
+    const formThumbnail = formCard.locator("[data-thumbnail-actions]");
+    const formImageId = await formThumbnail.getAttribute("data-thumbnail-actions");
+    const popOut = formThumbnail.getByRole("link", { name: "Open image in new tab" });
+    await formCard.locator("[data-form-content]").hover();
+    await expect(popOut).toHaveAttribute("href", `/images/${formImageId}`);
+    const margin = await formCard.evaluate(el => {
+      const outer = el.getBoundingClientRect();
+      const inner = el.querySelector(".form-density-item")!.getBoundingClientRect();
+      const x = (outer.left + inner.left) / 2;
+      for (let y = Math.max(0, outer.top) + 8; y < Math.min(innerHeight, outer.bottom); y += 12) {
+        if (document.elementFromPoint(x, y) === el) return { x, y };
+      }
+      throw new Error("No exposed Form card margin");
+    });
+    await page.mouse.move(margin.x, margin.y);
+    await expect(popOut).toHaveCount(0);
+    const thumbnailCell = formCard.locator("[data-cell-id]");
+    const background = await thumbnailCell.evaluate(el => getComputedStyle(el).backgroundColor);
+    await formThumbnail.hover();
+    await expect(popOut).toBeVisible();
+    await expect(thumbnailCell).toHaveCSS("background-color", background);
+    await expect(formCard.getByRole("button", { name: "View image", exact: true }).locator("svg path")).toHaveAttribute("d", "M4 1v10l6-5z");
     await page.goto(`${origin}/upload?image=local-0`);
     await expect(page.locator('[data-detail-image-id="local-0"]')).toBeVisible();
     await page.getByRole("button", { name: "Back to uploads", exact: true }).click();
@@ -2868,6 +2893,7 @@ test.describe("Unit B isolated continuation", () => {
       const body = await response.json();
       body.uri = source;
       body.links.push({ rel: "crops", href: `${cropper}/crops/local-0` });
+      body.data.valid = true;
       body.data.exports = projected ? [crop] : [];
       return route.fulfill({ response, json: body });
     });
@@ -2884,6 +2910,7 @@ test.describe("Unit B isolated continuation", () => {
         const kept = imageId === "local-2";
         entity.data.persisted = { value: archived || kept, reasons: archived ? ["archived"] : kept ? ["usage"] : [] };
         entity.data.userMetadata.data.archived = { data: archived };
+        if (imageId === "local-0") entity.data.valid = true;
         entity.data.exports = imageId === "local-1" ? [{ specification: { type: "full" } }] : imageId === "local-0" && projected ? [crop] : [];
       }
       await route.fulfill({ response, json: body });
@@ -2999,7 +3026,47 @@ test.describe("Unit B isolated continuation", () => {
           await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
         }
       }
-    } finally { await touch.detach(); }
+    } finally {
+      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await touch.detach();
+    }
+    await page.setViewportSize({ width: 1720, height: 960 });
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select([]));
+    const thumbnail = page.locator('[data-thumbnail-actions="local-0"]');
+    const popOut = thumbnail.getByRole("link", { name: "Open image in new tab" });
+    await page.mouse.move(0, 0);
+    const keyboardThumbnail = page.locator('[data-thumbnail-actions][tabindex="0"]');
+    await expect(keyboardThumbnail).toHaveCount(1);
+    await page.keyboard.press("Tab");
+    await keyboardThumbnail.focus();
+    await page.keyboard.press("Tab");
+    const keyboardPopOut = keyboardThumbnail.getByRole("link", { name: "Open image in new tab" });
+    await expect(keyboardPopOut).toBeFocused();
+    await thumbnail.hover();
+    await page.mouse.move(0, 0);
+    await expect(keyboardPopOut).toBeFocused();
+    await keyboardPopOut.evaluate(link => link.blur());
+    await thumbnail.hover();
+    await expect(popOut).toHaveAttribute("href", "/images/local-0");
+    const activeThumbnail = await thumbnail.elementHandle();
+    await activeThumbnail!.evaluate(el => el.setAttribute("data-thumbnail-actions", "replacement"));
+    await expect(page.locator('[data-thumbnail-actions="replacement"] .thumbnail-actions a')).toHaveAttribute("href", "/images/replacement");
+    await activeThumbnail!.evaluate(el => el.setAttribute("data-thumbnail-actions", "local-0"));
+    await expect(popOut).toHaveAttribute("href", "/images/local-0");
+    await expect(popOut).toHaveAttribute("target", "_blank");
+    await popOut.hover();
+    await expect(popOut).toHaveCSS("color", "rgb(255, 255, 255)");
+    expect(await popOut.evaluate(async link => {
+      const allowed = ["mousedown", "mouseup"].map(type => link.dispatchEvent(new MouseEvent(type, {
+        button: 1, bubbles: true, cancelable: true,
+      })));
+      await new Promise(requestAnimationFrame);
+      return allowed;
+    })).toEqual([true, true]);
+    await expect(page.locator('[data-fullscreen-preview="active"]')).toHaveCount(0);
+    await thumbnail.getByRole("button", { name: "Crop image" }).click();
+    await expect(page).toHaveURL(/cropping=true/);
+    await expect(page.getByRole("dialog", { name: "Crop image" })).toBeVisible();
     expect((await counts(page)).fakeDispatches).toBe(0);
     expect((await counts(page)).unexpected).toEqual([]);
   });
@@ -4929,8 +4996,11 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
       expect(await strip.locator("[data-result-pill]").count()).toBeLessThanOrEqual(8);
       const previewPlus = strip.getByRole("button", { name: "Add labels to this image" });
       const fits = await strip.evaluate(el => {
-        const bounds = el.getBoundingClientRect(), plus = el.querySelector("[data-result-label-add]")!.getBoundingClientRect();
-        return plus.width >= 16 && plus.right <= bounds.right && [...el.querySelectorAll("[data-result-pill]")].every(pill => pill.getBoundingClientRect().right <= plus.left);
+        const bounds = el.getBoundingClientRect();
+        const button = el.querySelector("[data-result-label-add]")!;
+        const plus = button.getBoundingClientRect();
+        return plus.width >= 16 && plus.right <= bounds.right
+          && button.contains(document.elementFromPoint(plus.left + plus.width / 2, plus.top + plus.height / 2));
       });
       expect(fits).toBe(true);
       await expect(strip.getByTitle("Front desk ▸ Finals")).toHaveAttribute("data-cql-value", "front desk/finals");
@@ -5433,9 +5503,16 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     await expect(page.getByText("Hosted assignment", { exact: true })).toBeVisible();
     expect(requests.slice(beforeShoot).filter(request => request.method === "PUT").map(request => [request.origin, request.path])).toEqual([[metadataOrigin, "/metadata/fixture/photoshoot"]]);
     const beforeLibrary = requests.length;
-    await page.getByRole("button", { name: "Add to Library", exact: true }).click();
-    await page.getByRole("button", { name: "Remove from Library", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Add to Library", exact: true })).toBeEnabled();
+    const detailActions = page.locator('.image-actions[data-surface="detail"]');
+    const addToLibrary = detailActions.getByRole("button", { name: "Add to Library", exact: true });
+    const removeFromLibrary = detailActions.getByRole("button", { name: "Remove from Library", exact: true });
+    await expect(addToLibrary.locator(".image-action-full")).toBeVisible();
+    const addWidth = (await addToLibrary.boundingBox())!.width;
+    await addToLibrary.click();
+    await expect(removeFromLibrary).toBeEnabled();
+    expect((await removeFromLibrary.boundingBox())!.width).toBeGreaterThan(addWidth);
+    await removeFromLibrary.click();
+    await expect(addToLibrary).toBeEnabled();
     expect(requests.slice(beforeLibrary).filter(request => request.method === "PUT").map(request => [request.origin, request.path])).toEqual(Array(2).fill([metadataOrigin, "/metadata/fixture/archived"]));
     expect(escaped).toEqual([]);
   } finally {

@@ -184,7 +184,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
         <div
           ref={menuRef}
           role="menu"
-          className="absolute right-[5px] top-full mt-1 w-56 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-grid-bg border border-grid-border rounded shadow-lg z-50 py-1"
+          className={`absolute right-[5px] top-full mt-1 w-56 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-grid-bg border border-grid-border rounded shadow-lg py-1 ${isCompact ? "z-[53]" : "z-50"}`}
         >
           {uploadMenu && <div className="settings-upload-controls flex items-center gap-2 px-3 py-2 border-b border-grid-separator" data-upload-menu={uploadMenu} role="group" aria-label="Upload controls">
             {uploadMenu === "search" && <RecentUploadsEntry shortLabel onOpen={() => setOpen(false)} />}
