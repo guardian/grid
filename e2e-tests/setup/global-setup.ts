@@ -4,14 +4,14 @@
  * environment for `global-teardown.ts` and exposes the Kahuna base URL via `GRID_BASE_URL`.
  */
 import { rm } from 'node:fs/promises';
-import { API_KEY, E2E_ROOT, OIDC_CLIENT_SECRET } from './constants.ts';
+import { createStackDiagnostics } from '@guardian/end-to-end-testing';
+import { API_KEY, E2E_LOG_ROOT, OIDC_CLIENT_SECRET } from './constants.ts';
 import coverageOptions from './mcr.config.ts';
 import { ensureStack } from './shared-stack.ts';
-import { createStackDiagnostics } from './stack-diagnostics.ts';
 import { setEnvironment, trackSetup } from './state.ts';
 
 async function prepareEnvironment(): Promise<void> {
-  const diagnostics = createStackDiagnostics(E2E_ROOT);
+  const diagnostics = createStackDiagnostics(E2E_LOG_ROOT);
   diagnostics.addSecrets([API_KEY, OIDC_CLIENT_SECRET]);
 
   const startup = new AbortController();

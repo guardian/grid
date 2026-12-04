@@ -4,16 +4,16 @@
  * Chekov serves the https://*.media.<domain> domains by default.
  * Set `GRID_PROXY=false` to use an external dev-nginx instead.
  */
+import { createStackDiagnostics } from '@guardian/end-to-end-testing';
 import {
-  API_KEY, E2E_ROOT, ELASTICSEARCH_URL, LOCALSTACK_URL, OIDC_CLIENT_SECRET, OIDC_ISSUER, SERVICE_CONFIGS,
+  API_KEY, E2E_LOG_ROOT, ELASTICSEARCH_URL, LOCALSTACK_URL, OIDC_CLIENT_SECRET, OIDC_ISSUER, SERVICE_CONFIGS,
 } from './constants.ts';
 import { probeStack, unavailableStackError } from './shared-stack.ts';
 import { startStack } from './stack-containers.ts';
-import { createStackDiagnostics } from './stack-diagnostics.ts';
 import type { GridEnvironment } from './state.ts';
 
 async function dev(): Promise<void> {
-  const diagnostics = createStackDiagnostics(E2E_ROOT);
+  const diagnostics = createStackDiagnostics(E2E_LOG_ROOT);
   diagnostics.addSecrets([API_KEY, OIDC_CLIENT_SECRET]);
   const shutdown = new AbortController();
   const stopped = Promise.withResolvers<void>();

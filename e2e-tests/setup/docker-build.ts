@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import type DockerModem from 'docker-modem';
 import { GenericContainer, getContainerRuntimeClient } from 'testcontainers';
-import type { StackDiagnostics } from './stack-diagnostics.ts';
+import type { StackDiagnostics } from '@guardian/end-to-end-testing';
 
 export async function resolveDockerBuildEnv(): Promise<NodeJS.ProcessEnv> {
   const { container, compose } = await getContainerRuntimeClient();

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
+import {
+  createCleanupTaskRunner, createStackResourceTracker, createStartupTaskRunner, formatDuration, parallel, sequence,
+  type StackDiagnostics,
+} from '@guardian/end-to-end-testing';
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
@@ -22,9 +26,6 @@ import { seedImageFiles } from './seed-image-files.ts';
 import {
   chekovContainer, elasticsearchContainer, gridContainer, imgopsContainer, localstackContainer, oidcContainer,
 } from './stack/containers.ts';
-import { formatDuration, type StackDiagnostics } from './stack-diagnostics.ts';
-import { createStackResources } from './stack-lifecycle.ts';
-import { createCleanupTaskRunner, createStartupTaskRunner, parallel, sequence } from './stack-tasks.ts';
 import type { GridEnvironment } from './state.ts';
 
 const START_ATTEMPT_LABEL = 'uk.co.guardian.grid.e2e.start-attempt';
@@ -113,7 +114,7 @@ export async function startStack(
   const timeoutMs = Number(process.env.GRID_STARTUP_TIMEOUT_MS ?? 300_000);
   const startup = new AbortController();
   const { signal } = startup;
-  const resources = createStackResources();
+  const resources = createStackResourceTracker();
   const interrupt = () => startup.abort(shutdownSignal?.reason);
   const { step, run } = createStartupTaskRunner<StartupContext>(diagnostics, startup);
   let removeConfigDirectory: (() => Promise<void>) | undefined;
