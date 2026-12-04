@@ -220,9 +220,10 @@ start. It provisions LocalStack and generates Grid's config before starting the
 Grid services. With Chekov enabled, it checks the LocalStack routes before launch
 and the remaining HTTPS routes once the services are ready.
 
-[Stack startup](setup/stack-containers.ts) coordinates the
-[container definitions](setup/stack/containers.ts),
-[cleanup](setup/stack-lifecycle.ts), and [logging](setup/stack-diagnostics.ts).
+[Grid defines its startup and cleanup tasks](setup/stack-containers.ts) using
+[its container definitions](setup/stack/containers.ts). The
+[shared package](https://github.com/guardian/end-to-end-testing) runs the tasks,
+tracks the resources they start, and writes the logs.
 
 If startup fails or you press Ctrl-C, Grid waits for containers that are still
 starting. It stops the containers it started, removes the network, and deletes

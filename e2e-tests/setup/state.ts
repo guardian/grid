@@ -1,4 +1,4 @@
-import type { StackDiagnostics } from './stack-diagnostics.ts';
+import type { StackDiagnostics } from '@guardian/end-to-end-testing';
 
 export interface GridEnvironment {
   baseUrl: string;
