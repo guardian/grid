@@ -2,7 +2,8 @@
 Feature: Viewing and editing an image's domain metadata
   This lets a user see the organisation-specific domain metadata configured for images,
   grouped into collapsible sections, search by aliased fields, and lets users who may edit
-  the image set text, date, number and choice fields on one or several images.
+  the image set text, date, number and choice fields. These shared behaviours are covered
+  in the single image view; domain-metadata-surfaces.feature covers the other surface.
 
   Background:
     Given the application stack is running
@@ -82,16 +83,6 @@ Feature: Viewing and editing an image's domain metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784, 797-809, 832-834
     # Evidence: kahuna/public/js/image/view.html lines 169-172
 
-    Scenario: A user with edit permission is prompted to edit differing domain metadata values together
-      Given 3 images with the "Producer" values "Jane", "John" and none are shown in search results
-      And I have selected all 3 images
-      When I show the "Production" section
-      Then the "Producer" field shows "3 values (click ✎ to edit all)"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 819-821
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-425
-    # Evidence: kahuna/public/js/edits/domainMetadata.js lines 32-46
-    # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 51-54
-
   Rule: A user without edit permission sees only the values that are set
 
     Background:
@@ -107,36 +98,6 @@ Feature: Viewing and editing an image's domain metadata
       And I do not see an edit button for the "Producer" field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784, 797-809, 829-830
     # Evidence: kahuna/public/js/image/view.html lines 169-172
-
-    Scenario: A user without edit permission sees how many differing domain metadata values are selected
-      Given a domain metadata model "Production" with a field "Producer" is configured
-      And 2 images with the "Producer" values "Jane" and "John" are shown in search results
-      And I have selected both images
-      When I show the "Production" section
-      Then the "Producer" field shows "2 values"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784, 822-824
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-425, 657-660
-    # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 51-54
-
-  Rule: Each type of field displays its value in a readable form
-
-    Scenario Outline: A <type> field displays its value
-      Given I am signed in with edit metadata permission
-      And a domain metadata model "Production" with a <type> field "Field" is configured
-      And the image has the "Field" value "<stored>"
-      And I have opened the single image view of the image
-      When I show the "Production" section
-      Then the "Field" field shows "<shown>"
-
-      # title-format: a <type> field shows <shown>
-      Examples:
-        | type   | stored                   | shown             |
-        | text   | Jane Doe                 | Jane Doe          |
-        | date   | 2024-03-05T14:30:00.000Z | 5 Mar 2024, 14:30 |
-        | number | 42                       | 42                |
-        | choice | Drama                    | Drama             |
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 800-801, 830, 897, 925, 933, 962, 970, 999
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-425
 
   Rule: The value of a field with a search alias searches for images with that value
 
@@ -166,31 +127,7 @@ Feature: Viewing and editing an image's domain metadata
     # Evidence: kahuna/public/js/edits/domainMetadata.js lines 3-4, 48-58
     # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
 
-    Scenario: Shift-clicking an aliased field value adds it to the current search
-      Given I am signed in with edit metadata permission
-      And the search alias "producer" is configured for the "Producer" field
-      And an image with the "Producer" value "Jane" is shown in search results for "boats"
-      And I have selected the image
-      And I have shown the "Production" section
-      When I shift-click "Jane"
-      Then the search results are shown for the query "boats producer:Jane"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 825-829
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 670
-    # Evidence: kahuna/public/js/search/query-filter.js lines 24-53
-
-    Scenario: Alt-clicking an aliased field value excludes it from the current search
-      Given I am signed in with edit metadata permission
-      And the search alias "producer" is configured for the "Producer" field
-      And an image with the "Producer" value "Jane" is shown in search results for "boats"
-      And I have selected the image
-      And I have shown the "Production" section
-      When I alt-click "Jane"
-      Then the search results are shown for the query "boats -producer:Jane"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 825-829
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 670
-    # Evidence: kahuna/public/js/search/query-filter.js lines 24-53
-
-  Rule: Each type of field is edited with an editor suited to its type
+  Rule: Each type of field is displayed and edited with an editor suited to its type
 
     Background:
       Given I am signed in with edit metadata permission
@@ -229,15 +166,21 @@ Feature: Viewing and editing an image's domain metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 250-293
     # Evidence: kahuna/public/js/edits/service.js lines 297-331
 
-    Scenario: Cancelling an edit keeps the original value
-      Given a domain metadata model "Production" with a field "Producer" is configured
-      And the image has the "Producer" value "Jane Doe"
+    Scenario Outline: Cancelling an edit keeps the original value
+      Given a domain metadata model "Production" with <field> is configured
+      And the image has the "Field" value "Jane Doe"
       And I have opened the single image view of the image
       And I have shown the "Production" section
-      When I change the "Producer" field to "John Doe" and cancel
-      Then the "Producer" field shows "Jane Doe"
-      And the "Producer" field is no longer being edited
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 803-816
+      When I change the "Field" field to "John Doe" and cancel
+      Then the "Field" field shows "Jane Doe"
+      And the "Field" field is no longer being edited
+
+      # title-format: cancelling an edit of <kind> keeps the original value
+      Examples:
+        | kind                  | field                                         |
+        | a field               | a field "Field"                               |
+        | an edit-options field | a text field "Field" that allows edit options |
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 803-816, 838-893
 
     Scenario: A negative number cannot be saved
       Given a domain metadata model "Production" with a number field "Budget" is configured
@@ -245,20 +188,8 @@ Feature: Viewing and editing an image's domain metadata
       And I have shown the "Production" section
       When I set the "Budget" field to "-1" and save
       Then the "Budget" field is still being edited
-      And the image has no "Budget" value
+      And no "Budget" value was saved on the image
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 941-949
-
-    Scenario: Saving a value for several images replaces each image's value
-      Given a domain metadata model "Production" with a field "Producer" is configured
-      And 2 images with the "Producer" values "Jane" and "John" are shown in search results
-      And I have selected both images
-      And I have shown the "Production" section
-      When I set the "Producer" field to "Alex" and save
-      Then both images have the "Producer" value "Alex"
-      And the "Producer" field shows "Alex"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 803-821
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 72-87, 250-260
-    # Evidence: kahuna/public/js/edits/service.js lines 323-331
 
     Scenario: A failed save keeps the editor open with an error
       Given a domain metadata model "Production" with a field "Producer" is configured
@@ -296,7 +227,7 @@ Feature: Viewing and editing an image's domain metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-412
     # Evidence: kahuna/public/js/edits/domainMetadata.js lines 6-30
 
-  Rule: Edit options let differing values on several images be added to instead of replaced
+  Rule: A text field with edit options can be edited on one image
 
     Background:
       Given I am signed in with edit metadata permission
@@ -311,46 +242,7 @@ Feature: Viewing and editing an image's domain metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 838-893
     # Evidence: kahuna/public/js/edits/domainMetadata.js lines 60-65
 
-    Scenario: Editing differing values of an edit-options field offers overwrite, add before and add after
-      Given 2 images with the "Notes" values "Boats" and "Cars" are shown in search results
-      And I have selected both images
-      And I have shown the "Production" section
-      When I start editing the "Notes" field
-      Then I see the "Overwrite", "Add before" and "Add after" options
-      And "Overwrite" is selected
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 845-882
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 210, 422-423
-    # Evidence: kahuna/public/js/util/constants/editOptions.js lines 1-5
-    # Evidence: kahuna/public/js/components/gr-radio-list/gr-radio-list.html lines 1-12
-
-    Scenario Outline: Saving an edit-options field for several images applies the chosen edit option
-      Given 3 images with the "Notes" values "Boats", "Cars" and none are shown in search results
-      And I have selected all 3 images
-      And I have shown the "Production" section
-      When I save "Old" to the "Notes" field using "<option>"
-      Then the images have the "Notes" values "<first>", "<second>" and "<third>"
-
-      # title-format: <option> gives the Notes values <first>, <second> and <third>
-      Examples:
-        | option     | first     | second   | third |
-        | Overwrite  | Old       | Old      | Old   |
-        | Add before | Old Boats | Old Cars | Old   |
-        | Add after  | Boats Old | Cars Old | Old   |
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 867-893
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 250-258
-    # Evidence: kahuna/public/js/edits/domainMetadata.js lines 67-85
-    # Evidence: kahuna/public/js/edits/service.js lines 323-331
-
-    Scenario: Cancelling an edit-options field keeps the original value
-      Given the image has the "Notes" value "Boats"
-      And I have opened the single image view of the image
-      And I have shown the "Production" section
-      When I change the "Notes" field to "Cars" and cancel
-      Then the "Notes" field shows "Boats"
-      And the "Notes" field is no longer being edited
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 838-893
-
-  Rule: Applying a metadata template that changes metadata locks domain metadata editing
+  Rule: A metadata template that changes metadata locks domain metadata editing
 
     Background:
       Given I am signed in with edit metadata permission
@@ -362,12 +254,12 @@ Feature: Viewing and editing an image's domain metadata
     Scenario: Selecting a metadata template that changes metadata locks domain metadata editing
       When I select that metadata template
       Then I do not see an edit button for the "Producer" field
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 803-807
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2, 808-810
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 69, 588-598
 
     Scenario: Cancelling a metadata template restores domain metadata editing
       Given I have selected that metadata template
       When I cancel the metadata template
       Then I see an edit button for the "Producer" field
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 803-807
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2, 808-810
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-655
