@@ -29,8 +29,14 @@ forwardPorts:
   - 9011
   - 9012
   - 9014
+  - 9016
   - 4566
   - 6080
+
+runArgs:
+  - "--shm-size=512m"
+  - "--label=chekov.aliases.4566=localstack.media,grid-dev-imagebucket.s3,grid-dev-imageoriginbucket.s3"
+  - "--label=chekov.aliases.9003=loader-projection.media"
 
 # Optional: Mount directories from host to container
 # mounts:
