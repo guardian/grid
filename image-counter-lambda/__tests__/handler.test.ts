@@ -27,8 +27,7 @@ jest.mock("@aws-sdk/client-cloudwatch", () => {
 
 describe("handler", () => {
   beforeEach(() => {
-    // @ts-ignore
-    getCredentials = jest.fn(() => Promise.resolve(credentials));
+    jest.mocked(getCredentials).mockResolvedValue(credentials);
 
     // @ts-ignore
     fetch.mockImplementation(() =>
@@ -71,9 +70,6 @@ describe("handler", () => {
         warn: jest.fn(),
         log: jest.fn()
       };
-
-      // @ts-ignore
-      fetch = jest.fn(() => "ff");
 
       expect(await fns.handler()).toEqual({
         statusCode: 200,
