@@ -231,12 +231,23 @@ class VipsImageOperations extends GridLogging with ImageOperations {
 
   def colourModelFromVipsInterpretation(vipsInterpretation: VipsInterpretation): Option[String] = {
     vipsInterpretation match {
-      case VipsInterpretation.INTERPRETATION_B_W => Some("Greyscale")
-      case VipsInterpretation.INTERPRETATION_CMYK => Some("CMYK")
-      case VipsInterpretation.INTERPRETATION_LAB => Some("LAB")
-      case VipsInterpretation.INTERPRETATION_LABS => Some("LAB")
-      case VipsInterpretation.INTERPRETATION_RGB16 => Some("RGB")
-      case VipsInterpretation.INTERPRETATION_sRGB => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_CMYK      => Some("CMYK")
+      case VipsInterpretation.INTERPRETATION_B_W       => Some("Greyscale")
+      case VipsInterpretation.INTERPRETATION_GREY16    => Some("Greyscale")
+      case VipsInterpretation.INTERPRETATION_CMC       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LAB       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LABQ      => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LABS      => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LCH       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_OKLAB     => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_OKLCH     => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_XYZ       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_YXY       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_HSV       => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_RGB       => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_RGB16     => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_scRGB     => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_sRGB      => Some("RGB")
       case _ => None
     }
   }
