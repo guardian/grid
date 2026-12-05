@@ -218,15 +218,7 @@ class VipsImageOperations extends GridLogging with ImageOperations {
         val interpretationRawValue = VipsHelper.image_get_interpretation(image.getUnsafeStructAddress)
         // TODO better way to go straight from int to enum?
         val maybeInterpretation = VipsInterpretation.values().toSeq.find(_.getRawValue == interpretationRawValue)
-        maybeInterpretation match {
-          case Some(VipsInterpretation.INTERPRETATION_B_W) => Some("Greyscale")
-          case Some(VipsInterpretation.INTERPRETATION_CMYK) => Some("CMYK")
-          case Some(VipsInterpretation.INTERPRETATION_LAB) => Some("LAB")
-          case Some(VipsInterpretation.INTERPRETATION_LABS) => Some("LAB")
-          case Some(VipsInterpretation.INTERPRETATION_RGB16) => Some("RGB")
-          case Some(VipsInterpretation.INTERPRETATION_sRGB) => Some("RGB")
-          case _ => None
-        }
+        maybeInterpretation.flatMap(colourModelFromVipsInterpretation)
       } catch {
         case e: Exception =>
           logger.error(logMarker, "Error during identifyColourModel", e)
@@ -234,6 +226,18 @@ class VipsImageOperations extends GridLogging with ImageOperations {
       } finally {
         arena.close()
       }
+    }
+  }
+
+  def colourModelFromVipsInterpretation(vipsInterpretation: VipsInterpretation): Option[String] = {
+    vipsInterpretation match {
+      case VipsInterpretation.INTERPRETATION_B_W => Some("Greyscale")
+      case VipsInterpretation.INTERPRETATION_CMYK => Some("CMYK")
+      case VipsInterpretation.INTERPRETATION_LAB => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LABS => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_RGB16 => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_sRGB => Some("RGB")
+      case _ => None
     }
   }
 
