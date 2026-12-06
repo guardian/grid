@@ -1,4 +1,6 @@
 import type { ActivityEntry } from "./activity-issues";
+import type { MetadataSave } from "@/stores/metadata-editor-store";
+import type { FullFrameBatch } from "@/stores/image-action-store";
 import { FIELDS_BY_ID } from "./field-registry";
 import { pillDisplayField } from "./metadata-pill-fields";
 import { formatRecentGridDate } from "./format-grid-date";
@@ -99,7 +101,25 @@ function entryWording(entry: ActivityEntry, count: number): { what: string; stat
   const total = typeof payload.total === "number" ? payload.total : undefined;
   switch (entry.kind) {
     case "retry": return { what: fieldLabel(String(payload.fieldId ?? "")), state: activityState(entry.outcomeClass, count, undefined, lost) };
-    case "batch-issue": return { what: fieldLabel(String(payload.fieldId ?? "")), state: activityState(entry.outcomeClass, count, total, lost) };
+    case "batch-issue": {
+      const number = (key: string) => Number(payload[key] ?? 0);
+      const steps = payload.steps as { saved: number; notSaved: number; uncertain: number } | undefined;
+      const what = fieldLabel(String(payload.fieldId ?? ""));
+      // A save made of steps (labels, collections) says how many of them went through.
+      if (steps && (steps.notSaved || steps.uncertain)) {
+        return { what, state: [steps.saved && `${steps.saved.toLocaleString()} saved`, steps.notSaved && `${steps.notSaved.toLocaleString()} not saved`,
+          steps.uncertain && `${steps.uncertain.toLocaleString()} not confirmed`].filter(Boolean).join(", ") };
+      }
+      const notSaved = number("rejected") + number("notSent") + number("excluded");
+      if (typeof payload.rejected !== "number") return { what, state: activityState(entry.outcomeClass, count, total, lost) };
+      const derived = number("derived");
+      // Rights went through; only what Rights sets did not.
+      if (derived && derived === number("rejected") && notSaved === derived && !number("uncertain")) {
+        return { what: "Rights", state: `Rights saved · fields set by Rights not saved on ${derived.toLocaleString()}` };
+      }
+      return { what, state: [notSaved && activityState("failed", notSaved, total, lost), number("uncertain") && activityState("uncertain", number("uncertain"), total).replace(/^Not/, notSaved ? "not" : "Not")]
+        .filter(Boolean).join(", ") };
+    }
     case "crop": return { what: "Crop", state: single(entry, lost) };
     case "full-frame": {
       const notSaved = Number(payload.rejected ?? 0) + Number(payload.notSent ?? 0);
@@ -147,6 +167,59 @@ export function countEntryGroups(entries: ReadonlyMap<string, ActivityEntry>) {
   const groups = new Set<string>();
   for (const entry of entries.values()) if (!entryHidden(entry)) groups.add(entryGroupKey(entry));
   return groups.size;
+}
+
+/** Images of one running save that Grid has confirmed so far. */
+export function confirmedOf(save: MetadataSave) {
+  let confirmed = save.settled?.confirmed ?? 0;
+  for (const item of save.items) if (item.observation === "observed" && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged")) confirmed++;
+  return confirmed;
+}
+
+/** Images of one Full frame batch that are confirmed, and those that count (skipped ones do not). */
+export function fullFrameCounts(batch: FullFrameBatch) {
+  let total = 0, confirmed = 0;
+  for (const { status } of batch.receipts) {
+    if (status === "skipped") continue;
+    total++;
+    if (status === "saved" || status === "unchanged") confirmed++;
+  }
+  return { total, confirmed };
+}
+
+/** A running panel save or Full frame batch; counts are read by the row itself, so a tick never rebuilds this list. */
+export interface LiveRow { id: string; what: string; source: "save" | "full-frame"; sourceId: number; total: number }
+
+export function liveProgressRows(saves: ReadonlyMap<number, MetadataSave>, panelSaves: readonly { id: number }[], batches: readonly FullFrameBatch[]): LiveRow[] {
+  const rows: LiveRow[] = [];
+  for (const { id } of panelSaves) {
+    const save = saves.get(id);
+    if (!save || save.state === "finished") continue;
+    const count = save.intent.targetIds.length;
+    rows.push({ id: `save:${id}`, what: `${fieldLabel(save.intent.fieldId)} on ${count.toLocaleString()} ${count === 1 ? "image" : "images"}`, source: "save", sourceId: id, total: count });
+  }
+  for (const batch of batches) {
+    if (!batch.active) continue;
+    const { total } = fullFrameCounts(batch);
+    rows.push({ id: `full-frame:${batch.id}`, what: `Full frame on ${total.toLocaleString()} ${total === 1 ? "image" : "images"}`, source: "full-frame", sourceId: batch.id, total });
+  }
+  return rows;
+}
+
+/** Counts for the trigger's combined bar: one scan of the running saves, no rows. */
+export function summariseLive(saves: ReadonlyMap<number, MetadataSave>, panelSaves: readonly { id: number }[], batches: readonly FullFrameBatch[]) {
+  let count = 0, done = 0, total = 0;
+  for (const { id } of panelSaves) {
+    const save = saves.get(id);
+    if (!save || save.state === "finished") continue;
+    count++; total += save.intent.targetIds.length; done += confirmedOf(save);
+  }
+  for (const batch of batches) {
+    if (!batch.active) continue;
+    const counts = fullFrameCounts(batch);
+    count++; total += counts.total; done += counts.confirmed;
+  }
+  return { count, done, total };
 }
 
 export function projectActivity(batches: readonly UploadBatch[], entries: ReadonlyMap<string, ActivityEntry>, now = Date.now()): ActivityView {

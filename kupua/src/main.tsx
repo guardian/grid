@@ -17,6 +17,7 @@ import { resumeFullFrameWork, useImageActionStore } from "./stores/image-action-
 import { continuesRecordedWork, discardRecordedWork, takeUnreadableCount } from "./lib/work-journal";
 import { recordDiscard, recordUnreadable } from "./lib/recovery-issues";
 import { activityIssues } from "./lib/activity-issues";
+import { setActivityEditor } from "./lib/activity-summary";
 import { detailsDrafts } from "./lib/details-draft-persistence";
 import { HiJoshuaProvider } from "./components/HiJoshua";
 import { executeGridCommand, gridLabelEditingEnabled } from "./lib/grid-commands";
@@ -96,6 +97,7 @@ if (gridLabelEditingEnabled()) resumeCropSaves();
 const metadataEditor = gridLabelEditingEnabled()
   ? createMetadataEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), editing)
   : createMetadataEditorStore();
+setActivityEditor(metadataEditor);
 if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labels, report) => {
   const state = metadataEditor.getState();
   const operations: { label: string; id: number | undefined; kind: "description" | "labels" }[] = [];

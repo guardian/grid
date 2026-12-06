@@ -3,15 +3,17 @@ import { createPortal } from "react-dom";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useStore } from "zustand";
 import { activityIssues } from "@/lib/activity-issues";
-import { projectActivity, type ActivityFile, type NeedsRow, type ProgressRow } from "@/lib/activity-view";
-import { useActivity, type ActivitySummary } from "@/lib/activity-summary";
+import { confirmedOf, fullFrameCounts, liveProgressRows, projectActivity, type ActivityFile, type LiveRow, type NeedsRow, type ProgressRow } from "@/lib/activity-view";
+import { useActivity, useUploadedKey, type ActivitySummary } from "@/lib/activity-summary";
 import { dismissJustUploaded, type UploadedRow } from "@/lib/just-uploaded";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { redactUploadError } from "@/lib/upload-error";
-import { pushNavigate } from "@/lib/orchestration/search";
+import { pushNavigate, scrollFocusedIntoView } from "@/lib/orchestration/search";
+import { useSearchStore } from "@/stores/search-store";
 import { retryEntryId } from "@/stores/metadata-editor-store";
 import { checkUploadAttempts, dismissUploadAttempts, stopUploadChecksFor, stopUploadTransfer, useUploadJobsStore } from "@/stores/upload-jobs-store";
 import { refuseSelectionOverflow, useSelectionStore } from "@/stores/selection-store";
+import { useImageActionStore } from "@/stores/image-action-store";
 import { useIsCompact } from "@/hooks/useShell";
 import { BottomSheet } from "./BottomSheet";
 import { MetadataEditorContext, OutlineWarningGlyph } from "./MetadataEditing";
@@ -66,10 +68,31 @@ function useRowActions() {
 
 const MAX_GROUP_RETRY = 10;
 
+/** Selects the affected images, brings the first into view and puts focus on Deselect, as the selection bar's issue list used to. Refuses above the selection cap. */
+function selectAffected(ids: readonly string[], compact: boolean): boolean {
+  if (ids.length > SELECTION_CAP) { refuseSelectionOverflow(); return false; }
+  const selection = useSelectionStore.getState();
+  selection.clear();
+  if (selection.add([...ids]) === false) return false;
+  const search = useSearchStore.getState();
+  const first = ids.reduce((leading, id) => (search.imagePositions.get(id) ?? Infinity) < (search.imagePositions.get(leading) ?? Infinity) ? id : leading);
+  const position = search.imagePositions.get(first);
+  if (position !== undefined && search.results[position - search.bufferOffset]?.id === first) {
+    search.setFocusedImageId(first);
+    scrollFocusedIntoView();
+  } else if (!search.params.aiQuery) {
+    search.setFocusedImageId(first);
+    void search.seekToFocused();
+  }
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(compact ? "[data-bottom-sheet] button[aria-expanded]" : 'button[aria-label="Deselect"]')?.focus({ preventScroll: true }));
+  return true;
+}
+
 function NeedsItem({ row, onDismiss, onOpened }: { row: NeedsRow; onDismiss: (rows: readonly NeedsRow[]) => void; onOpened: () => void }) {
   const editor = useContext(MetadataEditorContext);
   const retries = useStore(editor, state => state.retries);
   const { openBatch, openImage } = useRowActions();
+  const compact = useIsCompact();
   const [files, setFiles] = useState(false);
   const [, tick] = useState(0);
   const entryIds = useMemo(() => new Set(row.entryIds), [row.entryIds]);
@@ -82,6 +105,10 @@ function NeedsItem({ row, onDismiss, onOpened }: { row: NeedsRow; onDismiss: (ro
     return () => clearTimeout(timer);
   }, [waiting]);
   const canRetry = live.length > 0 && live.length <= MAX_GROUP_RETRY;
+  // While this page holds the save, every image it still names; after a reload only the stored ids, and only when they are all of them.
+  const heldIds = useMemo(() => row.entryIds.length === 1 && row.retryField === undefined ? editor.getState().issueImageIds(row.entryIds[0]) : undefined, [editor, row]);
+  const selectIds = useMemo(() => [...new Set(heldIds ?? row.imageIds)], [heldIds, row]);
+  const canSelect = heldIds ? heldIds.length > 0 : row.selectable;
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line">
       <span className="activity-glyph"><OutlineWarningGlyph size={16} /></span>
@@ -90,11 +117,9 @@ function NeedsItem({ row, onDismiss, onOpened }: { row: NeedsRow; onDismiss: (ro
       {canRetry && <button type="button" className="upload-link" disabled={!ready.length} title={ready.length ? undefined : "Available shortly"}
         onClick={() => { for (const need of ready) editor.getState().retry(need.saveId, need.imageId); }}>Retry</button>}
       {row.checkIds.length > 0 && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>Check again</button>}
-      {row.selectable && <button type="button" className="upload-link" onClick={() => {
-        const ids = [...new Set(row.imageIds)];
-        if (ids.length > SELECTION_CAP) { refuseSelectionOverflow(); return; }
-        const selection = useSelectionStore.getState(); selection.clear(); selection.add(ids);
-      }}>{new Set(row.imageIds).size === 1 ? "Select it" : "Select them"}</button>}
+      {canSelect && <button type="button" className="upload-link" onClick={() => {
+        if (selectAffected(selectIds, compact)) onOpened();
+      }}>{selectIds.length === 1 ? "Select it" : "Select them"}</button>}
       {row.files.length > 0 && <button type="button" className="upload-link" aria-expanded={files} onClick={() => setFiles(value => !value)}>Show files</button>}
       {row.batchId && <button type="button" className="upload-link" onClick={() => { openBatch(row.batchId!); onOpened(); }}>Open</button>}
       {row.openImage && <button type="button" className="upload-link" onClick={() => { openImage(row.openImage!); onOpened(); }}>Open</button>}
@@ -123,6 +148,32 @@ function ProgressItem({ row }: { row: ProgressRow }) {
   </li>;
 }
 
+function LiveProgressLine({ row, done }: { row: LiveRow; done: number }) {
+  const text = `${done.toLocaleString()} of ${row.total.toLocaleString()} confirmed`;
+  return <li className="activity-row" data-activity-row={row.id}>
+    <div className="activity-line">
+      <ProgressGlyph className="upload-status-icon" />
+      <span className="activity-what" title={row.what}>{row.what}</span>
+      <span className="activity-bar" role="progressbar" aria-label={row.what} aria-valuemin={0} aria-valuemax={row.total} aria-valuenow={done} aria-valuetext={text}>
+        <i style={{ width: `${row.total ? done / row.total * 100 : 0}%` }} />
+      </span>
+      <span className="activity-state">{done.toLocaleString()} of {row.total.toLocaleString()}</span>
+    </div>
+  </li>;
+}
+
+/** Each running row reads only its own count, so a progress tick re-renders that row and nothing else. */
+function SaveProgressItem({ row }: { row: LiveRow }) {
+  const editor = useContext(MetadataEditorContext);
+  const done = useStore(editor, state => { const save = state.saves.get(row.sourceId); return save ? confirmedOf(save) : 0; });
+  return <LiveProgressLine row={row} done={done} />;
+}
+
+function FullFrameProgressItem({ row }: { row: LiveRow }) {
+  const done = useImageActionStore(state => { const batch = state.fullFrameBatches.find(item => item.id === row.sourceId); return batch ? fullFrameCounts(batch).confirmed : 0; });
+  return <LiveProgressLine row={row} done={done} />;
+}
+
 function UploadedItem({ row, onOpened }: { row: UploadedRow; onOpened: () => void }) {
   const { openBatch } = useRowActions();
   return <li className="activity-row" data-activity-row={row.id}>
@@ -140,8 +191,12 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
   const batches = useUploadJobsStore(state => state.batches);
   const entries = useStore(activityIssues, state => state.entries);
   const editor = useContext(MetadataEditorContext);
-  const uploadedKey = useActivity().uploadedKey;
+  const uploadedKey = useUploadedKey();
   const view = useMemo(() => projectActivity(batches, entries), [batches, entries, uploadedKey]);
+  // The identities of running saves and Full frame batches; counts are read by each row.
+  const runningKey = useStore(editor, state => state.panelSaves.filter(entry => { const save = state.saves.get(entry.id); return !!save && save.state !== "finished"; }).map(entry => entry.id).join());
+  const frameKey = useImageActionStore(state => state.fullFrameBatches.filter(batch => batch.active).map(batch => batch.id).join());
+  const liveRows = useMemo(() => liveProgressRows(editor.getState().saves, editor.getState().panelSaves, useImageActionStore.getState().fullFrameBatches), [editor, runningKey, frameKey]);
   const dismiss = (rows: readonly NeedsRow[]) => {
     const attempts = rows.flatMap(row => row.attemptIds);
     if (attempts.length) dismissUploadAttempts(attempts);
@@ -150,15 +205,18 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
     for (const id of ids) activityIssues.getState().dismissIssue(id);
     onDismissed();
   };
-  useEffect(() => { if (!view.needs.length && !view.progress.length && !view.uploaded.length) onEmpty(); }, [view, onEmpty]);
+  useEffect(() => { if (!view.needs.length && !view.progress.length && !liveRows.length && !view.uploaded.length) onEmpty(); }, [view, liveRows, onEmpty]);
   return <>
     {view.needs.length > 0 && <section className="activity-section" aria-label="Needs you">
       <h3><span>Needs you · {view.needs.length.toLocaleString()}</span><button type="button" className="upload-link" onClick={() => dismiss(view.needs)}>Dismiss all</button></h3>
       <ul>{view.needs.map(row => <NeedsItem key={row.id} row={row} onDismiss={dismiss} onOpened={onOpened} />)}</ul>
     </section>}
-    {view.progress.length > 0 && <section className="activity-section" aria-label="In progress">
+    {(view.progress.length > 0 || liveRows.length > 0) && <section className="activity-section" aria-label="In progress">
       <h3><span>In progress</span></h3>
-      <ul>{view.progress.map(row => <ProgressItem key={row.id} row={row} />)}</ul>
+      <ul>
+        {liveRows.map(row => row.source === "save" ? <SaveProgressItem key={row.id} row={row} /> : <FullFrameProgressItem key={row.id} row={row} />)}
+        {view.progress.map(row => <ProgressItem key={row.id} row={row} />)}
+      </ul>
     </section>}
     {view.uploaded.length > 0 && <section className="activity-section" aria-label="Just uploaded">
       <h3><span>Just uploaded</span></h3>
@@ -228,7 +286,7 @@ export function ActivityTrigger({ kind }: { kind: "toolbar" | "detail" }) {
     <button ref={triggerRef} type="button" className="activity-trigger" aria-label={`Activity: ${activity.label}`} title={`Activity: ${activity.label}`}
       aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
       {activity.running && <><ProgressGlyph className="upload-status-icon" size={16} />
-        <span className="activity-mini" aria-hidden="true"><i style={{ width: `${activity.total ? activity.done / activity.total * 100 : 0}%` }} /></span></>}
+        <span className="activity-mini" aria-hidden="true"><i style={{ width: `${activity.percent}%` }} /></span></>}
       {activity.problems > 0 && <OutlineWarningGlyph size={16} />}
       {idle && <StatusIcon status={activity.paused ? "paused" : "complete"} />}
       <span aria-live="polite" className={activity.problems > 0 ? undefined : "sr-only"}>{activity.problems > 0 ? activity.problems : activity.label}</span>
@@ -237,7 +295,7 @@ export function ActivityTrigger({ kind }: { kind: "toolbar" | "detail" }) {
       containPillActivation(event);
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"].includes(event.key)) event.stopPropagation();
     }}>
-      <ActivityList onEmpty={onEmpty} onDismissed={onDismissed} />
+      <ActivityList onEmpty={onEmpty} onDismissed={onDismissed} onOpened={onEmpty} />
     </div>, triggerRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body)}
   </div>;
 }

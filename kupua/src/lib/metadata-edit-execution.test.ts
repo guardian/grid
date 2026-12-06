@@ -7,7 +7,7 @@ import type { Image } from "@/types/image";
 import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImageRead, clearMetadataWitness, getMetadataWriteWitness, isLabelAuthorityCurrent, isMetadataWitness, recordImageAvailability, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
 import { attachEnrichment } from "@/stores/enrichment-store";
 import { createMetadataOperation } from "./metadata-operation";
-import { createEditingCoordination, createMetadataEditorStore, metadataSaveStatus, reportUploadFollowups, resumeMetadataWork } from "@/stores/metadata-editor-store";
+import { classifyReceipt, createEditingCoordination, createMetadataEditorStore, metadataSaveStatus, reportUploadFollowups, resumeMetadataWork } from "@/stores/metadata-editor-store";
 import { leaseSetKey } from "./lease-change";
 import { BATCH_POLICY } from "./batch-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals } from "./work-journal";
@@ -282,6 +282,89 @@ describe("metadata edit execution", () => {
       };
       return { failing, uncertain, activity, editor, entries, submit };
     };
+
+    it("records a lone image's failure only for a selection-panel save, and exposes every image it names while this page holds it", async () => {
+      vi.useFakeTimers();
+      const { failing, editor, entries, submit } = rig();
+      try {
+        failing.add("a"); failing.add("b");
+        await submit(["a"]);
+        expect(entries()).toEqual([]);
+        const id = editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "x", targetIds: ["a"] }, true, undefined, "user")!;
+        editor.setState(state => ({ panelSaves: [{ id, targetKey: "panel" }, ...state.panelSaves] }));
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(entries()).toMatchObject([{ imageIds: ["a"], count: 1, outcomeClass: "rejected" }]);
+        expect(editor.getState().issueImageIds(entries()[0].id)).toEqual(["a"]);
+        expect(editor.getState().issueImageIds("batch:unknown")).toBeUndefined();
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("gives a large unconfirmed save one receipt rather than an entry per image, and keeps every retry need in memory", async () => {
+      vi.useFakeTimers();
+      const { uncertain, activity, editor, entries, submit } = rig();
+      try {
+        const ids = Array.from({ length: 3_000 }, (_, index) => `img-${index}`);
+        for (const id of ids) uncertain.add(id);
+        await submit(ids);
+        for (let round = 0; round < 40 && !entries().length; round++) await vi.advanceTimersByTimeAsync(60_000);
+        expect(entries()).toMatchObject([{ outcomeClass: "uncertain", count: 3_000, payload: { uncertain: 3_000, rejected: 0, notSent: 0, total: 3_000 } }]);
+        expect(entries()[0].imageIds.length).toBeLessThanOrEqual(500);
+        expect([...activity.getState().entries.values()].filter(entry => entry.kind === "retry")).toEqual([]);
+        expect(editor.getState().retryNeeds()).toHaveLength(3_000);
+        expect(editor.getState().issueImageIds(entries()[0].id)).toHaveLength(3_000);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    }, 120_000);
+
+    it("keeps one retry entry per image when only a few are unconfirmed", async () => {
+      vi.useFakeTimers();
+      const { uncertain, activity, editor, entries, submit } = rig();
+      try {
+        for (const id of ["a", "b", "c"]) uncertain.add(id);
+        await submit(["a", "b", "c", "d"]);
+        expect(entries()).toEqual([]);
+        expect([...activity.getState().entries.values()].filter(entry => entry.kind === "retry")).toHaveLength(3);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("answers an old retry entry with the outcome of Activity's Retry: success clears it, failure records one new receipt for that image", async () => {
+      vi.useFakeTimers();
+      const { failing, uncertain, activity, editor, entries, submit } = rig();
+      const retries = () => [...activity.getState().entries.values()].filter(entry => entry.kind === "retry");
+      try {
+        uncertain.add("a"); uncertain.add("b");
+        await submit(["a", "b", "c"]);
+        expect(retries()).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(120_000);
+        uncertain.delete("a"); uncertain.delete("b"); failing.add("a");
+        const [first, second] = editor.getState().retryNeeds();
+        editor.getState().retry(first.saveId, first.imageId);
+        editor.getState().retry(second.saveId, second.imageId);
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(retries()).toEqual([]);
+        expect(entries()).toMatchObject([{ imageIds: ["a"], count: 1, outcomeClass: "rejected" }]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("sorts a finished save: images it never reached are not saved, deliberate stops and replaced edits are not a problem", () => {
+      const save = (items: object[], targetIds: string[], excluded = 0) => ({ id: 1, state: "finished", excluded, items, intent: { fieldId: "metadata_description", action: "overwrite", value: "x", targetIds } }) as never;
+      const items = [{ imageId: "a", state: "rejected" }, { imageId: "b", state: "stopped" }, { imageId: "c", state: "not-started", result: { outcome: "blocked", reason: "unavailable" } },
+        { imageId: "d", state: "stopped", observation: "superseded" }, { imageId: "e", state: "stopped", observation: "unavailable" }, { imageId: "f", state: "queued" }];
+      const targets = ["a", "b", "c", "d", "e", "f", "g", "h"];
+      expect(classifyReceipt(save(items, targets), false)).toMatchObject({ rejected: ["a"], unsent: ["b", "c", "f", "g", "h"] });
+      expect(classifyReceipt(save(items, targets), true)).toMatchObject({ rejected: ["a"], unsent: ["c", "f"] });
+      expect(classifyReceipt(save(items, targets, 1), false)).toMatchObject({ unsent: ["b", "c", "f"] });
+      expect(classifyReceipt(save(items, targets), false, new Set(["h"])).unsent).toEqual(["b", "c", "f", "g"]);
+    });
+
+    it("tells a Rights save that went through from the fields it sets, and counts label steps", () => {
+      const rights = { id: 1, state: "finished", excluded: 0, intent: { fieldId: "usageRights_category", action: "overwrite", value: { category: "agency" }, targetIds: ["a", "b"] },
+        items: [{ imageId: "a", state: "accepted-awaiting-visibility", result: { outcome: "acknowledged", metadataFromRights: "not-sent" } },
+          { imageId: "b", state: "accepted-awaiting-visibility", result: { outcome: "acknowledged", metadataFromRights: "acknowledged" } }] } as never;
+      expect(classifyReceipt(rights, false)).toMatchObject({ rejected: ["a"], derived: ["a"] });
+      const labels = { id: 2, state: "finished", excluded: 0, intent: { fieldId: "labels", action: "add", value: ["x", "y", "z", "w"], targetIds: ["a"] },
+        items: [{ imageId: "a", state: "partial", result: { outcome: "partial", expected: {}, labelSteps: { acknowledged: 1, rejected: 1, uncertain: 2, notSent: 0 } } }] } as never;
+      expect(classifyReceipt(labels, false)).toMatchObject({ rejected: ["a"], steps: { saved: 1, notSaved: 1, uncertain: 2 } });
+    });
 
     it("removes images from an earlier receipt as a later save of the field confirms them, and resolves it when none remain", async () => {
       vi.useFakeTimers();

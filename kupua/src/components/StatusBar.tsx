@@ -33,7 +33,6 @@ import { getCurrentKupuaKey } from "@/lib/orchestration/history-key";
 import { buildSearchKey } from "@/lib/image-offset-cache";
 import { useIsCompact } from "@/hooks/useShell";
 import { SelectionImageActions } from "./ImageActions";
-import { SelectedEditStatus } from "./LabelEditor";
 
 /**
  * Builds the native title tooltip for a ticker badge.
@@ -332,10 +331,12 @@ export const StatusBar = memo(function StatusBar() {
 
        {/* Selection count + clear -- desktop model only.
          In the compact shell the SelectionFab handles this. */}
-       {path === "/search" && !isCompact && <SelectedEditStatus renderSlot={status => status && <>
+       {path === "/search" && !isCompact && selectedCount > 0 && <>
          <div className="w-px bg-grid-separator shrink-0" />
-         {status}
-       </>} />}
+         <span role="status" aria-label={`${selectedCount.toLocaleString()} selected`} aria-live="polite" aria-atomic="true" className="flex items-center px-2 text-grid-accent text-sm whitespace-nowrap shrink-0">
+           {selectedCount.toLocaleString()}<span className="status-control-label">&nbsp;selected</span>
+         </span>
+       </>}
        {selectedCount > 0 && !isCompact && (
         <>
           <div className="w-px bg-grid-separator shrink-0" />

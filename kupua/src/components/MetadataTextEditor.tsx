@@ -9,7 +9,8 @@ import { gridConfig } from "@/lib/grid-config";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { detailsDrafts, draftKey, useStoredDetailsDraft } from "@/lib/details-draft-persistence";
 import { useStore } from "zustand";
-import { editIssue } from "./EditIssueDisclosure";
+import { editIssue } from "@/lib/edit-issue";
+import { saveOutcome } from "@/stores/metadata-editor-store";
 import { NO_PERMISSION, SESSION_EXPIRED } from "@/lib/outcome-wording";
 import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useRetryAction, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, type FieldSaveState } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
@@ -114,7 +115,7 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
   const id = current?.id ?? (fromRights ? owner : undefined);
   const item = current?.items[0];
   const issue = item && editIssue(imageId, field.label, item);
-  const state: FieldSaveState | undefined = id === undefined || id === dismissed && !reload ? undefined : current ? current.state !== "finished" ? "Saving…" : panelSaveSucceeded(current) ? undefined : item?.state === "partial" ? "Not fully saved" : issue?.notSaved || current.message?.startsWith("Not saved") ? "Not saved" : "Not confirmed" : derived;
+  const state: FieldSaveState | undefined = id === undefined || id === dismissed && !reload ? undefined : current ? current.state !== "finished" ? "Saving…" : panelSaveSucceeded(current) ? undefined : item?.state === "partial" ? "Not fully saved" : issue?.notSaved || (current.message && saveOutcome(current) === "not-saved") ? "Not saved" : "Not confirmed" : derived;
   const fieldRef = useRef<HTMLDivElement>(null);
   const retryField = useRetryAction(current?.id, imageId);
   const detail = current ? current.message ?? (issue?.reload && state === "Not saved" ? SESSION_EXPIRED : item?.result?.outcome === "rejected" && item.result.status === 403 ? NO_PERMISSION : undefined) : `${field.label} update from Rights.`;

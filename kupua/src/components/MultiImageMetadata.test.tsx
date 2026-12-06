@@ -11,8 +11,8 @@ import { LOCATION_COMPONENTS, MetadataLocationEditor } from "./MetadataLocationE
 import type { Image } from "@/types/image";
 import { MultiImageMetadata } from "./MultiImageMetadata";
 import { FORM_METADATA_FIELDS, ImageMetadata } from "./ImageMetadata";
-import { EditLifecycle, LabelEditor, SelectedEditStatus } from "./LabelEditor";
-import { useSelectionStore } from "@/stores/selection-store";
+import { EditLifecycle, LabelEditor } from "./LabelEditor";
+import { ActivityList } from "./ActivityMenu";
 import { useCollectionStore } from "@/stores/collection-store";
 import { useSearchStore } from "@/stores/search-store";
 import { useLabelDrafts } from "@/stores/label-drafts-store";
@@ -21,9 +21,8 @@ import { BATCH_POLICY } from "@/lib/batch-execution";
 import { MetadataFormField, MetadataTextEditor } from "./MetadataTextEditor";
 import { DetailsDrafts } from "./DetailsDrafts";
 import { DRAFTS_KEY, detailsDrafts } from "@/lib/details-draft-persistence";
-import { FormBatchContext, MetadataBatchArrow, MetadataEditorContext, SelectionSaveIndicator } from "./MetadataEditing";
+import { FormBatchContext, MetadataBatchArrow, MetadataEditorContext } from "./MetadataEditing";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
-import { useImageActionStore } from "@/stores/image-action-store";
 import { useToastStore } from "@/stores/toast-store";
 import { createEditingCoordination, createMetadataEditorStore, metadataIntent, type MetadataSave } from "@/stores/metadata-editor-store";
 import { MetadataSuggestionInput } from "./MetadataSuggestionInput";
@@ -119,7 +118,7 @@ describe("metadata field preparation", () => {
     const targets = images.map(image => image.id);
     try {
       render(<MetadataEditorContext value={editor}><dl><MetadataTextEditor field={field} targetIds={targets} value="Old">Old</MetadataTextEditor></dl>
-        <SelectionSaveIndicator targetKey={labelTargetKey(targets)} /><EditLifecycle /></MetadataEditorContext>);
+        <ActivityList onEmpty={() => {}} onDismissed={() => {}} /><EditLifecycle /></MetadataEditorContext>);
       fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
       fireEvent.change(screen.getByLabelText("Credit", { selector: "input" }), { target: { value: "Desk" } });
       fireEvent.click(screen.getByRole("button", { name: "Commit Credit" }));
@@ -129,24 +128,22 @@ describe("metadata field preparation", () => {
       expect(screen.getByRole("button", { name: "Commit Credit" }).matches(":disabled")).toBe(false);
       expect(within(fieldRow("Credit")).queryByText(/Queued:|Saving:|Finished:/)).toBeNull();
       expect(screen.queryByRole("complementary", { name: "Image activity" })).toBeNull();
-      expect(screen.queryByRole("progressbar", { name: "Updating selected images" })).toBeNull();
       expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
       act(() => vi.advanceTimersByTime(1500));
       expect(within(fieldRow("Credit")).getByRole("button", { name: "Saving Credit" })).toBeTruthy();
-      const meter = screen.getByRole("progressbar", { name: "Updating selected images" });
-      expect(meter.textContent).toBe("Updating Credit: 0/2");
+      const meter = screen.getByRole("progressbar", { name: "Credit on 2 images" });
+      expect(meter.getAttribute("aria-valuetext")).toBe("0 of 2 confirmed");
       const save = [...editor.getState().saves.values()][0];
       act(() => editor.setState({ saves: new Map([[save.id, { ...save, items: [
         { imageId: targets[0], state: "unchanged", observation: "observed" },
         { imageId: targets[1], state: "accepted-awaiting-visibility", observation: "pending" },
       ] }]]) }));
-      expect(meter.textContent).toBe("Updating Credit: 1/2");
       expect(meter.getAttribute("aria-valuetext")).toBe("1 of 2 confirmed");
       expect(meter.querySelector("button")).toBeNull();
       expect(screen.queryByRole("button", { name: /Stop remaining/ })).toBeNull();
       act(() => editor.getState().stop(save.id));
       expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
-      expect(screen.queryByRole("progressbar", { name: "Updating selected images" })).toBeNull();
+      expect(screen.queryByRole("progressbar", { name: "Credit on 2 images" })).toBeNull();
       expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
       fireEvent.click(within(fieldRow("Credit")).getByRole("button", { name: "Credit not confirmed" }));
       fireEvent.click(within(fieldRow("Credit")).getByRole("button", { name: "Dismiss" }));
@@ -1901,57 +1898,6 @@ describe("label editing", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it("combines issues across fields and clears only the repaired field", () => {
-    const editor = createMetadataEditorStore();
-    const ids = ["issue-a", "issue-b"];
-    const key = labelTargetKey(ids);
-    const save = (id: number, fieldId: "metadata_credit" | "metadata_byline", failed: string) => ({ id, intent: { targetIds: ids, action: "overwrite" as const, value: "New", fieldId },
-      state: "finished" as const, excluded: 0, items: ids.map(imageId => imageId === failed ? { imageId, state: "rejected" as const } : { imageId, state: "unchanged" as const, observation: "observed" as const }) });
-    const byline: MetadataSave = { ...save(2, "metadata_byline", ids[1]), items: [
-      { imageId: ids[0], state: "unknown", result: { outcome: "unknown" }, observation: "deadline" },
-      { imageId: ids[1], state: "rejected" },
-    ] };
-    const entries: MetadataSave[] = [save(1, "metadata_credit", ids[0]), byline];
-    const publish = () => editor.setState({ panelSaves: entries.map(entry => ({ id: entry.id, targetKey: key })).reverse(), saves: new Map(entries.map(entry => [entry.id, entry])) });
-    publish();
-    render(<MetadataEditorContext value={editor}><SelectionSaveIndicator compact targetKey={key} /></MetadataEditorContext>);
-    expect(screen.getByRole("button", { name: "2 issues" }).getAttribute("popovertarget")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Credit: 1 not saved\nByline: 1 not saved · 1 not confirmed");
-    // An unconfirmed write offers a per-image Retry from the recorded need, never for an unsafe one.
-    const need = { saveId: 2, imageId: ids[0], fieldId: "metadata_byline", intent: { ...byline.intent, targetIds: [ids[0]] }, reason: "not-visible" as const, safe: true, availableAt: Date.now() - 1 };
-    act(() => editor.setState({ retries: new Map([["2\0issue-a", need], ["2\0issue-b", { ...need, imageId: ids[1], safe: false }]]) }));
-    expect(screen.getAllByRole("button", { name: /^Retry .+ \(image [12]\)$/, hidden: true })).toHaveLength(1);
-    act(() => editor.setState({ retries: new Map() }));
-    entries.push(save(3, "metadata_credit", ""));
-    act(publish);
-    expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Byline: 1 not saved · 1 not confirmed");
-    entries.push(save(4, "metadata_byline", ids[1]));
-    act(publish);
-    expect(screen.getByRole("button", { name: "1 issue" }).textContent).toBe("1 issue");
-  });
-
-  it("shows no issue for a write Grid acknowledged that the short readback did not see", () => {
-    const editor = createMetadataEditorStore();
-    const ids = ["lag-a", "lag-b"];
-    const key = labelTargetKey(ids);
-    const save: MetadataSave = { id: 1, intent: { targetIds: ids, action: "overwrite", value: "New", fieldId: "metadata_credit" }, state: "finished", excluded: 0,
-      items: ids.map(imageId => ({ imageId, state: "accepted-awaiting-visibility" as const, result: { outcome: "acknowledged" as const }, observation: "deadline" as const })) };
-    editor.setState({ panelSaves: [{ id: 1, targetKey: key }], saves: new Map([[1, save]]) });
-    render(<MetadataEditorContext value={editor}><SelectionSaveIndicator compact targetKey={key} /></MetadataEditorContext>);
-    expect(screen.queryByRole("button", { name: /issue/ })).toBeNull();
-  });
-
-  it("reports reload when rights were saved but derived metadata was not sent", () => {
-    const editor = createMetadataEditorStore();
-    const targetIds = [images[0].id], targetKey = labelTargetKey(targetIds);
-    const save: MetadataSave = { id: 1, intent: { targetIds, action: "overwrite", fieldId: "usageRights_category", value: { category: "pay-to-use" } },
-      state: "finished", excluded: 0, items: [{ imageId: targetIds[0], state: "accepted-awaiting-visibility", observation: "observed",
-        result: { outcome: "acknowledged", metadataFromRights: "not-sent", reloadRequired: true } }] };
-    editor.setState({ panelSaves: [{ id: save.id, targetKey }], saves: new Map([[save.id, save]]) });
-    render(<MetadataEditorContext value={editor}><SelectionSaveIndicator targetKey={targetKey} /></MetadataEditorContext>);
-    expect(screen.getByRole("button", { name: "1 issue" }).title).toBe("Fields set by Rights: 1 not saved");
-  });
-
   it.each([1, 2])("holds the existing Details controls across a collection fence for %i images", async count => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.spyOn(await import("@/lib/usage-rights-catalogue"), "readRightsEditorCatalogue").mockResolvedValue([
@@ -2083,116 +2029,6 @@ describe("label editing", () => {
     act(() => editor.setState({ panelSaves: [] }));
     expect(busy()).toEqual([]);
     expect(screen.queryByText("incoming")).toBeNull();
-  });
-
-  it("repairs the same label across queues but not a different Description append", () => {
-    const editor = createMetadataEditorStore();
-    const targetIds = [images[0].id], imageId = targetIds[0], targetKey = labelTargetKey(targetIds);
-    const failed = [{ imageId, state: "rejected" as const }];
-    const confirmed = [{ imageId, state: "unchanged" as const, observation: "observed" as const }];
-    const append = { id: 1, intent: { fieldId: "metadata_description", targetIds, action: "append", value: "A" }, state: "finished", excluded: 0, items: failed } satisfies MetadataSave;
-    const other: MetadataSave = { ...append, id: 2, intent: { ...append.intent, value: "B" }, items: confirmed };
-    const fix: MetadataSave = { ...append, id: 3, intent: { fieldId: "labels", action: "add", value: ["news", "sport"], targetIds }, items: confirmed };
-    const receipt: MetadataSave = { ...append, id: 4, sequence: 1, intent: { fieldId: "labels", action: "add", value: "news", targetIds }, items: failed };
-    const show = (...saves: MetadataSave[]) => editor.setState({ saves: new Map(saves.map(save => [save.id, save])), panelSaves: saves.map(save => ({ id: save.id, targetKey })).reverse() });
-    show(append, other, receipt, { ...fix, sequence: 2 });
-    render(<MetadataEditorContext value={editor}><SelectedEditStatus /></MetadataEditorContext>);
-    const warning = () => screen.getByRole("button", { name: "1 issue" }).title;
-    expect(warning()).toBe("Description: 1 not saved");
-    act(() => show(append, other, receipt, { ...fix, items: failed, sequence: 2 }));
-    expect(warning()).toContain("Labels: 1 not saved");
-    act(() => show(append, other, receipt, { ...fix, items: failed, sequence: 2 }, { ...receipt, id: 5, sequence: 3, items: confirmed }));
-    expect(warning()).toContain("Labels: 1 not saved");
-    act(() => show(append, other, receipt, { ...fix, items: failed, sequence: 2 }, { ...receipt, id: 5, sequence: 4, intent: { ...fix.intent }, items: confirmed }));
-    expect(warning()).toBe("Description: 1 not saved");
-  });
-
-  it("shares uniform label failures and splits only the independently repaired histories", async () => {
-    const { createLabelIssueIndex, editIssue } = await import("./EditIssueDisclosure");
-    const index = createLabelIssueIndex();
-    const labels = Array.from({ length: 32 }, (_, number) => `label-${number}`);
-    const failed = new Map(Array.from({ length: 256 }, (_, number) => [`id-${number}`, editIssue(`id-${number}`, "Labels", undefined, true)] as const));
-    index.apply(labels, failed);
-    expect(index.details()).toHaveLength(256);
-    index.apply(labels.slice(1), new Map([["id-0", null]]));
-    index.apply(labels.slice(0, 1), new Map([["id-1", null]]));
-    expect(index.details()).toHaveLength(256);
-    index.apply(labels.slice(0, 1), new Map([["id-0", null]]));
-    expect(index.details().some(issue => issue.imageId === "id-0")).toBe(false);
-    expect(index.details().some(issue => issue.imageId === "id-1")).toBe(true);
-  });
-
-  it("uses one slot across selections and returns to the remaining save after selecting issues", () => {
-    vi.useFakeTimers();
-    const editor = createMetadataEditorStore();
-    const imageId = images[0].id;
-    const targetIds = [imageId];
-    const intent = { targetIds, action: "overwrite" as const, value: { country: "UK" }, fieldId: "location" as const };
-    const first = { id: 1, intent, state: "saving" as const, excluded: 0, items: [] };
-    const search = useSearchStore.getState();
-    useSearchStore.setState({ results: images, bufferOffset: 0, imagePositions: new Map(images.map((image, index) => [image.id, index])) });
-    const key = labelTargetKey(targetIds);
-    const labelSave: MetadataSave = { id: 3, intent: { fieldId: "labels", targetIds: [images[1].id], action: "add", value: "news" }, state: "queued", excluded: 0, items: [] };
-    const entries = [{ id: 1, targetKey: key }, { id: 3, targetKey: labelTargetKey([images[1].id]) }];
-    editor.setState({ panelSaves: entries, saves: new Map<number, MetadataSave>([[1, first], [3, labelSave]]) });
-    useSelectionStore.setState({ selectedIds: new Set([images[1].id]) });
-    try {
-      render(<MetadataEditorContext value={editor}><SelectedEditStatus /></MetadataEditorContext>);
-      act(() => vi.advanceTimersByTime(1500));
-      expect(screen.getByRole("progressbar").textContent).toBe("2 saves: 0/2");
-      const failed = { ...first, state: "finished" as const, items: [{ imageId, state: "rejected" as const }] };
-      const city = { ...failed, id: 2, intent: { ...intent, value: { city: "London" } }, items: [{ imageId, state: "unchanged" as const, observation: "observed" as const }] };
-      act(() => editor.setState({ panelSaves: [{ id: 2, targetKey: key }, ...entries], saves: new Map<number, MetadataSave>([[1, failed], [2, city], [3, labelSave]]) }));
-      fireEvent.click(screen.getByRole("button", { name: "1 issue" }));
-      expect([...useSelectionStore.getState().selectedIds]).toEqual([images[1].id]);
-      expect(screen.getByRole("status", { name: "1 selected" })).toBeTruthy();
-      expect(screen.getByText("Location").parentElement?.textContent).toBe("Location: 1 not saved");
-      expect(fixture.reveal).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText("Select it"));
-      expect([...useSelectionStore.getState().selectedIds]).toEqual(targetIds);
-      expect(useSearchStore.getState().focusedImageId).toBe(imageId);
-      expect(fixture.reveal).toHaveBeenCalledOnce();
-      expect(screen.getByRole("progressbar").textContent).toBe("Updating Labels: 0/1");
-    } finally { useSearchStore.setState(search, true); useSelectionStore.getState().clear(); editor.getState().dispose(); vi.useRealTimers(); }
-  });
-
-  it("selects the unsent remainder as well as the rejected image after label dispatch stops", () => {
-    const editor = createMetadataEditorStore();
-    const ids = images.slice(0, 2).map(image => image.id);
-    const save: MetadataSave = { id: 1, intent: { fieldId: "labels", targetIds: ids, action: "add", value: "news" }, state: "finished", excluded: 0, items: [
-      { imageId: ids[0], state: "rejected", result: { outcome: "rejected", status: 401, errorKey: "permission-denied" } },
-      { imageId: ids[1], state: "stopped" },
-    ] };
-    editor.setState({ panelSaves: [{ id: 1, targetKey: labelTargetKey(ids) }], saves: new Map([[1, save]]) });
-    render(<MetadataEditorContext value={editor}><SelectedEditStatus /></MetadataEditorContext>);
-    fireEvent.click(screen.getByRole("button", { name: "2 issues" }));
-    expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Labels: 2 not saved");
-    fireEvent.click(screen.getByText("Select them (2)"));
-    expect([...useSelectionStore.getState().selectedIds]).toEqual(ids);
-    act(() => useSelectionStore.getState().clear());
-  });
-
-  it("reports Full frame progress and unconfirmed images in the shared selection status", () => {
-    vi.useFakeTimers();
-    const ids = [...images.map(image => image.id), "off-page"];
-    const receipts = [{ id: ids[0], status: "saved" as const }, { id: ids[1], status: "acknowledged" as const },
-      { id: ids[2], status: "rejected" as const }, { id: "existing", status: "skipped" as const, reason: "Already has a full frame" }];
-    useImageActionStore.setState({ fullFrameBatches: [{ id: 1, active: true, receipts }] });
-    useSelectionStore.setState({ selectedIds: new Set([...ids, "existing"]) });
-    try {
-      render(<SelectedEditStatus />);
-      act(() => vi.advanceTimersByTime(1500));
-      expect(screen.getByRole("progressbar").textContent).toBe("Updating Full frame: 1/3");
-      act(() => useImageActionStore.setState({ fullFrameBatches: [{ id: 1, active: false, receipts }] }));
-      expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Full frame: 1 not saved · 1 not confirmed");
-      act(() => useImageActionStore.setState({ fullFrameBatches: [{ id: 2, active: false, receipts: [{ id: ids[1], status: "saved" }] },
-        { id: 1, active: false, receipts }] }));
-      expect(screen.getByRole("button", { name: "1 issue" }).title).toBe("Full frame: 1 not saved");
-      act(() => useImageActionStore.setState({ fullFrameBatches: [{ id: 1, active: false, receipts }] }));
-      fireEvent.click(screen.getByText("Select them (2)"));
-      expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(ids.slice(1).sort());
-      expect(useImageActionStore.getState().fullFrameBatches).toEqual([]);
-    } finally { useImageActionStore.setState({ fullFrameBatches: [] }); useSelectionStore.getState().clear(); vi.useRealTimers(); }
   });
 
   it("keeps the upload Rights form in place while edit authority is pending", async () => {

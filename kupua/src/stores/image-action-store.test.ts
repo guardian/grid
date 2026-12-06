@@ -112,7 +112,7 @@ it("remembers a finished batch's rejected and unsent crops, and nothing for the 
     await vi.advanceTimersByTimeAsync(70_000);
     expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["rejected", "unsent", "saved", "saved"]);
     expect(fullFrameIssues()).toMatchObject([{ kind: "full-frame", plane: "full-frame", outcomeClass: "partial", imageIds: ["a", "b"], count: 2,
-      payload: { rejected: 1, notSent: 1, uncertain: 0, notVisible: 0, total: 4 } }]);
+      payload: { rejected: 1, notSent: 1, uncertain: 0, total: 4 } }]);
     expect(JSON.stringify(fullFrameIssues())).not.toContain("private");
     expect(fullFrameIssues()[0]).not.toHaveProperty("cause");
   } finally { resetCropSavesForTests(); vi.useRealTimers(); }

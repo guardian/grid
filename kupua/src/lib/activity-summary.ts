@@ -1,15 +1,20 @@
 import { useSyncExternalStore } from "react";
 import { activityIssues } from "./activity-issues";
-import { countEntryGroups, summariseUploads } from "./activity-view";
-import { justUploaded, nextJustUploadedExpiry, noteUploadBatches, subscribeJustUploaded } from "./just-uploaded";
+import { countEntryGroups, summariseLive, summariseUploads } from "./activity-view";
+import { justUploaded, justUploadedVersion, nextJustUploadedExpiry, noteUploadBatches, subscribeJustUploaded } from "./just-uploaded";
+import { metadataEditorStore } from "@/stores/metadata-editor-store";
+import { useImageActionStore } from "@/stores/image-action-store";
 import { useUploadJobsStore } from "@/stores/upload-jobs-store";
 
 export interface ActivitySummary {
   problems: number;
+  /** Uploads, metadata saves or Full frame batches are running. */
   running: boolean;
   paused: boolean;
   done: number;
   total: number;
+  /** Combined progress of everything running, a whole number so most ticks change nothing. */
+  percent: number;
   /** Just-uploaded batches, the files in them, and a key that changes when the set does. */
   uploaded: number;
   uploadedFiles: number;
@@ -18,36 +23,65 @@ export interface ActivitySummary {
   label: string;
 }
 
-const EMPTY: ActivitySummary = { problems: 0, running: false, paused: false, done: 0, total: 0, uploaded: 0, uploadedFiles: 0, uploadedKey: "", visible: false, label: "" };
+const EMPTY: ActivitySummary = { problems: 0, running: false, paused: false, done: 0, total: 0, percent: 0, uploaded: 0, uploadedFiles: 0, uploadedKey: "", visible: false, label: "" };
 
+let editor = metadataEditorStore;
 let snapshot = EMPTY;
 let lastBatches: unknown;
 let lastEntries: unknown;
+let lastSaves: unknown;
+let lastPanelSaves: unknown;
+let lastFullFrames: unknown;
 let uploads = { running: 0, done: 0, total: 0, paused: 0, problems: 0 };
+let live = { count: 0, done: 0, total: 0 };
+let rowsBatches: unknown;
+let rowsVersion = -1;
+let rowsExpireAt = Infinity;
+let rows: ReturnType<typeof justUploaded> = [];
+let uploadedFiles = 0;
+let uploadedKey = "";
 let entryProblems = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let detach: (() => void) | undefined;
 let busy = false;
 const listeners = new Set<() => void>();
 
-/** Reads both stores once per change, however many hosts are mounted; keeps the old object when nothing shown has changed. */
+/** Reads every source once per change, however many hosts are mounted; keeps the old object when nothing shown has changed. */
 function refresh(): boolean {
   if (busy) return false;
   busy = true;
   try {
     const batches = useUploadJobsStore.getState().batches;
     const entries = activityIssues.getState().entries;
+    const { saves, panelSaves } = editor.getState();
+    const fullFrames = useImageActionStore.getState().fullFrameBatches;
     if (batches !== lastBatches) { lastBatches = batches; uploads = summariseUploads(batches); }
     if (entries !== lastEntries) { lastEntries = entries; entryProblems = countEntryGroups(entries); }
-    const rows = justUploaded(batches);
+    if (saves !== lastSaves || panelSaves !== lastPanelSaves || fullFrames !== lastFullFrames) {
+      lastSaves = saves; lastPanelSaves = panelSaves; lastFullFrames = fullFrames;
+      live = summariseLive(saves, panelSaves, fullFrames);
+    }
+    // The just-uploaded rows depend on the upload store, the stamps and the clock, never on editor ticks.
+    const now = Date.now();
+    if (batches !== rowsBatches || justUploadedVersion() !== rowsVersion || now >= rowsExpireAt) {
+      rowsBatches = batches; rowsVersion = justUploadedVersion();
+      rows = justUploaded(batches, now);
+      const wait = nextJustUploadedExpiry(now);
+      rowsExpireAt = wait === undefined ? Infinity : now + wait;
+      uploadedFiles = rows.reduce((sum, row) => sum + row.count, 0);
+      uploadedKey = rows.map(row => row.id).join();
+    }
     const problems = uploads.problems + entryProblems;
-    const running = uploads.running > 0;
+    const uploading = uploads.running > 0;
+    const saving = live.count > 0;
     const paused = uploads.paused > 0;
-    const uploadedFiles = rows.reduce((sum, row) => sum + row.count, 0);
-    const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, running && `uploading ${uploads.done} of ${uploads.total}`,
-      paused && "checks stopped", !problems && !running && !paused && rows.length && `${uploadedFiles} just uploaded`].filter(Boolean).join(", ");
-    const next: ActivitySummary = { problems, running, paused, done: uploads.done, total: uploads.total, uploaded: rows.length, uploadedFiles,
-      uploadedKey: rows.map(row => row.id).join(), visible: problems > 0 || running || paused || rows.length > 0, label };
+    const total = (uploading ? uploads.total : 0) + live.total;
+    const done = (uploading ? uploads.done : 0) + live.done;
+    const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, uploading && `uploading ${uploads.done} of ${uploads.total}`, saving && "saving",
+      paused && "checks stopped", !problems && !uploading && !saving && !paused && rows.length && `${uploadedFiles} just uploaded`].filter(Boolean).join(", ");
+    const running = uploading || saving;
+    const next: ActivitySummary = { problems, running, paused, done: uploads.done, total: uploads.total, percent: total ? Math.floor(100 * done / total) : 0, uploaded: rows.length, uploadedFiles,
+      uploadedKey, visible: problems > 0 || running || paused || rows.length > 0, label };
     const same = (Object.keys(next) as (keyof ActivitySummary)[]).every(key => next[key] === snapshot[key]);
     if (!same) snapshot = next;
     return !same;
@@ -62,13 +96,22 @@ function settle() {
   if (changed) for (const listener of listeners) listener();
 }
 
+function attach() {
+  const stops = [useUploadJobsStore.subscribe(settle), activityIssues.subscribe(settle), editor.subscribe(settle), useImageActionStore.subscribe(settle), subscribeJustUploaded(settle)];
+  detach = () => { for (const stop of stops) stop(); };
+  settle();
+}
+
+/** The app's editor store, which is not the module default; call once at start. */
+export function setActivityEditor(next: typeof metadataEditorStore) {
+  if (next === editor) return;
+  editor = next;
+  if (listeners.size) { detach?.(); attach(); }
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  if (listeners.size === 1) {
-    const stops = [useUploadJobsStore.subscribe(settle), activityIssues.subscribe(settle), subscribeJustUploaded(settle)];
-    detach = () => { for (const stop of stops) stop(); };
-    settle();
-  }
+  if (listeners.size === 1) attach();
   return () => {
     listeners.delete(listener);
     if (!listeners.size) { detach?.(); detach = undefined; if (timer) clearTimeout(timer); timer = undefined; }
@@ -81,6 +124,11 @@ const idle = () => () => {};
 /** Only a host that can show Activity passes `enabled`; all of them share one scan and one expiry timer. */
 export function useActivity(enabled = true): ActivitySummary {
   return useSyncExternalStore(enabled ? subscribe : idle, enabled ? getSnapshot : () => EMPTY, () => EMPTY);
+}
+
+/** Only the key of the just-uploaded set, so a list re-renders for that and not for every change in the summary. */
+export function useUploadedKey(): string {
+  return useSyncExternalStore(subscribe, () => getSnapshot().uploadedKey, () => "");
 }
 
 // Completion is stamped whether or not anything is rendering, so a batch that finishes while no host can show Activity is still offered later.

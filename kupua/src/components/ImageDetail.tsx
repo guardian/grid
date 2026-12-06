@@ -66,7 +66,6 @@ import { storeImageOffset, getImageOffset, buildSearchKey, extractSortValues } f
 import { ImageMetadata } from "@/components/ImageMetadata";
 import { DetailsDrafts } from "./DetailsDrafts";
 import { afterDetailsDeparture, hasChangedDetails } from "@/lib/details-departure";
-import { SelectedEditStatus } from "./LabelEditor";
 import { ImageCrops, MobileImageCrops, cropAsset, latestCrops } from "@/components/ImageCrops";
 import { readGridDragCrops, writeGridImageDragData } from "@/lib/grid-drag-data";
 import { setImageDragPreview } from "@/lib/image-drag-preview";
@@ -949,7 +948,6 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
       {(!isFullscreen || isCompact) && (
         <header inert={cropping || (isCompact && !chromeVisible)} aria-hidden={isCompact && !chromeVisible || undefined} data-visible={isCompact ? chromeVisible : undefined} style={isCompact ? { background: "linear-gradient(to bottom, rgba(0,0,0,0.88), rgba(0,0,0,0.72))" } : undefined} className={`detail-toolbar @container/detail-toolbar z-30 flex items-center px-3 py-1.5 h-11 shrink-0 ${isCompact ? "chrome-fade absolute inset-x-0 top-0 text-white" : "relative bg-grid-bg border-b border-grid-separator"}`}>
           <DetailNavigation destination={path === "/upload" ? "uploads" : "search"} onBack={closeDetail} onHome={goHome} />
-          <SelectedEditStatus detailImageId={imageId} compact={isCompact} />
           <div className="w-px h-5 bg-grid-separator shrink-0" />
           {currentGlobalIndex >= 0 && (
             <span className="detail-position flex shrink-0 flex-col items-center px-3 tabular-nums whitespace-nowrap @min-[640px]/detail-toolbar:flex-row @min-[640px]/detail-toolbar:gap-1">

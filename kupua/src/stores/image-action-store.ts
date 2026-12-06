@@ -8,7 +8,7 @@ import { CROP_CONCURRENCY, CROP_SAVE_TIMEOUT_MS, CROP_VISIBILITY_MS } from "@/co
 import { imageHasFullFrame } from "@/lib/crop/crop-policy";
 import { openJournal, readJournals, resumeJournal, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
 import { recordAbandonment, recordDiscard } from "@/lib/recovery-issues";
-import { recordFullFrameIssues } from "@/lib/operation-issues";
+import { reconcileFullFrameIssues, recordFullFrameIssues } from "@/lib/operation-issues";
 import { executeGridCommand, observeSavedCrop, showsSavedCrop, type CropReceipt } from "@/lib/grid-commands";
 import { invalidateGridSession, isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { isImageMetadataCurrent } from "@/lib/image-read-freshness";
@@ -32,7 +32,6 @@ interface ImageActionState {
   resumeFullFrame: (record: JournalRecord, journal: WorkJournal | undefined) => void;
   /** Keeps the single batch slot for a recorded batch while its ownership is being claimed. */
   holdForRestore: (held: boolean) => void;
-  inspectFullFrame: () => void;
 }
 
 type FullFrameCommand = PreparedImageAction["commands"][number];
@@ -160,14 +159,15 @@ export function createImageActionStore(execute = executeGridCommand,
       execution.start();
       await execution.done;
       while (observing) await observing.catch(() => {});
-      recordFullFrameIssues(get().fullFrameBatches.find(batch => batch.id === batchId)?.receipts ?? [], startedAt, authRefused);
+      const finalReceipts = get().fullFrameBatches.find(batch => batch.id === batchId)?.receipts ?? [];
+      reconcileFullFrameIssues(finalReceipts);
+      recordFullFrameIssues(finalReceipts, startedAt, authRefused);
       journal.close();
       set(state => ({ fullFrameBatches: state.fullFrameBatches.map(batch => batch.id === batchId ? { ...batch, active: false } : batch) }));
     })();
   }
   return {
   fullFrameBatches: [],
-  inspectFullFrame() { set(state => ({ fullFrameBatches: state.fullFrameBatches.filter(batch => batch.active) })); },
   submitFullFrame(intent) {
     if (restoring || get().fullFrameBatches.some(batch => batch.active) || intent.operation !== "full-frame" || !intent.commands.length
       || intent.targetIds.length > FULL_FRAME_TARGET_LIMIT || isGridSessionInvalidated()) return false;

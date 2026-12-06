@@ -1,16 +1,13 @@
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { useStore } from "zustand";
-import { pillCommandField, pillDisplayField } from "@/lib/metadata-pill-fields";
+import { pillCommandField } from "@/lib/metadata-pill-fields";
 import { metadataEditorStore, metadataIntent, type MetadataSave } from "@/stores/metadata-editor-store";
 import { addToast } from "@/stores/toast-store";
-import { FIELDS_BY_ID } from "@/lib/field-registry";
 import { labelTargetKey } from "@/lib/target-key";
-import { refuseSelectionOverflow, useSelectionStore } from "@/stores/selection-store";
+import { refuseSelectionOverflow } from "@/stores/selection-store";
 import { SELECTION_CAP } from "@/constants/tuning";
-import { useSearchStore } from "@/stores/search-store";
-import { scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { useShallow } from "zustand/react/shallow";
-import { createLabelIssueIndex, editIssue, EditIssueDisclosure, type EditIssue } from "./EditIssueDisclosure";
+import { editIssue, type EditIssue } from "@/lib/edit-issue";
 import { isSavedUnseen } from "@/lib/metadata-edit-execution";
 import type { LeaseChange } from "@/lib/lease-change";
 import { ProgressGlyph } from "./ProgressGlyph";
@@ -321,174 +318,10 @@ export function usePendingPanelIntent(targetKey: string, fieldId?: string, recon
   return active === undefined ? undefined : store.getState().saves.get(active)?.intent;
 }
 
-const inspectedPanelIssues = new WeakSet<MetadataSave>();
 function derivedIssue(item: MetadataSave["items"][number]): EditIssue | undefined {
   const result = item.result;
   if (result?.outcome !== "acknowledged" || !result.metadataFromRights || result.metadataFromRights === "acknowledged") return;
   return { imageId: item.imageId, field: "Fields set by Rights", notSaved: result.metadataFromRights !== "unknown", reload: result.reloadRequired || result.status === 401 || result.status === 419 };
-}
-export interface ExtraEditStatus { label: string; total: number; confirmed: number; issues: readonly EditIssue[]; inspect: () => void }
-export function SelectionSaveIndicator({ targetKey, compact = false, below = true, detailImageId, desktopCount, renderSlot = status => status, extra }: { targetKey: string; compact?: boolean; below?: boolean; detailImageId?: string; desktopCount?: number; renderSlot?: (status: React.ReactElement | null) => React.ReactNode; extra?: ExtraEditStatus }) {
-  const editor = useContext(MetadataEditorContext);
-  const [inspection, setInspection] = useState(0);
-  const includesDetail = useMemo(() => {
-    const known = new WeakMap<readonly string[], boolean>();
-    return (ids: readonly string[]) => {
-      const cached = known.get(ids);
-      if (cached !== undefined) return cached;
-      const included = ids.includes(detailImageId!);
-      known.set(ids, included);
-      return included;
-    };
-  }, [detailImageId]);
-  const [saveId, metadataTotal, metadataConfirmed, metadataCount] = useStore(editor, useShallow(state => {
-    let id = 0, total = 0, confirmed = 0, count = 0;
-    for (let index = state.panelSaves.length - 1; index >= 0; index--) {
-      const entry = state.panelSaves[index];
-      const save = state.saves.get(entry.id);
-      if (!save || save.state === "finished") continue;
-      if (detailImageId) {
-        if (includesDetail(save.intent.targetIds)) return [entry.id, save.intent.targetIds.length, 0, 1] as const;
-        continue;
-      }
-      id = entry.id; count++; total += save.intent.targetIds.length;
-      confirmed += save.settled?.confirmed ?? 0;
-      for (const item of save.items) if (item.observation === "observed" && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged")) confirmed++;
-    }
-    return [id, total, confirmed, count] as const;
-  }));
-  const total = metadataTotal + (extra?.total ?? 0);
-  const confirmed = metadataConfirmed + (extra?.confirmed ?? 0);
-  const busy = total > 0;
-  const percent = busy ? 100 * confirmed / total : 0;
-  const progressText = `${confirmed} of ${total} confirmed`;
-  const finished = useStore(editor, useShallow(state => state.panelSaves.flatMap(entry => {
-    const save = state.saves.get(entry.id);
-    return save?.state === "finished" ? [save] : [];
-  })));
-  const details = useMemo(() => {
-    const fields = new Map<string, Map<string, EditIssue>>();
-    const labelIssues = createLabelIssueIndex();
-    for (const save of [...finished].reverse().sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))) {
-      const intent = save.intent;
-      const fieldId = intent.fieldId;
-      const value = intent.value;
-      const message = save.message;
-      const items = new Map(save.items.map(item => [item.imageId, item]));
-      if (fieldId === "labels" && (intent.action === "add" || intent.action === "remove")) {
-        const labels = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
-        const updates = new Map<string, EditIssue | null>();
-        for (const id of save.intent.targetIds) {
-          if (detailImageId && id !== detailImageId) continue;
-          const item = items.get(id);
-          if (item && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) updates.set(id, null);
-          else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) updates.set(id, editIssue(id, "Labels", item, !message || message.startsWith("Not saved")));
-        }
-        labelIssues.apply(labels, updates);
-        continue;
-      }
-      const keys = fieldId === "location" ? Object.keys(value).map(component => `location:${component}`)
-        : [JSON.stringify([fieldId, ...(intent.action === "add" || intent.action === "remove" ? [value] : intent.action === "prepend" || intent.action === "append" ? [intent.action, value] : [])])];
-      for (const key of keys) {
-        const affected = fields.get(key) ?? new Map<string, EditIssue>();
-        const field = fieldId === "archived" ? "Library" : fieldId === "location" ? "Location" : fieldId === "metadata_byline" ? "Byline" : FIELDS_BY_ID.get(pillDisplayField(fieldId))?.label ?? "Metadata";
-        for (const id of save.intent.targetIds) {
-          if (detailImageId && id !== detailImageId) continue;
-          const item = items.get(id);
-          if (fieldId === "usageRights_category" && item) {
-            const derived = fields.get("metadata-from-rights") ?? new Map<string, EditIssue>();
-            const issue = derivedIssue(item);
-            if (issue && !inspectedPanelIssues.has(save)) derived.set(id, issue);
-            else if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged" && (item.observation === "observed" || isSavedUnseen(item))) derived.delete(id);
-            fields.set("metadata-from-rights", derived);
-          }
-          if (item && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) affected.delete(id);
-          else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) affected.set(id, editIssue(id, field, item, !message || message.startsWith("Not saved")));
-        }
-        fields.set(key, affected);
-      }
-    }
-    return [...[...fields.values()].flatMap(items => [...items.values()]), ...labelIssues.details(), ...extra?.issues ?? []];
-  }, [finished, inspection, detailImageId, extra?.issues]);
-  const issues = useMemo(() => [...new Set(details.map(issue => issue.imageId))], [details]);
-  const issueSet = useMemo(() => new Set(issues), [issues]);
-  const openRetries = useStore(editor, state => state.retries);
-  const retries = [...openRetries.values()].filter(need => need.safe && issueSet.has(need.imageId) && (!detailImageId || need.imageId === detailImageId)).slice(0, 10).map(need => ({
-    key: `${need.saveId}\0${need.imageId}`, imageId: need.imageId, disabled: Date.now() < need.availableAt, availableAt: need.availableAt,
-    label: FIELDS_BY_ID.get(pillDisplayField(need.fieldId))?.label ?? (need.fieldId === "archived" ? "Library" : need.fieldId === "location" ? "Location" : "Metadata"),
-    run: () => { editor.getState().retry(need.saveId, need.imageId); },
-  }));
-  const [, tickRetry] = useState(0);
-  const nextRetry = Math.min(...retries.filter(item => item.disabled).map(item => item.availableAt));
-  useEffect(() => {
-    if (!Number.isFinite(nextRetry)) return;
-    const timer = setTimeout(() => tickRetry(count => count + 1), Math.max(0, nextRetry - Date.now()) + 1);
-    return () => clearTimeout(timer);
-  }, [nextRetry]);
-  const operationKey = busy ? "saving" : undefined;
-  const [visibleKey, setVisibleKey] = useState<string>();
-  const visible = busy && visibleKey === operationKey;
-  useEffect(() => {
-    setVisibleKey(undefined);
-    if (!operationKey) return;
-    const timer = setTimeout(() => setVisibleKey(operationKey), 1500);
-    return () => clearTimeout(timer);
-  }, [operationKey]);
-  if (detailImageId && busy) return null;
-  if (issues.length) {
-    const select = () => {
-      const selection = useSelectionStore.getState();
-      if (labelTargetKey([...selection.selectedIds]) !== targetKey) return;
-      const subset = new Set(issues);
-      if (issues.length > SELECTION_CAP) { refuseSelectionOverflow(); return; }
-      selection.remove([...selection.selectedIds].filter(id => !subset.has(id)));
-      selection.add(issues.filter(id => !selection.selectedIds.has(id)));
-      const search = useSearchStore.getState();
-      const first = issues.reduce((leading, id) => (search.imagePositions.get(id) ?? Infinity) < (search.imagePositions.get(leading) ?? Infinity) ? id : leading);
-      const position = search.imagePositions.get(first);
-      if (position !== undefined && search.results[position - search.bufferOffset]?.id === first) {
-        search.setFocusedImageId(first);
-        scrollFocusedIntoView();
-      } else if (!search.params.aiQuery) {
-        search.setFocusedImageId(first);
-        void search.seekToFocused();
-      }
-      for (const save of finished) inspectedPanelIssues.add(save);
-      extra?.inspect();
-      setInspection(value => value + 1);
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(compact ? '[data-bottom-sheet] button[aria-expanded]' : 'button[aria-label="Deselect"]')?.focus({ preventScroll: true }));
-    };
-    return renderSlot(<>{!compact && !!desktopCount && <span role="status" aria-label={`${desktopCount.toLocaleString()} selected`} aria-live="polite" aria-atomic="true" className="flex items-center px-2 text-grid-accent text-sm whitespace-nowrap shrink-0">
-          {desktopCount.toLocaleString()}<span className="status-control-label">&nbsp;selected</span>
-        </span>}
-        <EditIssueDisclosure issues={details} retries={retries} count={issues.length} compact={compact} below={below} onSelect={detailImageId ? undefined : select} /></>);
-  }
-      if (detailImageId) return null;
-  if (!visible) return renderSlot(!desktopCount ? null : <span role="status" aria-label={`${desktopCount.toLocaleString()} selected`} aria-live="polite" aria-atomic="true" className="flex items-center px-2 text-grid-accent text-sm whitespace-nowrap shrink-0">
-    {desktopCount.toLocaleString()}<span className="status-control-label">&nbsp;selected</span>
-  </span>);
-  const extraCount = extra?.total ? 1 : 0;
-  const fieldId = metadataTotal ? editor.getState().saves.get(saveId)?.intent.fieldId : undefined;
-  const field = fieldId && pillDisplayField(fieldId);
-  const updating = metadataCount + extraCount > 1 ? `${metadataCount + extraCount} saves: `
-    : `Updating ${fieldId === "archived" ? "Library" : !fieldId && extra ? extra.label : FIELDS_BY_ID.get(field ?? "")?.label ?? "selection"}: `;
-  if (!compact) return renderSlot(<span role="progressbar" aria-label="Updating selected images" title={`${updating}${progressText}`}
-    aria-valuemin={0} aria-valuemax={total} aria-valuenow={confirmed} aria-valuetext={progressText}
-    className="isolate relative inline-flex self-stretch shrink-0 items-center gap-1.5 px-2 overflow-hidden text-white whitespace-nowrap tabular-nums @min-[800px]:w-[184px]">
-    <span aria-hidden="true" className="absolute inset-y-0 left-0 -z-10 bg-grid-accent" style={{ width: `${percent}%` }} />
-    <ProgressGlyph className="size-4 shrink-0" />
-    <span className="status-control-label truncate">{updating}</span><span className="inline-block" style={{ minWidth: `${2 * String(total).length + 1}ch` }}>{confirmed}/{total}</span>
-  </span>);
-  return renderSlot(<span data-selection-title-state="saving" className="pointer-events-none inline-flex shrink-0 items-center w-[90px] h-11">
-    <span role="progressbar" aria-label="Updating selected images" title={progressText}
-      aria-valuemin={0} aria-valuemax={total} aria-valuenow={confirmed} aria-valuetext={progressText}
-      className="inline-flex h-full w-full items-center gap-[5px] text-grid-text-bright">
-      <ProgressGlyph className="size-4 shrink-0" />
-      <span className="relative isolate grid h-5 min-w-0 flex-1 place-items-center overflow-hidden rounded-xs bg-[#303030] text-xs text-white tabular-nums">
-        <span aria-hidden="true" className="absolute inset-y-0 left-0 -z-10 bg-[#116787]" style={{ width: `${percent}%` }} /><span className={total >= 10000 ? "text-[9px]" : total >= 1000 ? "text-[10px]" : undefined}>{confirmed}/{total}</span>
-      </span>
-    </span>
-  </span>);
 }
 
 export function panelSaveAdmitted(save: MetadataSave | undefined, preparedMessage: string) {

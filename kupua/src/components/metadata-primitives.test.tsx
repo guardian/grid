@@ -17,7 +17,7 @@ afterEach(cleanup);
 
 const { renderHook } = await import("@testing-library/react");
 const { LeaseEditor } = await import("./LeaseEditor");
-const { FieldSaveNote, FieldSignal, useSubmittedField, FormBatchContext, MetadataBatchArrow, MetadataEditorContext, SelectionSaveIndicator } = await import("./MetadataEditing");
+const { FieldSaveNote, FieldSignal, useSubmittedField, FormBatchContext, MetadataBatchArrow, MetadataEditorContext } = await import("./MetadataEditing");
 const { MetadataPillEditor } = await import("./MetadataPillEditor");
 const { createMetadataEditorStore } = await import("@/stores/metadata-editor-store");
 const { attachEnrichment } = await import("@/stores/enrichment-store");
@@ -74,28 +74,6 @@ it("renders Form peer counts without rescanning the admitted batch per field", (
   </FormBatchContext></MetadataEditorContext>);
   expect(screen.getAllByRole("button", { name: /to 199 other images/ })).toHaveLength(2);
   expect(members.reads()).toBe(0);
-});
-
-it("keeps Detail issues scoped without recounting active progress on notifications", () => {
-  const store = createMetadataEditorStore();
-  const ids = Array.from({ length: 200 }, (_, index) => `image-${index}`);
-  const members = countedMembers(ids);
-  const items = countedMembers(ids.map(imageId => ({ imageId, state: "submitted" as const })));
-  const intent = { fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: members.values } as const;
-  store.setState({ panelSaves: [{ id: 2, targetKey: "active" }, { id: 1, targetKey: "older" }], saves: new Map([
-    [1, { id: 1, intent: { ...intent, targetIds: ["image-199", "outside"] }, state: "finished", items: [], excluded: 0, message: "Not sent" }],
-    [2, { id: 2, intent, state: "saving", items: items.values, excluded: 0 }],
-  ]) });
-  const indicator = (id: string) => <MetadataEditorContext value={store}><SelectionSaveIndicator targetKey="detail" detailImageId={id} /></MetadataEditorContext>;
-  const view = render(indicator("image-199"));
-  expect(view.container.textContent).toBe("");
-  const before = [members.reads(), items.reads()];
-  expect(items.reads()).toBe(0);
-  for (let index = 0; index < 10; index++) act(() => store.setState({ connected: index % 2 === 0 }));
-  const extra = [members.reads() - before[0], items.reads() - before[1]];
-  view.rerender(indicator("outside"));
-  expect(screen.getByRole("button").textContent).toMatch(/1 issue/i);
-  expect(extra).toEqual([0, 0]);
 });
 
 it("removes the exact existing Form label rather than its trimmed neighbour", () => {

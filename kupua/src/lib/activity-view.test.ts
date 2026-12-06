@@ -1,8 +1,10 @@
 import { afterEach, expect, it } from "vitest";
-import { projectActivity, summariseUploads, countEntryGroups, ACTIVITY_NAMES } from "./activity-view";
+import { projectActivity, summariseUploads, countEntryGroups, liveProgressRows, summariseLive, confirmedOf, ACTIVITY_NAMES } from "./activity-view";
 import { noteUploadBatches, justUploaded, nextJustUploadedExpiry, resetJustUploaded, setShownUploadBatch, JUST_UPLOADED_MS } from "./just-uploaded";
 import { createActivityStore } from "./activity-issues";
 import type { UploadAttempt, UploadBatch } from "@/stores/upload-jobs-store";
+import type { MetadataSave } from "@/stores/metadata-editor-store";
+import type { FullFrameBatch } from "@/stores/image-action-store";
 
 afterEach(resetJustUploaded);
 
@@ -93,4 +95,32 @@ it("withdraws a success row once a follow-up needs the user", () => {
   const pending = batch("b1", [{ ...done.attempts[0], followups: [{ label: "Labels", summary: "Saving", pending: true, attention: false }] }]);
   noteUploadBatches([pending], 4);
   expect(justUploaded([pending], 5)).toEqual([]);
+});
+
+it("words a save receipt by what went through: Rights apart from the fields it sets, label steps, and unconfirmed images", () => {
+  const store = createActivityStore({ storage: () => undefined });
+  const record = (id: string, fieldId: string, outcomeClass: "rejected" | "uncertain" | "partial", count: number, payload: object) =>
+    store.getState().recordIssue({ id, kind: "batch-issue", plane: "metadata", outcomeClass, imageIds: ["a"], count, payload: { fieldId, total: 10, rejected: 0, notSent: 0, excluded: 0, uncertain: 0, derived: 0, ...payload } });
+  record("rights", "usageRights_category", "rejected", 3, { rejected: 3, derived: 3 });
+  record("labels", "labels", "partial", 3, { rejected: 1, steps: { saved: 1, notSaved: 1, uncertain: 2 } });
+  record("large", "metadata_credit", "uncertain", 3_000, { uncertain: 3_000, total: 3_000 });
+  record("mixed", "metadata_byline", "partial", 5, { rejected: 2, uncertain: 3 });
+  const rows = new Map(projectActivity([], store.getState().entries).needs.map(row => [row.id, [row.what, row.state]]));
+  expect(rows.get("rights")).toEqual(["Rights", "Rights saved · fields set by Rights not saved on 3"]);
+  expect(rows.get("labels")).toEqual(["Labels", "1 saved, 1 not saved, 2 not confirmed"]);
+  expect(rows.get("large")).toEqual(["Credit", "Not confirmed on 3,000"]);
+  expect(rows.get("mixed")).toEqual(["Byline", "Not saved on 2 of 10, not confirmed on 3 of 10"]);
+});
+
+it("projects running saves and Full frame batches into count-free rows and summarises their progress", () => {
+  const running = { id: 1, intent: { fieldId: "metadata_credit", action: "overwrite", value: "x", targetIds: ["a", "b", "c"] }, state: "saving", excluded: 0,
+    items: [{ imageId: "a", state: "unchanged", observation: "observed" }] } as MetadataSave;
+  const finished = { ...running, id: 2, state: "finished" } as MetadataSave;
+  const saves = new Map([[1, running], [2, finished]]);
+  const batches: FullFrameBatch[] = [{ id: 7, active: true, receipts: [{ id: "a", status: "saved" }, { id: "b", status: "working" }, { id: "c", status: "skipped" }] },
+    { id: 6, active: false, receipts: [] }];
+  const rows = liveProgressRows(saves, [{ id: 2 }, { id: 1 }], batches);
+  expect(rows.map(row => [row.id, row.what, row.total])).toEqual([["save:1", "Credit on 3 images", 3], ["full-frame:7", "Full frame on 2 images", 2]]);
+  expect(confirmedOf(running)).toBe(1);
+  expect(summariseLive(saves, [{ id: 2 }, { id: 1 }], batches)).toEqual({ count: 2, done: 2, total: 5 });
 });

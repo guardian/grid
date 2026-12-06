@@ -8,7 +8,10 @@ export interface UploadedRow { id: string; batchId: string; count: number; at: n
 const finishedAt = new Map<string, number>();
 const seenRunning = new Set<string>();
 const listeners = new Set<() => void>();
-const notify = () => { for (const listener of listeners) listener(); };
+let version = 0;
+/** Changes whenever a stamp is set, removed, or the shown batch changes; the cached rows are good until it does or one expires. */
+export const justUploadedVersion = () => version;
+const notify = () => { version++; for (const listener of listeners) listener(); };
 
 export function subscribeJustUploaded(listener: () => void) {
   listeners.add(listener);
@@ -63,4 +66,4 @@ export function nextJustUploadedExpiry(now = Date.now()): number | undefined {
   return next;
 }
 
-export function resetJustUploaded() { finishedAt.clear(); seenRunning.clear(); shownBatch = undefined; }
+export function resetJustUploaded() { finishedAt.clear(); seenRunning.clear(); shownBatch = undefined; version++; }

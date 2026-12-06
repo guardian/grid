@@ -2,8 +2,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react/pure";
 import { UploadNotices, activitySheetOpen, useRegisterDetailHost } from "./ActivitySurface";
-import { ActivitySheet } from "./ActivityMenu";
+import { ActivitySheet, ActivityList } from "./ActivityMenu";
+import { MetadataEditorContext } from "./MetadataEditing";
+import { createMetadataEditorStore, type MetadataSave } from "@/stores/metadata-editor-store";
+import { useImageActionStore } from "@/stores/image-action-store";
 import { useSelectionStore } from "@/stores/selection-store";
+import { useSearchStore } from "@/stores/search-store";
+import { scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { UploadActivity, UploadDropzone, UploadEntry } from "./UploadActivity";
 import { checkUploadAttempts, stopUploadChecksFor, stopUploadTransfer, useUploadJobsStore, type UploadAttempt } from "@/stores/upload-jobs-store";
 import { activityIssues } from "@/lib/activity-issues";
@@ -32,6 +37,7 @@ vi.mock("@/lib/site-settings", async original => ({
   ...await original<typeof import("@/lib/site-settings")>(),
   siteSettings: () => ({ upload: { transport: "direct" } }),
 }));
+vi.mock("@/lib/orchestration/search", async original => ({ ...await original<typeof import("@/lib/orchestration/search")>(), scrollFocusedIntoView: vi.fn() }));
 vi.mock("@/stores/upload-jobs-store", async original => ({
   ...await original<typeof import("@/stores/upload-jobs-store")>(), checkUploadAttempts: vi.fn(), stopUploadChecksFor: vi.fn(), stopUploadTransfer: vi.fn(),
 }));
@@ -271,6 +277,28 @@ it("refuses Select them above the selection cap and leaves the selection alone",
   useSelectionStore.setState({ selectedIds: new Set() });
 });
 
+it("selects the affected images, closes the list, brings the first into view and focuses Deselect", async () => {
+  const add = vi.fn(), clear = vi.fn(), setFocusedImageId = vi.fn();
+  const original = useSelectionStore.getState();
+  const search = useSearchStore.getState();
+  useSelectionStore.setState({ add, clear });
+  useSearchStore.setState({ results: [{ id: "x" }, { id: "a" }] as never, bufferOffset: 0, imagePositions: new Map([["x", 0], ["a", 1]]), setFocusedImageId });
+  activityIssues.getState().recordIssue({ id: "batch:y:1", kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds: ["a"], count: 1, payload: { fieldId: "metadata_credit", rejected: 1, notSent: 0, total: 9 } });
+  try {
+    render(<><UploadActivity toolbar /><button type="button" aria-label="Deselect">Deselect</button></>);
+    fireEvent.click(within(openActivity()).getByRole("button", { name: "Select it" }));
+    expect(add).toHaveBeenCalledWith(["a"]);
+    expect(setFocusedImageId).toHaveBeenCalledWith("a");
+    expect(scrollFocusedIntoView).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("region", { name: "Activity" })).toBeNull();
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Deselect" }));
+  } finally {
+    useSelectionStore.setState({ add: original.add, clear: original.clear });
+    useSearchStore.setState({ results: search.results, bufferOffset: search.bufferOffset, imagePositions: search.imagePositions, setFocusedImageId: search.setFocusedImageId });
+  }
+});
+
 it("lets the compact sheet claim Escape first and tells other handlers it is open", () => {
   const onClose = vi.fn();
   const other = vi.fn();
@@ -285,6 +313,44 @@ it("lets the compact sheet claim Escape first and tells other handlers it is ope
     cleanup();
     expect(activitySheetOpen()).toBe(false);
   } finally { document.removeEventListener("keydown", other, true); }
+});
+
+it("shows a running save and a Full frame batch as In progress rows whose counts tick on their own", () => {
+  const editor = createMetadataEditorStore();
+  const save: MetadataSave = { id: 1, intent: { fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["a", "b"] }, state: "saving", excluded: 0, items: [] };
+  editor.setState({ panelSaves: [{ id: 1, targetKey: "panel" }], saves: new Map([[1, save]]) });
+  useImageActionStore.setState({ fullFrameBatches: [{ id: 4, active: true, receipts: [{ id: "a", status: "saved" }, { id: "b", status: "working" }] }] });
+  try {
+    render(<MetadataEditorContext value={editor}><ActivityList onEmpty={() => {}} onDismissed={() => {}} /></MetadataEditorContext>);
+    const meter = screen.getByRole("progressbar", { name: "Credit on 2 images" });
+    expect(meter.getAttribute("aria-valuetext")).toBe("0 of 2 confirmed");
+    expect(screen.getByRole("progressbar", { name: "Full frame on 2 images" }).getAttribute("aria-valuetext")).toBe("1 of 2 confirmed");
+    act(() => editor.setState({ saves: new Map([[1, { ...save, items: [{ imageId: "a", state: "unchanged", observation: "observed" }] }]]) }));
+    expect(meter.getAttribute("aria-valuetext")).toBe("1 of 2 confirmed");
+    act(() => editor.setState({ saves: new Map([[1, { ...save, state: "finished" }]]) }));
+    expect(screen.queryByRole("progressbar", { name: "Credit on 2 images" })).toBeNull();
+  } finally { useImageActionStore.setState({ fullFrameBatches: [] }); editor.getState().dispose(); }
+});
+
+it("selects every image a save still names while this page holds it, not just the stored ones", () => {
+  const editor = createMetadataEditorStore();
+  const add = vi.fn(), clear = vi.fn();
+  const original = useSelectionStore.getState();
+  useSelectionStore.setState({ add, clear });
+  activityIssues.getState().recordIssue({ id: "batch:x:1", kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds: ["a"], count: 3, payload: { fieldId: "metadata_credit", rejected: 3, notSent: 0, total: 9 } });
+  try {
+    render(<MetadataEditorContext value={editor}><UploadActivity toolbar /></MetadataEditorContext>);
+    expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you");
+    const row = rowOf(openActivity(), "batch:x:1");
+    expect(within(row).getByText("Not saved on 3 of 9")).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: /^Select/ })).toBeNull();
+    act(() => {
+      editor.setState({ issueImageIds: () => ["a", "b", "c"] });
+      activityIssues.getState().recordIssue({ id: "batch:x:1", kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds: ["a"], count: 3, payload: { fieldId: "metadata_credit", rejected: 3, notSent: 0, total: 9 } });
+    });
+    fireEvent.click(within(rowOf(screen.getByRole("region", { name: "Activity" }), "batch:x:1")).getByRole("button", { name: "Select them" }));
+    expect(add).toHaveBeenCalledWith(["a", "b", "c"]);
+  } finally { useSelectionStore.setState({ add: original.add, clear: original.clear }); editor.getState().dispose(); }
 });
 
 it("stamps a finished upload even while no host is mounted", () => {

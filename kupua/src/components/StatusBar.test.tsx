@@ -123,17 +123,17 @@ describe("StatusBar AI totals", () => {
       const deselect = screen.getByRole("button", { name: "Deselect" });
       expect(count()?.nextElementSibling?.nextElementSibling).toBe(deselect);
       act(() => editor.setState({ panelSaves: [{ id: 1, targetKey: labelTargetKey(ids) }], saves: new Map([[1, save]]) }));
-      expect(count()).toBeTruthy();
       act(() => vi.advanceTimersByTime(1500));
-      expect(count()).toBeNull();
-      expect(screen.getByRole("progressbar").textContent).toContain("Updating Credit: 1/2");
+      expect(count()?.nextElementSibling?.nextElementSibling).toBe(deselect);
+      expect(screen.queryByRole("progressbar")).toBeNull();
       act(() => editor.setState({ saves: new Map([[1, { ...save, state: "finished", items }]]) }));
       expect(count()?.nextElementSibling?.nextElementSibling).toBe(deselect);
       expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(screen.queryByRole("button", { name: /issues?$/ })).toBeNull();
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it.each([false, true])("shows focused-image save status without selection controls, compact=%s", compact => {
+  it.each([false, true])("keeps save status out of the selection bar when nothing is selected, compact=%s", compact => {
     shell.compact = compact;
     vi.useFakeTimers();
     const editor = createMetadataEditorStore();
@@ -145,19 +145,16 @@ describe("StatusBar AI totals", () => {
         expect(screen.queryByRole("status", { name: "0 selected" })).toBeNull();
         expect(screen.queryByRole("region", { name: "Details" })).toBeNull();
         expect(screen.queryByRole("progressbar")).toBeNull();
+        expect(screen.queryByRole("button", { name: /issues?$/ })).toBeNull();
       };
       idle();
       act(() => editor.setState({ panelSaves: [{ id: 1, targetKey: labelTargetKey(ids) }], saves: new Map([[1, save]]) }));
       act(() => vi.advanceTimersByTime(1500));
-      expect(screen.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("1");
+      idle();
       act(() => editor.setState({ saves: new Map([[1, { ...save, state: "finished", message: "Rejected" }]]) }));
-      expect(screen.getByRole("button", { name: "1 issue" })).toBeTruthy();
+      idle();
       expect(screen.queryByRole("button", { name: /Deselect|Clear selection|selected .*actions/i })).toBeNull();
       expect(screen.queryByRole("group", { name: "Image actions" })).toBeNull();
-      const repair: MetadataSave = { ...save, id: 2, state: "finished", items: [{ imageId: ids[0], state: "unchanged", observation: "observed" }] };
-      act(() => editor.setState(state => ({ panelSaves: [{ id: 2, targetKey: labelTargetKey(ids) }, ...state.panelSaves], saves: new Map(state.saves).set(2, repair) })));
-      expect(screen.queryByRole("button", { name: "1 issue" })).toBeNull();
-      idle();
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 

@@ -1,4 +1,3 @@
-import { SelectedEditStatus } from "./LabelEditor";
 /**
  * PanelLayout — flex row of [left-panel?] [main-content] [right-panel?].
  *
@@ -331,19 +330,19 @@ export function PanelLayout({ leftPanel, rightPanel, scrubber, children }: Panel
             {leftPanel}
           </SideSheet>
         )}
-        {!!rightPanel && path === "/search" && <SelectedEditStatus compact below={rightVisible} renderSlot={status => (hasSelection || status) && (
+        {!!rightPanel && path === "/search" && hasSelection && (
           <BottomSheet
             label="Details"
-            header={hasSelection ? `${selectedCount.toLocaleString()} selected` : "Details"}
+            header={`${selectedCount.toLocaleString()} selected`}
             scrim={false}
             expanded={rightVisible}
-            headerActions={<>{status}{hasSelection && <SelectionFab docked detailsExpanded={rightVisible} closeSignal={actionsCloseSignal} />}</>}
+            headerActions={<SelectionFab docked detailsExpanded={rightVisible} closeSignal={actionsCloseSignal} />}
             onDragStart={() => setActionsCloseSignal(value => value + 1)}
             onExpandedChange={(next) => { if (next !== rightVisible) togglePanel("right"); }}
           >
             {rightPanel}
           </BottomSheet>
-        )} />}
+        )}
         {!rightPanel && hasSelection && <SelectionFab />}
       </div>
     );

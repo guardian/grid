@@ -44,14 +44,12 @@ Operator-approved direction; this section is the single tracker for the work. It
 | 1. Shared wording applied to every producer (field signal, selection disclosure, upload rows and follow-ups, crop, Full frame, collections, download) | Done 6 Dec ("Not uploaded" for upload attempts) |
 | 3. Truthful issues: field vs selection disagreement on rejection; later success resolves batch issues; one identity for an automatic upload edit | Done 6 Dec (automatic resend of halted work rejected after review) |
 | 2/4a. Activity design (approved mock) and one Activity surface over upload batches and stored issues, replacing the upload trigger | Done 6 Dec |
-| 4b. Move selection-bar progress and issue disclosure (live metadata and Full frame) into Activity; selection bar keeps count and Deselect | Next |
-| 5. Remove duplicates and dead paths | Pending |
+| 4b. Move selection-bar progress and issue disclosure (live metadata and Full frame) into Activity; selection bar keeps count and Deselect | Done 7 Dec |
+| 5. Remove duplicates and dead paths (remaining removal list) | Next |
 
 **Removal list** (must be empty when the work ends):
 - `metadataSaveStatus` strings shown to users (upload follow-up summaries, admission toasts): replace with shared wording; keep for logs/tests only.
 - Toast `session`/`persistent` lifespans that imply persistence they do not have.
-- UI logic keyed on message text (`message.startsWith("Not saved"/"Stopped")` in MetadataEditing and MetadataTextEditor): replace with structured outcome fields.
-- Selection-bar progress bar and "N issues" disclosure (SelectionSaveIndicator, EditIssueDisclosure): moved into Activity in 4b.
 
 ## Design roadmap (proposal, not implementation approval)
 

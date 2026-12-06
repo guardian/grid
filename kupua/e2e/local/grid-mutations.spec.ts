@@ -244,16 +244,25 @@ test.describe("U3 isolated uploads", () => {
     await page.getByRole("button", { name: "Commit Description", exact: true }).click();
     await expect.poll(writes).toEqual(["local-0", "local-1"]);
     await expect.poll(() => held.length).toBe(1);
-    const progress = page.getByText(/^Updating Description/);
-    await expect(progress).toBeVisible();
+    // The save's progress lives in Activity: the trigger shows it, and the In progress row names the field and its three images.
+    const trigger = page.getByRole("button", { name: /^Activity: saving/ });
+    const progress = page.getByRole("region", { name: "Activity", exact: true }).getByRole("progressbar", { name: "Description on 3 images" });
+    const witnessProgress = async () => {
+      await expect(trigger).toBeVisible();
+      await trigger.click();
+      await expect(progress).toBeVisible();
+      await expect(progress).toHaveAttribute("aria-valuemax", "3");
+      await page.keyboard.press("Escape");
+    };
+    await witnessProgress();
     await page.reload();
     await expect.poll(() => held.length).toBe(2);
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1", "local-2"]));
-    await expect(progress).toBeVisible();
+    await witnessProgress();
     holding = false;
     await held[1].continue();
     await expect.poll(writes).toEqual(["local-0", "local-1", "local-2"]);
-    await expect(progress).toHaveCount(0);
+    await expect(trigger).toHaveCount(0);
     expect(await writes()).toEqual(["local-0", "local-1", "local-2"]);
   });
 
@@ -807,13 +816,16 @@ test.describe("U3 isolated uploads", () => {
       await page.getByRole("button", { name: "Commit Description", exact: true }).click();
       await dispatched;
       const detail = page.locator(`[data-detail-image-id="${ids[0]}"]`);
-      const issue = detail.getByRole("button", { name: "1 issue", exact: true });
+      const issue = page.getByRole("button", { name: "Activity: 1 needs you", exact: true });
       await expect(issue).toHaveCount(0);
       settle();
       await expect(issue).toBeVisible();
       expect(await issue.evaluate(button => Boolean(button.closest("header.detail-toolbar")))).toBe(true);
       await issue.click();
-      await expect(detail.locator(":popover-open")).toHaveText("Description: 1 not saved");
+      const row = page.getByRole("region", { name: "Activity", exact: true }).getByRole("region", { name: "Needs you", exact: true }).locator("[data-activity-row]");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText("Description");
+      await expect(row).toContainText("Not saved on 1");
       await page.keyboard.press("Escape");
     } finally { settle(); await page.unroute(rejectWrite); }
     await page.getByRole("button", { name: "Back to uploads", exact: true }).click();
@@ -2899,7 +2911,7 @@ test.describe("Unit B isolated continuation", () => {
     expect(await page.evaluate(() => new URLSearchParams(location.search).get("crop"))).toBeNull();
   });
 
-  test("image actions share selection targets and fit desktop and mobile", async ({ page }) => {
+  test("image actions share selection targets and fit desktop and mobile", async ({ page }, testInfo) => {
     const mediaOrigin = "https://api.media.local.dev-gutools.co.uk";
     const cropper = "https://cropper.media.local.dev-gutools.co.uk";
     const dimensions = { width: 700, height: 576 };
@@ -3017,16 +3029,27 @@ test.describe("Unit B isolated continuation", () => {
       await page.getByRole("button", { name: "Crop full frame", exact: true }).click();
       expect(cropPosts).toBe(0);
       await confirm.click();
-      const progress = page.getByRole("progressbar", { name: "Updating selected images" });
+      const panel = await openActivity(page);
+      const progress = panel.getByRole("progressbar", { name: "Full frame on 1 image" });
       await expect(progress).toHaveAttribute("aria-valuetext", "0 of 1 confirmed");
       expect(cropPosts).toBe(1);
       projected = true;
       await expect(progress).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /^\d+ issues?$/ })).toHaveCount(0);
+      await expect(page.getByRole("region", { name: "Activity", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Settings", exact: true })).not.toHaveAttribute("aria-description", /./);
       expect(cropPosts).toBe(1);
       for (const viewport of [{ width: 393, height: 852 }, { width: 852, height: 393 }]) {
         await page.setViewportSize(viewport);
         await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+        // The compact selection sheet's header carries only the count and the actions button; progress and issues live in Activity.
+        const sheet = page.getByRole("region", { name: "Details", exact: true });
+        await expect(sheet.getByRole("progressbar")).toHaveCount(0);
+        await expect(sheet.getByRole("button", { name: /issues?$/ })).toHaveCount(0);
+        const fabBox = (await sheet.getByRole("button", { name: "2 selected — actions", exact: true }).boundingBox())!;
+        expect(fabBox.x).toBeGreaterThanOrEqual(0);
+        expect(fabBox.x + fabBox.width).toBeLessThanOrEqual(viewport.width);
+        expect(fabBox.y + fabBox.height).toBeLessThanOrEqual(viewport.height);
+        await page.screenshot({ path: testInfo.outputPath(`selection-sheet-${viewport.width}x${viewport.height}.png`) });
         await page.getByRole("button", { name: "2 selected — actions", exact: true }).click();
         const popup = page.getByRole("group", { name: "Selection actions", exact: true });
         const checkAlignment = async (label: string) => {
@@ -5066,8 +5089,10 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
         await page.getByRole("button", { name: "Table view", exact: true }).click();
         await expect(cell).toHaveCount(0);
       } finally { rejectArchive(); }
-      await page.getByRole("button", { name: "1 issue", exact: true }).click();
-      await expect(page.locator(":popover-open")).toContainText("Library: 1 not saved");
+      await page.getByRole("button", { name: "Activity: 1 needs you", exact: true }).click();
+      const issueRow = page.getByRole("region", { name: "Activity", exact: true }).locator("[data-activity-row]");
+      await expect(issueRow).toContainText("Library");
+      await expect(issueRow).toContainText("Not saved on 1");
       await page.keyboard.press("Escape");
       const firstLabel = row.locator('[data-cql-key="label"]').first();
       await firstLabel.click();

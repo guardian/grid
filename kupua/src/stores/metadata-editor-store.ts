@@ -212,9 +212,51 @@ const scopeKeys = (intent: MetadataIntent): string[] => {
   return [JSON.stringify(action === "prepend" || action === "append" ? [fieldId, action, value] : action === "overwrite" ? [fieldId] : [fieldId, action])];
 };
 const CONFIRMED_SCOPES_MAX = 2000;
-interface BatchIssue { rejected: Set<string>; unsent: Set<string>; /** Per image, the scope keys of the failed save it has not yet been confirmed for. */ open: Map<string, Set<string>>;
+interface BatchIssue { rejected: Set<string>; unsent: Set<string>;
+  /** Sent, outcome unknown: kept here only when there are too many for one retry entry each. */
+  uncertain: Set<string>;
+  /** Rejected images whose Rights save itself went through; only the fields Rights sets did not. */
+  derived: Set<string>;
+  /** Label and collection steps across the images, when the save was made of steps. */
+  steps?: { saved: number; notSaved: number; uncertain: number };
+  /** Per image, the scope keys of the failed save it has not yet been confirmed for. */ open: Map<string, Set<string>>;
   excluded: number; total: number; createdAt: number; sequence: number; fieldId: string; action: string; cause?: "session-lost"; lostAt?: number }
 const derivedFailed = (item: MetadataEditItem) => item.result?.outcome === "acknowledged" && !!item.result.metadataFromRights && item.result.metadataFromRights !== "acknowledged";
+
+/** Above this many unconfirmed images a save gets one receipt rather than an entry per image (Retry is offered for no more than this many). */
+export const RETRY_ENTRY_MAX = 10;
+
+/**
+ * Sorts a finished save's images into what the user must be told. An image the save never reached (stopped by the deadline or scheduler,
+ * blocked locally, or with no record at all) is not saved; a deliberate stop or an edit that replaced it is not a problem.
+ */
+export function classifyReceipt(save: MetadataSave, userStopped: boolean, supersededIds?: ReadonlySet<string>) {
+  const rejected: string[] = [], unsent: string[] = [], derived: string[] = [];
+  let reload = false;
+  let steps: BatchIssue["steps"];
+  const seen = new Set<string>();
+  for (const item of save.items) {
+    seen.add(item.imageId);
+    if (item.observation === "superseded" || supersededIds?.has(item.imageId) || item.state === "stopped" && item.observation === "unavailable") continue;
+    const derivedOutcome = item.result?.outcome === "acknowledged" ? item.result.metadataFromRights : undefined;
+    const derivedBad = derivedOutcome === "rejected" || derivedOutcome === "not-sent";
+    if (item.state === "rejected" || item.state === "partial" || item.result?.outcome === "rejected" || item.result?.outcome === "partial" || derivedBad) {
+      rejected.push(item.imageId);
+      if (derivedBad && item.state !== "rejected" && item.state !== "partial") derived.push(item.imageId);
+    } else if (item.state === "not-started" || item.state === "queued" || item.state === "stopped" && !userStopped) unsent.push(item.imageId);
+    else continue;
+    const status = (item.result as { status?: number } | undefined)?.status;
+    reload ||= !!item.reloadRequired || (item.result as { reason?: string } | undefined)?.reason === "reload-required" || status === 401 || status === 419;
+    const counts = item.result && "labelSteps" in item.result ? item.result.labelSteps : undefined;
+    if (counts) {
+      steps ??= { saved: 0, notSaved: 0, uncertain: 0 };
+      steps.saved += counts.acknowledged; steps.notSaved += counts.rejected + counts.notSent; steps.uncertain += counts.uncertain;
+    }
+  }
+  // Targets with no record at all were never reached, unless some were excluded on purpose.
+  if (!userStopped && !save.excluded) for (const imageId of save.intent.targetIds) if (!seen.has(imageId) && !supersededIds?.has(imageId)) unsent.push(imageId);
+  return { rejected, unsent, derived, reload, steps };
+}
 export const retryEntryId = (need: RetryNeed) => `retry:${need.imageId}:${need.fieldId}${need.fieldId === "location" && typeof need.intent.value === "object" ? ":" + Object.keys(need.intent.value).sort().join(",") : ""}`;
 const safeToRepeat = (intent: MetadataIntent) => intent.action !== "append" && intent.action !== "prepend" && !(intent.fieldId === "leases" && intent.value.kind === "add");
 const retryPayload = z.object({ fieldId: z.string(), intent: z.object({ fieldId: z.string(), action: z.string(), targetIds: z.array(z.string()) }).passthrough(),
@@ -248,6 +290,10 @@ export function createMetadataEditorStore(
   const submittedDrafts = new Map<string, number>();
   const running = new Map<number, Set<ReturnType<typeof createMetadataOperation>>>();
   const stopped = new Set<number>();
+  /** Saves begun from Activity's Retry: a failure there has no field beside it, so it is recorded even for one image. */
+  const retrySaves = new Set<number>();
+  /** Unconfirmed images of a finished save that are too many for an entry each; its one receipt names them. */
+  const unconfirmedOverflow = new Map<number, string[]>();
   /** Images whose item in an earlier save was replaced by a later explicit edit before it was sent. */
   const superseded = new Map<number, Set<string>>();
   const sentImages = new Map<number, Set<string>>();
@@ -305,6 +351,8 @@ export function createMetadataEditorStore(
     saves: ReadonlyMap<number, MetadataSave>;
     retries: ReadonlyMap<string, RetryNeed>;
     retryNeeds: () => RetryNeed[];
+    /** Every image a recorded batch issue still names, while this page holds it; undefined after a reload. */
+    issueImageIds: (entryId: string) => string[] | undefined;
     /** Repeats one image's unconfirmed edit as a new explicit edit; undefined while unavailable or when the need is not safe to repeat. */
     retry: (saveId: number, imageId: string) => number | undefined;
     dismissRetry: (saveId: number, imageId: string) => void;
@@ -331,10 +379,16 @@ export function createMetadataEditorStore(
     connected: Boolean(execute && observation), saves: new Map(), retries: new Map(), derivedOwners: new Map(), panelSaves: [], arrowSaves: new Map(),
     formRightsSaves: new Map(), formLeaseSaves: new Map(), removedPills: new Map(),
     retryNeeds: () => [...get().retries.values()],
+    issueImageIds(entryId) {
+      const issue = batchIssues.get(entryId);
+      return issue && [...issue.rejected, ...issue.unsent, ...issue.uncertain];
+    },
     retry(saveId, imageId) {
       const need = get().retries.get(`${saveId}\0${imageId}`);
       if (!need?.safe || Date.now() < need.availableAt) return;
-      return get().submit({ ...need.intent, targetIds: [imageId] }, false, undefined, "user");
+      const id = get().submit({ ...need.intent, targetIds: [imageId] }, false, undefined, "user");
+      if (id !== undefined) retrySaves.add(id);
+      return id;
     },
     dismissRetry(saveId, imageId) { closeRetries(need => need.saveId === saveId && need.imageId === imageId); },
     restoreRetries(entries) {
@@ -765,6 +819,8 @@ export function createMetadataEditorStore(
     store.setState(state => ({ retries: new Map([...state.retries, ...added]) }));
     // Upload presents its own automatic follow-ups; a second activity entry would name the same edit twice.
     if (origins.get(saveId) === "upload") return;
+    // Too many for an entry each: the save's one receipt (recordBatchIssue) names them; the in-memory needs above are unchanged.
+    if (added.size > RETRY_ENTRY_MAX) { unconfirmedOverflow.set(saveId, [...added.values()].map(need => need.imageId)); return; }
     for (const need of added.values()) {
       activity.getState().recordIssue({ id: retryEntryId(need), kind: "retry", plane: "metadata", outcomeClass: need.reason, imageIds: [need.imageId],
         sentAt: need.availableAt - BATCH_POLICY.commandTimeoutMs * 2, ...sessionCause(need.reason, need.availableAt - BATCH_POLICY.commandTimeoutMs * 2),
@@ -772,24 +828,16 @@ export function createMetadataEditorStore(
     }
   }
 
-  /** A finished save that left rejected or never-sent images becomes one persistent receipt; uncertain ones are retry needs instead. A lone image is recorded only when the session loss left it unsent. */
+  /** A finished save that left rejected, never-sent or (for a large save) unconfirmed images becomes one persistent receipt; a few unconfirmed ones are retry entries instead. A lone image is recorded only when the session loss left it unsent, or from the selection panel, an image action or Activity's Retry. */
   function recordBatchIssue(saveId: number) {
     const save = store.getState().saves.get(saveId);
     if (!save || save.state !== "finished" || origins.get(saveId) === "upload") return;
-    const rejected: string[] = [];
-    const unsent: string[] = [];
-    let reload = false;
-    for (const item of save.items) {
-      if (item.observation === "superseded") continue;
-      const derived = item.result?.outcome === "acknowledged" ? item.result.metadataFromRights : undefined;
-      if (item.state === "rejected" || item.state === "partial" || item.result?.outcome === "rejected" || item.result?.outcome === "partial" || derived === "rejected" || derived === "not-sent") rejected.push(item.imageId);
-      else if (item.state === "not-started") unsent.push(item.imageId);
-      else continue;
-      const status = (item.result as { status?: number } | undefined)?.status;
-      reload ||= !!item.reloadRequired || (item.result as { reason?: string } | undefined)?.reason === "reload-required" || status === 401 || status === 419;
-    }
-    if (!rejected.length && !unsent.length && !save.excluded) return;
-    if (save.intent.targetIds.length < 2 && !reload) return;
+    const { rejected, unsent, derived, reload, steps } = classifyReceipt(save, stopped.has(saveId), superseded.get(saveId));
+    const uncertain = unconfirmedOverflow.get(saveId) ?? [];
+    unconfirmedOverflow.delete(saveId);
+    if (!rejected.length && !unsent.length && !uncertain.length && !save.excluded) return;
+    // A lone image is field-local, except for saves from the selection panel, an image action or Activity's Retry, which have no field to carry the signal.
+    if (save.intent.targetIds.length < 2 && !reload && !retrySaves.has(saveId) && !store.getState().panelSaves.some(entry => entry.id === saveId)) return;
     const createdAt = Date.now();
     const id = `batch:${createdAt.toString(36)}:${saveId}`;
     const scopes = scopeKeys(save.intent);
@@ -797,17 +845,22 @@ export function createMetadataEditorStore(
     const sequence = save.sequence ?? saveId;
     // Only scopes a newer save confirmed for that image are answered; a newer failed or different edit hides nothing.
     const unanswered = (imageId: string) => scopes.filter(scope => (confirmedAt.get(`${scope}\0${imageId}`) ?? 0) <= sequence);
-    const issue: BatchIssue = { rejected: new Set(rejected), unsent: new Set(unsent), open: new Map(), excluded: save.excluded,
+    const issue: BatchIssue = { rejected: new Set(rejected), unsent: new Set(unsent), uncertain: new Set(uncertain), derived: new Set(derived), ...(steps && { steps }), open: new Map(), excluded: save.excluded,
       total: save.intent.targetIds.length, createdAt, sequence, fieldId: save.intent.fieldId, action: save.intent.action,
       ...(reload && { cause: "session-lost" as const, ...(getLastGridSessionLoss() && { lostAt: getLastGridSessionLoss()!.lostAt }) }) };
-    for (const imageId of [...rejected, ...unsent]) {
+    for (const imageId of [...rejected, ...unsent, ...uncertain]) {
       const open = unanswered(imageId);
-      if (open.length) issue.open.set(imageId, new Set(open)); else { issue.rejected.delete(imageId); issue.unsent.delete(imageId); }
+      if (open.length) issue.open.set(imageId, new Set(open)); else dropFromIssue(issue, imageId);
     }
-    if (!issue.rejected.size && !issue.unsent.size && !issue.excluded) return;
+    if (!issue.rejected.size && !issue.unsent.size && !issue.uncertain.size && !issue.excluded) return;
     batchIssues.set(id, issue);
     for (const scope of scopes) (batchIssuesByScope.get(scope) ?? batchIssuesByScope.set(scope, new Set()).get(scope)!).add(id);
     writeBatchIssue(id);
+  }
+
+  function dropFromIssue(issue: BatchIssue, imageId: string) {
+    issue.derived.delete(imageId);
+    return issue.rejected.delete(imageId) || issue.unsent.delete(imageId) || issue.uncertain.delete(imageId);
   }
 
   function forgetBatchIssue(id: string) {
@@ -819,12 +872,14 @@ export function createMetadataEditorStore(
   function writeBatchIssue(id: string) {
     const issue = batchIssues.get(id);
     if (!issue) return;
-    const { rejected, unsent, excluded, total, createdAt, cause, lostAt, fieldId, action } = issue;
-    const count = rejected.size + unsent.size + excluded;
+    const { rejected, unsent, uncertain, derived, steps, excluded, total, createdAt, cause, lostAt, fieldId, action } = issue;
+    const count = rejected.size + unsent.size + uncertain.size + excluded;
     if (!count) { activity.getState().resolveIssue(id); forgetBatchIssue(id); return; }
+    const notSaved = rejected.size + unsent.size + excluded;
     activity.getState().recordIssue({ id, kind: "batch-issue", plane: "metadata", createdAt, cause, lostAt,
-      outcomeClass: rejected.size && !unsent.size && !excluded ? "rejected" : !rejected.size ? "not-sent" : "partial", imageIds: [...rejected, ...unsent], count,
-      payload: { fieldId, action, rejected: rejected.size, notSent: unsent.size, excluded, total } });
+      outcomeClass: !notSaved ? "uncertain" : uncertain.size || (rejected.size && unsent.size) || (excluded && rejected.size) ? "partial" : rejected.size && !unsent.size && !excluded ? "rejected" : "not-sent",
+      imageIds: [...rejected, ...unsent, ...uncertain], count,
+      payload: { fieldId, action, rejected: rejected.size, notSent: unsent.size, uncertain: uncertain.size, excluded, total, derived: derived.size, ...(steps && { steps }) } });
   }
 
   /** A later confirmed save clears the images it confirmed, for the scopes it covers, from earlier receipts. */
@@ -851,7 +906,7 @@ export function createMetadataEditorStore(
         const open = issue.open.get(imageId);
         if (!open) continue;
         for (const scope of scopes) open.delete(scope);
-        if (!open.size) { issue.open.delete(imageId); changed = issue.rejected.delete(imageId) || issue.unsent.delete(imageId) || changed; }
+        if (!open.size) { issue.open.delete(imageId); changed = dropFromIssue(issue, imageId) || changed; }
       }
       if (changed) writeBatchIssue(id);
     }
@@ -1242,11 +1297,14 @@ export async function resumeMetadataWork(editor: typeof metadataEditorStore) {
   for (const record of readJournals("metadata")) editor.getState().resumeWork(record, await resumeJournal(record, undefined, { onAbandon: recordAbandonment }));
 }
 
-function followupWording(save: MetadataSave) {
-  if (save.items.some(item => item.state === "unknown")) return NOT_CONFIRMED;
-  if (save.message) return save.message.startsWith(NOT_SAVED) ? NOT_SAVED : NOT_CONFIRMED;
-  return save.excluded > 0 || save.items.some(isNotSaved) ? NOT_SAVED : NOT_CONFIRMED;
+/** What a finished save tells the user, from its items and message; the wording of the message stays in this module. */
+export function saveOutcome(save: MetadataSave): "not-saved" | "not-confirmed" {
+  if (save.items.some(item => item.state === "unknown")) return "not-confirmed";
+  if (save.message) return save.message.startsWith(NOT_SAVED) ? "not-saved" : "not-confirmed";
+  return save.excluded > 0 || save.items.some(isNotSaved) ? "not-saved" : "not-confirmed";
 }
+
+const followupWording = (save: MetadataSave) => saveOutcome(save) === "not-saved" ? NOT_SAVED : NOT_CONFIRMED;
 
 export function reportUploadFollowups(editor: typeof metadataEditorStore, operations: readonly { label: string; id: number | undefined; kind?: "description" | "labels" }[], report: (rows: readonly import("./upload-jobs-store").UploadFollowup[]) => void) {
   const publish = () => {
