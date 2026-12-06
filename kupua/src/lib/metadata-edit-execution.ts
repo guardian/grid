@@ -83,7 +83,8 @@ export interface MetadataEditItem {
 }
 
 /** Grid acknowledged the write; the short readback ended without seeing it, which is search-index lag and not a problem. Genuinely uncertain Rights-derived writes are excluded. */
-export const isSavedUnseen = (item: MetadataEditItem) => item.state === "accepted-awaiting-visibility" && item.observation === "deadline"
+/** Grid acknowledged the write but the readback did not show it (index lag) or could not run: acknowledged is saved. */
+export const isSavedUnseen = (item: MetadataEditItem) => (item.state === "accepted-awaiting-visibility" || item.state === "unchanged") && (item.observation === "deadline" || item.observation === "unavailable")
   && !(item.result?.outcome === "acknowledged" && item.result.metadataFromRights && item.result.metadataFromRights !== "acknowledged");
 
 export interface MetadataEditObservation {

@@ -32,7 +32,7 @@ Current-source catalogue, checked against `dc8654051` on 3 December 2026. The [m
 
 Operator-approved direction; this section is the single tracker for the work. It supersedes the roadmap below where they differ.
 
-**Decisions.** Successes are shown only as progress finishing (spinner, bar) and the changed value; uploads alone may show a brief "Uploaded · Open batch". Grid acknowledgement means saved; search-index lag is never a user-facing state (crops wait to appear because the user needs them). The Activity badge counts problems only. Errors persist per tab for 24 hours, grouped by operation then action, with per-group Dismiss all. Automatic resend is allowed only for provably unsent, safe edit kinds, never for Delete. Scope: editing, upload and crop messages. Delete must slot in later: Check again only, Show remaining, never automatic resend. Short wording.
+**Decisions.** Successes are shown only as progress finishing (spinner, bar) and the changed value; uploads alone may show a brief "Uploaded · Open batch". Grid acknowledgement means saved; search-index lag is never a user-facing state (crops wait to appear because the user needs them). The Activity badge counts problems only. Errors persist per tab for 24 hours, grouped by operation then action, with per-group Dismiss all. Automatic resend beyond the existing held-request resend and reload continuation was tried and rejected as unsafe; halted unsent work is re-applied by the user. Never for Delete. Scope: editing, upload and crop messages. Delete must slot in later: Check again only, Show remaining, never automatic resend. Short wording.
 
 **Vocabulary (approved).** States: spinner/progress; nothing on success; Not saved[: reason] (no permission, session expired, file damaged, file too large); Not confirmed (sent, outcome unknown); Uploaded (uploads only). Actions: Retry (safe kinds only; never append, lease add or Delete), Check again (read-only), Select them, Open, Dismiss, Dismiss all (per group). Superseded is not an issue; "Reload page" is not an instruction (the session notice owns sign-in).
 
@@ -42,7 +42,7 @@ Operator-approved direction; this section is the single tracker for the work. It
 | Session renewal: quiet attempts whenever possible, return-to-tab re-check, automatic resend after verified same account | Done 6 Dec |
 | Acknowledgement = saved (removes "not visible" as a state) | Done 6 Dec |
 | 1. Shared wording applied to every producer (field signal, selection disclosure, upload rows and follow-ups, crop, Full frame, collections, download) | Done 6 Dec ("Not uploaded" for upload attempts) |
-| 3. Truthful issues: field vs selection disagreement on rejection; later success resolves batch issues; one identity for an automatic upload edit; automatic resend of provably unsent safe edits | Pending |
+| 3. Truthful issues: field vs selection disagreement on rejection; later success resolves batch issues; one identity for an automatic upload edit | Done 6 Dec (automatic resend of halted work rejected after review) |
 | 2/4. Activity design checkpoint (layout, grouping, compact placement, upload progress), then one Activity surface over existing stores replacing the upload trigger | Pending |
 | 5. Remove duplicates and dead paths | Pending |
 

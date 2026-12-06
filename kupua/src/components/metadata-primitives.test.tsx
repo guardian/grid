@@ -15,8 +15,9 @@ const { MockDataSource } = await import("@/dal/mock-data-source");
 
 afterEach(cleanup);
 
+const { renderHook } = await import("@testing-library/react");
 const { LeaseEditor } = await import("./LeaseEditor");
-const { FieldSaveNote, FormBatchContext, MetadataBatchArrow, MetadataEditorContext, SelectionSaveIndicator } = await import("./MetadataEditing");
+const { FieldSaveNote, FieldSignal, useSubmittedField, FormBatchContext, MetadataBatchArrow, MetadataEditorContext, SelectionSaveIndicator } = await import("./MetadataEditing");
 const { MetadataPillEditor } = await import("./MetadataPillEditor");
 const { createMetadataEditorStore } = await import("@/stores/metadata-editor-store");
 const { attachEnrichment } = await import("@/stores/enrichment-store");
@@ -30,6 +31,38 @@ function countedMembers<T>(members: T[]) {
   } });
   return { values, reads: () => reads };
 }
+
+it("counts a batch with one rejected write as not saved, never as possibly saved", () => {
+  const store = createMetadataEditorStore();
+  const intent = { fieldId: "metadata_title", action: "overwrite" as const, value: "T", targetIds: ["a", "b", "c"] };
+  const saved = (imageId: string) => ({ imageId, state: "accepted-awaiting-visibility" as const, observation: "observed" as const });
+  const finish = (items: unknown[]) => store.setState({ saves: new Map([[1, { id: 1, intent, state: "finished", items, excluded: 0 } as never]]) });
+  const wrapper = ({ children }: { children: React.ReactNode }) => <MetadataEditorContext value={store}>{children}</MetadataEditorContext>;
+  finish([saved("a"), { imageId: "b", state: "rejected", result: { outcome: "rejected", status: 422, errorKey: "invalid" } }, saved("c")]);
+  const { result } = renderHook(() => useSubmittedField(() => {}, 1), { wrapper });
+  expect(result.current.state).toBe("Not saved");
+  expect(result.current.summary).toBe("Not saved on 1 of 3");
+  render(<FieldSignal label="Title" state={result.current.state!} summary={result.current.summary} />);
+  fireEvent.click(screen.getByRole("button", { name: "Title not saved on 1 of 3" }));
+  expect(screen.queryByText("It may have saved.")).toBeNull();
+  // An outcome that is actually unknown still says so.
+  act(() => finish([saved("a"), { imageId: "b", state: "rejected", result: { outcome: "rejected", status: 422, errorKey: "invalid" } }, { imageId: "c", state: "unknown" }]));
+  expect(result.current.state).toBe("Not confirmed");
+  expect(result.current.summary).toBe("Not saved on 1 of 3 · not confirmed on 1");
+});
+
+it.each([
+  ["an acknowledged write whose readback failed is saved", { state: "accepted-awaiting-visibility", observation: "unavailable", result: { outcome: "acknowledged" } }, undefined],
+  ["a source-confirmed no-op whose readback failed is saved", { state: "unchanged", observation: "unavailable", result: { outcome: "unchanged" } }, undefined],
+  ["a Rights save whose derived step was rejected is not saved", { state: "accepted-awaiting-visibility", observation: "observed", result: { outcome: "acknowledged", metadataFromRights: "rejected" } }, "Not saved"],
+  ["a Rights save whose derived step is unknown is not confirmed", { state: "accepted-awaiting-visibility", observation: "observed", result: { outcome: "acknowledged", metadataFromRights: "unknown" } }, "Not confirmed"],
+])("classifies the field like the selection disclosure: %s", (_label, item, expected) => {
+  const store = createMetadataEditorStore();
+  const intent = { fieldId: "usageRights_category", action: "overwrite" as const, value: { category: "agency" }, targetIds: ["a"] };
+  store.setState({ saves: new Map([[1, { id: 1, intent, state: "finished", items: [{ imageId: "a", ...item }], excluded: 0 } as never]]) });
+  const wrapper = ({ children }: { children: React.ReactNode }) => <MetadataEditorContext value={store}>{children}</MetadataEditorContext>;
+  expect(renderHook(() => useSubmittedField(() => {}, 1), { wrapper }).result.current.state).toBe(expected);
+});
 
 it("renders Form peer counts without rescanning the admitted batch per field", () => {
   const store = createMetadataEditorStore();

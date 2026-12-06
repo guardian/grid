@@ -203,6 +203,18 @@ export function createEditingCoordination(options?: Parameters<typeof createEdit
     limitReads: observation => ({ ...observation, readImages: (ids, signal) => budget(signal, () => observation.readImages(ids, signal)) }) };
 }
 
+/** What a save changes, as the selection disclosure scopes it: adding "sports" never answers a failed "news", nor City a failed Country. */
+const scopeKeys = (intent: MetadataIntent): string[] => {
+  const { fieldId, action, value } = intent;
+  const removed = "removed" in intent && Array.isArray(intent.removed) ? intent.removed : [];
+  if (fieldId === "location") return typeof value === "object" && value ? Object.keys(value).map(component => `location:${component}`) : [fieldId];
+  if (action === "add" || action === "remove") return [...(Array.isArray(value) ? value : [value]).map(item => JSON.stringify([fieldId, action, item])), ...removed.map(item => JSON.stringify([fieldId, "remove", item]))];
+  return [JSON.stringify(action === "prepend" || action === "append" ? [fieldId, action, value] : action === "overwrite" ? [fieldId] : [fieldId, action])];
+};
+const CONFIRMED_SCOPES_MAX = 2000;
+interface BatchIssue { rejected: Set<string>; unsent: Set<string>; /** Per image, the scope keys of the failed save it has not yet been confirmed for. */ open: Map<string, Set<string>>;
+  excluded: number; total: number; createdAt: number; sequence: number; fieldId: string; action: string; cause?: "session-lost"; lostAt?: number }
+const derivedFailed = (item: MetadataEditItem) => item.result?.outcome === "acknowledged" && !!item.result.metadataFromRights && item.result.metadataFromRights !== "acknowledged";
 const retryEntryId = (need: RetryNeed) => `retry:${need.imageId}:${need.fieldId}${need.fieldId === "location" && typeof need.intent.value === "object" ? ":" + Object.keys(need.intent.value).sort().join(",") : ""}`;
 const safeToRepeat = (intent: MetadataIntent) => intent.action !== "append" && intent.action !== "prepend" && !(intent.fieldId === "leases" && intent.value.kind === "add");
 const retryPayload = z.object({ fieldId: z.string(), intent: z.object({ fieldId: z.string(), action: z.string(), targetIds: z.array(z.string()) }).passthrough(),
@@ -242,6 +254,11 @@ export function createMetadataEditorStore(
   /** The latest save that named each (image, field), and when each item was sent: retry needs close on a newer edit and open 30 s after the send. */
   const lastSaveFor = new Map<string, number>();
   const sentAt = new Map<string, number>();
+  /** Live batch receipts by activity id, and by scope key so a confirmed save finds only the receipts it can answer. */
+  const batchIssues = new Map<string, BatchIssue>();
+  const batchIssuesByScope = new Map<string, Set<string>>();
+  /** The newest save that confirmed each image and scope, so a receipt recorded late is not left for work a newer save already answered; the oldest are dropped. */
+  const confirmedAt = new Map<string, number>();
   const reservations = new Map<number, () => void>();
   const pillSources = new Map<number, string>();
   const pillApplications = new Map<number, { key: string; captured: readonly string[] }>();
@@ -575,6 +592,7 @@ export function createMetadataEditorStore(
     dispose() {
       disposed = true;
       unsubscribeHalt();
+      batchIssues.clear(); batchIssuesByScope.clear(); confirmedAt.clear();
       detailsPreflight?.controller.abort();
       for (const timer of timers.values()) clearTimeout(timer);
       for (const operation of new Set([...running.values()].flatMap(operations => [...operations]))) { operation.stopRemaining(); operation.cancelObservation(); }
@@ -745,6 +763,8 @@ export function createMetadataEditorStore(
     }
     if (!added.size) return;
     store.setState(state => ({ retries: new Map([...state.retries, ...added]) }));
+    // Upload presents its own automatic follow-ups; a second activity entry would name the same edit twice.
+    if (origins.get(saveId) === "upload") return;
     for (const need of added.values()) {
       activity.getState().recordIssue({ id: retryEntryId(need), kind: "retry", plane: "metadata", outcomeClass: need.reason, imageIds: [need.imageId],
         sentAt: need.availableAt - BATCH_POLICY.commandTimeoutMs * 2, ...sessionCause(need.reason, need.availableAt - BATCH_POLICY.commandTimeoutMs * 2),
@@ -755,7 +775,7 @@ export function createMetadataEditorStore(
   /** A finished save that left rejected or never-sent images becomes one persistent receipt; uncertain ones are retry needs instead. A lone image is recorded only when the session loss left it unsent. */
   function recordBatchIssue(saveId: number) {
     const save = store.getState().saves.get(saveId);
-    if (!save || save.state !== "finished") return;
+    if (!save || save.state !== "finished" || origins.get(saveId) === "upload") return;
     const rejected: string[] = [];
     const unsent: string[] = [];
     let reload = false;
@@ -771,10 +791,70 @@ export function createMetadataEditorStore(
     if (!rejected.length && !unsent.length && !save.excluded) return;
     if (save.intent.targetIds.length < 2 && !reload) return;
     const createdAt = Date.now();
-    activity.getState().recordIssue({ id: `batch:${createdAt.toString(36)}:${saveId}`, kind: "batch-issue", plane: "metadata", createdAt,
-      outcomeClass: rejected.length && !unsent.length && !save.excluded ? "rejected" : !rejected.length ? "not-sent" : "partial",
-      ...(reload && { cause: "session-lost" as const, ...(getLastGridSessionLoss() && { lostAt: getLastGridSessionLoss()!.lostAt }) }), imageIds: [...rejected, ...unsent], count: rejected.length + unsent.length + save.excluded,
-      payload: { fieldId: save.intent.fieldId, action: save.intent.action, rejected: rejected.length, notSent: unsent.length, excluded: save.excluded, total: save.intent.targetIds.length } });
+    const id = `batch:${createdAt.toString(36)}:${saveId}`;
+    const scopes = scopeKeys(save.intent);
+    for (const knownId of [...batchIssues.keys()]) if (!activity.getState().entries.has(knownId)) forgetBatchIssue(knownId);
+    const sequence = save.sequence ?? saveId;
+    // Only scopes a newer save confirmed for that image are answered; a newer failed or different edit hides nothing.
+    const unanswered = (imageId: string) => scopes.filter(scope => (confirmedAt.get(`${scope}\0${imageId}`) ?? 0) <= sequence);
+    const issue: BatchIssue = { rejected: new Set(rejected), unsent: new Set(unsent), open: new Map(), excluded: save.excluded,
+      total: save.intent.targetIds.length, createdAt, sequence, fieldId: save.intent.fieldId, action: save.intent.action,
+      ...(reload && { cause: "session-lost" as const, ...(getLastGridSessionLoss() && { lostAt: getLastGridSessionLoss()!.lostAt }) }) };
+    for (const imageId of [...rejected, ...unsent]) {
+      const open = unanswered(imageId);
+      if (open.length) issue.open.set(imageId, new Set(open)); else { issue.rejected.delete(imageId); issue.unsent.delete(imageId); }
+    }
+    if (!issue.rejected.size && !issue.unsent.size && !issue.excluded) return;
+    batchIssues.set(id, issue);
+    for (const scope of scopes) (batchIssuesByScope.get(scope) ?? batchIssuesByScope.set(scope, new Set()).get(scope)!).add(id);
+    writeBatchIssue(id);
+  }
+
+  function forgetBatchIssue(id: string) {
+    batchIssues.delete(id);
+    for (const [scope, ids] of batchIssuesByScope) if (ids.delete(id) && !ids.size) batchIssuesByScope.delete(scope);
+  }
+
+  /** Rewrites one batch receipt from the images still unresolved; with none left the receipt is resolved. Excluded images are only a count, so a receipt left with just those clears by dismissal or expiry. */
+  function writeBatchIssue(id: string) {
+    const issue = batchIssues.get(id);
+    if (!issue) return;
+    const { rejected, unsent, excluded, total, createdAt, cause, lostAt, fieldId, action } = issue;
+    const count = rejected.size + unsent.size + excluded;
+    if (!count) { activity.getState().resolveIssue(id); forgetBatchIssue(id); return; }
+    activity.getState().recordIssue({ id, kind: "batch-issue", plane: "metadata", createdAt, cause, lostAt,
+      outcomeClass: rejected.size && !unsent.size && !excluded ? "rejected" : !rejected.size ? "not-sent" : "partial", imageIds: [...rejected, ...unsent], count,
+      payload: { fieldId, action, rejected: rejected.size, notSent: unsent.size, excluded, total } });
+  }
+
+  /** A later confirmed save clears the images it confirmed, for the scopes it covers, from earlier receipts. */
+  function resolveBatchIssues(saveId: number) {
+    const save = store.getState().saves.get(saveId);
+    if (!save || save.state !== "finished") return;
+    const confirmed = save.items.filter(item => !derivedFailed(item) && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged")).map(item => item.imageId);
+    if (!confirmed.length) return;
+    const sequence = save.sequence ?? saveId;
+    const scopes = scopeKeys(save.intent);
+    for (const imageId of confirmed) for (const scope of scopes) {
+      const key = `${scope}\0${imageId}`;
+      confirmedAt.delete(key);
+      confirmedAt.set(key, Math.max(sequence, confirmedAt.get(key) ?? 0));
+    }
+    while (confirmedAt.size > CONFIRMED_SCOPES_MAX) confirmedAt.delete(confirmedAt.keys().next().value!);
+    const candidates = new Set(scopes.flatMap(scope => [...batchIssuesByScope.get(scope) ?? []]));
+    for (const id of candidates) {
+      const issue = batchIssues.get(id)!;
+      if (!activity.getState().entries.has(id)) { forgetBatchIssue(id); continue; }
+      if (issue.sequence >= sequence) continue;
+      let changed = false;
+      for (const imageId of confirmed) {
+        const open = issue.open.get(imageId);
+        if (!open) continue;
+        for (const scope of scopes) open.delete(scope);
+        if (!open.size) { issue.open.delete(imageId); changed = issue.rejected.delete(imageId) || issue.unsent.delete(imageId) || changed; }
+      }
+      if (changed) writeBatchIssue(id);
+    }
   }
 
   function privateHead() {
@@ -1146,7 +1226,7 @@ export function createMetadataEditorStore(
         update(member.id, { state: "finished", items, settled: undefined, ...(!groupedAction && { message: "Save unavailable; no automatic retry" }) });
       }
     } finally {
-      for (const member of group) { recordRetries(member.id); recordBatchIssue(member.id); reservations.get(member.id)?.(); reservations.delete(member.id); closeJournal(member.id); }
+      for (const member of group) { recordRetries(member.id); resolveBatchIssues(member.id); recordBatchIssue(member.id); reservations.get(member.id)?.(); reservations.delete(member.id); closeJournal(member.id); }
       releaseGates();
     }
   }

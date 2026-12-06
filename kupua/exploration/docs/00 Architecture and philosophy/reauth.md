@@ -40,6 +40,8 @@ Files: [session-renewal.ts](../../src/lib/session-renewal.ts), [grid-api-instanc
 
 **Held changes.** A refused request that is a change (not GET/HEAD, and not one of the media-api POST routes in `read-via-post.ts`) waits while the phase is `needs-signin` or `signing-in`. The caller's cancel signal releases it; an expired time limit does not. On release for resend the request is sent with the caller's signal if still live, otherwise a fresh 15 s signal.
 
+Work halted before sending on session loss (queued edits not yet sent) is not resent automatically; the user re-applies it.
+
 **Phases** (`useSessionRenewalStore`): `idle`, `renewing`, `needs-signin`, `signing-in`, `reload`. Actionable states (`needs-signin`, `reload`) cannot be dismissed.
 
 ## Subscriptions

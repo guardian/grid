@@ -91,7 +91,7 @@ export function MetadataLocationEditor({ fields, targetIds, available: dataAvail
       <div className="metadata-location-fields">
         {fields.map((field, index) => <div key={field.key} data-field-state={changes[field.key] !== undefined ? submission.state : undefined} className="metadata-location-row min-w-0">
           <label htmlFor={`${id}-${field.key}`} className="text-xs text-grid-text-dim">{field.label}</label>
-          {changes[field.key] !== undefined && submission.state !== "Saving…" && <FieldSaveNote state={submission.state} retry={submission.retry} />}
+          {changes[field.key] !== undefined && submission.state !== "Saving…" && <FieldSaveNote state={submission.state} summary={submission.summary} retry={submission.retry} />}
           <div className="flex min-w-0 items-center gap-1">
             <input id={`${id}-${field.key}`} disabled={submission.locked} ref={index === 0 ? inputRef : undefined} autoFocus={index === 0} type="text" value={changes[field.key] ?? initial[field.key]}
               data-mixed={mixed.has(field.key) && changes[field.key] === undefined || undefined}

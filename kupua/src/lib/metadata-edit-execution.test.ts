@@ -264,6 +264,110 @@ describe("metadata edit execution", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
+  describe("batch-issue receipts and upload edits", () => {
+    const rig = (origin: "user" | "upload" = "user") => {
+      const failing = new Set<string>();
+      const uncertain = new Set<string>();
+      const activity = createActivityStore({ storage: () => undefined });
+      const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); image.userMetadata = { ...image.userMetadata, metadata: { description: "x" } }; attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+      const execute = async (command: { imageId: string }, ...rest: unknown[]): Promise<GridCommandResult> => {
+        (rest[3] as (() => boolean) | undefined)?.();
+        return failing.has(command.imageId) ? { outcome: "rejected", status: 422, errorKey: "invalid" } : uncertain.has(command.imageId) ? { outcome: "unknown" } : { outcome: "acknowledged", expected: { description: "x" } };
+      };
+      const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }), activity);
+      const entries = () => [...activity.getState().entries.values()].filter(entry => entry.kind === "batch-issue");
+      const submit = async (targetIds: string[]) => {
+        editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "x", targetIds }, true, undefined, origin);
+        await vi.advanceTimersByTimeAsync(15_000);
+      };
+      return { failing, uncertain, activity, editor, entries, submit };
+    };
+
+    it("removes images from an earlier receipt as a later save of the field confirms them, and resolves it when none remain", async () => {
+      vi.useFakeTimers();
+      const { failing, editor, entries, submit } = rig();
+      try {
+        failing.add("b"); failing.add("c");
+        await submit(["a", "b", "c"]);
+        expect(entries()).toMatchObject([{ imageIds: ["b", "c"], count: 2, outcomeClass: "rejected", payload: { rejected: 2 } }]);
+        failing.delete("b");
+        await submit(["b"]);
+        expect(entries()).toMatchObject([{ imageIds: ["c"], count: 1, payload: { rejected: 1 } }]);
+        failing.delete("c");
+        await submit(["c"]);
+        expect(entries()).toEqual([]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("leaves unresolved images when the later save fails again", async () => {
+      vi.useFakeTimers();
+      const { failing, editor, entries, submit } = rig();
+      try {
+        failing.add("b"); failing.add("c");
+        await submit(["a", "b", "c"]);
+        await submit(["b", "c"]);
+        expect(entries().flatMap(entry => entry.imageIds).sort()).toEqual(["b", "b", "c", "c"]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("keeps a receipt when only a different scope of the same field is confirmed", async () => {
+      vi.useFakeTimers();
+      const { failing, editor, entries, submit } = rig();
+      try {
+        failing.add("b");
+        await submit(["a", "b"]);
+        // An append is a different scope from the failed overwrite, even though the field and image are the same.
+        failing.delete("b");
+        editor.getState().submit({ fieldId: "metadata_description", action: "append", value: "x", targetIds: ["b"] }, true, undefined, "user");
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(editor.getState().saves.get(2)?.items[0]).toMatchObject({ imageId: "b", state: "accepted-awaiting-visibility" });
+        expect(entries()).toMatchObject([{ imageIds: ["b"], count: 1 }]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("still records an image whose batch write failed when a newer write to it failed too", async () => {
+      vi.useFakeTimers();
+      const activity = createActivityStore({ storage: () => undefined });
+      const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); image.userMetadata = { ...image.userMetadata, metadata: { description: "x" } }; attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+      let release: () => void = () => {};
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const execute = async (command: { imageId: string }, ...rest: unknown[]): Promise<GridCommandResult> => {
+        (rest[3] as (() => boolean) | undefined)?.();
+        if (command.imageId !== "b") return { outcome: "acknowledged", expected: { description: "x" } };
+        await held;
+        return { outcome: "rejected", status: 422, errorKey: "invalid" };
+      };
+      const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }), activity);
+      const entries = () => [...activity.getState().entries.values()].filter(entry => entry.kind === "batch-issue");
+      try {
+        editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "x", targetIds: ["a", "b", "c"] }, true, undefined, "user");
+        await vi.advanceTimersByTimeAsync(2_000);
+        editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "y", targetIds: ["b"] }, true, undefined, "user");
+        release();
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(editor.getState().saves.get(1)?.state).toBe("finished");
+        expect(entries()).toMatchObject([{ imageIds: ["b"], count: 1 }]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("records no activity for an automatic upload edit, but a manual edit is unaffected", async () => {
+      vi.useFakeTimers();
+      const upload = rig("upload");
+      try {
+        upload.failing.add("b"); upload.uncertain.add("a");
+        await upload.submit(["a", "b", "c"]);
+        const metadataEntries = (activity: ReturnType<typeof createActivityStore>) => [...activity.getState().entries.values()].filter(entry => entry.plane === "metadata");
+        expect(metadataEntries(upload.activity)).toEqual([]);
+        expect(upload.editor.getState().retries.size).toBe(1);
+        const manual = rig();
+        manual.uncertain.add("a");
+        await manual.submit(["a"]);
+        expect(metadataEntries(manual.activity)).toHaveLength(1);
+        manual.editor.getState().dispose();
+      } finally { upload.editor.getState().dispose(); vi.useRealTimers(); }
+    });
+  });
+
   describe("explicit Retry", () => {
     const retryRig = (field: string, activity = createActivityStore({ storage: () => undefined })) => {
       const sent: string[] = [];

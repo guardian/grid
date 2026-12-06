@@ -68,20 +68,36 @@ export function useSubmittedField(onConfirmed: () => void, retainedId?: number) 
   const [id, track] = useState<number>();
   const tracked = retainedId ?? id;
   const save = useStore(useContext(MetadataEditorContext), state => tracked === undefined ? undefined : state.saves.get(tracked));
-  const confirmed = !!save && save.state === "finished" && !save.message && !save.excluded && save.items.length === save.intent.targetIds.length && save.items.every(item =>
-    (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged"));
+  // The same per-image classification as the selection disclosure: a Rights save whose derived step failed is not saved.
+  const classify = (item: MetadataSave["items"][number]) => {
+    const derived = derivedIssue(item);
+    if (derived) return derived.notSaved ? "not-saved" : "unknown";
+    if (editIssue(item.imageId, "", item).notSaved) return "not-saved";
+    return (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged") ? "saved" : "unknown";
+  };
+  const total = save?.intent.targetIds.length ?? 0;
+  let notSaved = save ? Math.max(0, total - save.items.length) : 0, unknown = 0;
+  for (const item of save?.items ?? []) {
+    const kind = classify(item);
+    if (kind === "not-saved") notSaved++; else if (kind === "unknown") unknown++;
+  }
+  const confirmed = !!save && save.state === "finished" && !save.message && !save.excluded && save.items.length === total && !notSaved && !unknown;
   const state: FieldSaveState | undefined = !save || confirmed ? undefined : save.state !== "finished" ? "Saving…"
     : save.items.some(item => item.state === "partial") && !save.items.some(item => item.state === "unknown") ? "Not fully saved"
-    : save.items.every(item => editIssue(item.imageId, "", item).notSaved) ? "Not saved" : "Not confirmed";
+    : unknown ? "Not confirmed" : "Not saved";
+  // A mixed outcome is counted like the selection disclosure; "may have saved" applies only where an outcome is unknown.
+  const ofTotal = `${notSaved.toLocaleString()} of ${total.toLocaleString()}`;
+  const summary = notSaved && notSaved < total && (state === "Not saved" || state === "Not confirmed")
+    ? `Not saved on ${ofTotal}${unknown ? ` · not confirmed on ${unknown.toLocaleString()}` : ""}` : undefined;
   useEffect(() => { if (confirmed) { track(undefined); onConfirmed(); } }, [confirmed, onConfirmed]);
   const reload = !!save && (save.settled?.reload || save.items.some(item => editIssue(item.imageId, "", item).reload));
   const retryAction = useRetryAction(save?.id, save?.intent.targetIds.length === 1 ? save.intent.targetIds[0] : undefined, track);
-  return { track, state, reload, locked: reload, retry: state === "Not confirmed" ? retryAction : undefined };
+  return { track, state, summary, reload, locked: reload, retry: state === "Not confirmed" ? retryAction : undefined };
 }
-export function FieldSaveNote({ state, label = "changes", retry }: { state?: FieldSaveState; label?: string; retry?: RetryAction }) {
+export function FieldSaveNote({ state, label = "changes", retry, summary }: { state?: FieldSaveState; label?: string; retry?: RetryAction; summary?: string }) {
   const visible = useDelayedBusy(state === "Saving…" ? label : undefined);
   if (state === "Saving…") return visible ? <span role="status" aria-label={`Saving ${label}`} title={`Saving ${label}`} className="metadata-pending-glyph"><ProgressGlyph size={16}/></span> : null;
-  return state ? <><span role="status" className="metadata-field-status" data-save-state={state}>{state}</span>{state === "Not confirmed" && retry && <RetryButton retry={retry} />}</> : null;
+  return state ? <><span role="status" className="metadata-field-status" data-save-state={state}>{summary ?? state}</span>{state === "Not confirmed" && retry && <RetryButton retry={retry} />}</> : null;
 }
 function useDelayedBusy(key?: number | string) {
   const [visible, setVisible] = useState<typeof key>();
@@ -124,12 +140,12 @@ function SaveGlyph({ busy }: { busy: boolean }) {
   return busy ? <ProgressGlyph /> : <OutlineWarningGlyph />;
 }
 
-export function FieldSignal({ state, label, detail, onDismiss, retry }: { state: FieldSaveState; label: string; detail?: string; onDismiss?: () => void; retry?: RetryAction }) {
+export function FieldSignal({ state, label, detail, onDismiss, retry, summary }: { state: FieldSaveState; label: string; detail?: string; onDismiss?: () => void; retry?: RetryAction; summary?: string }) {
   const disclosure = useEditDisclosure();
   const open = disclosure.openFor === "field";
   const busy = state === "Saving…";
   const visible = useDelayedBusy(busy ? label : undefined);
-  const name = busy ? `Saving ${label}` : `${label} ${state.toLowerCase()}`;
+  const name = busy ? `Saving ${label}` : `${label} ${(summary ?? state).replace(/^./, c => c.toLowerCase())}`;
   if (busy && !visible) return <span aria-hidden="true" className="metadata-edit-tool invisible" />;
   return <span className="metadata-field-signal" {...disclosure.events(open)}><span className="sr-only" role="status">{name}</span><button ref={disclosure.trigger} type="button" className="metadata-edit-tool" aria-label={name} title={name} {...disclosure.attributes(open)} onClick={() => disclosure.toggle("field")}><SaveGlyph busy={busy}/></button>
     {open && <span id={disclosure.popId} role="group" aria-label={name} className="metadata-batch-popover text-xs"><strong>{name}</strong>{detail && <span className="block">{detail}</span>}{state === "Not confirmed" && <span className="block">{MAY_HAVE_SAVED}</span>}{state === "Not confirmed" && retry && <button type="button" className="block underline" disabled={retry.disabled} onClick={() => { disclosure.close(); retry.run(); }}>Retry</button>}<button type="button" className="block underline" onClick={() => { disclosure.close(); disclosure.focusTrigger(); if (!busy) onDismiss?.(); }}>{!busy && onDismiss ? "Dismiss" : "Close"}</button></span>}
@@ -383,7 +399,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
             const derived = fields.get("metadata-from-rights") ?? new Map<string, EditIssue>();
             const issue = derivedIssue(item);
             if (issue && !inspectedPanelIssues.has(save)) derived.set(id, issue);
-            else if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged" && item.observation === "observed") derived.delete(id);
+            else if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged" && (item.observation === "observed" || isSavedUnseen(item))) derived.delete(id);
             fields.set("metadata-from-rights", derived);
           }
           if (item && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) affected.delete(id);
