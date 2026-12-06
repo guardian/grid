@@ -10,7 +10,7 @@ import { create } from "zustand";
 import { mediaApiUrl } from "@/dal/grid-api/proxy-target";
 import { isGridApiReadViaPost } from "@/dal/grid-api/read-via-post";
 import {
-  adoptGridSession, getGridServiceOrigin, getLastGridSessionIdentity, probeGridSession, renewGridSession, restoreGridSession,
+  adoptGridSession, getGridSignInOrigin, getLastGridSessionIdentity, probeGridSession, renewGridSession, restoreGridSession,
   setGridNativeFetch, setGridSessionRenewer, type GridSession,
 } from "@/lib/grid-api-instance";
 
@@ -19,15 +19,22 @@ export type RenewalPhase = "idle" | "renewing" | "needs-signin" | "signing-in" |
 interface RenewalState { phase: RenewalPhase; loginUrl?: string; popupBlocked: boolean; held: number }
 
 export const SILENT_TIMEOUT_MS = 7_000;
-export const SILENT_FAILURE_TTL_MS = 24 * 60 * 60 * 1000;
+// Only spares a burst of refused requests from each waiting out a hopeless hidden frame; a later refusal tries again.
+export const SILENT_FAILURE_TTL_MS = 5 * 60_000;
 export const SILENT_FAILURE_KEY = "kupua-silent-reauth-failed";
 const SILENT_POLL_MS = 500;
 const QUICK_REPEAT_MS = 30_000;
 const POLL_MS = 1_000;
+export const RECHECK_MIN_INTERVAL_MS = 5_000;
 export const HOLD_MS = 10 * 60_000;
 
 export const useSessionRenewalStore = create<RenewalState>()(() => ({ phase: "idle", popupBlocked: false, held: 0 }));
-const set = (state: Partial<RenewalState>) => useSessionRenewalStore.setState(state);
+/** Advances with every phase change, so a slow read started under an earlier phase cannot apply its result later. */
+let generation = 0;
+const set = (state: Partial<RenewalState>) => {
+  if (state.phase !== undefined && state.phase !== useSessionRenewalStore.getState().phase) generation++;
+  useSessionRenewalStore.setState(state);
+};
 
 let lastRenewedAt = -Infinity;
 const held = new Set<(resend: boolean) => void>();
@@ -77,7 +84,7 @@ function forgetSilentFailure(): void {
 }
 
 async function loginUrl(): Promise<string | undefined> {
-  const origin = await getGridServiceOrigin("auth");
+  const origin = await getGridSignInOrigin();
   return origin ? `${origin}/login?redirectUri=${encodeURIComponent(`${window.location.origin}/ok`)}` : undefined;
 }
 
@@ -88,7 +95,7 @@ type Check = { kind: "same"; session: GridSession } | { kind: "different" } | { 
  * equal identities count as the same account: an unknown identity is never treated as a match.
  */
 async function checkSession(signal?: AbortSignal): Promise<Check> {
-  const probe = await probeGridSession(signal);
+  const probe = await probeGridSession(signal, { signInOrigin: true });
   if (probe.kind !== "ok") return { kind: "none" };
   const before = getLastGridSessionIdentity();
   if (before && probe.session.identity && probe.session.identity === before) return { kind: "same", session: probe.session };
@@ -148,6 +155,36 @@ function stopPolling(): void {
   popup = null;
 }
 
+/** A fresh read confirmed the same account again, however it got there: clear the notice, restore the session and send what was held. */
+function restoreVerified(session: GridSession): void {
+  forgetSilentFailure();
+  lastRenewedAt = Date.now();
+  set({ phase: "idle", loginUrl: undefined, popupBlocked: false });
+  restoreGridSession(session);
+  releaseHeld(true);
+}
+
+let rechecking = false;
+let lastRecheckAt = -Infinity;
+
+/** While the notice shows, the user may have signed in elsewhere (another tab, a visit to Grid): look again when they come back, without any UI. */
+async function recheckOnReturn(): Promise<void> {
+  const { phase } = useSessionRenewalStore.getState();
+  if ((phase !== "needs-signin" && phase !== "reload") || rechecking || Date.now() - lastRecheckAt < RECHECK_MIN_INTERVAL_MS) return;
+  rechecking = true;
+  lastRecheckAt = Date.now();
+  const started = generation;
+  try {
+    const check = await checkSession(AbortSignal.timeout(5_000));
+    if (generation !== started) return;
+    if (check.kind === "same") restoreVerified(check.session);
+    else if (check.kind === "different" && phase === "needs-signin") {
+      set({ phase: "reload", loginUrl: undefined });
+      releaseHeld(false);
+    }
+  } finally { rechecking = false; }
+}
+
 /** Must run from a click: the popup is only allowed with a user gesture. */
 export function startInteractiveSignIn(): void {
   const { loginUrl: url } = useSessionRenewalStore.getState();
@@ -163,10 +200,7 @@ export function startInteractiveSignIn(): void {
       const check = await checkSession();
       if (check.kind === "same") {
         stopPolling();
-        lastRenewedAt = Date.now();
-        set({ phase: "idle", loginUrl: undefined, popupBlocked: false });
-        restoreGridSession(check.session);
-        releaseHeld(true);
+        restoreVerified(check.session);
       } else if (check.kind === "different") {
         stopPolling();
         set({ phase: "reload", loginUrl: undefined });
@@ -234,7 +268,12 @@ export function startSessionRenewal(): () => void {
   setGridNativeFetch(native);
   setGridSessionRenewer(renewQuietly);
   globalThis.fetch = wrapped;
+  const onReturn = () => { if (document.visibilityState !== "hidden") void recheckOnReturn(); };
+  document.addEventListener("visibilitychange", onReturn);
+  window.addEventListener("focus", onReturn);
   uninstall = () => {
+    document.removeEventListener("visibilitychange", onReturn);
+    window.removeEventListener("focus", onReturn);
     if (globalThis.fetch === wrapped) globalThis.fetch = native;
     setGridNativeFetch(undefined);
     setGridSessionRenewer(undefined);

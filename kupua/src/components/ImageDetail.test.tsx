@@ -70,6 +70,7 @@ vi.mock("@/lib/editing-preference", async importOriginal => ({
   get editingAllowedAtStartup() { return fixture.editingAllowed; },
 }));
 
+vi.mock("@/components/UploadActivity", async original => ({ ...await original<typeof import("@/components/UploadActivity")>(), UploadActivity: () => null }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => fixture.navigate,
   useRouter: () => ({ history: { subscribe: () => () => {} } }),

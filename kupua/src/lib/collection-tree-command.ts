@@ -37,8 +37,21 @@ export function canRemoveTreeNode(tree: CollectionNode, node: CollectionNode) {
   return !!node.data.data && locate(tree, node.data.fullPath) === node && !node.data.children.length && node.actions.some(action => (action as { name?: string })?.name === "remove" && (action as { method?: string })?.method === "DELETE");
 }
 
-type Receipt = { observed: boolean; message: string };
+/** `lagging`: Grid acknowledged the change, so it is saved; Browse simply has not shown it yet and is refreshed quietly. */
+type Receipt = { observed: boolean; message: string; lagging?: true };
 let busy = false;
+// Tree reads are numbered when they start, and one older than a tree already shown is dropped, so a slow read can never roll Browse back.
+let readsStarted = 0, readsShown = 0;
+const REREAD_DELAYS_MS = [3_000, 7_000];
+
+async function readTree(origin: string): Promise<CollectionNode | null> {
+  const mine = ++readsStarted;
+  const tree = await fetchCollectionTree(origin, true);
+  if (!tree || mine < readsShown || origin !== useCollectionStore.getState().countServiceUri) return null;
+  readsShown = mine;
+  useCollectionStore.setState({ tree, status: "ready" });
+  return tree;
+}
 export async function changeCollectionTree(path: readonly string[], name: string | null, adminImage?: string): Promise<Receipt> {
   const fail = (message: string) => ({ observed: false, message });
   if (!enabled() || busy) return fail("Collection editing is unavailable.");
@@ -47,6 +60,19 @@ export async function changeCollectionTree(path: readonly string[], name: string
   let status: number | undefined;
   const issue = (outcome: "rejected" | "uncertain" | "not-visible") =>
     recordCollectionIssue({ operation: name === null ? "delete" : "create", path: name === null ? path : [...path, name.trim()], outcome, sentAt, status });
+  /** Acknowledged is saved. Browse is refreshed a couple more times, quietly, in case the index was behind. */
+  let shown = (_tree: CollectionNode) => false;
+  const keepRefreshing = (origin: string): Receipt => {
+    void (async () => {
+      for (const delay of REREAD_DELAYS_MS) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        if (isGridSessionInvalidated()) return;
+        const tree = await readTree(origin).catch(() => null);
+        if (tree && shown(tree)) return;
+      }
+    })();
+    return { observed: false, lagging: true, message: "" };
+  };
   try {
     const deleting = name === null, privileged = deleting ? path.length === 1 : !path.length;
     const origin = await getGridServiceOrigin("collections");
@@ -71,16 +97,18 @@ export async function changeCollectionTree(path: readonly string[], name: string
       return fail(refused ? `Grid rejected the change (${res.status}).` : "Submission uncertain. Check Browse before trying again.");
     }
     acknowledged = true;
-    const after = await fetchCollectionTree(origin, true);
-    if (!after || origin !== useCollectionStore.getState().countServiceUri) { issue("not-visible"); return fail("Grid accepted the change. Reload the page to refresh Browse."); }
-    useCollectionStore.setState({ tree: after, status: "ready" });
     const actualPath = name === null ? path : [...path, name.trim()];
-    const parent = locate(after, actualPath.slice(0,-1));
-    const observed = deleting ? !!parent && !parent.data.children.some(child => child.data.basename.toLowerCase() === actualPath.at(-1)?.toLowerCase()) : !!locate(after, actualPath);
-    return observed ? { observed, message: `${deleting ? "Deleted" : "Created"} ${actualPath.join(" / ")}.` } : (issue("not-visible"), fail("Grid accepted the change; Browse has not confirmed it."));
+    shown = tree => {
+      const parent = locate(tree, actualPath.slice(0, -1));
+      return deleting ? !!parent && !parent.data.children.some(child => child.data.basename.toLowerCase() === actualPath.at(-1)?.toLowerCase()) : !!locate(tree, actualPath);
+    };
+    const after = await readTree(origin);
+    if (after && shown(after)) return { observed: true, message: `${deleting ? "Deleted" : "Created"} ${actualPath.join(" / ")}.` };
+    return keepRefreshing(origin);
   } catch {
-    if (acknowledged) issue("not-visible"); else if (sent) issue("uncertain");
-    return fail(acknowledged ? "Grid accepted the change. Could not refresh Browse." : sent ? "Submission uncertain. Check Browse before trying again." : "Could not check the collection. Nothing sent.");
+    if (acknowledged) return keepRefreshing(origin);
+    if (sent) issue("uncertain");
+    return fail(sent ? "Submission uncertain. Check Browse before trying again." : "Could not check the collection. Nothing sent.");
   }
   finally { busy = false; }
 }

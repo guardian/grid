@@ -933,8 +933,8 @@ test.describe("detail metadata gestures", () => {
       await expect.poll(ready).toBe(true);
       await expect.poll(sameCrop).toBe(true);
       expect((await editor.locator("cropper-image").boundingBox())!.width).toBeGreaterThan(bounds.width * 1.5);
-      await expect(editor.getByText("Two-finger pan", { exact: true })).toBeVisible();
-      await expect(editor.locator('[data-category="success"] svg[data-icon="hand"]')).toHaveCount(1);
+      await expect(page.getByText("Two-finger pan", { exact: true })).toBeVisible();
+      await expect(page.locator('[data-category="success"] svg[data-icon="hand"]')).toHaveCount(1);
       await expect(editor.locator("header").getByRole("button", { name: "Fit image" })).toBeVisible();
       const pan = editor.getByRole("button", { name: "Pan view", exact: true });
       await expect(pan).toHaveCSS("height", "44px");
@@ -944,7 +944,7 @@ test.describe("detail metadata gestures", () => {
       expect(panFace.y).toBeCloseTo(cropFace.y, 0);
       expect(panFace.height).toBe(cropFace.height);
       await pan.click();
-      await expect(editor.getByText("Two-finger pan", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Two-finger pan", { exact: true })).toHaveCount(0);
       await swipe(page, canvas, 40, 0);
       await expect.poll(sameCrop).toBe(true);
       await editor.getByRole("button", { name: "Fit image" }).click();

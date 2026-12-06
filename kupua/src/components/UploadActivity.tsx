@@ -10,7 +10,7 @@ import { useUiPrefsStore } from "@/stores/ui-prefs-store";
 import { withFreshKupuaKey } from "@/lib/orchestration/history-key";
 import { stopUploadTransfer, submitUploadFiles, useUploadJobsStore, useUploadPresets } from "@/stores/upload-jobs-store";
 import { MetadataEditorContext } from "./MetadataEditing";
-import { UploadProgress } from "./UploadProgress";
+import { UploadProgress, useActivitySurface } from "./UploadProgress";
 import { formatRecentGridDate } from "@/lib/format-grid-date";
 import { useUploadLayoutStore } from "@/stores/upload-layout-store";
 export { UploadNotices } from "./UploadProgress";
@@ -242,23 +242,25 @@ export function UploadBatchSelector({ batch }: { batch?: string }) {
   </div>;
 }
 
-function UnadmittedTransferControl() {
+function UnadmittedTransferControl({ kind }: { kind: "toolbar" | "split" | "detail" }) {
+  const hosted = useActivitySurface(kind);
   const active = useUploadJobsStore(state => {
     for (const batch of state.batches) {
       const transfer = batch.attempts.find(attempt => attempt.phase === "transferring");
       if (transfer) return transfer;
     }
   });
-  return active ? <div className="upload-activity upload-activity-global"><button type="button" className="upload-link" aria-label={`Stop transfer for ${active.name}`} onClick={() => stopUploadTransfer(active.id)}>Stop transfer</button></div> : null;
+  return hosted && active ? <div className="upload-activity"><button type="button" className="upload-link" aria-label={`Stop transfer for ${active.name}`} onClick={() => stopUploadTransfer(active.id)}>Stop transfer</button></div> : null;
 }
 
-export function UploadActivity({ toolbar = false, split = false }: { toolbar?: boolean; split?: boolean }) {
+export function UploadActivity({ toolbar = false, split = false, detail = false }: { toolbar?: boolean; split?: boolean; detail?: boolean }) {
   const navigate = useNavigate();
   const available = useUploadAvailable();
   const showBatchControls = useRouterState({ select: state => state.location.pathname === "/search"
     && !state.location.search.image && !state.location.search.cropping });
-  if (!available) return !toolbar && !split ? <UnadmittedTransferControl /> : null;
-  return <UploadProgress toolbar={toolbar} split={split} renderBatchControls={!showBatchControls ? undefined : () => <div className="upload-popup-header">
+  const kind = toolbar ? "toolbar" : split ? "split" : "detail";
+  // Activity and stopping an in-flight transfer stay available when new uploads are no longer admitted.
+  return <><UploadProgress toolbar={toolbar} split={split} detail={detail} renderBatchControls={!showBatchControls || !available ? undefined : () => <div className="upload-popup-header">
     <button type="button" className="upload-link" onClick={() => enterUploads(navigate)}>Go to recent uploads</button>
-  </div>} />;
+  </div>} />{!available && <UnadmittedTransferControl kind={kind} />}</>;
 }

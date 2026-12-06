@@ -19,6 +19,7 @@
 
 import { Component, createRef, useEffect, useRef, useSyncExternalStore, type MouseEventHandler, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { create } from "zustand";
 import { useToastStore } from "@/stores/toast-store";
 import type { ToastItem, ToastCategory } from "@/stores/toast-store";
 import { registerShortcut } from "@/lib/keyboard-shortcuts";
@@ -150,6 +151,22 @@ export function ToastNotice({ category, message, icon, onDismiss, animate = true
 }
 
 // ---------------------------------------------------------------------------
+// Owner-controlled notices
+// ---------------------------------------------------------------------------
+
+const useStackSlot = create<{ slot: HTMLElement | null }>(() => ({ slot: null }));
+
+/**
+ * Renders a persistent, owner-controlled notice (e.g. the crop editor's small-crop
+ * warning) inside the root stack, below queued toasts, so toast-styled notices never
+ * overlap. The owner decides when to mount, dismiss and unmount it.
+ */
+export function StackedNotice({ children }: { children: ReactNode }) {
+  const slot = useStackSlot(state => state.slot);
+  return slot ? createPortal(<div data-stacked-notice className="contents">{children}</div>, slot) : null;
+}
+
+// ---------------------------------------------------------------------------
 // Container
 // ---------------------------------------------------------------------------
 
@@ -199,6 +216,7 @@ type StackSnapshot = {
 class ToastStack extends Component<{ queue: ToastItem[] }, object, StackSnapshot | null> {
   private readonly stack = createRef<HTMLDivElement>();
   private readonly exits = new Set<HTMLElement>();
+  private readonly setSlot = (slot: HTMLElement | null) => useStackSlot.setState({ slot });
 
   private elements() {
     return Array.from(this.stack.current?.querySelectorAll<HTMLElement>("[data-toast-id]") ?? []);
@@ -254,11 +272,11 @@ class ToastStack extends Component<{ queue: ToastItem[] }, object, StackSnapshot
   }
 
   render() {
-    if (this.props.queue.length === 0) return null;
     return <div ref={this.stack} aria-label="Notifications" className="fixed bottom-4 right-4 z-50 flex max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto [overflow-anchor:none] pointer-events-none">
       {[...this.props.queue].reverse().map(toast => <div key={toast.id} data-toast-id={toast.id} className="shrink-0 pointer-events-auto">
         <Toast toast={toast} />
       </div>)}
+      <div ref={this.setSlot} className="contents" />
     </div>;
   }
 }

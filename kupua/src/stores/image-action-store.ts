@@ -74,7 +74,9 @@ export function createImageActionStore(execute = executeGridCommand,
         const now = performance.now();
         for (const [id, entry] of awaiting) if (now > entry.until) {
           awaiting.delete(id);
-          journal.set(id, { s: "done", final: { status: entry.receipt ? "acknowledged" : "uncertain" } });
+          // Grid acknowledged the crop, so not seeing it yet is index lag: it is saved. Without a receipt nothing is known.
+          if (entry.receipt) update(new Set([id]), "saved");
+          else journal.set(id, { s: "done", final: { status: "uncertain" } });
         }
         if (!awaiting.size || isGridSessionInvalidated()) break;
         let images: Image[];

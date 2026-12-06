@@ -26,8 +26,12 @@ export function recordCropIssue(info: { imageId: string; outcome: CropIssue; exp
     payload: { ...(plain(info.expectedId) && { expectedId: info.expectedId }), ...(plain(info.receiptId) && { receiptId: info.receiptId }) } });
 }
 
-export function clearCropIssue(imageId: string, activity: Activity = activityIssues): void {
-  if (plain(imageId)) activity.getState().resolveIssue(`crop:${imageId}`);
+/** With `receiptId`, resolves only the issue recorded for that crop attempt. */
+export function clearCropIssue(imageId: string, activity: Activity = activityIssues, receiptId?: string): void {
+  if (!plain(imageId)) return;
+  const id = `crop:${imageId}`;
+  if (receiptId !== undefined && (activity.getState().entries.get(id)?.payload as { receiptId?: string } | undefined)?.receiptId !== receiptId) return;
+  activity.getState().resolveIssue(id);
 }
 
 const FULL_FRAME_ISSUES: Record<string, CropIssue> = { rejected: "rejected", unsent: "not-sent", uncertain: "uncertain", acknowledged: "not-visible" };

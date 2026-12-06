@@ -228,8 +228,9 @@ function recordDownloadIssue(kind: string, outcomeClass: "failed" | "partial", i
 function reportLeftOut(skippedIds: readonly string[], failedIds: readonly string[], total: number) {
   const left = [...skippedIds, ...failedIds];
   if (!left.length) return;
-  const reasons = [skippedIds.length && `${skippedIds.length} not available to download`, failedIds.length && `${failedIds.length} failed`].filter(Boolean).join(", ");
+  const one = left.length === 1;
+  const reasons = skippedIds.length && failedIds.length ? ` (${skippedIds.length} unavailable, ${failedIds.length} failed)` : "";
   recordDownloadIssue("left-out", "partial", left, total);
-  addToast({ category: "warning", message: `${left.length} of ${total} images weren't downloaded (${reasons}).`, lifespan: "session",
-    action: { label: `Select the ${left.length}`, run: () => { const selection = useSelectionStore.getState(); selection.clear(); selection.add(left); } } });
+  addToast({ category: "warning", message: `${left.length} ${one ? "image wasn't" : "images weren't"} downloaded${reasons} ·`, lifespan: "session",
+    action: { label: one ? "Select it" : "Select them", run: () => { const selection = useSelectionStore.getState(); selection.clear(); selection.add(left); } } });
 }

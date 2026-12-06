@@ -6,7 +6,7 @@ import { createEditGate, createEditScheduler, ALL_LABELS_KEY, type EditFamily, t
 import { addressableLabel } from "@/lib/grid-mutation-policy";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { createMetadataOperation, createRightsReadback, matchesPhotoshoot, type MetadataIntent, type MetadataReceipt } from "@/lib/metadata-operation";
-import { createItemJournal, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
+import { createItemJournal, isSavedUnseen, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals, resumeJournal, type JournalItem, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
 import { rightsValueSchema, type MetadataCommand } from "@/lib/grid-commands";
 import { leaseChangeSchema, type LeaseChange } from "@/lib/lease-change";
@@ -324,6 +324,8 @@ export function createMetadataEditorStore(
       for (const entry of entries) {
         const payload = entry.kind === "retry" && entry.restorable !== false ? retryPayload.safeParse(entry.payload) : undefined;
         if (!payload?.success || entry.imageIds.length !== 1) continue;
+        // An earlier build recorded index lag as a problem; Grid had acknowledged the write, so it never was one.
+        if (payload.data.reason === "not-visible") { activity.getState().resolveIssue(entry.id); continue; }
         const intent = payload.data.intent as unknown as MetadataIntent;
         const need: RetryNeed = { saveId: --restoredId, imageId: entry.imageIds[0], fieldId: payload.data.fieldId, intent,
           reason: payload.data.reason, safe: safeToRepeat(intent), availableAt: payload.data.availableAt };
@@ -733,7 +735,7 @@ export function createMetadataEditorStore(
     for (const item of save.items) {
       const derivedUnknown = item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "unknown";
       const sent = item.state === "unknown" || item.state === "accepted-awaiting-visibility";
-      if (!sent || item.observation === "superseded" || item.observation === "observed" && !derivedUnknown) continue;
+      if (!sent || item.observation === "superseded" || item.observation === "observed" && !derivedUnknown || isSavedUnseen(item)) continue;
       const own = { ...intent, targetIds: [item.imageId] };
       if (keysFor(own).some(key => (lastSaveFor.get(key) ?? 0) > saveId)) continue;
       added.set(`${saveId}\0${item.imageId}`, { saveId, imageId: item.imageId, fieldId: intent.fieldId, intent: own,
@@ -1166,7 +1168,7 @@ export function reportUploadFollowups(editor: typeof metadataEditorStore, operat
       const save = operation.id === undefined ? undefined : saves.get(operation.id);
       return { label: operation.label, summary: save ? metadataSaveStatus(save) : "Not sent",
         pending: Boolean(save && save.state !== "finished"), attention: !save || save.state === "finished"
-          && (Boolean(save.message) || save.excluded > 0 || save.items.some(item => item.state === "unknown" || item.observation !== "observed" && item.observation !== "superseded")),
+          && (Boolean(save.message) || save.excluded > 0 || save.items.some(item => item.state === "unknown" || item.observation !== "observed" && item.observation !== "superseded" && !isSavedUnseen(item))),
         ...(operation.kind && { kind: operation.kind }), ...(!save || save.state === "finished" && save.items.length > 0 && save.items.every(item => item.state === "not-started") ? { notSent: true as const } : {}) };
     });
     if (operations.every(({ id }) => id === undefined || saves.get(id)?.state === "finished")) unsubscribe();

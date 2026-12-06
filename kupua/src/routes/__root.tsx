@@ -13,7 +13,7 @@ import { SessionNotice } from "@/components/SessionNotice";
 import { EditLifecycle } from "@/components/LabelEditor";
 import { useAppCutout, useIsCompact } from "@/hooks/useShell";
 import { applyLegacyCropParams } from "@/lib/crop/crop-options";
-import { UploadActivity, UploadDropzone, UploadNotices } from "@/components/UploadActivity";
+import { UploadDropzone, UploadNotices } from "@/components/UploadActivity";
 
 export const rootRoute = createRootRoute({
   beforeLoad: ({ location }) => {
@@ -27,7 +27,6 @@ function RootLayout() {
   useAppCutout(compact);
   return (
     <UploadDropzone><div className="h-dvh w-screen overflow-clip flex flex-col bg-grid-bg text-grid-text overscroll-y-none">
-      <UploadActivity />
       <UploadNotices />
       <ErrorBoundary>
         <Outlet />

@@ -418,6 +418,9 @@ export const DOWNLOAD_CONCURRENCY = 3;
 /** How long an acknowledged full frame is polled for before it is left unconfirmed. */
 export const CROP_VISIBILITY_MS = 65_000;
 
+/** How long a manual crop stays in its saving state after acknowledgement waiting for its crop to show; the user needs the crop to appear. */
+export const CROP_OBSERVATION_MS = 120_000;
+
 /** Keepalive request bodies in flight per page; browsers cap them near 64 KB, and an over-cap write falls back to plain fetch. */
 export const KEEPALIVE_BODY_BUDGET = 48_000;
 

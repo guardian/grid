@@ -40,8 +40,10 @@ export function CollectionActionPopup({ node, trigger, onDismiss, editSelection,
     if (sending) return;
     setSending(true); setMessage("");
     const receipt = await changeCollectionTree(node.data.fullPath, value);
-    if (!mounted.current) { addToast({ category: receipt.observed ? "information" : "warning", message: receipt.message }); return; }
+    if (!mounted.current) { if (!receipt.lagging) addToast({ category: receipt.observed ? "information" : "warning", message: receipt.message }); return; }
     setSending(false);
+    // Acknowledged but not showing yet: nothing to say; the tree updates when it does.
+    if (receipt.lagging) { onDismiss(); return; }
     if (!receipt.observed) { setMessage(receipt.message); return; }
     addToast({ category: "information", message: receipt.message });
     onObserved(value === null ? node.data.fullPath.slice(0,-1) : [...node.data.fullPath, value.trim()], value === null);

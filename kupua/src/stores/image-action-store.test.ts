@@ -99,7 +99,7 @@ it("after a reload sends only unsent full frames, observes acknowledged ones and
   } finally { resetCropSavesForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); }
 });
 
-it("remembers a finished batch's rejected, unsent and never-visible crops, and nothing for the saved ones", async () => {
+it("remembers a finished batch's rejected and unsent crops, and nothing for the saved ones, including one acknowledged but never seen", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
   try {
     activityIssues.setState({ entries: new Map(), imageIds: new Set() });
@@ -110,9 +110,9 @@ it("remembers a finished batch's rejected, unsent and never-visible crops, and n
     }, async requested => requested.filter(id => id === "d").map(visible));
     expect(store.getState().submitFullFrame(intent(["a", "b", "c", "d"]))).toBe(true);
     await vi.advanceTimersByTimeAsync(70_000);
-    expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["rejected", "unsent", "acknowledged", "saved"]);
-    expect(fullFrameIssues()).toMatchObject([{ kind: "full-frame", plane: "full-frame", outcomeClass: "partial", imageIds: ["a", "b", "c"], count: 3,
-      payload: { rejected: 1, notSent: 1, uncertain: 0, notVisible: 1, total: 4 } }]);
+    expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["rejected", "unsent", "saved", "saved"]);
+    expect(fullFrameIssues()).toMatchObject([{ kind: "full-frame", plane: "full-frame", outcomeClass: "partial", imageIds: ["a", "b"], count: 2,
+      payload: { rejected: 1, notSent: 1, uncertain: 0, notVisible: 0, total: 4 } }]);
     expect(JSON.stringify(fullFrameIssues())).not.toContain("private");
     expect(fullFrameIssues()[0]).not.toHaveProperty("cause");
   } finally { resetCropSavesForTests(); vi.useRealTimers(); }

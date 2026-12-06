@@ -40,9 +40,9 @@ export function RootCollectionsAdmin() {
     if (sending) return;
     setSending(true); setStatus("");
     const receipt = await changeCollectionTree(path, value, witness);
-    if (!live.current) { addToast({ category: receipt.observed ? "information" : "warning", message: receipt.message }); return; }
+    if (!live.current) { if (!receipt.lagging) addToast({ category: receipt.observed ? "information" : "warning", message: receipt.message }); return; }
     setSending(false); setStatus(receipt.message); setConfirm(false);
-    if (receipt.observed) { setName(""); select(""); requestAnimationFrame(() => rootSelect.current?.focus()); }
+    if (receipt.observed || receipt.lagging) { setName(""); select(""); requestAnimationFrame(() => rootSelect.current?.focus()); }
   }
   return <div className="text-sm text-grid-text border-b border-grid-separator">
     <button type="button" role="menuitem" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-9 w-full items-center gap-1 px-1.5 text-left font-medium transition-colors hover:bg-grid-hover/15 cursor-pointer select-none">

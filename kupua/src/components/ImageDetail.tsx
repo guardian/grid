@@ -78,6 +78,8 @@ import { AccordionSection, useIsCompact } from "@/components/PanelLayout";
 import { BottomSheet } from "@/components/BottomSheet";
 import { DetailNavigation } from "@/components/DetailNavigation";
 import { SettingsMenu } from "@/components/SettingsMenu";
+import { UploadActivity } from "@/components/UploadActivity";
+import { useRegisterDetailHost } from "@/components/UploadProgress";
 import { imageFullscreenElement } from "@/lib/app-fullscreen";
 import { getEffectiveFocusMode } from "@/stores/ui-prefs-store";
 import { useTouchCapable } from "@/hooks/useShell";
@@ -226,6 +228,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   }, []);
   // Mobile scroll container — the outer flex-col div that scrolls on narrow screens.
   const mobileScrollRef = useRef<HTMLDivElement>(null);
+  useRegisterDetailHost();
   const isCompact = useIsCompact();
   const { settings: cropSettings } = useCropSettings();
   const [cardExpanded, setCardExpanded] = useState(false);
@@ -929,6 +932,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
     <header className="crop-toolbar @container/detail-toolbar flex h-11 shrink-0 items-center border-b border-grid-separator px-3">
       <DetailNavigation destination="image" onBack={closeCrop} onHome={goHome} />
       <span className="flex-1" />
+      <UploadActivity detail />
       <div className="detail-settings shrink-0"><SettingsMenu /></div>
     </header>
     {!displayImage && (availability || standaloneFetchFailed || loadingImageId === imageId) && <p role="status" className="flex flex-1 items-center justify-center text-sm text-grid-text-muted">
@@ -983,6 +987,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
               <div aria-hidden="true" className="w-px h-5 bg-grid-separator shrink-0" />
             </>
           )}
+          <UploadActivity detail />
           <div className="detail-settings shrink-0"><SettingsMenu /></div>
         </header>
       )}

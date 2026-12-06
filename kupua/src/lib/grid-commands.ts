@@ -209,17 +209,18 @@ export function showsSavedCrop(image: Image, enrichment: EnrichmentFields | unde
 }
 
 export async function observeSavedCrop(imageId: string, receipt: CropReceipt,
-  waits: readonly number[] = [0, 250, 500, 1000, 2000, 4000, 8000, 16_000, 30_000]) {
+  waits: readonly number[] = [0, 250, 500, 1000, 2000, 4000, 8000, 16_000, 30_000], options: { budgetMs?: number; signal?: AbortSignal; untilBudget?: boolean } = {}) {
   if (!gridLabelEditingEnabled()) return;
-  const budgetMs = 65_000;
+  const budgetMs = options.budgetMs ?? 65_000;
   const started = performance.now();
-  const budget = AbortSignal.timeout(budgetMs);
+  // With `untilBudget` the last look happens at the budget's end, so a caller reporting afterwards never reports early.
+  const budget = AbortSignal.any([AbortSignal.timeout(options.untilBudget ? budgetMs + 5000 : budgetMs), ...options.signal ? [options.signal] : []]);
   let elapsed = 0;
   for (const wait of waits) {
-    elapsed += wait;
-    if (elapsed >= budgetMs || budget.aborted || isGridSessionInvalidated()) return;
+    elapsed = options.untilBudget ? Math.min(elapsed + wait, budgetMs) : elapsed + wait;
+    if (!options.untilBudget && elapsed >= budgetMs || budget.aborted || isGridSessionInvalidated()) return;
     const delay = started + elapsed - performance.now();
-    if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
+    if (delay > 0) await new Promise<void>(resolve => { const timer = setTimeout(resolve, delay); budget.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true }); });
     if (budget.aborted || isGridSessionInvalidated()) return;
     try {
       const result = await apiGetImage(imageId, AbortSignal.any([budget, AbortSignal.timeout(5000)]));
@@ -230,6 +231,7 @@ export async function observeSavedCrop(imageId: string, receipt: CropReceipt,
         return;
       }
     }
+    if (options.untilBudget && elapsed >= budgetMs) return;
   }
 }
 

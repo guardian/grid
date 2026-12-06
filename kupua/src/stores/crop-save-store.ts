@@ -11,13 +11,20 @@ import type { CropDraft } from "@/lib/crop/crop-draft";
 import { addToast } from "./toast-store";
 import { clearCropIssue, recordCropIssue, type CropIssue } from "@/lib/operation-issues";
 import { continuesRecordedWork } from "@/lib/work-journal";
-import { CROP_SAVE_TIMEOUT_MS, CROP_UNCERTAIN_LOCK_MS } from "@/constants/tuning";
+import { CROP_OBSERVATION_MS, CROP_SAVE_TIMEOUT_MS, CROP_UNCERTAIN_LOCK_MS } from "@/constants/tuning";
 
 const STORAGE_KEY = "kupua.crop.saving";
 const LOCKS_KEY = "kupua.crop.locks";
 const locksSchema = z.array(z.object({ imageId: z.string(), until: z.number() }));
 export const CROP_RESUME_MS = CROP_SAVE_TIMEOUT_MS;
 const RESUME_WAITS = [0, 1000, 2000, 4000, 8000, 15_000, 30_000];
+/** The default looks, continued every 30 s so they last as long as the observation budget. */
+const OBSERVE_WAITS = [0, 250, 500, 1000, 2000, 4000, 8000, 16_000, 30_000, ...Array<number>(Math.ceil(CROP_OBSERVATION_MS / 30_000)).fill(30_000)];
+const NOT_SHOWN_TOAST = "Crop saved, but Grid isn't showing it yet";
+/** Each manual crop save or resumed save is an attempt; notices and their Check again belong to one attempt only. */
+const attempts = new Map<string, number>();
+let attemptCounter = 0;
+const rechecks = new Map<string, AbortController>();
 
 const rectSchema = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
 const persistedSchema = z.array(z.object({
@@ -85,12 +92,28 @@ export function onCropLanded(imageId: string, handler: (result: ImageByIdResult,
   return () => { if (landed.get(imageId) === handler) landed.delete(imageId); };
 }
 
-function land(imageId: string, result: ImageByIdResult, cropId: string) {
+function land(imageId: string, result: ImageByIdResult, cropId: string, notifyEditor = true) {
   if (isGridSessionInvalidated() || !isImageMetadataCurrent(result.image)) return false;
   // A later read (e.g. a confirmed collection edit) already includes this crop; keep it.
   if (!hasNewerImageCopy(result.image)) publishImages([result]);
-  landed.get(imageId)?.(result, cropId);
+  if (notifyEditor) landed.get(imageId)?.(result, cropId);
   return true;
+}
+
+/** The end of the observation budget: Grid acknowledged the crop but it is not showing. Check again is one read-only look and never touches an editor. */
+function reportNotShown(imageId: string, receipt: CropReceipt, attempt: number) {
+  addToast({ category: "warning", message: NOT_SHOWN_TOAST, action: { label: "Check again", run: () => {
+    if (attempts.get(imageId) !== attempt || rechecks.has(imageId)) return;
+    const controller = new AbortController();
+    rechecks.set(imageId, controller);
+    void (async () => {
+      const readback = tagStandalonePublication(await observeSavedCrop(imageId, receipt, [0, 2000, 4000], { budgetMs: 10_000, signal: controller.signal }));
+      if (rechecks.get(imageId) === controller) rechecks.delete(imageId);
+      if (controller.signal.aborted || attempts.get(imageId) !== attempt) return;
+      if (readback && land(imageId, readback, receipt.id, false)) clearCropIssue(imageId, undefined, receipt.id);
+      else if (!isGridSessionInvalidated()) reportNotShown(imageId, receipt, attempt);
+    })();
+  } } });
 }
 
 export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft, priorDate: string | null): boolean {
@@ -100,6 +123,10 @@ export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft
     addToast({ category: "information", message: "A crop is already being saved for this image" });
     return false;
   }
+  const attempt = ++attemptCounter;
+  attempts.set(imageId, attempt);
+  rechecks.get(imageId)?.abort();
+  rechecks.delete(imageId);
   void (async () => {
     let uncertain = false;
     const issue = (outcome: CropIssue, receiptId?: string, status?: number) => recordCropIssue({ imageId, outcome, expectedId, receiptId, since: manual.startedAt, status });
@@ -109,8 +136,9 @@ export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft
       if (result.outcome === "acknowledged" && result.crop) {
         put(imageId, { phase: "saving", manual: { ...manual, receipt: result.crop } });
         const receipt = result.crop;
-        const readback = tagStandalonePublication(await observeSavedCrop(imageId, receipt));
-        if (!readback || !land(imageId, readback, result.crop.id)) { addToast({ category: "warning", message: "Crop saved but not yet visible" }); issue("not-visible", receipt.id); }
+        const readback = tagStandalonePublication(await observeSavedCrop(imageId, receipt, OBSERVE_WAITS, { budgetMs: CROP_OBSERVATION_MS, untilBudget: true }));
+        // A session lost during the readback interrupted the look; it is not the crop failing to show, and the session notice says so.
+        if (!readback || !land(imageId, readback, result.crop.id)) { if (!isGridSessionInvalidated()) { reportNotShown(imageId, receipt, attempt); issue("not-visible", receipt.id); } }
         else clearCropIssue(imageId);
       } else {
         addToast({ category: "warning", message: uncertain ? "Could not confirm whether the crop was saved"
@@ -150,6 +178,8 @@ function recordUnconfirmed(save: Manual) {
 }
 
 async function resume(save: Manual) {
+  const attempt = ++attemptCounter;
+  attempts.set(save.imageId, attempt);
   const deadline = save.startedAt + CROP_RESUME_MS;
   for (let attempt = 0; Date.now() < deadline && !isGridSessionInvalidated(); attempt++) {
     await new Promise(resolve => setTimeout(resolve, RESUME_WAITS[Math.min(attempt, RESUME_WAITS.length - 1)]));
@@ -163,13 +193,15 @@ async function resume(save: Manual) {
     } catch (error) {
       if (error instanceof SearchAfterApiError && (error.status === 401 || error.status === 419)) {
         invalidateGridSession();
-        recordUnconfirmed(save);
+        if (!save.receipt) recordUnconfirmed(save);
         finishCropSave(save.imageId, false);
         return;
       }
     }
   }
-  addToast({ category: "warning", message: "Could not confirm whether the crop was saved" });
+  if (save.receipt && isGridSessionInvalidated()) { finishCropSave(save.imageId, false); return; }
+  if (save.receipt) reportNotShown(save.imageId, save.receipt, attempt);
+  else addToast({ category: "warning", message: "Could not confirm whether the crop was saved" });
   recordUnconfirmed(save);
   finishCropSave(save.imageId, false);
 }
@@ -201,6 +233,9 @@ export function resumeCropSaves() {
 
 export function resetCropSavesForTests() {
   landed.clear();
+  for (const controller of rechecks.values()) controller.abort();
+  rechecks.clear();
+  attempts.clear();
   useCropSaveStore.setState({ saves: new Map() });
   try { sessionStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem(LOCKS_KEY); } catch { /* ignore */ }
 }

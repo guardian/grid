@@ -1908,7 +1908,7 @@ describe("label editing", () => {
     const save = (id: number, fieldId: "metadata_credit" | "metadata_byline", failed: string) => ({ id, intent: { targetIds: ids, action: "overwrite" as const, value: "New", fieldId },
       state: "finished" as const, excluded: 0, items: ids.map(imageId => imageId === failed ? { imageId, state: "rejected" as const } : { imageId, state: "unchanged" as const, observation: "observed" as const }) });
     const byline: MetadataSave = { ...save(2, "metadata_byline", ids[1]), items: [
-      { imageId: ids[0], state: "accepted-awaiting-visibility", result: { outcome: "acknowledged" }, observation: "deadline" },
+      { imageId: ids[0], state: "unknown", result: { outcome: "unknown" }, observation: "deadline" },
       { imageId: ids[1], state: "rejected" },
     ] };
     const entries: MetadataSave[] = [save(1, "metadata_credit", ids[0]), byline];
@@ -1929,6 +1929,17 @@ describe("label editing", () => {
     entries.push(save(4, "metadata_byline", ids[1]));
     act(publish);
     expect(screen.getByRole("button", { name: "1 issue" }).textContent).toBe("1 issue");
+  });
+
+  it("shows no issue for a write Grid acknowledged that the short readback did not see", () => {
+    const editor = createMetadataEditorStore();
+    const ids = ["lag-a", "lag-b"];
+    const key = labelTargetKey(ids);
+    const save: MetadataSave = { id: 1, intent: { targetIds: ids, action: "overwrite", value: "New", fieldId: "metadata_credit" }, state: "finished", excluded: 0,
+      items: ids.map(imageId => ({ imageId, state: "accepted-awaiting-visibility" as const, result: { outcome: "acknowledged" as const }, observation: "deadline" as const })) };
+    editor.setState({ panelSaves: [{ id: 1, targetKey: key }], saves: new Map([[1, save]]) });
+    render(<MetadataEditorContext value={editor}><SelectionSaveIndicator compact targetKey={key} /></MetadataEditorContext>);
+    expect(screen.queryByRole("button", { name: /issue/ })).toBeNull();
   });
 
   it("reports reload when rights were saved but derived metadata was not sent", () => {

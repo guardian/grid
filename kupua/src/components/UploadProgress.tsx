@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -97,8 +98,26 @@ function ActivityRow({ attempt, batch, showBatch, onDismiss }: {
   </li>;
 }
 
+const useDetailHosts = create<{ count: number }>(() => ({ count: 0 }));
+
+/** Called by the mounted image detail so list toolbars step aside and exactly one surface hosts upload activity. */
+export function useRegisterDetailHost() {
+  useLayoutEffect(() => {
+    useDetailHosts.setState(state => ({ count: state.count + 1 }));
+    return () => useDetailHosts.setState(state => ({ count: state.count - 1 }));
+  }, []);
+}
+
+/** Whether a mount of this kind is the one visible surface: the detail/crop toolbar when detail is rendered, otherwise the list toolbar. */
+export function useActivitySurface(kind: "toolbar" | "split" | "detail") {
+  const pathname = useRouterState({ select: state => state.location.pathname });
+  const detailOpen = useDetailHosts(state => state.count > 0);
+  if (kind === "detail") return detailOpen;
+  return !detailOpen && (kind === "split" ? pathname === "/search" : pathname === "/search" || pathname === "/upload");
+}
+
 export function UploadProgress({ toolbar = false, split = false, renderBatchControls }: {
-  toolbar?: boolean; split?: boolean; renderBatchControls?: (batch: UploadBatch) => ReactNode;
+  toolbar?: boolean; split?: boolean; detail?: boolean; renderBatchControls?: (batch: UploadBatch) => ReactNode;
 }) {
   const batches = useUploadJobsStore(state => state.batches);
   const activityIds = useUploadJobsStore(state => state.activityAttemptIds);
@@ -107,9 +126,7 @@ export function UploadProgress({ toolbar = false, split = false, renderBatchCont
   const panelRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [position, setPosition] = useState({ top: 44, right: 12, maxWidth: 560, maxHeight: 400 });
-  const list = !(location.search as { image?: string }).image;
-  const inToolbar = location.pathname === "/upload" && list;
-  const inSearch = location.pathname === "/search" && list;
+  const hosted = useActivitySurface(toolbar ? "toolbar" : split ? "split" : "detail");
   const entries = batches.flatMap(batch => batch.attempts.filter(attempt => activityIds.has(attempt.id) && !attempt.notificationDismissed).map(attempt => ({ attempt, batch })));
   const priority = (attempt: UploadAttempt) => uploadAttention(attempt) ? 0 : uploadPending(attempt) ? 1 : 2;
   entries.sort((left, right) => priority(left.attempt) - priority(right.attempt));
@@ -161,12 +178,12 @@ export function UploadProgress({ toolbar = false, split = false, renderBatchCont
     document.addEventListener("keydown", escape, true);
     return () => { document.removeEventListener("pointerdown", dismiss); document.removeEventListener("keydown", escape, true); };
   }, [expanded]);
-  if (!entries.length || (toolbar ? !inToolbar : split ? !inSearch : inToolbar || inSearch)) return null;
+  if (!entries.length || !hosted) return null;
   const dismiss = (id: string) => {
     dismissUploadAttempt(id);
     queueMicrotask(() => { (triggerRef.current ?? document.querySelector<HTMLButtonElement>(".upload-entry:not(:disabled)"))?.focus(); });
   };
-  return <div className={`upload-activity${split ? " upload-activity-split" : toolbar ? "" : " upload-activity-global"}`}>
+  return <div className={`upload-activity${split ? " upload-activity-split" : ""}`}>
     <button ref={triggerRef} type="button" className="upload-activity-trigger" aria-label={`Upload activity: ${statusLabel}`}
       aria-expanded={expanded} title={`Upload activity: ${statusLabel}`} onClick={() => setExpanded(value => !value)}>
       <Chevron direction={expanded ? "up" : "down"} /><StatusIcon status={status} /><span aria-live="polite">{count}</span>
@@ -177,7 +194,7 @@ export function UploadProgress({ toolbar = false, split = false, renderBatchCont
     }}>
       {renderBatchControls?.(entries.find(entry => entry.batch.id === (location.search as { batch?: string }).batch)?.batch ?? entries[0].batch)}
       <ul>{entries.map(entry => <ActivityRow key={entry.attempt.id} {...entry} showBatch={showBatch} onDismiss={dismiss} />)}</ul>
-    </div>, document.body)}
+    </div>, triggerRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body)}
   </div>;
 }
 

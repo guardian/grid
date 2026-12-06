@@ -133,6 +133,28 @@ describe("getGridSessionPermissions", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("probes for sign-in through the conventional auth service when an unauthenticated root named none, but never for ordinary reads", async () => {
+    vi.stubEnv("VITE_GRID_AUTH_ORIGIN", "");
+    const fetchMock = vi.fn(async (url: string) => url === "/api" ? new Response(null, { status: 401 })
+      : Response.json({ data: { user: { email: "me@example.invalid", permissions: {} } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await import("./grid-api-instance");
+    await expect(session.getGridSignInOrigin()).resolves.toBe("https://media-auth.local.dev-gutools.co.uk");
+    await expect(session.probeGridSession(undefined, { signInOrigin: true })).resolves.toMatchObject({ kind: "ok" });
+    expect(fetchMock).toHaveBeenLastCalledWith("/grid-local-auth/session", expect.objectContaining({ credentials: "include" }));
+    await expect(session.probeGridSession()).resolves.toEqual({ kind: "failed" });
+  });
+
+  it("replaces an unusable discovered session link with the conventional one as a whole", async () => {
+    vi.stubEnv("VITE_GRID_AUTH_ORIGIN", "");
+    const fetchMock = vi.fn(async (url: string) => url === "/api" ? Response.json({ links: [{ rel: "session", href: "https://auth.example.test/session/" }] })
+      : Response.json({ data: { user: { email: "me@example.invalid", permissions: {} } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await import("./grid-api-instance");
+    await expect(session.probeGridSession(undefined, { signInOrigin: true })).resolves.toMatchObject({ kind: "ok" });
+    expect(fetchMock).toHaveBeenLastCalledWith("/grid-local-auth/session", expect.anything());
+  });
+
   it.each([
     ["unavailable root", () => new Response(null, { status: 503 })],
     ["no session relation", () => root(["permissions"])],

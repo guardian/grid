@@ -70,7 +70,7 @@ The journal provides `onAbandon`, `inspectRecordedWork`, `classify` and `discard
 
 | Key or prefix | Owner | Holds | Period | Notes |
 |---|---|---|---|---|
-| `kupua:uploadBatch:<id>` | `lib/local-batch-storage.ts`, `upload-jobs-store.ts` | Upload batch descriptor (`version: 1`): attempts with phase, statusId, imageId, submission outcome (and `lostAt` when a loss left it unsent), message, `notificationDismissed`, `presets` (preset labels kept until follow-ups are sent), `followupNeeds` (per kind: not sent, in flight, unconfirmed; cause editing-off or session-lost), `serverError`, and a flag that follow-ups needed attention | Dropped after `UPLOAD_BATCH_MAX_AGE_MS` (24 h) unless it still has pending work or undismissed problems; budget 2 MiB; invalid records are skipped with a `descriptorIssue` note | Survives reload. In-flight phases come back as `interrupted` with "Nothing was resumed or resubmitted". Accepted uploads re-read status under the Web Lock `kupua-work:upload:<id>` (`resumeUploadWork`). `File` objects are never persisted, so unsent files cannot be resent. Presets are stripped on a copied (non-reload) tab |
+| `kupua:uploadBatch:v2:<id>` | `lib/local-batch-storage.ts`, `upload-jobs-store.ts` | Compact upload batch descriptor: attempts with phase, statusId, imageId, submission outcome (and `lostAt` when a loss left it unsent), message, `notificationDismissed`, `presets` (preset labels kept until follow-ups are sent), `followupNeeds` (per kind: not sent, in flight, unconfirmed; cause editing-off or session-lost), `serverError`, and a flag that follow-ups needed attention | Dropped after `UPLOAD_BATCH_MAX_AGE_MS` (24 h) unless it still has pending work or undismissed problems; budget 2 MiB; invalid records are skipped with a `descriptorIssue` note. Legacy descriptors are not migrated or removed automatically | Survives reload. In-flight phases come back as `interrupted` with "Nothing was resumed or resubmitted". Accepted uploads re-read status under the Web Lock `kupua-work:upload:<id>` (`resumeUploadWork`). `File` objects are never persisted, so unsent files cannot be resent. Presets are stripped on a copied (non-reload) tab |
 | `kupua.crop.saving` | `crop-save-store.ts` | Manual crop saves in flight: `imageId`, `startedAt`, `expectedId`, `priorDate`, frame, optional `receipt`, `lockedUntil` | Removed when the save finishes; resume waits up to `CROP_SAVE_TIMEOUT_MS` (10 min) | Recovery reads the image until the crop appears; startup checks editing is enabled, not whether navigation was a reload. Terminal outcomes (not recovery progress) become `crop` Activity entries, recorded after a recovery only when the navigation is a reload |
 | `kupua.crop.locks` | same | `{ imageId, until }` for uncertain crops | Until `until` (`CROP_UNCERTAIN_LOCK_MS`, 2 min) | Blocks a second crop on that image |
 | `kupua.crop.draft` | `lib/crop/crop-draft.ts` | Crop editor frame | Until saved or cleared | Not messaging; included for completeness |
@@ -386,6 +386,301 @@ Slice 6 used the built loss snapshot (`getLastGridSessionLoss`). The "review and
 ## 17. Standardising messages while wiring (O11)
 
 Rule: all text produced by Activity entries, and every existing message the wiring touches, comes from one module (proposed `lib/activity-messages.ts`: state labels, outcome sentences, group titles, action labels). Wording is not redesigned in this work; strings are moved and deduplicated, and where the same fact is said two ways the more complete form is kept and the other is recorded in the changelog. Inconsistencies already visible (to be reconciled as touched): "Not saved" and "not saved" and "Not sent" (field note, disclosure, upload rows); "Not confirmed" versus "Couldn't verify the change. It may have saved."; "Reload page" versus "Reload before saving again."; the crop toasts; `metadataSaveStatus` sentences versus panel lines. The messaging rework later changes wording in one place.
+
+## Uploads: Activity and interruption questions
+
+These observations and questions are for the later Activity UI wiring, not
+authorization to implement it. The operator's existing decision in section 14
+keeps upload transfers and automatic follow-ups in the upload descriptor rather
+than creating a second Activity record with independent dismissal.
+
+- **Progress, history and issues are separate.** Summarise clean completions
+  once per round; keep the images in batch history, not in a list of problems.
+  A confirmed image is not a problem just because its transfer receipt is
+  uncertain. Show verified missing metadata as the actionable issue instead.
+  One underlying problem should have one owner and one dismissal: reconcile
+  upload-origin metadata retry records with the upload record, and clear a
+  restored warning when recovery proves the edit landed. A stale warning must
+  not indefinitely protect a whole batch from history culling.
+- **Reload recovery presentation (2 December):** after reloading the old local
+  3,000-file batch into the KUP-062 fix, 1,168 previously unconfirmed attempts
+  automatically rechecked and Activity eventually showed 1,168 completed. The
+  operator observed messages changing rapidly and wants this flow addressed in
+  later Activity work. Recovery is read-only and does not authorize filename
+  edits; completion is not proof that missing Descriptions were repaired. The
+  messaging observation was not captured frame by frame.
+- **Storage warnings belong to the affected batch.** While history cannot be
+  saved, keep the reload consequence visible, not just in a toast. After reload,
+  distinguish an unknown outcome with no usable ID from a file proven never
+  sent by this attempt. Do not treat filenames as
+  identities. Live automatic metadata does not depend on history saving.
+- **Stale receipt can undo a later edit (KUP-063).** A synthetic browser fixture
+  saved an accepted receipt, refused later descriptor writes, and let the live
+  upload apply its preset label. A separate explicit fixture DELETE removed the
+  label; on reload the stale receipt caused a second label POST and restored
+  it. The fixture independently checked the label after each step; there was
+  one transfer and no Description write. This is a controlled reproduction,
+  not incidence evidence. The repair leaves live labeling alone and makes
+  reload recovery read-only. It cannot treat the absence of a label as proof
+  it was never applied. An upload that becomes visible only after reload may
+  need manual metadata review; do not create an issue solely from stale intent.
+- **Large Upload recovery ([KUP-063](bug-backlog.md#kup-063), 1 December, local run):** a 3,480-file
+  hosted batch exceeded the 2 MiB local descriptor budget while transfers
+  continued. At 607 seconds all 3,480 storage PUTs had returned 200, but the
+  retained descriptor had status IDs for only 2,992 of the 3,480 attempts whose
+  IDs were known in memory. The other 488 were still processing in the mounted
+  store. Reload was deliberately not performed: the older descriptor implies
+  those IDs would not be available for per-item recheck, but this was not a
+  reload reproduction. The storage boundary records an issue and the current
+  notice emits an `Upload history saving error` toast; assess whether the
+  consequence and a durable warning are sufficiently clear during a long batch.
+  Do not silently discard other active records or treat a missing saved ID as
+  proof that no transfer occurred.
+- **Large Upload observation deadline ([KUP-062](bug-backlog.md#kup-062), same run):** many accepted transfers
+  became uncertain after the five-minute observation window. A first sample
+  of 43 uncertain images was already indexed with no filename Description;
+  ten sampled loader statuses were COMPLETED. Later, an evenly spaced sample
+  of 200 uncertain attempts had 145 indexed, again with no filename Description
+  on those 145. One actual Activity `Check again` remained pending for at least
+  15 seconds, later completed, and an independent read matched its filename
+  Description. After indexing caught up, independent mgets returned all 3,500
+  submitted images: all 2,528 uncertain large-batch images had no Description,
+  while the 20 pilot and 952 completed large-batch images matched their filename
+  Descriptions. No upload was replayed; the other uncertain attempts were not
+  rechecked. Differentiate accepted transfer, indexing, pending automatic
+  metadata and uncertain outcomes, and retain safe per-item recovery. This is
+  one instrumented local run, not a natural failure-rate estimate.
+- **Later Activity UI: batch recheck for unconfirmed uploads.** Offer one
+  explicit `Check N unconfirmed uploads` action per batch, rather than making
+  users recheck each row. Include only eligible accepted transfers with known
+  status IDs; keep per-item recheck available. Pace reads across the whole
+  recheck so fresh uploads still get timely checks. Explain that files are
+  never resent and that verified images may receive pending filename and preset
+  metadata through the existing readiness, permission and batch-ownership
+  checks. IDs missing from saved history are a separate KUP-063 recovery issue.
+- **Details partial-rejection control (1 December):** on Search, a Title edit
+  targeted three selected images. A browser probe returned a synthetic HTTP 422
+  without dispatching one metadata PUT; the other two PUTs returned 200.
+  Independent reads showed the rejected image unchanged and both peers updated.
+  The selection disclosure correctly said `Title: 1 not saved`, and `Select
+  only this image` selected the rejected image. The field signal instead said
+  `Title not confirmed` and `Couldn't verify the change. It may have saved.`
+  [The submitted-field state](../../src/components/MetadataEditing.tsx#L68)
+  tests whether every item is not saved, including successful peers, so a mixed
+  successful/rejected batch falls through to not confirmed. Reconcile the
+  surfaces in the messaging work while retaining genuinely uncertain outcomes.
+  This is a controlled response, not evidence of a natural rejection rate.
+- **Details Rights supersession (1 December):** on three selected local images,
+  submit GNM Photography Rights, then submit an explicit Byline at the first
+  Rights PUT acknowledgement. All three Rights PUTs and derived metadata POSTs
+  returned 200; the Byline was re-applied after the derived writes. Independent
+  reads matched the submitted Rights and the later Byline on all three images,
+  with checked unrelated metadata unchanged. The mounted editor's finished
+  Rights receipt recorded all three items `superseded`, with derived writes
+  acknowledged and three re-applications; the later Byline and re-applications
+  were observed. Nevertheless, the Rights form said `Not confirmed`, and the
+  selection disclosure said `Category: 3 not confirmed`. The
+  [field success check](../../src/components/MetadataEditing.tsx#L68) and
+  [selection issue aggregation](../../src/components/MetadataEditing.tsx#L365)
+  treat these superseded observations as issues. Keep genuinely unconfirmed
+  Rights or derived writes visible, but do not report routine supersession as
+  a failure. The Byline and creator values used were concatenated by the browser
+  input driver; the comparison is against the actual submitted values.
+- **Incomplete selection after recovery (1 December):** after a controlled
+  interrupted append, Details showed `Empty` field placeholders and disabled
+  editing while only two of three selected images were cached. Independent
+  reads showed all three images and nonempty Descriptions. Distinguish unknown
+  selection metadata from genuinely empty fields; the underlying recovery and
+  hydration investigation, including its clean-reload control, is [KUP-061](bug-backlog.md#kup-061).
+- Automatic filename descriptions and preset labels use the metadata editor
+  ([submission](../../src/main.tsx)), while their upload attempt also records
+  follow-up needs. An unconfirmed automatic save can create a metadata retry
+  entry through the generic [recorders](../../src/stores/metadata-editor-store.ts)
+  and a need in the upload descriptor. Whether wiring both surfaces would show
+  a duplicate is unverified: trace presentation, resolution and dismissal before
+  choosing a filter, and do not remove a needed retry action to hide a message.
+- A manual batch edit made on Upload is distinct from an automatic follow-up;
+  ensure its unresolved metadata outcomes remain available in the shared UI.
+- **Manual batch response loss (1 December):** in the local Vite Upload form,
+  the real Description arrow targeted two other images. A probe converted one
+  real HTTP 200 response into a transport error after the server replied; the
+  other write returned 200 normally. Both values were subsequently observed by
+  the app and independently read back, with other effective metadata unchanged.
+  The arrow nevertheless said `Description edit needs attention` and its
+  disclosure said `Description not confirmed on 1 other image`, with Dismiss
+  only. Reload removed the warning; both displayed values remained correct. No
+  write was repeated. This was a controlled lost response, not a natural outage.
+  [The form success check](../../src/components/MetadataEditing.tsx#L255)
+  treats an unknown write as unsuccessful even when observed, whereas
+  [retry recording](../../src/stores/metadata-editor-store.ts#L727) skips an
+  observed item. Reconcile these states without presenting an obsolete issue
+  after the system establishes success. A matching later value alone is not an
+  acknowledgement of the original write; retain genuinely unresolved outcomes.
+- **Manual batch preflight failure (1 December):** after a normal source Byline
+  save, a synthetic failed read stopped the real arrow before either peer write.
+  The form showed `Byline not saved on 2 other images`, with Dismiss only;
+  independent reads found both peers unchanged. The receipt and stored Activity
+  entry classified both as `not-sent`, but after reload the Upload form showed
+  no notice although the entry remained stored and neither peer had the value.
+  The [preflight failure path](../../src/stores/metadata-editor-store.ts#L888)
+  marks work not started; the [issue summary](../../src/components/EditIssueDisclosure.tsx#L7)
+  groups it as not saved. The planned Activity UI should expose unresolved
+  not-sent work and an explicit review path, without automatically submitting it.
+- **Later success must not resurface the old issue (1 December):** after the
+  preceding preflight failure, a user-driven arrow action submitted a fresh
+  Byline edit for the two known-unsent peers. Both writes returned 200, the app
+  observed both, independent reads matched both values, and other effective
+  metadata was unchanged. The original two-image `not-sent` Activity entry
+  remained in session storage even after another reload, although the Upload
+  form no longer showed an issue. The current
+  [retry cleanup](../../src/stores/metadata-editor-store.ts#L717) resolves retry
+  entries, while [batch-issue recording](../../src/stores/metadata-editor-store.ts#L753)
+  has no corresponding success resolution. Do not surface that stale entry
+  when wiring Activity. A partial later success must not erase unresolved
+  peers; preserve the distinction between confirmed, unresolved and never-sent
+  work, and do not replay uncertain edits.
+- **Manual batch unresolved response (1 December):** for a separate Title
+  edit, a probe rejected one peer request before dispatch while the other peer
+  wrote normally. The app could not know whether the failed request landed and
+  classified it as unknown; independent reads showed one changed peer and one
+  unchanged peer. The arrow displayed `Title not confirmed on 1 other image`
+  with Dismiss only. A retry need was stored, but after reload the Upload screen
+  showed no notice or action while one peer still lacked the value. No uncertain
+  edit was repeated. This is a controlled transport failure, not a claim about
+  natural incidence. Surface genuinely unresolved work in the planned Activity
+  UI; clear it on established success rather than resurfacing stale notices.
+- After interruption or reload, distinguish files not sent, transfers with an
+  unknown outcome, accepted images still being processed, and images whose
+  automatic metadata was not sent or not confirmed. Do not advise resubmission
+  of an uncertain upload without first checking what can be checked. Selected
+  file bytes are not retained across reload; accepted uploads can resume status
+  reads under the existing ownership rules, not their byte transfer.
+- **Observed reload gap (1 December):** with one acknowledged storage PUT held
+  from the app and two files still waiting, a reload showed all three as needing
+  attention. The two known-waiting files said `Not confirmed` without telling
+  the user they had not been sent; the first had `Check again`. That read found
+  the first image and correctly retained `transfer not confirmed`, but its
+  filename Description was absent and no follow-up need or metadata warning
+  appeared. The [controlled witness](editing-performance-evidence.md#upload-reload-held-storage-response-1-december)
+  includes the independent reads and limits. Investigate truthful classification
+  and an actionable missing-follow-up notice without replaying an uncertain
+  upload or automatically overwriting metadata.
+- **Large-file repeat (1 December):** a fresh synthetic 51,313,987-byte,
+  12,288 x 8,192 JPEG's storage PUT returned 200 after 1,438 ms; its response
+  was held while two distinct 9.3 MB siblings remained waiting, then the test
+  tab reloaded. All three needed attention; the never-sent siblings again said
+  `Not confirmed` without reselect guidance. The first image was independently
+  indexed with the expected dimensions and byte-identical original, but no
+  Description. One explicit `Check again` found it and correctly showed `Image
+  available; transfer not confirmed`; the Description remained absent without
+  a missing-follow-up warning. The observer recorded no post-reload transfer or
+  metadata PUT, only the explicit status check. The active local nginx loader
+  and storage limits were 512 MiB. This is a held-response local control, not
+  an interrupted byte transfer or production-capacity measurement.
+- **Ownership:** the missing filename follow-up after a verified recheck is the
+  separate correctness/recovery issue [KUP-064](bug-backlog.md#kup-064). This
+  Upload Activity section owns the missing warning, truthful classification
+  and reselect guidance; its design must preserve uncertain outcomes and must
+  not automatically replay transfers or edits.
+- **Huge TIFF repeat (1 December):** a fresh 450,036,702-byte uncompressed
+  synthetic TIFF, 12,288 x 12,208 pixels, had its acknowledged storage response
+  held across reload while two fresh small JPEGs remained waiting. The storage
+  PUT returned 200 after 6,715 ms. The TIFF became indexed with matching
+  dimensions and a byte-identical original, but no Description; both siblings
+  remained absent. The two known-unsent siblings again said `Not confirmed`
+  without reselect guidance. An explicit `Check again` reported the TIFF
+  available but its transfer unconfirmed, with no missing-Description warning;
+  no post-reload transfer or metadata PUT occurred. This solid-color synthetic
+  TIFF is not a representative layered editorial file; the held-response test
+  does not establish interruption during byte transfer or production capacity.
+- **Partial-transfer reload (1 December):** in a fresh hosted v2 tab, three
+  distinct synthetic JPEG hashes were absent before submission. A scoped XHR
+  replacement for the first signed storage PUT, with slow-network emulation,
+  reported 65,536 of 51,314,020 bytes uploaded, no response and an unfinished
+  request when reload was requested; pagehide and XHR abort followed. This is
+  browser-reported progress, not proof of bytes received by storage, and XHR
+  is an intervention rather than the application's ordinary fetch transport.
+  The operator confirmed a reload dialog during the trial. The restored v2
+  descriptor recorded an uncertain transfer with a status ID and two waiting
+  siblings without submission receipts. Activity showed only `Check again` for
+  the first, with no explanatory status text, and `Not confirmed` without
+  reselect guidance for each sibling. Independent local reads found all three
+  absent from the index, with the first loader status `PREPARED` and both
+  siblings' statuses absent. No file was manually resubmitted. The intended early
+  post-reload write recorder did not initialize; resource timing showed no
+  storage fetch/XHR entries after reload and a later guard observed no transfer,
+  queued-status or metadata write attempts, but these do not prove complete
+  early post-reload write accounting. No Activity recheck was started because
+  the known `PREPARED` state would initiate up to five minutes of polling.
+  The probe, guard and emulation were removed and the disposable tab closed.
+- **Investigate-and-fix handoff:** a candidate is to record, at pagehide, the
+  fact that a locally queued file was still waiting and had not been dispatched;
+  only that evidence supports telling the user to reselect it. Old descriptors,
+  missing identities, preparing/in-flight attempts, crashes and failed storage
+  writes must remain conservative. A direct upload can be in flight without an
+  identity. Separately, preserve evidence that automatic follow-ups never began
+  for an uncertain transfer, and on an explicit visibility recheck report the
+  still-needed Description or labels without sending either automatically.
+  Check accepted sibling uploads, copied tabs, later reloads and pre-existing
+  Descriptions before choosing implementation. This is a proposed direction,
+  not a built fix or a reason to create duplicate shared Activity entries.
+- Session renewal applies to eligible Grid requests and metadata edits, not an
+  already-dispatched signed storage transfer. Check the user-visible outcome of
+  a refused upload step and of a follow-up during session loss, including after
+  sign-in. Keep the historical cause separate from current sign-in state; the
+  upload descriptor's inferred session cause is not always definitive.
+- For an interrupted upload during sign-in recovery, check that the shared
+  Activity UI identifies which files remain in progress, were never sent, were
+  refused or remain uncertain, and which automatic metadata still needs review.
+  A restored session must not erase an unresolved outcome or imply that a
+  merely acknowledged transfer is already visible and correct. These are
+  questions for the existing upload record, not a second Activity copy.
+- **Observed sign-in wording (1 December):** in a controlled preparation
+  refusal, the session notice offered Sign in and correctly held the change,
+  but Upload also said `Reload after signing in` and its activity control was
+  unavailable. Simulated same-account restoration completed the held upload,
+  two waiting uploads and all three descriptions without a reload. The
+  [witness](editing-performance-evidence.md#upload-sign-in-recovery-held-preparation-1-december)
+  did not simulate an actual provider or a refused metadata edit. Correct the
+  stale reload instruction in the messaging work while preserving genuine
+  permission-unavailable handling and access to relevant ongoing work.
+- **Observed metadata overlap (1 December):** when one automatic Description
+  was held for simulated sign-in, a later Description was halted and recorded
+  as `not-sent`; it was not replayed on restoration. Activity reported metadata
+  needing attention but its detail said `not saved`, not specifically `not
+  sent`. A third image whose storage response arrived during the loss required
+  `Check again`; that read then allowed its automatic Description to complete.
+  Independent reads verified these distinct outcomes. The
+  [controlled witness](editing-performance-evidence.md#upload-sign-in-recovery-metadata-and-storage-overlap-1-december)
+  explains the artificial holds. The messaging work should preserve the
+  difference between halted, uncertain and acknowledged work and offer a
+  suitable explicit next step without automatically replaying halted edits.
+- **Not-sent handoff:** the upload descriptor already owns the typed
+  `followupNeeds` outcome and session-loss cause; the live row currently prints
+  a generic save summary instead. In the planned messaging work, use the typed
+  facts to explain that the Description was not sent and let the user open the
+  image to review and edit it. Keep rejection and unconfirmed outcomes distinct,
+  leave editing-disabled follow-ups quiet, and preserve one upload notice and
+  its existing dismissal. Source inspection indicates that reload currently
+  reconstructs a generic warning; the controlled overlap did not test reload
+  or dismissal. No automatic resend or separate shared Activity entry follows.
+- **Sign-in wording handoff:** the investigate-and-fix review proposes a paused
+  Upload message only while interactive same-account sign-in is available or
+  underway, with a neutral permission-unavailable fallback otherwise. The
+  existing session notice remains responsible for Sign in or Reload; denied,
+  disabled and non-session failures must remain distinct. The hidden activity
+  panel is a separate issue: exposing its actions while permissions are unknown
+  needs the planned Activity design, not a relaxation of upload access checks.
+- **If batched preparation is considered later:** the loader's combined request
+  can fail without individual failure receipts even after one status write has
+  succeeded. Any future Activity design must distinguish affected files and
+  uncertain versus known-unsent outcomes without suggesting an unsafe replay.
+  No batching change is selected; the performance evidence and failure trade-off
+  are in [the transfer-stage witness](editing-performance-evidence.md#upload-transfer-stage-witness-1-december).
+- The descriptor already records per-kind follow-up needs and session-loss
+  details, but these are not yet displayed as such. Check that the future UI
+  offers an appropriate next action without presenting acknowledgement as
+  observed or independently verified success.
 
 ## 18. Prompt for the fresh executor
 

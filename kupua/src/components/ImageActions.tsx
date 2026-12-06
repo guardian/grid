@@ -1,7 +1,7 @@
 import { useDeleteConfirmation } from "@/hooks/useDeleteConfirmation";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
-import { MetadataEditorContext, MetadataSaveFeedback, useMetadataCommit } from "./MetadataEditing";
+import { MetadataEditorContext, MetadataSaveFeedback, OutlineWarningGlyph, useMetadataCommit } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
@@ -17,7 +17,6 @@ import { describeImageAction, downloadItems, IMAGE_ACTIONS, selectionImageAction
 import { startDownload } from "@/lib/image-download";
 
 import { LibraryIcon } from "./LibraryIcon";
-import { WarningIcon } from "./CostBadge";
 
 function ImageActionIcon({ action }: { action: Exclude<ImageAction, "library"> }) {
   const paths = {
@@ -249,7 +248,7 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
           {expanded && ((showReasons && presentation !== "floaty") || shareOverLimit) && description.reason && <span className="block text-xs font-normal">{description.reason}</span>}
         </span>}
         {!iconOnly && !expanded && <span className="image-action-short">{confirmingFullFrame ? stacked(visibleLabel, description.shortLabel) : confirming ? "Confirm" : stacked(description.shortLabel, alternateLabel)}</span>}
-        {partialDownload && <span data-download-warning className="shrink-0 text-grid-warning" aria-hidden="true"><WarningIcon size={14} /></span>}
+        {partialDownload && <span data-download-warning className="shrink-0" aria-hidden="true"><OutlineWarningGlyph size={16} /></span>}
         {shareOverLimit && !expanded && <span aria-hidden="true" className="pointer-events-none absolute top-full right-0 z-50 mt-1 hidden w-52 whitespace-normal rounded border border-grid-separator bg-grid-bg p-2 text-left text-xs text-grid-text shadow-lg group-focus-visible/action:block">{description.reason}</span>}
       </button>;
   };

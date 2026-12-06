@@ -9,8 +9,9 @@ import { isCropBusy, onCropLanded, saveCrop, useCropSaveStore } from "@/stores/c
 import { useBlocker } from "@tanstack/react-router";
 import { DetailNavigation } from "@/components/DetailNavigation";
 import { FullscreenCornerButton } from "@/components/NavStrip";
-import { ToastNotice } from "@/components/ToastContainer";
+import { StackedNotice, ToastNotice } from "@/components/ToastContainer";
 import { SettingsMenu } from "@/components/SettingsMenu";
+import { UploadActivity } from "@/components/UploadActivity";
 import { useIsCompact } from "@/hooks/useShell";
 import { useCursorAutoHide } from "@/hooks/useCursorAutoHide";
 import { getFullImageUrl, getThumbnailUrl, getZoomImageUrl } from "@/lib/image-urls";
@@ -410,12 +411,18 @@ export function CropEditor({ image, actionImage, previewSrc, onClose, onHome, on
       if (e.key === "Tab") {
         const controls = [...(editorRef.current?.querySelectorAll<HTMLElement>("a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,[tabindex='0']") ?? [])]
           .filter(control => !control.closest("[hidden],[inert]") && control.tabIndex !== -1);
+        // Owner notices live in the root toast stack, outside the dialog, so they join the Tab loop explicitly.
+        const notices = [...document.querySelectorAll<HTMLElement>("[data-stacked-notice] button:not(:disabled)")];
         const first = controls[0];
         const last = controls.at(-1);
-        if (e.shiftKey && (t === first || t === editorRef.current)) { e.preventDefault(); last?.focus(); }
-        else if (!e.shiftKey && t === last) { e.preventDefault(); first?.focus(); }
+        if (e.shiftKey && (t === first || t === editorRef.current)) { e.preventDefault(); (notices.at(-1) ?? last)?.focus(); }
+        else if (!e.shiftKey && t === last) { e.preventDefault(); (notices[0] ?? first)?.focus(); }
+        else if (notices.length && t === notices[0] && e.shiftKey) { e.preventDefault(); last?.focus(); }
+        else if (notices.length && t === notices.at(-1) && !e.shiftKey) { e.preventDefault(); first?.focus(); }
       }
       if (e.key === "Escape") {
+        // An open activity popup claims Escape first (its own listener closes it and refocuses the trigger).
+        if (editorRef.current?.querySelector(".upload-activity-popup")) return;
         e.preventDefault(); e.stopImmediatePropagation();
         if (e.repeat) return;
         if (isCompact && precisionOpen) {
@@ -580,6 +587,7 @@ export function CropEditor({ image, actionImage, previewSrc, onClose, onHome, on
             {ratios}
           </div>}
           {!isFullscreen && cropActionGroup}
+          <UploadActivity detail />
           <div className="detail-settings shrink-0"><SettingsMenu /></div>
         </div>
       </header>
@@ -602,10 +610,8 @@ export function CropEditor({ image, actionImage, previewSrc, onClose, onHome, on
             )}
           </>
         )}
-        <div className="absolute bottom-4 left-4 right-4 z-20 flex flex-col items-end gap-2 pointer-events-none">
-          {panHint && isCompact && <ToastNotice category="success" message="Two-finger pan" icon={<CropPanIcon className="size-4 shrink-0 mt-px" />} onDismiss={() => setPanHint(false)} className="w-max max-w-full self-center pointer-events-none select-none" />}
-          <SmallCropWarning key={image.id} width={rect?.width} cleared={state?.status === "ready" && state.selection === null} />
-        </div>
+        {panHint && isCompact && <StackedNotice><ToastNotice category="success" message="Two-finger pan" icon={<CropPanIcon className="size-4 shrink-0 mt-px" />} onDismiss={() => setPanHint(false)} className="w-max max-w-full self-end pointer-events-none select-none" /></StackedNotice>}
+        <SmallCropWarning key={image.id} width={rect?.width} cleared={state?.status === "ready" && state.selection === null} />
       </div>
       {isCompact && !isFullscreen && <footer className={`shrink-0 bg-grid-bg ${precisionOpen ? "" : "border-t border-grid-separator"} ${keyboardOpen ? "pb-0" : "pb-[env(safe-area-inset-bottom)]"}`}>
         {precisionOpen && <section ref={precisionPanelRef} id={precisionId} data-testid="crop-coordinate-panel" style={{ maxHeight: keyboardOpen && viewport ? Math.max(128, viewport.height - 116) : (viewport?.height ?? window.innerHeight) / 2 }} onFocusCapture={revealCoordinate} className="relative z-10 overflow-y-auto overflow-x-hidden overscroll-contain bg-grid-bg rounded-t-2xl border-y border-grid-separator shadow-[0_-8px_24px_rgba(0,0,0,0.45)] px-4 pb-4">
@@ -692,12 +698,12 @@ function SmallCropWarning({ width, cleared }: { width?: number; cleared: boolean
   }, [adequate, cleared]);
   if (width === undefined || adequate || dismissed) return null;
   return (
-    <ToastNotice
+    <StackedNotice><ToastNotice
       category="warning"
-      className="w-max max-w-full pointer-events-none select-none"
+      className="max-w-sm w-full pointer-events-none select-none"
       onDismiss={event => {
         if (document.activeElement === event.currentTarget) {
-          event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+          document.querySelector<HTMLElement>('[data-testid="crop-editor"]')?.focus({ preventScroll: true });
         }
         setDismissed(true);
       }}
@@ -705,7 +711,7 @@ function SmallCropWarning({ width, cleared }: { width?: number; cleared: boolean
         <span className="block">This crop is very small and will result in a low-quality image.</span>
         <span className="block">Please try to use a larger crop or an alternative image.</span>
       </>}
-    />
+    /></StackedNotice>
   );
 }
 

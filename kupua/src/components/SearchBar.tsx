@@ -5,7 +5,7 @@ import { usePanelStore } from "@/stores/panel-store";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useUpdateSearchParams } from "@/hooks/useUrlSearchSync";
 import { UPLOAD_BROWSING_ENABLED } from "@/lib/browsing-context";
-import { RecentUploadsEntry, UploadEntry, useUploadAccess, useToolbarUploadFit } from "./UploadActivity";
+import { RecentUploadsEntry, UploadActivity, UploadEntry, useUploadAccess, useToolbarUploadFit } from "./UploadActivity";
 import { useSearch } from "@tanstack/react-router";
 import { useSearchStore } from "@/stores/search-store";
 import { SearchFilters } from "./SearchFilters";
@@ -446,6 +446,7 @@ export function SearchBar() {
         {!compactBrowser && <RecentUploadsEntry iconOnly={isCompact && installed} />}
         {!compactBrowser && <div className="results-upload"><UploadEntry withActivity /></div>}
       </>}
+      {uploadAccess !== "available" && <UploadActivity toolbar />}
 
       {/* Settings menu — three-dot, far right */}
       <div className="results-settings shrink-0">

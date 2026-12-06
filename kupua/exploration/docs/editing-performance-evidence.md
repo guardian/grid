@@ -1,5 +1,1340 @@
 # Editing Performance: Evidence Ledger
 
+## Matched Large-File Upload Comparison, 2 December
+
+**Question.** Does Kahuna finish a successful, comparable upload faster, and
+which part of Kupua's path is worth investigating? Four foreground local arms
+ran in Kupua, Kahuna, Kahuna, Kupua order at `bc29b7761`, with hosted Kupua
+bundle `index-Ctq6qdcq.js`. Each used fresh variants of the same 17 source files:
+10 JPEGs, six TIFFs and one PNG, totaling 371,487,868 bytes per arm. Three
+had embedded Descriptions. ExifTool changed an XMP label to create unique
+identities and verified those Descriptions were unchanged; synthetic, distinct
+short filenames avoided cross-arm ingest-key collisions. All identities were
+absent from both local loader status and media-api before submission, with an
+existing-image positive control. A loopback helper preloaded the files into
+memory and delivered them to each real upload input; native picker and cold
+disk time are excluded. The index grew between arms and backend load was not
+controlled. This is one ABBA local comparison, not a production benchmark.
+
+Seconds run from the input change. The common acknowledgement boundary is the
+later of the last app-observed COMPLETED status and the last filename
+Description PUT acknowledgement; independent reads occurred afterward.
+Kahuna's sampled uploaded state does not itself await Description writes, while
+Kupua's Activity completion includes its follow-ups.
+
+| Boundary | Kupua first | Kahuna first | Kahuna second | Kupua second |
+| --- | ---: | ---: | ---: | ---: |
+| Last storage PUT acknowledgement | 8.44 | 5.88 | 5.90 | 8.74 |
+| Last COMPLETED status observed | 98.91 | 93.14 | 92.94 | 99.27 |
+| Last filename Description PUT acknowledgement | 99.11 | 93.26 | 93.13 | 99.45 |
+| App completion | 100.15 | 93.25 | 93.11 | 100.48 |
+| App status GETs | 162 | 463 | 451 | 160 |
+
+In every arm all 17 storage PUTs returned 200, all 17 statuses reached
+COMPLETED, all 14 expected filename Description PUTs returned 200 for distinct
+images, and independent reads found 17/17 images and correct Descriptions,
+including the three embedded values. All 17 queued-status POSTs in each arm
+returned the known local GRID-024 400. Kahuna's job states were sampled every
+100ms; it reported no job errors. Kupua's Activity row observer started after
+submission and reported no warnings. The local-only request guard blocked no
+requests. The second Kupua arm recorded 12 failed count fetches without reasons;
+they cannot be classified as cancellations. Browser instrumentation and differing
+app completion contracts limit timing comparisons.
+
+Kahuna's common acknowledgement boundary was about 5.9 seconds faster in each
+pair, roughly 5.9% of Kupua's time, while making about 2.8 times as many status
+GETs. In the second pair its storage PUTs reached peak concurrency 17 versus
+one for Kupua. The slowest completion was a different file in each app, and
+the last status times include backend processing and client polling; the
+comparison cannot assign the difference to either concurrent transfers or
+polling. The prior 34-file Kahuna arm failed, so neither this success nor that
+failure establishes a universal batch-size threshold or production safety.
+
+**Readiness control.** A fifth fresh Kupua variant of the same files, 180 bytes
+larger, independently polled just the three slowest files from the second Kupua
+arm every two seconds after app status observation began. All 17 images and
+Descriptions again matched; the app made 162 status GETs and the probe added
+131 successful status GETs for those three images. Its first COMPLETED responses
+preceded Kupua's by 10.01, 2.28 and 0.83 seconds. The last file was the 0.83s
+case; the last Description acknowledgement was 99.06s and Activity completion
+was 100.11s. These are status-detection differences, not independent proof that
+each image was already readable and searchable at the probe's first COMPLETED.
+The added reads may affect timing. Twelve app count fetches failed without
+captured reasons; their outcomes cannot be classified. No transfer or edit was
+replayed. Fetch/XHR wrappers, observers, helper tabs, bridge and fixture copies
+were removed.
+
+**Decision.** Do not copy Kahuna's concurrent polling or transfer behavior on
+this evidence. A candidate worth testing is a globally rate-bounded shorter
+observation interval only when a small number of accepted uploads remain,
+preserving indefinite paced observation, actual failure handling, exact-ID
+visibility, session ownership and once-only follow-ups. The 10.01s witness is
+an opportunity for one image, not an established whole-batch saving. A shorter
+interval can change poll phase and increase server load, so measure the actual
+candidate against the current scheduler, including slow/failing images and
+larger batches, before selecting a rate or claiming safety. No code changed.
+
+## KUP-062: Controlled Late Completion, 2 December
+
+One fresh, captionless 96-by-96 JPEG was generated in browser memory and
+submitted through the hosted Upload file input on the disposable local Grid.
+Its SHA-1 was absent from the image API and loader status before submission.
+The single storage PUT returned 200; the queued-status POST returned the known
+local GRID-024 400. Hosted Kupua served `index-Ctq6qdcq.js` at `bc29b7761`.
+
+This was a controlled client-observed delay, not naturally slow backend
+processing: the probe let the targeted status requests reach the loader but
+substituted PREPARED for its COMPLETED responses. It held the override for
+326.03 seconds from the first status request. During that period Kupua received
+28 PREPARED responses, including 27 whose real status was COMPLETED. At ten
+seconds the Activity control showed one upload in progress; from 30.27 seconds
+until completion a MutationObserver tracked the actual Activity row and found
+its spinner continuously present with no warning. The first 30 seconds were
+not continuously observed at row level. No Description PUT was sent while held.
+
+After release, without Check again or other intervention, the next normal poll
+received COMPLETED and the Activity row completed 6.09 seconds after release.
+The image loaded in the batch view. One Description PUT returned 200, and an
+independent image-API read matched the filename stem; no second PUT was observed
+in the following 20 seconds. The fetch wrappers and Activity observer were
+removed. This single controlled witness exercises the real-time deadline, not
+the incidence or timing of naturally late backend processing.
+
+## Large-File Upload Comparison, 2 December
+
+One operator-selected, foreground local pair used 34 files: 20 JPEGs, 13 TIFFs
+and one PNG. Hosted Kupua served `index-Ctq6qdcq.js` at commit `bc29b7761`;
+Kahuna followed on the same disposable local Grid. All initial identities were
+absent before the Kupua upload. For Kahuna, ExifTool added an unused XMP label
+in place; all 34 new identities were distinct and absent from local Elasticsearch.
+The selected filename sets matched. The totals were 816,352,263 and 816,325,232
+bytes respectively, so the files were not byte-identical. The index grew between
+arms and load was uncontrolled. This is one instrumented sequential comparison,
+not a production benchmark or a measured capacity limit.
+
+Times are seconds from each real file-input change. The 25th completed status
+is a cohort milestone, not necessarily the same 25 images in each arm. Kahuna
+job states were sampled every 250ms; its uploaded state does not await metadata.
+
+| Boundary | Kupua | Kahuna |
+| --- | ---: | ---: |
+| Last of 34 storage PUT acknowledgements | 14.70s | 9.83s |
+| 25th loader COMPLETED response | 192.87s | 99.26s |
+| All 34 loader COMPLETED responses | 225.43s | Not observed by app |
+| Last filename Description PUT acknowledgement | 225.58s, 29 writes | 99.56s, 20 writes |
+| Application outcome | 34 complete | 25 uploaded, 9 polling errors by 113.50s |
+| Status GETs observed | 722 | 1,903 |
+
+All 34 storage PUTs returned 200 in both arms, and all 34 queued-status POSTs
+returned the known local GRID-024 400 in each. The Kupua observer also recorded
+30 failed batch-scoped count fetches without capturing their failure reasons;
+they cannot be classified as cancellations. Kupua's last positive exact-ID count
+response was at 225.51s. Independent media-api reads found all 34 images, all
+five embedded Descriptions preserved and all 29 filename Descriptions correct.
+No upload exceeded the previous five-minute observation window, so this run does
+not test the KUP-062 late-completion repair.
+
+Kahuna's nine errors reported `gave up after 100 tries (apiPoll failed)`.
+At 203s, independent local reads found eight of those nine available and one
+still PREPARED and absent. At 321s, all 34 were independently readable; the
+nine errored images lacked filename Descriptions, while all five embedded and
+20 other filename Descriptions matched. No transfer or metadata edit was
+replayed. The local log scan found no ERROR or WARN lines tagged with the batch
+identities or filenames in the checked loader, Thrall and media-api logs; this
+does not classify untagged errors or establish the cause of the delay.
+
+The applications' completion contracts and observed outcomes differ. In this
+pair Kahuna transferred bytes faster and reached 25 completed statuses earlier,
+but it did not finish the same successful workflow. Neither timing difference
+establishes causation or a repeatable performance ranking.
+
+## KUP-062: 3,000-File Hosted Repeat, 2 December
+
+One foreground hosted Upload run used `index-B3mS0DCJ.js` against an initially
+empty disposable local index. Six cached 500-file cohorts supplied 3,000 distinct
+JPEG hashes, all absent in 15 local mget prechecks. Files were preloaded through
+a loopback browser bridge and renamed in memory to unique filenames; this was not
+a native-picker or cold-I/O test. ExifTool found 600 inputs without embedded
+Descriptions and 2,400 with them. The files totaled 816,133,768 bytes. Editing
+and uploads were enabled, no preset labels were selected, and a local-only guard
+blocked no workload request. The page-side fetch observer recorded aggregate
+statuses without holding responses. This is one instrumented local run, not a
+production capacity or representative-file-size claim.
+
+All 3,000 preparation requests and storage PUTs returned 200; all 3,000 queued
+status POSTs returned the known local GRID-024 400. At 365 seconds all transfers
+had been acknowledged and 1,176 attempts were complete. By 684 seconds, Upload
+had settled at 1,832 complete and 1,168 unconfirmed, with no pending follow-ups.
+The observer counted 28,086 successful status GETs and 400 filename metadata
+PUTs returning 200 by that checkpoint. The compact descriptor retained all
+3,000 exact status IDs and measured 1,233,528 bytes, counting two bytes per key
+and value character. No transfer or metadata edit was replayed.
+
+Independent media-api mgets initially returned all 1,832 completed images and
+853 of the 1,168 unconfirmed images. All 400 completed captionless images had
+their filename Descriptions. All 200 indexed unconfirmed captionless images had
+no Description; a sample of ten returned loader status COMPLETED. At 845 seconds
+all 1,168 unconfirmed images were independently readable: the same 200 lacked
+Descriptions and the other 968 had embedded Descriptions. Browser observers and
+the temporary bridge were removed after the run.
+
+**Backend timeline, recovered from local logs.** The batch was created at
+12:32:03.704 UTC. Loader log records contain one LocalStack S3 ObjectCreated
+event, one queued-status POST response and one successful-processing milestone
+for each of the 3,000 distinct batch files; filenames and image IDs were used
+only for correlation. All 3,000 storage event times ran from 12:32:04.726 to
+12:37:41.983 UTC. The loader logged successful processing from 12:32:05.723 to
+12:44:54.418 UTC. The latter milestone follows the loader's status-update path;
+the log does not itself contain all returned status bodies or prove search
+visibility at that instant.
+
+| Final Kupua outcome | Images | Loader successful-processing range, UTC | Queue POST log to processing, median / p95 / max |
+| --- | ---: | --- | ---: |
+| Complete | 1,832 | 12:32:05.723-12:40:30.973 | 180.321 / 301.685 / 312.653 s |
+| Unconfirmed | 1,168 | 12:40:31.188-12:44:54.418 | 377.749 / 428.510 / 432.406 s |
+
+The unconfirmed group's minimum was 312.765 seconds; all 1,168 exceeded 300
+seconds between the server's queued-status response log and the loader's
+successful-processing log. So did 104 of the completed group. This is not the
+exact client observation interval: the browser starts its deadline after the
+response reaches and is handled by the app, and the precise client boundary was
+not captured. The deadline repair also permits a COMPLETED response to receive a
+visibility check after expiry. Do not classify every logged interval over five
+minutes as an app timeout or infer precisely when the image became searchable.
+The later independent mgets establish availability by 845 seconds, not the
+individual indexing times. The ten later status reads confirm COMPLETED for that
+sample, not the status body seen at each original deadline.
+
+A full timestamp-filtered log scan for 12:32:03-12:46:10 UTC found 14 loader
+ERROR entries, classified as recurring CloudWatch/metrics failures; none of the
+batch-filename-tagged loader records were ERROR entries. Thrall, media-api and
+metadata-editor had no ERROR headers in that interval. The loader also logged
+3,000 upload-status/HTTP-400 warnings and other warnings not fully classified.
+These aggregate log findings do not establish the cause of the processing delay
+or the impact of metrics errors. No credentials, request headers or signed URLs
+were retained in this record.
+
+This reproduces KUP-062's slow-batch residual after descriptor compaction; the
+saved identities avoid the separately repaired KUP-063 loss in this run. The
+single observation does not prove the cause of the earlier 2,528 misses or a
+safe production batch size. No overlapping batch edits were submitted, so this
+run does not establish KUP-060's disposition.
+
+## KUP-062: Controlled Late Processing and Recheck, 2 December
+
+In a separate foreground hosted `index-B3mS0DCJ.js` tab against the disposable
+local index, one captionless JPEG was confirmed absent before submission.
+Editing and uploads were enabled. The normal Upload input submitted it once:
+preparation and storage PUT returned 200, and queued status returned the known
+local GRID-024 400. An independent mget found the image without a Description.
+
+A page-local fetch wrapper preserved the actual status reads but returned
+PREPARED to Kupua for this image. Of 150 HTTP-200 status reads, the real first
+response was PREPARED and the other 149 were COMPLETED; the app saw PREPARED
+for all 150. The interval from the first poll's start to the last response was
+301.302 seconds, using the unmodified browser clock. Kupua stopped polling,
+marked the attempt unconfirmed and showed one item needing attention. The image
+was already indexed; this deliberately simulates delayed processing as seen by
+the app, not an actual five-minute loader delay.
+
+After the override was lifted, the real COMPLETED status was available to the
+app. During the next 69.934 seconds, no automatic status read, Description PUT
+or repeat transfer was observed; the image remained unconfirmed and its
+Description was absent. Clicking the real **Check again** action issued one
+status read returning COMPLETED, after which one filename Description PUT
+returned 200. Upload showed one completed, and an independent mget matched the
+filename Description. The storage PUT count remained one. No uncertain transfer
+or metadata edit was replayed. The local-only guard blocked no workload request;
+the response wrapper and disposable tab were removed afterward.
+
+This directly demonstrates that a still-processing result at the deadline
+ends automatic observation and postpones an as-yet-unsent filename follow-up,
+while a same-tab explicit recheck can complete it. It does not establish the
+natural frequency or original status responses of the 3,000-file run. The
+existing [deadline unit test](../../src/stores/upload-jobs-store.test.ts) covers
+the processing-to-unconfirmed transition; this browser check adds the later
+availability and explicit-recheck outcome. It does not select a polling policy
+or authorize replay of uncertain work.
+
+## KUP-060 Hosted Preflight Follow-Up, 2 December
+
+On a fresh hosted local Search tab running `index-rhXB57N8.js`, Description and
+Byline were submitted through the real Details controls for 99 selected images.
+The selection was set through the mounted selection store. The images were
+independently read with edit links and excluded from the original 3,480 upload
+attempts and the later same-name cohorts; three unrelated images were controls.
+A two-image Title edit positively checked the mounted contextual editor,
+independent reads and the hosted minified preflight logpoint.
+
+Byline was submitted 0.6 ms after the editor recorded the first Description
+acknowledgement. Both receipts finished 99/99 observed with zero exclusions;
+each field made 99 distinct HTTP-200 PUTs. Independent local mget confirmed
+both intended values on every target, unchanged other effective metadata,
+original metadata and Rights, and unchanged checked fields on all three
+controls. The logpoint recorded one Description preflight and one Byline
+preflight, each admitting all 99 with zero stale. The Byline preflight occurred
+after all 99 Description PUT acknowledgements. This is a single instrumented
+local Search overlap, not the original Upload-arrow workflow, and it did not
+exercise either repaired stale-read path. It neither proves that KUP-060's
+original 19 or later 17 exclusions are fixed nor identifies their causes.
+
+Two smaller controlled setups did not reach the intended race. Holding an
+eight-image Byline preflight for 21.2 seconds exceeded its 15-second timeout:
+all eight were correctly reported not sent, no Byline PUT occurred, and
+independent reads showed unchanged Bylines. A second fresh eight-image attempt
+did not intercept the preflight because the async stack lacked the expected
+caller; both edits finished 8/8 and the logged preflights had no stale targets.
+Neither is a reproduction. No uncertain or excluded edit was replayed; the
+held response, fetch guard, logpoint and cross-tab listeners were removed.
+
+## KUP-062 Full-Resolution Upload Diagnostic, 1 December
+
+**Question and limits.** A single foreground hosted local run tested whether
+30 naturally processed, captionless 24-megapixel JPEGs approached the five-minute
+upload observation deadline. The 30 distinct files were derived from only two
+photographic sources using orientation, modest color adjustments and flips; they
+are not 30 independent photographs or a representative production mix. They
+were 6,000 x 4,000 or 4,000 x 6,000 pixels, 7,792,118-8,736,413 bytes each,
+249,908,440 bytes total. All SHA-1 identities were distinct and absent from the
+local index before submission; embedded captions and identifying metadata were
+stripped. The hash precheck read the files before the run, so filesystem caches
+may be warm. MCP-driven file-picker submission used hosted bundle
+`index-CG3usjT0.js`, with editing enabled and no preset labels. The authenticated
+tab remained foreground
+throughout; local app, media-api, loader and signed-storage destinations were
+verified. No test runner was found immediately before or after the run; system
+load and other processes were not continuously monitored. The original 3,480-file
+Upload tab was untouched.
+
+**Outcome.** All 30 storage PUTs returned 200, all 30 queued-status POSTs
+returned the separately known local 400, and all 30 attempts became complete in
+Kupua. There were 295 status GETs and 45 app visibility checks. Each filename
+metadata PUT returned 200, with no repeated transfer or metadata PUT. Independent
+final local media-api reads found all 30 images searchable and all 30 Descriptions
+exactly equal to their filename stems. No attempt reached the deadline; no
+uncertain upload was rechecked or replayed. A passive fetch observer, a visibility
+function logpoint and the mounted Upload store subscription add overhead; the
+observer did not delay or alter responses. Wrappers and logpoint were removed.
+
+**Timing.** The per-image origin is the mounted store's accepted-submission update,
+immediately before the observation window is registered; this is a proxy for
+observation start. All elapsed values use browser `performance.now()`. First poll
+start median/p95/max was 0.001/0.030/0.037 seconds; first COMPLETED response
+18.407/30.467/30.509 seconds; first successful app visibility check
+18.473/32.559/32.593 seconds. P95 uses the nearest rank. The smallest margin from
+successful visibility to five minutes was 267.407 seconds. Success means an
+HTTP-200 app image read for the expected ID followed by an HTTP-200 ID-scoped
+count of one; it does not measure paint. The local result does not establish a
+safe batch size, production timing or whether a larger or more diverse cohort
+could expire, and by itself does not select another fix.
+
+**Per-file record.** All rows had one storage PUT 200, one queued POST 400,
+last loader status COMPLETED, final app phase complete and one metadata PUT 200.
+`Origin` is seconds from an instrumentation marker immediately before picker
+submission, not a file-read or transfer-start timestamp. Other columns are
+seconds from that file's observation-start proxy; poll pairs are request
+start/response, and visibility is the first successful app count response.
+
+| File | Origin | First poll | Last poll | COMPLETED | Visible |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| F01 | 16.184 | 0.003/0.176 | 2.178/2.208 | 2.208 | 4.434 |
+| F02 | 16.811 | 0.001/0.035 | 4.078/4.102 | 4.102 | 6.183 |
+| F03 | 17.105 | 0.001/0.034 | 4.061/4.081 | 4.081 | 6.175 |
+| F04 | 17.379 | 0.001/0.039 | 6.081/6.133 | 6.133 | 6.176 |
+| F05 | 17.661 | 0.001/0.021 | 6.119/6.143 | 6.143 | 8.238 |
+| F06 | 17.958 | 0.002/0.034 | 8.218/8.239 | 8.239 | 10.293 |
+| F07 | 18.226 | 0.002/0.029 | 10.216/10.236 | 10.236 | 10.273 |
+| F08 | 18.577 | 0.001/0.025 | 10.336/10.355 | 10.355 | 12.417 |
+| F09 | 18.786 | 0.001/0.016 | 12.260/12.278 | 12.278 | 12.322 |
+| F10 | 19.030 | 0.001/0.019 | 12.220/12.236 | 12.236 | 14.299 |
+| F11 | 19.282 | 0.001/0.039 | 14.262/14.281 | 14.281 | 14.309 |
+| F12 | 19.620 | 0.001/0.050 | 16.260/16.272 | 16.272 | 16.319 |
+| F13 | 19.979 | 0.001/0.024 | 16.248/16.261 | 16.261 | 16.280 |
+| F14 | 20.299 | 0.001/0.024 | 16.350/16.366 | 16.366 | 18.408 |
+| F15 | 20.569 | 0.030/0.069 | 18.405/18.424 | 18.424 | 18.474 |
+| F16 | 20.870 | 0.001/0.016 | 18.358/18.389 | 18.389 | 18.471 |
+| F17 | 21.126 | 0.001/0.026 | 20.349/20.363 | 20.363 | 22.437 |
+| F18 | 21.463 | 0.001/0.026 | 20.306/20.325 | 20.325 | 20.354 |
+| F19 | 21.758 | 0.021/0.036 | 22.396/22.413 | 22.413 | 22.433 |
+| F20 | 21.981 | 0.001/0.016 | 22.247/22.259 | 22.259 | 22.284 |
+| F21 | 22.267 | 0.002/0.022 | 22.377/22.409 | 22.409 | 24.465 |
+| F22 | 22.552 | 0.001/0.017 | 24.420/24.479 | 24.479 | 26.547 |
+| F23 | 22.780 | 0.001/0.024 | 26.489/26.502 | 26.502 | 26.520 |
+| F24 | 22.989 | 0.019/0.041 | 26.530/26.544 | 26.544 | 28.608 |
+| F25 | 23.298 | 0.001/0.049 | 28.415/28.433 | 28.433 | 28.458 |
+| F26 | 23.627 | 0.001/0.047 | 28.426/28.441 | 28.441 | 28.466 |
+| F27 | 23.969 | 0.001/0.033 | 30.326/30.340 | 30.340 | 30.358 |
+| F28 | 24.285 | 0.001/0.040 | 30.451/30.467 | 30.467 | 32.559 |
+| F29 | 25.174 | 0.037/0.059 | 30.491/30.509 | 30.509 | 32.593 |
+| F30 | 25.560 | 0.001/0.018 | 30.338/30.363 | 30.363 | 32.446 |
+
+## 3,480-File Hosted Upload, 1 December
+
+**Purpose and limits.** Populate the disposable local index for KUP-061
+verification and observe a larger Upload batch. The initial media-api count
+was 1,746. A 20-file pilot completed with independent image, dimension and
+filename-Description checks. The following 3,480-file batch used 320x240
+synthetic JPEGs, about 2.86 KB each, preloaded in memory; all 3,500 distinct
+SHA-1 identities were absent before submission. This is one instrumented local
+run, not cold file I/O, large-file bandwidth, physical input or production
+capacity evidence. The foreground tab stayed visible; the in-memory observers
+add overhead.
+
+All 3,480 preparation requests and storage PUTs returned 200; the last storage
+acknowledgement was 558.6s after submission. All 3,480 queued-status POSTs
+returned the previously documented local 400. During the measured window the
+browser recorded 21,060 successful status GETs, 3,707 successful mgets and
+952 successful filename metadata PUTs. Mgets have multiple callers; these
+counts do not identify server work or establish that reads can be omitted. A
+250-response early status sample contained 235 PREPARED and 15 COMPLETED.
+The mounted store ultimately had 952 complete and 2,528 uncertain at the
+observation deadline; no upload was replayed. One completed item followed an
+explicit recheck. Independent sampling, descriptor loss and recovery limits
+are recorded in [Upload Activity](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
+At 1,043s the local search count reached 5,246; independent mget then returned
+all 3,500 submitted identities. All 20 pilot and 952 completed large-batch
+images had the expected filename Description; all 2,528 uncertain images were
+indexed but had no Description. No other uncertain attempt was rechecked.
+
+Opening Activity while the batch was running rendered all 3,480 rows and took
+740ms to two animation-frame callbacks; the popup was then closed. Across the
+instrumented window there were 17 long tasks over 100ms (maximum 401ms) and 57
+sampled frame gaps over 100ms (maximum 434ms). This is a browser callback
+measurement, not a physical-input or paint measurement, and does not attribute
+all stalls to the popup.
+
+An observer attached 338s after submission measured 2,976 successful upload
+descriptor `sessionStorage.setItem` calls totaling 11.748s, maximum 50ms, before
+the descriptor hit its 2 MiB budget and writes stopped; the count was unchanged
+by 473s. This excludes validation, serialization and failed pre-write work, and
+the observer has overhead. The descriptor was then stale while the mounted
+batch kept changing. This identifies a large-batch persistence and recovery
+pressure point, not a safe storage-policy change.
+
+## Unconfirmed Scalar Recovery Reads, 1 December
+
+In the controlled hosted KUP-061 interruption, the three-image append had one
+successful response held from the app before reload. Before the explicit
+fresh-read control, the browser observed two three-ID mget responses and 19
+singleton mget responses, all HTTP 200, while the unconfirmed item remained
+unresolved. No post-reload metadata PUT was sent. This is one instrumented
+local run, not a natural-incidence or backend-cost measurement; the capture did
+not attribute each request to its caller.
+
+The recovery observer groups pending IDs rather than necessarily issuing one
+request per item. For a restored scalar send with no recorded answer,
+`restoreJournalItems` supplies an unknown result without an expected value;
+the scalar `matches` predicate requires that value, while the observer can
+continue reading until its deadline. This makes repeated reads a performance
+lead for that specific recovery state, not proof that all such reads are
+useless. Reads also participate in freshness and authority handling, and
+ending observation earlier could change the treatment of a late write. Any
+optimization needs to preserve those semantics and compare backend work and
+user-visible recovery; do not infer a safe polling reduction from this run.
+The selection-cache defect and fresh-read control are in [KUP-061](bug-backlog.md#kup-061).
+
+## Freshness Predicate Follow-Up, 1 December
+
+In an instrumented local Vite overlap on 99 existing images, the initial
+Byline preflight rejected 40 bodies whose reads were older than the accepted
+read, despite matching its metadata version and projection; 59 others had
+stale authority. The first reread admitted all 99. This identifies a
+potentially relevant freshness predicate, but the final-exclusion predicate
+for the earlier 17 remains unknown. It does not establish that relaxing the
+rule is safe or that another reread would have admitted those 17. Logpoints
+may affect timing; actions were submitted through the mounted store, not via
+physical clicks. [Recorded failure](#recorded-preflight-overlapping-batch-edits-1-december).
+
+## Recorded Preflight: Overlapping Batch Edits, 1 December
+
+**Question.** Can the previously unattributed 19-target exclusion recur with
+the current scheduler, and which preflight decisions exclude targets? This is
+one instrumented local Vite run, not a hosted comparison or proof of the
+original run's cause. Source-mapped logpoints ran inside preflight and may
+affect timing. The observed Vite source included the KUP-060 reread path.
+
+The actual mounted contextual metadata-editor store was bound from the
+rendered form. A one-image Description edit was acknowledged and observed,
+independently checked, then its original value was restored and checked;
+preflight logpoints recorded its eligible target. From an already-uploaded
+local 500-image cohort, the first 100 distinct SHA-1 identities were checked
+with local media-api: all 100 were present with edit links. No files were
+uploaded in this run. Two batch-arrow actions were submitted programmatically
+through the mounted store to the same 99 targets. Byline was submitted when
+the store first recorded a Description acknowledgement. A local-only fetch/XHR
+guard blocked no requests. The Vite tab showed HMR WebSocket and direct-origin
+CORS errors; its configured same-origin local metadata proxy was available, and
+the edits below actually completed through the app. No unhandled page errors
+were recorded by the probe. Logged target positions were cohort indexes, not
+image IDs.
+
+| Boundary | Description | Byline |
+| --- | ---: | ---: |
+| Targets | 99 | 99 |
+| PUTs acknowledged HTTP 200 | 99 | 82 |
+| Store receipt observed | 99 | 82 |
+| Excluded, not sent | 0 | 17 |
+| Independent final values | 99 | 82 |
+
+The first Description acknowledgement reached the store at 1.781s; Byline was
+submitted at 1.783s, and the last Description PUT acknowledgement was at
+5.003s. The 17 excluded positions were exactly the last 17 Description PUT
+acknowledgements. Their original Bylines remained unchanged. Independent mget
+returned all 99 targets and edit links, and checked other effective metadata
+matched the pre-action baseline on all 99. Raw overrides and original metadata
+were not exhaustively compared. No excluded edit was replayed.
+
+**Preflight evidence.** Description's initial read returned 99 and admitted
+99. Byline's initial read returned 99 but admitted 0 and marked 99 stale. Of
+those, 17 reached target eligibility with a resource and were unresolved, not
+ineligible or unavailable; the other 82 did not reach the target-count check.
+The first reread returned 99, admitted 82 and again marked the same 17
+resource-bearing targets unresolved. The second reread returned all 17, but
+those 17 did not reach the target-count check; the final pass admitted 82 and
+excluded those 17. With no pending target or availability flag, the recorded
+resource-bearing unresolved decisions correspond to stale authority. For the
+final 17, the preflight path skipped them at the body-freshness check; the
+specific freshness predicate was not instrumented. A returned body or later
+edit link alone is not a current-authority guarantee.
+
+**Interpretation.** The repaired current scheduler can still produce a very
+similar partial result under this overlap, with a recorded combination of
+stale-body and stale-authority decisions that exhausts the bounded rereads.
+The last-ack correlation matches the older 19 but cannot retrospectively prove
+its cause. This run uses the actual store and local service but not physical
+clicks, a fresh upload, or the hosted bundle; instrumentation and Vite may
+change timing. Do not weaken authority or replay excluded/uncertain work to
+make the receipt look complete. Investigate the precise freshness ordering and
+safe bounded progress before choosing a repair.
+
+## Cross-Tab Upload Description Ordering, 1 December
+
+**Question.** What happens when a second tab changes a newly uploaded image's
+Description while the automatic filename follow-up is in progress? Multi-user
+lost updates are a known backend limitation; this is a controlled local check
+for the actual ordering and application outcome, not a prevalence measurement
+or a claim of cross-user transactions.
+
+The authenticated DevTools browser used two disposable same-account hosted
+Kupua tabs and the local index. The browser bundle and hosted artifact matched
+SHA-256 `c923560519a48825eb14bc64090638f58a867bcf20428bd394b82c8b7facfa43`;
+observed service names resolved to loopback. Three distinct captionless JPEGs
+were generated in memory. Each hash was absent from local media-api before its
+upload; an existing indexed image returned 200 as a positive control. The real
+Upload input was used. Tab-local fetch/XHR guards blocked no requests. The tabs
+and probes were closed afterward; no upload or uncertain write was replayed.
+
+**Race.** After the automatic follow-up read the old overrides and constructed
+its filename replacement, a probe held its PUT before dispatch. A scripted
+client in the other tab read the same image and overrides, wrote a Description
+using the normal whole-object metadata endpoint, received HTTP 200, and saw the
+manual value in a separate media-api read. The probe then released the original
+automatic request after 418ms, within the unmodified command timeout. That PUT
+returned 200. The upload's actual follow-up record reported `Finished: 1/1
+visible`, and an independent later media-api read and override read both showed
+the filename Description, not the previously confirmed manual value. Original
+metadata, other effective metadata and other override fields matched the
+pre-manual baseline. This writer used the real endpoint from a second tab, not
+the editor UI; application observation here refers to the upload follow-up,
+not a second-tab editor receipt.
+
+**No-race control.** For another fresh image, the probe held the automatic
+source GET before dispatch. The same scripted second-tab client received a 200
+for its manual Description and independently read it back before releasing the
+GET after 425ms. The source GET returned 200, no automatic metadata PUT was
+sent, and the follow-up reported `Finished: 1/1 visible`. Independent final
+image and override reads retained the manual Description; the same unrelated
+field comparisons matched. This controls the ordering, not different accounts
+or users, and the tiny generated images are not a realistic workload benchmark.
+
+**Invalid first attempt.** On a third image the second tab used Kupua's real
+editor: its Description PUT returned 200, the editor displayed the value, and
+an independent read matched it. The first tab's PUT was held longer than its
+15-second timeout while driving the UI. Releasing it produced a local timeout
+before network dispatch; the manual value remained. The upload follow-up
+reported `Finished: 0/1 visible; 1 uncertain` and needed attention. This is not
+an overwrite witness or proof of an ordinary network timeout. Known local
+queued-status POSTs returned 400; the invalid file-source CSP attempt and
+expected missing-image prechecks also generated console errors. No uncaught
+page errors were recorded in the upload probe, but this bounded check cannot
+establish general crash freedom or natural incidence.
+
+**Interpretation.** A positive acknowledgement and upload-side observation do
+not protect an intervening cross-tab edit from a later whole-object replacement.
+When the competing value precedes the automatic source read, this control
+preserved it. The frontend's same-tab ordering cannot establish atomicity across
+clients; no backend change or multi-user guarantee is implied. The original 19
+batch exclusions remain unattributed and are a separate question.
+
+## Current Scheduler: Rights and Upload Overlap, 1 December
+
+**Question.** With the current scheduler, do automatic filename edits make
+progress while a large Rights edit is still writing, and are both outcomes
+correct? The 27 November filename-turn comparison below used an older scheduler:
+the current shared scheduler replaced that experimental boundary loan. This is
+one instrumented local overlap and a later matched-file no-Rights control, not
+a balanced benchmark, physical-input test or shared-service capacity measurement.
+
+In the hosted Kupua tab, selected 130 distinct editable images from an existing
+500-image local batch and read their initial metadata. The actual mounted
+metadata-editor store was identified from the rendered component; a one-image
+Description edit and restoration were independently read and observed as a
+positive control. The Rights action was submitted programmatically through that
+store, not by operating the Rights form. After the first Rights PUT response,
+30 fresh captionless JPEGs totaling 7,779,368 bytes were supplied through the
+real Upload input using a positively controlled in-memory file bridge. All
+upload identities were absent before submission; native picker and disk-I/O
+time were not measured. The hosted bundle matched the post-KUP-060 hash below.
+The page was visible, timer checks were normal, the local-only fetch/XHR guard
+blocked no requests, and the guard, subscription, frame recorder and bridge
+were removed. No recorder overflow or diagnostic timeout occurred.
+
+| Boundary | Time from Rights submission |
+| --- | ---: |
+| First Rights PUT acknowledgement / upload input change | 1.375s / 1.375s |
+| First filename edit queued / first filename PUT started | 6.360s / 6.987s |
+| Last Rights PUT / derived metadata POST acknowledgement | 10.520s / 13.563s |
+| Rights receipt finished, 130/130 observed | 14.609s |
+| Last filename edit queued / last filename receipt observed | 19.050s / 20.024s |
+
+Seven filename PUTs started before the last Rights PUT acknowledgement, eleven
+before the last derived POST acknowledgement, and seventeen before the Rights
+receipt finished; eleven filename receipts finished before that Rights receipt.
+The 30 filename receipts all observed their intended image, with no exclusions;
+enqueue-to-observed median/p95/max was 1.200/1.839/2.035s. Activity showed all
+30 uploads completed. The recorder saw 130 successful Rights PUTs, 130 successful
+derived metadata POSTs, 30 successful storage PUTs and 30 successful filename
+PUTs. All 30 queued-status POSTs had the known local GRID-024 400; 140 status
+GETs returned 200. Those browser counts do not measure backend work.
+
+Independent local media-api reads returned all 160 exact images: all 130 had the
+requested Rights, creator, credit and image type; checked unrelated effective
+metadata and raw metadata overrides, and original metadata, matched their
+initial values. All 30 new images had their expected filename Descriptions.
+Other raw fields and cross-client races were not exhaustively checked.
+
+The frame sampler recorded two gaps over 100ms, maximum 268ms, but remained
+active until after the recorded work settled and includes instrumentation and
+controller delay. It does not identify the source or prove physical input or
+paint responsiveness. Rights acknowledgement, receipt observation and the
+independent final read are distinct boundaries.
+
+**No-Rights control.** A subsequent hosted upload in the same tab used 30
+fresh distinct files with the same names and lengths. ExifTool confirmed each
+paired JPEG matched the overlap file after removing its comment; all identities
+were absent before submission, with an existing-image positive control. The
+same mounted editor, real input, in-memory bridge and receipt observation were
+used; the bridge and request collector passed controls. No Rights action ran.
+The index had grown, the prior visible batch differed, and service load and run
+order were uncontrolled. These are one serial pair, not an ABBA comparison.
+
+| Boundary | With Rights | No Rights |
+| --- | ---: | ---: |
+| Last storage acknowledgement from upload selection | 7.320s | 3.550s |
+| First / last filename edit queued from selection | 4.985s / 17.675s | 2.439s / 14.269s |
+| Last filename receipt observed from selection | 18.649s | 15.450s |
+| Filename enqueue-to-observed median / p95 | 1.200s / 1.839s | 1.220s / 1.685s |
+| Status GETs, HTTP 200 | 140 | 112 |
+
+The control's 30 storage and 30 filename PUTs returned 200, all 30 filename
+receipts observed with zero exclusions, and independent local media-api reads
+matched all 30 exact identities and filename Descriptions. All 30 queued-status
+POSTs returned the known local 400. Activity showed 30 completed. The visible
+page had normal timer controls, no recorded visibility change, no guard blocks or
+recorder overflow; wrappers, subscription, frame recorder and bridge were
+removed. As in the overlap arm, frame sampling extended beyond settlement and
+does not establish physical responsiveness or identify an app bottleneck.
+
+**Interpretation.** The current scheduler let automatic filename edits progress
+while Rights and derived writes were still in flight, and the checked outcomes
+were correct. The overlap's last filename receipt was 3.199s later from upload
+selection than the no-Rights control, but its last storage acknowledgement was
+also 3.770s later and its final filename was queued 3.406s later. The per-save
+enqueue-to-observed medians were similar in this pair. The final overlap
+filename was not queued until after Rights finished; its later completion is not
+by itself evidence of scheduler starvation. Different load, index and rendered
+content preclude attributing the gaps to Rights or declaring parity. Do not
+compare these numbers directly to the old scheduler's 27 November experiment.
+
+## Upload Sign-In Recovery: Metadata and Storage Overlap, 1 December
+
+**Question.** What happens when an automatic filename edit is refused during
+sign-in loss while another upload's storage response has not reached the app?
+This local, deliberately controlled overlap is not a real authentication-provider
+failure or a natural timing measurement.
+
+Selected three fresh local JPEGs totaling 1,104,299 bytes through the hosted
+Upload input; all were independently confirmed absent, with an existing-image
+positive control. A page-local wrapper returned a synthetic 401 for the first
+automatic filename metadata PUT before it reached the service, and a synthetic
+401 for the session probe. The quiet iframe was suppressed only in this tab.
+The third storage PUT had already returned HTTP 200 to the wrapper, but its
+response was held from the app until after the session loss. No real session
+or credential was changed. A local-only fetch/XHR guard blocked no requests.
+
+Before simulated sign-in, the first filename write was held, the second file's
+Description follow-up was recorded as `not-sent`, and the third storage
+response remained held. Releasing that response while the session was lost
+left the third transfer acknowledged, but its queued-status write was blocked
+before dispatch and its visibility became uncertain. The first two queued
+requests had returned the known local GRID-024 400.
+
+Clicking the normal Sign in button used a fake popup and allowed a real local
+session read to verify the same account. The first held metadata PUT then
+returned 200. The second, already-halted filename edit was not automatically
+resent; its descriptor retained `not-sent` and `session-lost`. The third upload
+offered `Check again`. An independent local read at this point found all three
+images, but only the first had its expected filename Description.
+
+After explicitly clicking `Check again` for the third image, its visibility was
+confirmed and its filename Description PUT returned 200. An independent read
+then matched the first and third Descriptions; the second remained absent.
+Activity showed one item needing attention and its disclosure said `Filename
+description: Finished: 0/1 visible; 1 not saved`; the stored more precise
+outcome was `not-sent`. No transfer was replayed. The page was closed after the
+probe, removing its wrappers and fake popup. This witness does not establish
+real provider behavior, cross-client integrity or that an unconfirmed write was
+safe to retry.
+
+## Upload Sign-In Recovery: Held Preparation, 1 December
+
+**Question.** When sign-in expires during upload preparation, what happens to
+the held file, later files and automatic descriptions after the same account
+returns? This is a controlled local browser scenario, not a real sign-in expiry
+or a test of an authentication provider.
+
+In a disposable DevTools MCP tab using the hosted bundle, selected three fresh
+local JPEGs totaling 1,104,290 bytes. Their hashes were absent from local
+media-api; an existing image was a positive control. The real Upload input was
+used. Before application startup, a page-local fetch wrapper returned a synthetic
+401 for the first preparation request, before it reached the loader. It also
+returned a synthetic 401 for the first session check and suppressed the quiet
+iframe attempt in that tab only. No real session was expired or signed out.
+The normal sign-in button opened a fake popup; that action stopped the synthetic
+session refusal, allowing the application to verify its actual current session
+as the same account. No real popup, login or credential change occurred. A
+local-only fetch/XHR guard blocked no requests; closing the disposable tab
+removed the wrappers and temporary input styling.
+
+Before the simulated sign-in, the notice said `Sign in and your change will be
+sent`; only the synthetic preparation and session refusals had occurred. No
+file had reached storage, and the two later files were still waiting. The page
+also displayed `Upload permission is unavailable. Reload after signing in.`
+and the upload activity control was unavailable during the session loss.
+
+After the button action, a successful real local session read restored the app
+without a reload. The held preparation was sent, and the three files produced
+three successful preparation requests, three storage PUT acknowledgements,
+three known local GRID-024 queued-status 400s and three filename-description
+PUT acknowledgements. Activity showed three completed; an independent local
+media-api read matched all three images and expected descriptions. The
+synthetic first refusal was not sent to the loader. This does not establish the
+behavior of an in-flight storage transfer, a refused automatic metadata edit,
+a different account, or a failed real sign-in.
+
+**Observed messaging gap.** The instruction to reload after signing in was
+unnecessary in this same-account recovery and conflicts with the sign-in notice.
+The permission state can have other causes, so the fix must distinguish current
+session state from genuinely unavailable permissions rather than blanket-remove
+failure handling. See the [Upload Activity questions](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
+
+## Upload Reload: Held Storage Response, 1 December
+
+**Question.** After reload, can the user distinguish files never sent from an
+upload whose storage outcome is uncertain, and see missing automatic metadata?
+This is a controlled local scenario, not an assertion about how often a reload
+or lost response occurs.
+
+Selected three distinct fresh local JPEGs totaling 1,104,290 bytes, confirmed
+absent by local media-api. The real hosted Upload input was used. A local-only
+fetch/XHR guard blocked no requests. The probe let the first file's storage PUT
+return HTTP 200, then held that response from the app; one preparation and one
+storage request had completed, and no queued-status or metadata write had
+started. The other two files were still waiting. This intentionally simulates
+an uncertain response boundary, not a naturally interrupted transfer.
+
+The activity button reported three in progress, and the tab's persisted batch
+already represented all three as interrupted, with an identity for only the
+first. Reload was accepted through the browser's unsaved-work dialog. After
+reload, Activity showed three needing attention: the two waiting files each
+said `Not confirmed` and had no `Check again` action; the first had `Check
+again`. An independent local read found the first image and neither waiting
+image. Clicking that one recheck produced `Image available; transfer not
+confirmed`, preserving the distinction between availability and transfer
+acknowledgement; the two other rows remained `Not confirmed`.
+
+The first image had no Description before or after recheck, and did not have
+the expected filename Description. Its restored upload descriptor had no
+follow-up need, and Activity showed no metadata-attention message. The probe
+did not submit a metadata edit or replay an upload. This demonstrates an
+unreported automatic-follow-up gap in this controlled recovery path, not that
+the transfer should be automatically replayed or the filename should overwrite
+existing metadata. It also shows that the current display does not tell the
+user that the two known-waiting files need reselection. The reload discarded
+the held probe and temporary input styling; the three-file cohort is used.
+
+The relevant owners are [upload persistence](../../src/lib/local-batch-storage.ts),
+the [upload store](../../src/stores/upload-jobs-store.ts) and
+[Activity rows](../../src/components/UploadProgress.tsx). The broader Activity
+UI coordination questions are recorded in
+[Uploads: Activity and interruption questions](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
+
+## Upload Transfer Stage Witness, 1 December
+
+**Question.** In a real hosted Kupua upload, how much of serial submission is
+file reading and hashing versus preparation, storage and queued-status requests?
+This is one instrumented local observation, not a matched candidate or a
+production benchmark.
+
+Twenty distinct fresh JPEGs totaling 5,439,753 bytes were absent from the
+disposable local index; a previously indexed image was a positive control.
+Browser automation supplied the disk-backed files through the real input.
+The existing hosted tab used the post-KUP-060 bundle recorded below and had a
+normal zero-delay timer (4ms before, 0ms after); it was visible. Instrumented
+file reads, SHA-1, fetch and XHR preserved their receivers and responses. A
+synthetic file read/digest and a local missing-status request were positive
+controls. No non-local fetch/XHR was allowed or blocked, no recorder overflow
+occurred, and all wrappers and temporary input styling were restored.
+
+From the first file read to the last storage acknowledgement, the elapsed
+browser window was 2,809.6ms. All 20 files had a captured read, digest,
+preparation and storage PUT; the first 19 also had a queued response before
+that boundary. Their measured intervals did not overlap:
+
+| Stage | Browser interval sum |
+| --- | ---: |
+| Read 20 files | 86.7ms |
+| SHA-1 for 20 files | 4.7ms |
+| 20 preparation requests | 1,080.1ms |
+| 20 storage PUTs | 781.3ms |
+| First 19 queued-status requests | 794.1ms |
+| Other time in the window | 62.7ms |
+
+The first read began 43ms after file-input change; the final storage PUT
+acknowledged at 2.853s, and the final queued response arrived at 2.878s. These
+are browser-side spans including transport, scheduling and instrumentation,
+not isolated backend CPU or a prediction of savings. The prior warm-file
+control below was separate; this witness records the real upload's reads.
+
+All 20 preparation and storage requests succeeded. All 20 queued-status POSTs
+returned the known local GRID-024 400; do not remove that write or treat its
+rejection as acknowledgement. Sixty-one status GETs also occurred during the
+workload. All 20 filename-description PUTs acknowledged, the last at 9.285s;
+Activity subsequently showed 20 completed, without a captured completion
+timestamp. Independent local media-api reads found all 20 identities and
+expected descriptions. Unrelated fields and cross-client behavior were not
+exhaustively checked.
+
+**Interpretation.** For this small local batch, preparation and queued request
+intervals were a substantial part of the serial storage-submission path, while
+file reading and SHA-1 accounted for much less. That identifies a concrete
+candidate for investigation, not a demonstrated improvement: batching
+preparation or overlapping steps changes timing, failure and ordering behavior
+and needs a bounded counterfactual with readiness and integrity checks. R039
+previously attempted notification overlap but achieved little actual overlap
+and no faster full availability; its storage-time difference is not evidence
+of a successful change. Local status rejection and service load may differ
+from deployment, so neither percentages nor savings generalize.
+
+**Batch-preparation assessment.** The loader accepts a map of identities to
+filenames but signs and writes a PREPARED record for each entry; its combined
+response has no independent failure receipts or rollback. One failed write can
+withhold the combined response after another write has succeeded. Equal hashes
+collapse to one map key; different hashes with the same filename target the
+same uploader/filename storage key. See [loader preparation](../../../image-loader/app/controllers/ImageLoaderController.scala)
+and [storage signing](../../../image-loader/app/lib/ImageLoaderStore.scala).
+Kupua currently prepares and handles attempts individually. Earlier signing also
+changes when status is written and how long a signed target waits before use.
+These are correctness and failure-handling differences, not merely fewer HTTP
+requests. No batch preparation change is selected on this evidence.
+
+Before reopening it, measure singleton versus small paired preparation costs
+under a separately bounded local experiment, including the loader's status
+writes, first usable image, final usability, errors and exact final metadata.
+Actual `/prepare` requests write status records even if no file is sent. A
+simulation can explore latency trade-offs but cannot establish server costs or
+safe failure semantics; do not fabricate a paired latency from the single-file
+averages. If pairing benefits speed only by making failures affect more files,
+the user-visible trade-off needs an explicit operator decision.
+
+## Upload File Read and Hash Control, 1 December
+
+**Question.** Are reading and hashing the 20 small files in the preceding
+hosted upload likely to explain its multi-second storage-submission time?
+This is a separate local browser control, not instrumentation of the upload
+itself or a matched benchmark.
+
+In the local Vite browser tab, read and SHA-1 hashed the same 20 JPEGs used by
+the clean status-attribution run below, 5,439,653 bytes total. First constructed
+in-memory `File` objects from preloaded bytes, then separately supplied the
+disk-backed files to an inert, temporary file input through browser automation.
+Neither control submitted an upload. All 20 disk-backed hashes matched the
+previous cohort's identities. The input was removed. The tab was visible and
+focused; zero-delay timer controls were 0-1ms. The browser's file-read and
+digest methods were native in the first control.
+
+| Control | Sum of file reads | Sum of SHA-1 digests | Whole serial loop |
+| --- | ---: | ---: | ---: |
+| Preloaded in-memory files | 7.7ms | 5.5ms | 13.6ms |
+| Disk-backed files | 31.5ms | 4.7ms | 36.4ms |
+
+The earlier upload's last storage acknowledgement was 4.187s, but the controls
+ran separately, in Vite rather than the hosted Upload action. The disk files
+were already warmed by the preceding reads; picker time, cold disk, large files,
+and the upload application's own scheduling were not measured. These results
+do not assign the upload's unmeasured gaps to any specific cause. They show
+that this warm small-file read and hash alone did not take seconds in this
+control; they do not establish a general disk-I/O or hashing cost.
+
+R038/R039 already compared a proposed overlap of queued notification and next
+file preparation. R039 produced little actual overlap and no improved full
+availability; do not present its faster storage acknowledgement as proof of a
+successful change. A new candidate still needs a discriminating stage witness,
+matched availability and integrity checks, and bounded backend pressure.
+
+## Upload Status Attribution: 20 Files, 1 December
+
+**Question.** What do Kupua's repeated upload-status checks return, and what
+loader work do they entail? This is a bounded local observation, not a changed
+polling policy, formal benchmark or shared-service capacity measurement.
+
+In a fresh hosted Kupua tab, the loaded bundle matched the post-KUP-060 hash
+recorded below. Twenty distinct fresh JPEGs totaling 5,439,653 bytes were
+confirmed absent via local media-api; a known indexed image was a positive
+control for that check. The browser automation supplied local files through the
+real file input; native picker interaction was not timed. A local-only fetch/XHR
+guard blocked no requests, a missing-status control validated the collector, and
+the page was visible. The native zero-delay timer measured 1ms at completion.
+Fetch instrumentation cloned status bodies without delaying their delivery to
+the app. The original fetch, XHR and temporary input styling were restored.
+
+| Boundary | Observation |
+| --- | --- |
+| Storage | 20/20 PUTs acknowledged; last at 4.187s from file-input change |
+| QUEUED status writes | 20 rejected with the known local 400 (GRID-024) |
+| Status reads | 70 HTTP 200: 50 PREPARED and 20 COMPLETED; 20 distinct images |
+| First status | All 20 were PREPARED; first check after QUEUED response median/p95 1/17ms |
+| Per-image status count | Median/p95/max 3/5/5; successive starts median/p95 2,032/2,095ms |
+| COMPLETED check | From QUEUED response to first COMPLETED check median/p95 4.112/8.240s |
+| Loader status request spans | 70 HTTP 200; median/p95/max 17/50/101ms in local loader logs |
+| Filename descriptions | 20/20 metadata PUTs acknowledged; last at 12.555s |
+| App and independent read | Activity showed 20 completed; all 20 images and expected descriptions matched an independent local media-api read |
+
+Fifteen status requests in the first, invalid-timing run and 25 in this clean
+run started before the last storage acknowledgement. The logged loader spans
+are handler durations, not DynamoDB CPU time or a production cost. The app
+observation time was not captured as a timestamp; independent reads establish
+the checked final descriptions, not unrelated-field or cross-client integrity.
+The response marking COMPLETED bounds detection, not the actual loader transition.
+The 50 PREPARED replies show repeated real reads, not that any given read can be
+skipped without delaying readiness or failure discovery. The previous 60-file
+study already found this state pattern under different overlap and runtime
+conditions; this adds per-image timing and local loader spans, not a safe policy.
+
+**Invalid timing control.** A separate fresh 20-file cohort had 20 first-check
+COMPLETED responses and correct descriptions, but its older hosted tab's native
+zero-delay timer took about 1s even after foregrounding. Status fetch intervals
+were median 1,143ms while resource timing and loader spans were tens of
+milliseconds. A newly opened hosted tab had normal timers; the cause was not
+identified. Do not compare the invalid run's elapsed times or lower poll count
+with the clean run as evidence for a scheduling change. Both cohorts are used.
+
+**Next discriminator.** Compare one bounded delayed or adaptive polling
+candidate with the existing policy under matched arrival patterns, including
+an actual failed status. Measure loader work, earliest independently verified
+readiness, app observation and automatic follow-up outcomes. Preserve status,
+visibility and error semantics; do not infer the transition instant from a
+polling response or adopt a candidate solely because it makes fewer requests.
+
+## Post-Fix 500-File Upload and Overlap, 1 December
+
+**Scope.** One serial local diagnostic pair, hosted Kupua then Kahuna, after
+commit `2ec674adec`. Each received 500 fresh JPEGs totaling 136,029,378 bytes.
+Every corresponding file had the same length and identical JPEG content after
+comment segments were removed; all 1,000 identities were absent before the pair.
+ExifTool created one ignored-cache cohort without changing its originals. Each
+cohort contained 100 files without embedded Descriptions and 400 with matching
+embedded Descriptions. Files were preloaded into browser `File` objects and sent
+through the real upload input; this was not a native-picker or cold-I/O test.
+The cross-origin in-memory bridge and each app's observation hook passed separate
+two-file controls with independent peer reads. The checkout and hosted bundle
+are identified in the 100-file post-fix witness below.
+
+Both arms ran in the foreground without a recorded visibility change. The index
+grew between arms, and the apps render different amounts of Upload content. The
+recorders, polling and local service load add overhead; these are single local
+observations, not a matched ABBA campaign, physical-input test or shared-service
+capacity result. No non-local fetch/XHR was recorded during either workload.
+
+| Measurement | Hosted Kupua | Kahuna |
+| --- | ---: | ---: |
+| Last storage PUT ACK | 46.55s | 20.79s |
+| Last filename Description PUT ACK | 42.78s | 81.88s |
+| Native upload completion | 152.06s, including follow-ups | 542.11s, before follow-ups by contract |
+| Upload status GETs | 6,930 | 2,374 |
+| Upload frame gaps over 100ms / maximum | 0 / 58ms | 749 / 14,984ms |
+| Upload long tasks over 100ms / maximum | 0 / under 100ms | 452 / 668ms |
+| Description arrow observed | 499/499 receipt at 15.25s | 500/500 matching job copies at 295.65s |
+| Byline arrow observed | 499/499 receipt at 27.72s | 500/500 matching job copies at 295.65s |
+
+Upload times start at the synthetic file-input change, with fixture preload
+excluded. Kahuna's counter does not await filename follow-ups; its last such
+PUT nevertheless preceded the counter in this arm. Independent reads verified
+all 500 expected Descriptions in each app: 100 filenames and 400 embedded
+values. Each made exactly 100 filename PUTs. Both had the known 500 queued-status
+400s; Kupua also had 22 image GET 404s, not individually attributed. Browser
+abort/cancellation and the server cost of each status check were not investigated.
+The 6,930 status GETs are a concrete lead, not proof that checks can be removed
+without changing readiness or that they caused the elapsed time.
+
+All recorded status GETs matched one of the 500 submitted identities. Per-image
+GET counts were median/p95/max 11/30/32 for Kupua and 5/5/5 for Kahuna. The
+first 100 filename-description images accounted for 601/395 checks; the other
+400 accounted for 6,329/1,979. Identity-set checks confirmed those groups in both
+apps. From each queued-status response to the first status GET, median/p95 was
+2.910/5.943s in Kupua and 8.302/9.078s in Kahuna; those clocks do not establish
+when the loader completed. Kupua's current upload store schedules the next
+unresolved attempt with a two-second due time and switches to image visibility
+checks after a completed status. The recorder did not retain status response
+bodies, so it cannot distinguish necessary polling from avoidable repeats.
+
+For the overlap, both source fields were independently verified first. The Byline
+arrow followed the first observed Description PUT ACK: at 0.83s in Kupua and
+17.67s in Kahuna, with one ACK at each click. A Kahuna long task started 2.78s
+after the first click and lasted 14.547s, ending shortly before the second click;
+its source was not profiled. Kupua targeted 499 peers per arrow, Kahuna all 500
+including the source. Times in the table are from the first click. The 998/998
+Kupua and 1,000/1,000 Kahuna batch PUTs returned 200. Both Kupua receipts had
+zero exclusions and exactly the intended 499 targets; independent final reads
+matched both fields on all 500 images in each app. Unrelated fields were not
+exhaustively checked, and success here does not establish cross-client safety.
+
+The last batch PUT ACK was at 26.50s for Kupua and 71.84s for Kahuna; peak
+browser-outstanding PUTs were 16 and 999, not server concurrency. Kahuna's
+matching job-copy events can coalesce overlapping operations, so they are not
+distinct receipts. All 500 later matching job-copy updates followed that image's
+last PUT ACK, with median/p95 delay 145.008/215.722s. Through application
+observation, sampled frame gaps over 100ms were 0 for Kupua and 860 for Kahuna
+(max 14,724ms); Kahuna recorded 505 long tasks over 100ms, max 14,547ms. Frame
+callbacks and long tasks are not a physical-input or paint measurement.
+
+Across source preparation and batch, metadata-editor logged 1,000 Kupua and
+1,002 Kahuna PUT completions, median/p95/max 89/198/520ms and 69/205/612ms;
+none exceeded 1.3s and neither window contained a metadata-editor ERROR. These
+are server spans, not the same boundary as browser request intervals, and do
+not independently identify the browser delay's cause. The earlier local Kinesis
+stall is not evidenced by these PUT spans.
+
+**Interpretation.** In this pair Kupua completed the checked workload sooner
+and maintained far shorter sampled frame gaps; Kahuna also reached correct
+checked final values. The different confirmation mechanisms, overlapping click
+times, app rendering, sequential order and uncontrolled load limit attribution.
+Do not generalize a scale threshold from one pair or increase write concurrency
+merely to imitate Kahuna. Investigate status-poll work only with a specific
+readiness-preserving question and backend-work evidence; prior 60-file analysis
+already characterizes some status and count traffic.
+
+## KUP-060: Post-Fix Live Upload Witness, 1 December
+
+Hosted Kupua was reloaded after commit `2ec674adec`; its loaded bundle and the
+hosted artifact built after the commit both had SHA-256
+`c923560519a48825eb14bc64090638f58a867bcf20428bd394b82c8b7facfa43`.
+One fresh 100-file cohort matched the earlier cohort byte-for-byte after JPEG
+comments were removed, had 25,410,408 bytes and was absent from the local index
+before upload. A separate two-file control bound the actual mounted editor store;
+its fresh one-peer receipt recorded acknowledgement and observation, and an
+independent read matched. This is an instrumented local witness, not a repeated
+benchmark, shared-service test or proof of every overlapping interleaving.
+
+Upload activity reported all 100 completed at 33.14s from file selection; the
+last storage PUT and filename Description PUT acknowledged at 10.13s and 31.62s.
+Independent reads verified all 100 filenames as Descriptions. There were 100
+known queued-status 400s and five image GET 404s, not individually attributed;
+no non-local fetch/XHR was recorded. No sampled upload frame gap exceeded 100ms
+(maximum 59ms). Filename completion is distinct from storage acknowledgement.
+
+After both source fields were independently verified, the Byline arrow was
+submitted 0.56s after the Description arrow, after one Description PUT ACK.
+Both receipts captured exactly the 99 intended peers and finished without
+exclusions: Description 99/99 observed at 3.41s, Byline 99/99 at 5.61s, both
+from the Description click. All 198 metadata PUTs returned 200; independent
+reads matched both requested fields on all 100 images. Metadata-editor logged
+200 PUT completions in the source-preparation/batch window, median/p95/max
+66/140/206ms and no ERROR. Other fields were not exhaustively compared.
+
+The capture saw several overlapping grouped reads, including 99- and 40-image
+requests, but did not identify their call sites or preflight decisions. It does
+not establish that the repaired stale-authority reread was exercised, nor that
+it caused the earlier 19 exclusions. The deterministic held-response control
+below remains the proof of the repaired race; this live run shows the same
+user-visible overlap succeeding once on the post-commit hosted artifact. The
+full-suite failures reported with the commit remain unresolved historical gates.
+
+## Receipt-Observed Repeat: 100 Uploads, 1 December
+
+**Question.** Repeat the preceding hosted Kupua/Kahuna upload-page comparison,
+adding positively controlled application-observation timestamps. One serial pair,
+hosted first, on the same disposable local index; no formal performance campaign.
+The new 100-file cohorts had 25,410,408 bytes each, identical paired JPEG bytes
+after removing comment segments, and 200 distinct hashes absent before the run.
+Two additional fresh files per app were used for positive controls. The prior
+pair and controls had already populated the index, and the apps' rendered past
+uploads and timing/load were not identical. Browser instrumentation and synthetic
+input add overhead; these are individual local observations, not capacity claims.
+
+**Observation controls.** A rendered hosted arrow supplied the actual contextual
+metadata-editor store, not the exported default store. On a two-image control, a
+fresh peer receipt recorded one acknowledgement, one observation and a successful
+finish; an independent peer read matched. In the 100-image batch, an initial
+fiber lookup saw a stale 99-member React alternate while the rendered arrow showed
+99 peers. The binding was corrected by matching the host fiber's props to the
+rendered DOM props; it selected the same positively controlled store and the
+current 100-member context. Both captured receipt target sets exactly matched the
+99 intended peers. In Kahuna, a root-scope `images-updated` observer recorded
+matching values and subsequent job-copy changes for both images in a separate
+two-image control; an independent peer read matched. A pooled Kahuna event can
+represent overlapping saves, so field-value/job-copy observations below are not
+two distinct per-arrow receipts.
+
+**Upload.** Hosted Kupua reported 100 completed at 42.97s from file selection;
+the last storage and filename Description PUT acknowledgements were 13.26s and
+41.78s. All 100 filenames matched independent reads. Kahuna also uploaded and
+independently verified all 100 filename descriptions. Its file-input node was
+replaced after the positive control, so the selection marker failed: from the
+first prepare request, its native counter reached zero at 46.99s and its last
+filename PUT acknowledged at 48.62s. These are *not* selection-to-completion
+times and must not be compared directly with the hosted values. Neither upload
+was replayed. Each arm had 100 known queued-status 400s; hosted also had five
+image GET 404s, not individually attributed. Foreground sampled frame gaps over
+100ms were 1 (max 122ms) through hosted completion and 306 (max 967ms) from
+Kahuna prepare through the later of its counter and filename ACK. These are
+frame-callback samples, not physical input or presented-frame measurements.
+
+**Corrected Kahuna upload.** To recover the missing selection boundary, a third
+fresh 100-file cohort was independently checked absent and matched to hosted's
+cohort byte-for-byte except JPEG comments, with the same 25,410,408 total bytes.
+A document-level input listener was first checked on an inert file input, then
+captured the real selection event. The old 100-image batch briefly remained
+mounted and produced an early zero counter; it was excluded. The new batch was
+observed at 100 remaining and later zero, and its exact filename/identity set
+matched the prepared cohort. From selection, the last storage PUT acknowledged
+at 3.98s, the native counter reached zero at 47.47s, and the last filename PUT
+acknowledged at 47.88s. Independent reads verified all 100 descriptions. There
+were 100 known queued-status 400s and no other captured HTTP failure. Through
+the later of counter and filename ACK, 310 sampled frame gaps exceeded 100ms
+(max 1,403ms). Metadata-editor logged 100 PUT completions, median/p95/max
+32/73/108ms, with no ERROR. This separate later arm ran after the previous pair
+and on a larger populated index; it was not a balanced repeat.
+
+The corrected filename-ACK comparison is 41.78s hosted versus 47.88s Kahuna,
+opposite in direction to the earlier pair's 47.91s versus 41.90s. Both pairs
+verified all 100 descriptions, but their run order and load were uncontrolled;
+the variation does not establish a repeatable winner or a causal lever. The
+two native completion counters still have different semantics.
+
+**Overlapping batch arrows.** Both source fields were independently verified
+before the Description arrow; the Byline arrow followed the first successful
+Description PUT response. Times below are seconds from the Description click.
+
+| Boundary | Hosted Kupua | Kahuna |
+| --- | ---: | ---: |
+| Byline click / ACKs at click | 0.66 / 1 | 0.46 / 1 |
+| Last metadata PUT start / ACK | 5.48 / 5.66 | 0.48 / 4.85 |
+| Description application observation | Receipt finished 4.38, 99/99 observed | Matching job copies 16.64, 100/100 |
+| Byline application observation | Receipt finished 6.81, 80/99 observed, 19 excluded | Matching job copies 16.64, 100/100 |
+| Successful batch PUTs | 179/179 | 200/200 |
+| Final Description / Byline on 100 images | 100 / 81 | 100 / 100 |
+
+Kupua's Byline warning explicitly disclosed `Finished: 80/99 visible; 19 excluded`;
+no excluded mutation was replayed. All 19 excluded images were returned on a later
+independent read with an edits link and the new Description, but not the new Byline.
+That later read cannot establish their grant, freshness or presence during the
+original preflight. The 19 excluded images were exactly the last 19 Description
+acknowledgements: their receipt ACKs fell at 2.984-3.280s; the 80 included targets
+were acknowledged at 0.665-2.939s. The Description observation published those
+groups at 4.365s and 3.681s respectively, while the first Byline PUT started at
+4.047s. This is a strong timing correlation, not a recorded preflight decision or
+proof of which gate excluded them. The earlier one-peer upload exclusion also had
+an unrecorded cause and did not reproduce in its smaller follow-up.
+
+Kahuna's 200 successful PUTs could be paired by image and request order; matching
+field-value updates reached all job copies by 16.64s. For all 100 images, the
+later matching job-copy update followed that image's last PUT ACK; the median/p95
+interval was 7.414/11.392s. Because pooled updates may coalesce, this is not the
+latency of a distinct receipt for each arrow. Independent final reads confirmed
+both fields on all 100. The last PUT ACK to last matching job copy was 11.79s.
+
+Metadata-editor logged 181 hosted and 202 Kahuna PUT completions in the batch
+windows, including two source preparations per app. Median/p95/max server spans
+were 83/123/515ms and 76/177/249ms respectively; no span exceeded 1.3s and no
+metadata-editor ERROR was logged. Browser PUT median/p95 was 230/678ms for hosted
+and 2,766/4,197ms for Kahuna; 0/179 versus 171/200 exceeded 1.3s. These are
+different measurement boundaries, not subtractable percentiles or proof of the
+cause of browser queueing. Through the last ACK, foreground frame gaps over 100ms
+were 0 for hosted and 38 for Kahuna (max 398ms).
+
+**Decision.** Do not call Kupua faster for this pair: its second action was
+incomplete. Investigate the 19-target exclusion at the preflight/freshness and
+authority gates using a deterministic held-response witness before choosing a
+repair. Do not weaken freshness or silently retry excluded writes. The Kahuna
+observation tail and browser/server span disparity are measured leads, not a
+reason to copy its unbounded outstanding requests. The first Kahuna repeat's
+selection-time measurement remains invalid; the later corrected arm is separate.
+
+**Deterministic follow-up (KUP-060).** A two-peer held-response store test
+reproduced the user-visible partial result with a different-sized cohort. Byline
+was submitted after the first Description ACK. At 100 ms of virtual time, the
+last Description ACK opened the Byline preflight and its response was held. The
+second Description observation started at 500 ms and returned the last peer
+with an edit link but an older Description. It advanced that peer's authority
+cutoff without publishing a newer body. When released at 600 ms, the Byline
+preflight contained both requested bodies and both links. Both bodies passed
+freshness, but one link no longer passed the authority freshness check. There
+were zero missing bodies, zero body-freshness rejections and one stale authority;
+the old code only reread rejected bodies. Description observed 2/2 and Byline
+observed 1/2 with one excluded, not sent.
+
+With the repair, preflight rereads just the peer whose authority was superseded.
+A fresh grant yields 2/2 observed for Byline; an explicit denial on the reread
+still yields 1/2 and one excluded, with no write to that peer. This is a
+demonstrated defect path, not a retrospective attribution of the 19 exclusions.
+The DevTools MCP could not attach to its already-running browser profile, so no
+fresh live Upload cohort was run before or after the repair.
+
+## Hosted Upload and Batch Comparison: 100 Files, 1 December
+
+**Scope.** One serial local pair, hosted Kupua then Kahuna, on the same disposable
+index. Each received 100 fresh JPEGs, 25,410,408 bytes; all 200 hashes were absent
+before the pair. Paired files had the same filenames, lengths, dimensions and
+caption metadata, and their bytes were identical after removing JPEG comment
+segments. None had an embedded description. Files were delivered through the
+normal browser file input, not a native picker. The page recorder captured
+fetch/XHR, foreground frame callbacks and long tasks; its overhead is included.
+This is one diagnostic pair, not a repeated benchmark or shared-service capacity
+measurement. No non-local fetch/XHR was recorded during the measured actions.
+
+The runtime opt-in served the Kupua Upload page, unlike the older README's claim
+that `/upload` stays Kahuna. The opt-in cookie was switched off before the Kahuna
+arm. Hosted Kupua's loaded JS SHA-256 was
+`7c3f26829f14944819c672a783e07ea089db6c6b44de82afb3ee9b8c0fdb65b8`;
+the checkout was `dd963c0b6`, but the bundle was not proven to derive from that
+checkout. Kahuna loaded 50 earlier uploads in addition to its current 100; Kupua
+started with six earlier uploads. That difference, sequential order, local load
+and recorder overhead limit the comparison.
+
+| Measurement | Hosted Kupua | Kahuna |
+| --- | ---: | ---: |
+| Last of 100 storage PUTs acknowledged | 13.99s | 3.52s |
+| Native upload completion | 49.1s, including follow-ups | 40.6s, before all follow-ups |
+| Last of 100 filename Description PUTs acknowledged | 47.91s | 41.90s |
+| Upload-window frame gaps over 100ms / maximum | 0 / 76ms | 271 / 830ms |
+| Upload-window long tasks over 100ms / maximum | 0 / 67ms | 3 / 601ms |
+| Overlapping Description and Byline arrows: last PUT acknowledgement | 5.99s | 4.57s |
+| Overlap-window frame gaps over 100ms / maximum | 0 / no gap over 50ms | 38 / 253ms |
+
+Upload times start at the file-input change. Kahuna's `remaining` counter is an
+upload/image-read boundary and does not await the filename Description; Kupua's
+activity reports completion after follow-ups. For the frame comparison the upload
+window ended at Kupua's activity completion and at the later of Kahuna's native
+counter or last filename PUT. Batch times start at the Description arrow and end
+at the last metadata PUT acknowledgement; the Byline arrow was clicked after the
+first observed Description acknowledgement, at 0.74s with two ACKs in Kupua and
+0.31s with one ACK in Kahuna. Kupua targeted 99 peers per arrow, Kahuna all 100
+including the source. App receipt-observed completion was not timed. Both batch
+actions used source values independently verified before submission. All 198/200
+batch PUTs returned 200, and later independent reads verified both expected fields
+on 100/100 in each arm. Unrelated fields were not exhaustively checked; this is
+not proof of correctness under other interleavings or across clients.
+
+Storage peak outstanding requests was 1/100, and batch metadata PUT peak was
+20/199, Kupua/Kahuna; browser outstanding requests are not server concurrency.
+Each app had 100 queued-status POSTs return 400, the known local behavior. Kupua
+also saw six image GET 404s during upload, not separately attributed. Both arms'
+independent reads verified all 100 filename descriptions before batch editing.
+
+**Typing during a separate Description batch.** After independently confirming a
+new source Description, the first batch acknowledgement triggered scripted input
+of 21 characters into the second image's Byline at a requested 90ms cadence.
+Both fields stayed connected, focused and editable, and independent reads found
+the intended Description and Byline on all 100 images in each arm. Kupua accepted
+21 inputs in 1.89s, with median/max input-to-next-frame callbacks 6/9ms; all inputs
+preceded completion of the 99 peer batch acknowledgements. Kahuna accepted 21 in
+11.70s, with median/max callbacks 50/118ms; only two inputs occurred before 100
+metadata acknowledgements, so the input sequences are not matched overlap windows.
+Kupua sent 100 successful PUTs (99 peers plus the manual save); Kahuna sent 102
+(100 batch plus two manual saves). The input was programmatic, not physical typing
+or paint measurement. Two-second idle controls afterwards showed 240 frame callbacks,
+no gaps over 100ms and 90ms median timer intervals in both foreground pages.
+
+**Backend context.** Across the original upload, source preparation and two-arrow
+windows, metadata-editor logged 300 hosted and 302 Kahuna PUT completions, matching
+the expected writes. Their logged server durations had median/p95/max 80/155/646ms
+and 70/205/582ms respectively; none exceeded 1.3s and no metadata-editor ERROR was
+logged in those windows. This does not isolate individual browser delays or rule
+out other service work; it does not support blaming the previously observed
+multi-second local Kinesis stall for these PUTs. During the measured upload and
+batch windows, Kahuna had 47 and 167 browser metadata PUT intervals over 1.3s,
+versus zero in hosted Kupua, despite the shorter overall batch ACK span.
+
+**Interpretation.** The one pair shows a roughly 6s filename-write ACK gap and a
+1.42s two-arrow ACK gap in Kahuna's favor, with correct checked values in both;
+no correctness reason for those gaps was demonstrated here. The much larger
+Kahuna frame and scripted-input differences are bounded observations with the
+unequal DOM and overlap limitations above, not a physical responsiveness rating.
+Do not generalize parity or adopt scheduling changes from one pair. Capture receipt
+observation and repeat under comparable load before attributing or selecting a
+Kupua lever; the existing Kinesis and guarded-write evidence remains separate.
+
+## Upload Page Reconnaissance, 1 December
+
+With an initially empty disposable local index, uploaded three existing modified
+sample JPEGs through Kupua Vite and three different copies through Kahuna. Both
+apps displayed all three current uploads. Kupua showed three completed; both
+apps' queued-status POSTs returned the previously observed 400. Kupua's three
+images already had embedded descriptions; two Kahuna images needed automatic
+filename descriptions. These different, tiny cohorts are not a throughput
+comparison. Browser file upload could not access the external sample directory
+directly; the existing copies under the workspace cache were accessible.
+
+On each upload page, changed the first image's Description and used its batch
+arrow. Kupua's arrow targeted two peers and produced two successful metadata
+PUTs after the source save; Kahuna's targeted all three current uploads and
+produced three successful batch PUTs. All six fields showed the intended value,
+and independent singleton reads via Kupua's local media-api proxy confirmed the
+exact effective Description on all six. No unrelated-field or overlapping-edit
+preservation was checked. An initial read through Kahuna's own `/api` path returned
+404; the later proxy reads succeeded, so those 404s are a diagnostic path mismatch,
+not evidence of missing uploads.
+
+Coarse local media-api, metadata-editor, image-loader and thrall log counts were
+inspected without retaining log lines or credentials. CloudWatch-related log
+entries and queued-status failures were present, but the aggregate counts include
+other local activity and do not establish a cause for timing. The earlier Kinesis
+stall finding remains relevant; this reconnaissance did not measure its occurrence.
+The page-side recorder captured fetch/XHR route classes and statuses, but lacked
+per-action start markers and a complete stage taxonomy; no upload or edit latency
+is claimed from these observations.
+
+Follow-up log inspection found that media-api and image-loader logged failures
+publishing CloudWatch metrics, with CloudWatch HTTP 500 exceptions; thrall also
+logged CloudWatch HTTP 500 exceptions before the first upload. LocalStack logged
+CloudWatch query-protocol operation-detection errors reporting a missing `Action`.
+These are shared local backend/telemetry failures, not app-specific browser errors;
+the precise SDK/emulator incompatibility and any workload or timing effect were
+not established. Both apps' exploratory uploads and edits completed despite them.
+
+For a meaningful comparison, use fresh, size- and caption-matched cohorts and
+separate caption-preserving from filename-follow-up uploads. Capture file-selection,
+storage acknowledgement, indexed availability, automatic follow-up settlement,
+source save, batch action, individual write responses, app-observed completion
+and independent final reads. Record exact source/peer membership and successful,
+failed or uncertain outcomes; Kahuna's source-inclusive arrow differs from
+Kupua's peer-only arrow. Correlate local server-side write spans and Kinesis stalls
+with each run, and sample responsiveness during the actual workload. Use hosted
+Kupua for the production-style comparison and identify its build; Vite is useful
+for debugging, not interchangeable with hosted rendering. Reuse prior measurements
+where they answer the question and use repeats before making parity claims.
+
 ## Editing Baseline: M1-M5 and New Cases, 29 November
 
 **Method.** `npm --prefix kupua run test:editing-baseline` (real store, executor and

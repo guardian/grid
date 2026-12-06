@@ -423,7 +423,7 @@ function SearchPage() {
             void resetToHome(() => pushNavigateAsPopstate(navigate, { to: "/search", search: DEFAULT_SEARCH }), undefined, router.history);
           }} />
           <div className="flex-1 min-w-0" />
-          {!uploadStatus && <UploadActivity toolbar />}
+          <UploadActivity toolbar />
           {!uploadStatus && <UploadEntry />}
           <SettingsMenu />
         </header> : <SearchBar />}

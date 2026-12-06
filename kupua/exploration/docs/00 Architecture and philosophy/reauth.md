@@ -7,15 +7,16 @@ How Kupua recovers from an expired Grid session without replacing the page. Appl
 | Situation | What happens |
 |---|---|
 | A Grid request is refused as unauthenticated and a quiet sign-in succeeds (about a second) | Nothing is shown. The refused request is sent once more, so an edit, crop or deletion completes. Page, drafts and selection are untouched. |
-| Quiet sign-in fails, or failed within the last 24 hours | A centred red notice offers **Sign in**. A refused change (anything that is not a read) is held, not failed: the notice says it will be sent after sign-in and the pill or field stays pending. |
+| Quiet sign-in fails, or failed within the last 5 minutes | A centred red notice offers **Sign in**. A refused change (anything that is not a read) is held, not failed: the notice says it will be sent after sign-in and the pill or field stays pending. |
 | The user clicks Sign in | A popup opens on the auth service. When a fresh authenticated `/session` read succeeds (polled every second) the popup closes, the notice disappears and every held change is sent once. Closing the popup without signing in brings the button back. A blocked popup adds an "Allow pop-ups" hint. |
+| The user returns to the tab (visibility or focus) while the notice shows, for example after signing in in another tab or visiting Grid | One quiet `/session` read, at most every 5 s. The same account: the notice disappears, the session is restored and held changes are sent once, with no click. A different account: held changes receive their refusal and the notice offers **Reload**. Nothing known: the notice stays. A **Reload** notice also clears if the original account is verified again. No background polling. |
 | A different or unconfirmable account signs in | The session is not restored. Held changes receive their original refusal and the notice offers **Reload**. |
-| No auth address could be discovered | The notice offers **Reload** instead of Sign in. |
+| No auth address is known (hosted only; see below) | The notice offers **Reload** instead of Sign in. |
 | A refused read (search, image detail, the media-api POST routes that only read) after a failed quiet renewal | Fails as it always did (error state). Reads are never held. |
 | A held request is cancelled (for example Stop) | It is released at once with its refusal and is never sent later. Only the request's own time limit expiring is replaced by a fresh one. |
 | A change held for ten minutes without sign-in | Released with its original refusal. |
 
-The Sign in click is the user's consent to send held changes.
+Held changes are sent automatically once a fresh `/session` read verifies the same account, whether the user signed in through Kupua's popup or elsewhere (another tab, a visit to Grid) and then returned. A read started under an earlier notice phase is discarded if the phase has changed since, so a late result cannot override a newer outcome such as a different account.
 
 ## Mechanism
 
@@ -27,11 +28,13 @@ Files: [session-renewal.ts](../../src/lib/session-renewal.ts), [grid-api-instanc
 
 **Quiet attempt** (`renewQuietly`):
 1. One fresh `/session` read (5 s limit). The same known account means the session is still valid and the refusal came from something else (for example a service in another environment): no frame, no resend, no latch.
-2. Otherwise, unless a failure was recorded in the last 24 hours (localStorage `kupua-silent-reauth-failed`) or a renewal finished in the last 30 seconds, a hidden iframe loads `<auth>/login?redirectUri=<this origin>/ok` and `/session` is polled every 500 ms until a 7 s deadline. Each probe is bounded by the time remaining.
+2. Otherwise, unless a failure was recorded in the last 5 minutes (localStorage `kupua-silent-reauth-failed`; it only spares a burst of refused requests from each waiting 7 s, and any verified same-account restoration clears it) or a renewal finished in the last 30 seconds, a hidden iframe loads `<auth>/login?redirectUri=<this origin>/ok` and `/session` is polled every 500 ms until a 7 s deadline. Each probe is bounded by the time remaining.
 3. Success is only a fresh authenticated `/session` read of the same account; never the readability or load event of the frame. On success the cached session is refreshed (`adoptGridSession`) and restoration listeners run.
 4. Failure records the time and moves to `needs-signin`; the latch then closes.
 
-**Interactive attempt** (`startInteractiveSignIn`): runs from the click (popups require a user gesture), opens `<auth>/login?redirectUri=<this origin>/ok` and polls `/session` every second. A same-account success calls `restoreGridSession`, which clears the loss and notifies, then releases held changes for resending. A closed popup returns to `needs-signin`.
+**Auth address.** The media-api root needs a session, so with no cookie it is refused, discovery fails (not retried until reload) and names no `session` link. Hosted Kupua is served by Kahuna after authentication, so this is unlikely there and, if it happens, the notice offers Reload. Laptop builds fall back (`getGridSignInOrigin`) to `VITE_GRID_AUTH_ORIGIN` or the conventional `media-auth.<local|test>.dev-gutools.co.uk`, used only for renewal probes and the sign-in URL, so Sign in is offered instead of Reload. Discovery is not re-run after sign-in: if the root had failed, reload still restores search links.
+
+**Interactive attempt** (`startInteractiveSignIn`): runs from the click (popups require a user gesture), opens `<auth>/login?redirectUri=<this origin>/ok` and polls `/session` every second. A same-account success calls `restoreGridSession`, which clears the loss and notifies, then releases held changes for resending. A closed popup returns to `needs-signin`. Every verified same-account restoration (popup, quiet renewal, return-to-tab check) clears the failure memory.
 
 **Account check.** Two known, equal identities count as the same account. An unknown identity on either side is never a match. The identity is read once at startup when editing or uploads are enabled, so it is known before any loss.
 
@@ -66,13 +69,13 @@ Halted work that never started stays unsent and is never replayed.
 - A reload while a change is held loses the hold; the work journal then classifies the item as possibly landed although the server refused it.
 - Multi-step label edits share one command deadline; a step held past it leaves later steps with an expired signal and the edit is reported partial.
 - A change started after the latch has closed is refused on the client before it is sent, with the existing "Reload page" wording.
-- A quiet failure is remembered for 24 hours and a successful popup does not clear it. Another tab renewing between a refusal and the first probe is treated as unrelated (no resend). A refusal from a service in another environment costs one extra probe. The popup keeps its opener so closing can be detected. A `Request` sent with overriding `init` fields is replayed from the original `Request`.
+- Another tab renewing between a refusal and the first probe is treated as unrelated (no resend). A refusal from a service in another environment costs one extra probe. The popup keeps its opener so closing can be detected. A `Request` sent with overriding `init` fields is replayed from the original `Request`.
 - The return address is the current origin plus `/ok`: Kahuna's own route when hosted. For Vite, whether the auth service accepts the Vite origin as a return address is not verified.
 
 The first three limits and the last-but-one are owned by the Activity work: [editing-activity-ui-and-journal.md](../editing-activity-ui-and-journal.md) section 16.
 
 ## Tests
 
-- [session-renewal.test.ts](../../src/lib/session-renewal.test.ts): quiet renewal, unrelated refusals, remembered failure, unknown and different accounts, the fetch wrapper (resend, no resend without credentials, discovery root, held changes, cancel, POST reads), and the popup paths.
+- [session-renewal.test.ts](../../src/lib/session-renewal.test.ts): quiet renewal, unrelated refusals, remembered failure and its short expiry, the return-to-tab check, unknown and different accounts, the fetch wrapper (resend, no resend without credentials, discovery root, held changes, cancel, POST reads), and the popup paths.
 - [grid-api-instance.test.ts](../../src/lib/grid-api-instance.test.ts): loss record, probe past the latch, restore, subscriptions.
 - E2E (`grid-mutations.spec.ts`): the hosted expiry journey (refused change held, a different account releases it with its refusal, later work blocked) and the upload identity-loss journey (loss announced after the quiet window).

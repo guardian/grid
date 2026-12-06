@@ -82,13 +82,20 @@ test.describe("U3 isolated uploads", () => {
     await page.getByRole("button", { name: "Edit collections", exact: true }).click();
     const trigger = page.getByRole("button", { name: "Actions for Desk", exact: true });
     const popup = page.getByRole("dialog", { name: "Collection actions for Desk" });
-    for (const [outcome, receipt] of [["denied", "Grid rejected the change (403)."], ["lost", "Submission uncertain."], ["refresh", "Grid accepted the change. Reload the page"]]) {
+    for (const [outcome, receipt] of [["denied", "Grid rejected the change (403)."], ["lost", "Submission uncertain."], ["refresh", undefined]] as const) {
       mode = outcome;
       const previous = writes;
       await trigger.click();
       await popup.getByRole("button", { name: "New subcollection" }).click();
       await popup.getByRole("textbox").fill("Pictures");
       await popup.getByRole("button", { name: "Create", exact: true }).click();
+      if (!receipt) {
+        // Acknowledged is saved: the popup just closes, with no message, however Browse's refresh goes.
+        await expect(page.locator(".collection-actions-shell")).toHaveCount(0);
+        await expect(page.getByText(/Reload the page|isn't showing it yet/)).toHaveCount(0);
+        expect(writes).toBe(previous + 1);
+        continue;
+      }
       await expect(popup.getByRole("status")).toContainText(receipt);
       await popup.getByRole("button", { name: "Cancel" }).click();
       await expect(trigger).toBeFocused();
@@ -97,7 +104,7 @@ test.describe("U3 isolated uploads", () => {
     }
     // Each unconfirmed outcome outlives its popup as a stored receipt.
     await expect.poll(() => page.evaluate(() => (JSON.parse(sessionStorage.getItem("kupua:activity:v1") ?? "{}").entries ?? [])
-      .filter((entry: { kind: string }) => entry.kind === "collection").map((entry: { outcomeClass: string }) => entry.outcomeClass).sort())).toEqual(["not-visible", "rejected", "uncertain"]);
+      .filter((entry: { kind: string }) => entry.kind === "collection").map((entry: { outcomeClass: string }) => entry.outcomeClass).sort())).toEqual(["rejected", "uncertain"]);
   });
 
   test("selection draft follows the open panel and protects the last selected body double-click", async ({ page }) => {
@@ -4688,33 +4695,9 @@ async function exerciseRecoveryEditor(page: Page, holdProjection: (hold: boolean
     await expect(page.getByRole("button", { name: "Add label", exact: true })).toBeEnabled();
     holdProjection(false);
     await page.getByRole("button", { name: "Deselect", exact: true }).click();
-    const cell = page.getByRole("region", { name: "Image results grid", exact: true }).locator('[data-cell-id="fixture"]');
-    const issue = page.getByRole("button", { name: "1 issue", exact: true });
-    await issue.click();
-    await expect(page.locator(":popover-open")).toContainText("Labels: 1 not confirmed");
-    await expect(page.getByRole("status", { name: "0 selected" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    const viewport = page.viewportSize()!;
-    const touch = await page.context().newCDPSession(page);
-    try {
-      await page.setViewportSize({ width: 320, height: 700 });
-      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-      await expect(page.locator("html")).toHaveAttribute("data-shell", "compact");
-      await issue.click();
-      const pop = page.locator(":popover-open");
-      await expect(pop).toBeVisible();
-      const bounds = (await pop.boundingBox())!;
-      expect(bounds.x).toBeGreaterThanOrEqual(0);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
-      await pop.getByRole("button", { name: "Select only this image" }).click();
-      await expect(issue).toHaveCount(0);
-      expect(await page.evaluate(() => (window as CommandWindow).editorFixture.publicationSnapshot("fixture").selectedIds)).toEqual(["fixture"]);
-      await expect(cell).toBeInViewport();
-    } finally {
-      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-      await touch.detach();
-      await page.setViewportSize(viewport);
-    }
+    // Grid acknowledged the label, so a readback that never showed it is saved, not an issue.
+    await expect(page.getByRole("button", { name: /issue/ })).toHaveCount(0);
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["fixture"]));
     await expect(page.getByRole("button", { name: "Remove recovery fixture label", exact: true })).toBeEnabled();
     await page.evaluate(ids => (window as CommandWindow).editorFixture.select(ids), ids);
     await add();

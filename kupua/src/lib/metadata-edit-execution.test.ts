@@ -339,6 +339,50 @@ describe("metadata edit execution", () => {
     });
   });
 
+  describe("acknowledged but not yet seen", () => {
+    const rig = () => {
+      const activity = createActivityStore({ storage: () => undefined });
+      let version = 0;
+      const observation = { readImages: async (requested: string[]) => requested.map(id => {
+        const image = observedImage(id);
+        image.userMetadata = { ...image.userMetadata, metadata: {}, lastModified: new Date(Date.UTC(2026, 10, 7) + ++version * 1000).toISOString() };
+        attachEnrichment(image, { resource });
+        return image;
+      }), publishImages: vi.fn() };
+      const execute = async (): Promise<GridCommandResult> => ({ outcome: "acknowledged", expected: { description: "x" } });
+      const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 4, reserved: 0 }), activity);
+      return { activity, editor };
+    };
+    const retryEntries = (activity: ReturnType<typeof createActivityStore>) => [...activity.getState().entries.values()].filter(entry => entry.kind === "retry");
+
+    it("is saved: the short readback ends with no retry need, no issue and no follow-up attention", async () => {
+      vi.useFakeTimers();
+      const { activity, editor } = rig();
+      try {
+        const id = editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "x", targetIds: ["a"] }, false, undefined, "user")!;
+        await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationWindowMs + 2_000);
+        expect(editor.getState().saves.get(id)).toMatchObject({ state: "finished", items: [{ state: "accepted-awaiting-visibility", observation: "deadline" }] });
+        expect(editor.getState().retryNeeds()).toEqual([]);
+        expect(retryEntries(activity)).toEqual([]);
+        const reported: { attention: boolean }[] = [];
+        reportUploadFollowups(editor as never, [{ label: "Description", id }], rows => { reported.push(...rows); });
+        expect(reported.at(-1)?.attention).toBe(false);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
+    it("resolves a not-visible receipt stored by an earlier build instead of restoring it", () => {
+      const { activity, editor } = rig();
+      try {
+        activity.getState().recordIssue({ id: "retry:a:metadata_description", kind: "retry", plane: "metadata", outcomeClass: "not-visible", imageIds: ["a"], count: 1,
+          payload: { fieldId: "metadata_description", intent: { fieldId: "metadata_description", action: "overwrite", value: "x", targetIds: ["a"] }, reason: "not-visible", safe: true, availableAt: 0 } });
+        const [entry] = retryEntries(activity);
+        editor.getState().restoreRetries([entry]);
+        expect(editor.getState().retryNeeds()).toEqual([]);
+        expect(retryEntries(activity)).toEqual([]);
+      } finally { editor.getState().dispose(); }
+    });
+  });
+
   it("sends a Byline edit made during a Rights save at once and sets it again once after the derived write", async () => {
     vi.useFakeTimers();
     const value = { category: "publisher-photography", creator: "Rights creator", publication: "Rights publication" } as const;

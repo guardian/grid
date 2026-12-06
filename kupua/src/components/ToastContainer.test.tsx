@@ -131,9 +131,9 @@ describe("ToastContainer", () => {
     cleanup();
   });
 
-  it("renders nothing when queue is empty", () => {
+  it("renders no toasts when queue is empty", () => {
     const { container } = render(<ToastContainer />);
-    expect(container.firstChild).toBeNull();
+    expect(container.querySelector("[data-toast-id]")).toBeNull();
   });
 
   it("renders a toast with role=alert and correct message", () => {

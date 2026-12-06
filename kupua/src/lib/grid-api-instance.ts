@@ -6,7 +6,9 @@
 
 import { ServiceDiscovery } from "@/dal/grid-api/service-discovery";
 import { z } from "zod";
-import { gridServiceOrigin, gridServiceUrl } from "@/dal/grid-api/proxy-target";
+import { DEPLOYED_TEST_MEDIA_API_BASE_URL, gridServiceOrigin, gridServiceUrl } from "@/dal/grid-api/proxy-target";
+import { isHostedBuild } from "@/lib/hosted-config";
+import { serviceOrigin } from "@/lib/grid-mutation-policy";
 
 const discovery = new ServiceDiscovery();
 const sessionPermissionsSchema = z.object({
@@ -164,6 +166,21 @@ export async function getGridServiceOrigin(service: "metadata" | "auth" | "loade
   return gridServiceOrigin(await serviceLink(service === "metadata" ? "edits" : service === "auth" ? "session" : service), service === "auth" ? "/session" : "/");
 }
 
+/**
+ * The auth service for signing in again. The discovery root itself needs a session, so with no cookie it fails and
+ * names nothing; laptop builds then use the configured or conventional auth address. Hosted Kupua has no such guess.
+ */
+function fallbackAuthOrigin(): string | undefined {
+  if (isHostedBuild()) return undefined;
+  const configured = serviceOrigin(import.meta.env.VITE_GRID_AUTH_ORIGIN, true);
+  if (configured) return configured;
+  return `https://media-auth.${import.meta.env.VITE_MEDIA_API_BASE_URL === DEPLOYED_TEST_MEDIA_API_BASE_URL ? "test" : "local"}.dev-gutools.co.uk`;
+}
+
+export async function getGridSignInOrigin(): Promise<string | undefined> {
+  return (await getGridServiceOrigin("auth")) ?? fallbackAuthOrigin();
+}
+
 export function getGridSessionPermissions(): Promise<GridSessionPermissions | null> {
   if (import.meta.env.VITE_USE_MEDIA_API !== "true" || sessionInvalidated) return Promise.resolve(null);
   return (sessionRead ??= readSession()).then(session => sessionInvalidated ? null : session?.permissions ?? null);
@@ -177,10 +194,12 @@ export function getGridSessionIdentity(): Promise<string | null> {
 export type GridSessionProbe = { kind: "ok"; session: GridSession } | { kind: "refused"; status: number } | { kind: "failed" };
 
 /** One authenticated session read that ignores the loss latch and never changes it. */
-export async function probeGridSession(signal?: AbortSignal): Promise<GridSessionProbe> {
+export async function probeGridSession(signal?: AbortSignal, options: { signInOrigin?: boolean } = {}): Promise<GridSessionProbe> {
   try {
-    const origin = await getGridServiceOrigin("auth");
-    const href = await serviceLink("session");
+    const discovered = await getGridServiceOrigin("auth");
+    // The origin and the exact session URL come from the same source: a discovered link that fails validation is replaced as a whole.
+    const origin = discovered ?? (options.signInOrigin ? fallbackAuthOrigin() : undefined);
+    const href = discovered ? await serviceLink("session") : origin ? `${origin}/session` : undefined;
     const url = gridServiceUrl("auth", href, "/session", origin);
     if (!url) return { kind: "failed" };
     const timeout = AbortSignal.timeout(15_000);

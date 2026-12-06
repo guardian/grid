@@ -9,7 +9,8 @@ import { registerShortcut } from "@/lib/keyboard-shortcuts";
 import { applyLegacyCropParams } from "@/lib/crop/crop-options";
 import type { Rect, Size } from "@/lib/crop/crop-request";
 import { useFullscreen } from "@/hooks/useFullscreen";
-import { useToastStore } from "@/stores/toast-store";
+import { addToast, useToastStore } from "@/stores/toast-store";
+import { ToastContainer } from "@/components/ToastContainer";
 import { resetCropSavesForTests } from "@/stores/crop-save-store";
 import { clearCropDraft, discardCropDraftOutside } from "@/lib/crop/crop-draft";
 import type { UseBlockerOpts } from "@tanstack/react-router";
@@ -26,6 +27,7 @@ const fixture = vi.hoisted(() => ({ execute: vi.fn(), observe: vi.fn(), changes:
   onAltChange: undefined as ((held: boolean) => void) | undefined,
   initialSelection: undefined as { rect: Rect | null; size: Size } | undefined,
   blocker: undefined as UseBlockerOpts | undefined }));
+vi.mock("@/components/UploadActivity", () => ({ UploadActivity: () => null }));
 vi.mock("@tanstack/react-router", () => ({ useBlocker: (options: UseBlockerOpts) => { fixture.blocker = options; } }));
 vi.mock("@/hooks/useShell", () => ({ useIsCompact: () => fixture.compact, isCompactNow: () => fixture.compact }));
 vi.mock("@/lib/grid-commands", () => ({ executeGridCommand: fixture.execute, observeSavedCrop: fixture.observe }));
@@ -315,7 +317,7 @@ it("shows zoomed-only header tools and a once-per-opening pan hint with tap or t
   vi.useFakeTimers();
   vi.spyOn(console, "info").mockImplementation(() => {});
   fixture.compact = true;
-  const mounted = render(<CropEditor image={image("A")} onClose={() => {}} />);
+  const mounted = render(<><ToastContainer /><CropEditor image={image("A")} onClose={() => {}} /></>);
   act(() => fixture.changes.at(-1)!(ready));
   expect(screen.getByRole("button", { name: "Crop" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Fit image" })).toBeNull();
@@ -343,7 +345,7 @@ it("shows zoomed-only header tools and a once-per-opening pan hint with tap or t
   expect(fixture.panMode).toBe(false);
   expect(screen.queryByRole("button", { name: "Fit image" })).toBeNull();
   mounted.unmount();
-  render(<CropEditor image={image("A")} onClose={() => {}} />);
+  render(<><ToastContainer /><CropEditor image={image("A")} onClose={() => {}} /></>);
   act(() => fixture.changes.at(-1)!(ready));
   act(() => fixture.onZoomChange?.(true));
   expect(screen.getByText("Two-finger pan")).toBeTruthy();
@@ -551,7 +553,7 @@ it("still edits crops when browser storage is unavailable", () => {
 it("keeps a two-sentence warning while the frame is small, respects dismissal and clears it when large enough", () => {
   vi.useFakeTimers();
   useToastStore.getState()._clearAll();
-  const mounted = render(<CropEditor image={image("A")} onClose={() => {}} />);
+  const mounted = render(<><ToastContainer /><CropEditor image={image("A")} onClose={() => {}} /></>);
   const resize = (width: number) => act(() => fixture.changes.at(-1)!({ ...ready, selection: { ...ready.selection, width } }));
   const first = "This crop is very small and will result in a low-quality image.";
   const second = "Please try to use a larger crop or an alternative image.";
@@ -559,16 +561,19 @@ it("keeps a two-sentence warning while the frame is small, respects dismissal an
   resize(499);
   const warning = screen.getByRole("alert");
   expect(warning.getAttribute("data-category")).toBe("warning");
-  expect(warning.classList.contains("w-max")).toBe(true);
-  expect(warning.classList.contains("w-full")).toBe(false);
-  expect(warning.classList.contains("max-w-full")).toBe(true);
+  expect(warning.classList.contains("w-full")).toBe(true);
+  expect(warning.classList.contains("max-w-sm")).toBe(true);
+  expect(warning.classList.contains("w-max")).toBe(false);
   expect(warning.classList.contains("select-none")).toBe(true);
   expect(warning.classList.contains("pointer-events-none")).toBe(true);
   expect(warning.classList.contains("pointer-events-auto")).toBe(false);
   expect(screen.getByRole("button", { name: "Dismiss notification" }).classList.contains("pointer-events-auto")).toBe(true);
-  expect(warning.parentElement?.className).toContain("bottom-4");
-  expect(warning.parentElement?.className).toContain("right-4");
-  expect(warning.parentElement?.className).toContain("items-end");
+  const stack = warning.closest('[aria-label="Notifications"]');
+  expect(stack?.className).toContain("bottom-4");
+  expect(stack?.className).toContain("right-4");
+  act(() => { addToast({ category: "information", message: "Ordinary toast" }); });
+  expect(stack?.contains(screen.getByText("Ordinary toast"))).toBe(true);
+  act(() => useToastStore.getState()._clearAll());
   expect(screen.getByText(first).classList.contains("block")).toBe(true);
   expect(screen.getByText(second).classList.contains("block")).toBe(true);
   act(() => vi.advanceTimersByTime(60_000));
@@ -576,6 +581,14 @@ it("keeps a two-sentence warning while the frame is small, respects dismissal an
   expect(screen.getByRole("alert")).toBe(warning);
   expect(useToastStore.getState().queue).toHaveLength(0);
   const dismiss = screen.getByRole("button", { name: "Dismiss notification" });
+  dismiss.focus();
+  const tabKey = (shiftKey: boolean) => fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey });
+  tabKey(true);
+  expect(screen.getByRole("dialog").contains(document.activeElement) && document.activeElement !== dismiss).toBe(true);
+  tabKey(false);
+  expect(document.activeElement).toBe(dismiss);
+  tabKey(false);
+  expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
   dismiss.focus();
   fireEvent.click(dismiss);
   expect(document.activeElement).toBe(screen.getByRole("dialog"));
@@ -651,10 +664,10 @@ it("keeps freeform on f and preserves crop coordinates when Alt+f or Escape chan
       <CropEditor image={image("A")} onClose={close} />
     </div>;
   }
-  render(<DetailOwner />);
+  render(<><ToastContainer /><DetailOwner /></>);
   fireEvent.click(screen.getByRole("radio", { name: "square (1:1)" }));
   act(() => fixture.changes.at(-1)!(ready));
-  const warning = screen.getByRole("alert");
+  expect(screen.getByRole("alert")).toBeTruthy();
   const width = screen.getByRole("spinbutton", { name: "Crop width" }) as HTMLInputElement;
   await act(async () => fireEvent.keyDown(width, { key: "ƒ", code: "KeyF", altKey: true }));
   expect(request).toHaveBeenCalledOnce();
@@ -663,8 +676,7 @@ it("keeps freeform on f and preserves crop coordinates when Alt+f or Escape chan
   expect(screen.queryByRole("radiogroup", { name: "Crop ratio" })).toBeNull();
   expect(screen.getByRole("dialog").classList.contains("bg-black")).toBe(true);
   expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
-  expect(screen.getByRole("dialog").contains(warning)).toBe(true);
-  expect(screen.getByRole("alert")).toBe(warning);
+  expect(screen.getByTestId("detail-owner").contains(screen.getByRole("alert"))).toBe(true);
   const fullscreenActions = screen.getByRole("button", { name: "Crop" }).parentElement?.parentElement;
   expect(fullscreenActions?.className).toContain("right-4");
   expect(fullscreenActions?.className).toContain("top-[6px]");
@@ -688,7 +700,7 @@ it("keeps freeform on f and preserves crop coordinates when Alt+f or Escape chan
   await act(async () => fireEvent.keyDown(document.body, { key: "Escape" }));
   expect(exit).toHaveBeenCalledOnce();
   expect(close).not.toHaveBeenCalled();
-  expect(screen.getByRole("alert")).toBe(warning);
+  expect(screen.getByRole("alert")).toBeTruthy();
   expect(fixture.zoomEnabled).toBe(false);
   expect(width.value).toBe("200");
   expect(screen.getByRole("button", { name: "Full screen" }).title).toContain("Alt+f");

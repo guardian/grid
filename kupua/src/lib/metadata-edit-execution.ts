@@ -80,6 +80,10 @@ export interface MetadataEditItem {
   reloadRequired?: true;
 }
 
+/** Grid acknowledged the write; the short readback ended without seeing it, which is search-index lag and not a problem. Genuinely uncertain Rights-derived writes are excluded. */
+export const isSavedUnseen = (item: MetadataEditItem) => item.state === "accepted-awaiting-visibility" && item.observation === "deadline"
+  && !(item.result?.outcome === "acknowledged" && item.result.metadataFromRights && item.result.metadataFromRights !== "acknowledged");
+
 export interface MetadataEditObservation {
   onReadError?: (error: unknown) => boolean;
   readImages: (ids: string[], signal: AbortSignal) => Promise<Image[]>;

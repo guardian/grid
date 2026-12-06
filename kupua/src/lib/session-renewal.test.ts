@@ -10,7 +10,7 @@ const session = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/grid-api-instance", () => ({
-  getGridServiceOrigin: async () => "https://auth.example.test",
+  getGridSignInOrigin: async () => "https://auth.example.test",
   getLastGridSessionIdentity: () => session.last,
   adoptGridSession: () => {},
   probeGridSession: session.probe,
@@ -28,9 +28,12 @@ const ok = (identity: string | null) => ({ kind: "ok", session: { permissions: {
 const refused = { kind: "refused", status: 401 };
 const original = globalThis.fetch;
 
+const uninstallers: (() => void)[] = [];
+
 async function load() {
   vi.resetModules();
-  const mod = await import("./session-renewal");
+  const real = await import("./session-renewal");
+  const mod = { ...real, startSessionRenewal: () => { const stop = real.startSessionRenewal(); uninstallers.push(stop); return stop; } };
   mod.useSessionRenewalStore.setState({ phase: "idle", loginUrl: undefined, popupBlocked: false });
   return mod;
 }
@@ -44,6 +47,7 @@ beforeEach(() => {
   session.restore.mockReset();
 });
 afterEach(() => {
+  uninstallers.splice(0).forEach(stop => stop());
   globalThis.fetch = original;
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -88,6 +92,21 @@ describe("quiet renewal", () => {
     await expect(session.renewer!()).resolves.toBe(false);
     expect(document.querySelector("iframe")).toBeNull();
     expect(useSessionRenewalStore.getState().phase).toBe("needs-signin");
+  });
+
+  it("tries the hidden frame again once the short failure memory has passed", async () => {
+    const { startSessionRenewal, SILENT_TIMEOUT_MS, SILENT_FAILURE_TTL_MS } = await load();
+    startSessionRenewal();
+    session.probe.mockResolvedValue(refused);
+    const first = session.renewer!();
+    await vi.advanceTimersByTimeAsync(SILENT_TIMEOUT_MS + 500);
+    await first;
+    await vi.advanceTimersByTimeAsync(SILENT_FAILURE_TTL_MS);
+    const second = session.renewer!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelector("iframe")).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(SILENT_TIMEOUT_MS + 500);
+    await second;
   });
 
   it("never treats an unknown earlier identity as the same account", async () => {
@@ -253,6 +272,7 @@ describe("sign-in popup", () => {
     expect(session.restore).toHaveBeenCalledOnce();
     expect(popup.close).toHaveBeenCalled();
     expect(useSessionRenewalStore.getState().phase).toBe("idle");
+    expect(localStorage.getItem("kupua-silent-reauth-failed")).toBeNull();
   });
 
   it("offers sign-in again when the popup is closed without signing in", async () => {
@@ -280,5 +300,84 @@ describe("sign-in popup", () => {
     vi.spyOn(window, "open").mockReturnValue(null);
     startInteractiveSignIn();
     expect(useSessionRenewalStore.getState()).toMatchObject({ phase: "needs-signin", popupBlocked: true });
+  });
+});
+
+describe("return to the tab while the notice shows", () => {
+  async function needSignIn() {
+    const mod = await load();
+    mod.startSessionRenewal();
+    session.probe.mockResolvedValue(refused);
+    const renewing = session.renewer!();
+    await vi.advanceTimersByTimeAsync(mod.SILENT_TIMEOUT_MS + 500);
+    await renewing;
+    return mod;
+  }
+  const returnToTab = async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it("restores quietly when the same account is signed in elsewhere, and sends held changes", async () => {
+    const calls = (globalThis.fetch = vi.fn(async () => new Response(null, { status: 419 })) as unknown as typeof fetch, globalThis.fetch as unknown as ReturnType<typeof vi.fn>);
+    const { startSessionRenewal, SILENT_TIMEOUT_MS, SILENT_FAILURE_KEY, useSessionRenewalStore } = await load();
+    startSessionRenewal();
+    session.probe.mockResolvedValue(refused);
+    const change = fetch("https://meta.example.test/metadata/x/labels", { method: "POST", credentials: "include", body: "{}" });
+    await vi.advanceTimersByTimeAsync(SILENT_TIMEOUT_MS + 500);
+    expect(useSessionRenewalStore.getState()).toMatchObject({ phase: "needs-signin", held: 1 });
+    await returnToTab();
+    expect(useSessionRenewalStore.getState().phase).toBe("needs-signin");
+    await vi.advanceTimersByTimeAsync(5_000);
+    session.probe.mockResolvedValue(ok("me@example.invalid"));
+    await returnToTab();
+    expect(useSessionRenewalStore.getState()).toMatchObject({ phase: "idle", held: 0 });
+    expect(session.restore).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(SILENT_FAILURE_KEY)).toBeNull();
+    await change;
+    expect(calls).toHaveBeenCalledTimes(2);
+  });
+
+  it("is throttled, so focus and visibility together make one read", async () => {
+    await needSignIn();
+    await vi.advanceTimersByTimeAsync(5_000);
+    session.probe.mockClear();
+    await returnToTab();
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for a reload, and refuses held changes, when a different account is signed in", async () => {
+    const { useSessionRenewalStore } = await needSignIn();
+    await vi.advanceTimersByTimeAsync(5_000);
+    session.probe.mockResolvedValue(ok("someone.else@example.invalid"));
+    await returnToTab();
+    expect(useSessionRenewalStore.getState().phase).toBe("reload");
+    expect(session.restore).not.toHaveBeenCalled();
+  });
+
+  it("discards a slow return-to-tab read that resolves after the popup found a different account", async () => {
+    const { useSessionRenewalStore, startInteractiveSignIn } = await needSignIn();
+    await vi.advanceTimersByTimeAsync(5_000);
+    let late!: (value: unknown) => void;
+    session.probe.mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+    await returnToTab();
+    vi.spyOn(window, "open").mockReturnValue({ closed: false, close: vi.fn() } as unknown as Window);
+    startInteractiveSignIn();
+    session.probe.mockResolvedValue(ok("someone.else@example.invalid"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(useSessionRenewalStore.getState().phase).toBe("reload");
+    late(ok("me@example.invalid"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useSessionRenewalStore.getState().phase).toBe("reload");
+    expect(session.restore).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when no notice is showing", async () => {
+    const { startSessionRenewal } = await load();
+    startSessionRenewal();
+    await returnToTab();
+    expect(session.probe).not.toHaveBeenCalled();
   });
 });

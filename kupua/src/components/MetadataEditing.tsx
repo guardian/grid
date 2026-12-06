@@ -11,6 +11,7 @@ import { useSearchStore } from "@/stores/search-store";
 import { scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { useShallow } from "zustand/react/shallow";
 import { createLabelIssueIndex, editIssue, EditIssueDisclosure, type EditIssue } from "./EditIssueDisclosure";
+import { isSavedUnseen } from "@/lib/metadata-edit-execution";
 import type { LeaseChange } from "@/lib/lease-change";
 import { ProgressGlyph } from "./ProgressGlyph";
 
@@ -35,7 +36,7 @@ export function useDerivedFieldState(ids: readonly string[], field: string): Fie
       const result = item?.result;
       if (result?.outcome === "acknowledged" && result.metadataFromRights === "unknown") unknown = true;
       else if (result?.outcome === "acknowledged" && result.metadataFromRights === "rejected") failed = true;
-      else if (item?.observation !== "observed" && item?.observation !== "superseded") {
+      else if (item?.observation !== "observed" && item?.observation !== "superseded" && !(item && isSavedUnseen(item))) {
         if (save.state === "finished") unknown = true; else pending = true;
       }
     }
@@ -67,7 +68,7 @@ export function useSubmittedField(onConfirmed: () => void, retainedId?: number) 
   const tracked = retainedId ?? id;
   const save = useStore(useContext(MetadataEditorContext), state => tracked === undefined ? undefined : state.saves.get(tracked));
   const confirmed = !!save && save.state === "finished" && !save.message && !save.excluded && save.items.length === save.intent.targetIds.length && save.items.every(item =>
-    item.observation === "observed" && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged"));
+    (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged"));
   const state: FieldSaveState | undefined = !save || confirmed ? undefined : save.state !== "finished" ? "Saving…"
     : save.items.some(item => item.state === "partial") && !save.items.some(item => item.state === "unknown") ? "Partially saved"
     : save.items.every(item => editIssue(item.imageId, "", item).notSaved) ? "Not saved" : "Not confirmed";
@@ -114,9 +115,12 @@ function useEditDisclosure() {
   };
 }
 
+export function OutlineWarningGlyph({ size = 24 }: { size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 -960 960 960" fill="#e3e3e3"><path d="m40-120 440-760 440 760H40Zm138-80h604L480-720 178-200Zm302-40q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm-40-120h80v-200h-80v200Z"/></svg>;
+}
+
 function SaveGlyph({ busy }: { busy: boolean }) {
-  return busy ? <ProgressGlyph />
-    : <svg aria-hidden="true" width="24" height="24" viewBox="0 -960 960 960" fill="#e3e3e3"><path d="m40-120 440-760 440 760H40Zm138-80h604L480-720 178-200Zm302-40q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm-40-120h80v-200h-80v200Z"/></svg>;
+  return busy ? <ProgressGlyph /> : <OutlineWarningGlyph />;
 }
 
 export function FieldSignal({ state, label, detail, onDismiss, retry }: { state: FieldSaveState; label: string; detail?: string; onDismiss?: () => void; retry?: RetryAction }) {
@@ -137,7 +141,7 @@ function batchIssueSummary(save: MetadataSave, label: string) {
   for (const item of save.items) {
     const issue = editIssue(item.imageId, label, item);
     if (issue.steps || issue.reload || derivedIssue(item) || item.state === "partial" || item.observation === "superseded") return metadataSaveStatus(save);
-    if (item.observation === "observed" && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) continue;
+    if ((item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) continue;
     const reason = item.result?.outcome === "rejected" && item.result.status === 403 ? "No permission to edit" : `${label} ${issue.notSaved ? "not saved" : "not confirmed"} on`;
     groups.set(reason, (groups.get(reason) ?? 0) + 1);
   }
@@ -257,7 +261,7 @@ export function panelSaveSucceeded(save: MetadataSave) {
   const known = finishedSuccess.get(save);
   if (known !== undefined) return known;
   const success = !save.message && !save.excluded && save.items.length === save.intent.targetIds.length && save.items.every(item =>
-    item.observation === "observed" && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged") && !derivedIssue(item));
+    (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged") && !derivedIssue(item));
   finishedSuccess.set(save, success);
   return success;
 }
@@ -352,7 +356,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
         for (const id of save.intent.targetIds) {
           if (detailImageId && id !== detailImageId) continue;
           const item = items.get(id);
-          if (item?.observation === "observed" && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) updates.set(id, null);
+          if (item && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) updates.set(id, null);
           else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) updates.set(id, editIssue(id, "Labels", item, !message || message.startsWith("Not sent")));
         }
         labelIssues.apply(labels, updates);
@@ -373,7 +377,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
             else if (item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged" && item.observation === "observed") derived.delete(id);
             fields.set("metadata-from-rights", derived);
           }
-          if (item?.observation === "observed" && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) affected.delete(id);
+          if (item && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) affected.delete(id);
           else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) affected.set(id, editIssue(id, field, item, !message || message.startsWith("Not sent")));
         }
         fields.set(key, affected);
@@ -429,7 +433,9 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
       setInspection(value => value + 1);
       requestAnimationFrame(() => document.querySelector<HTMLElement>(compact ? '[data-bottom-sheet] button[aria-expanded]' : 'button[aria-label="Deselect"]')?.focus({ preventScroll: true }));
     };
-    return renderSlot(<>{!compact && desktopCount !== undefined && <span role="status" aria-label={`${desktopCount.toLocaleString()} selected`} className="shrink-0 whitespace-nowrap px-2 text-sm text-grid-accent">{desktopCount.toLocaleString()} selected</span>}
+    return renderSlot(<>{!compact && !!desktopCount && <span role="status" aria-label={`${desktopCount.toLocaleString()} selected`} aria-live="polite" aria-atomic="true" className="flex items-center px-2 text-grid-accent text-sm whitespace-nowrap shrink-0">
+          {desktopCount.toLocaleString()}<span className="status-control-label">&nbsp;selected</span>
+        </span>}
         <EditIssueDisclosure issues={details} retries={retries} count={issues.length} compact={compact} below={below} onSelect={detailImageId ? undefined : select} /></>);
   }
       if (detailImageId) return null;

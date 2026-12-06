@@ -78,7 +78,7 @@ with a single state machine:
 `waiting → preparing → writing → acknowledged → observing → observed`
 
 The terminal alternatives are `rejected`, `not-sent(reason)`, `stopped`,
-`uncertain`, `superseded` and `deadline` (acknowledged but not yet visible).
+`uncertain`, `superseded` and `deadline`. A `deadline` item that Grid acknowledged is saved: readback is a quiet correction, not a user-facing state, so it creates no retry need, issue or upload attention.
 Rights items have one internal step between their two writes:
 `writing(rights) → awaiting-index → writing(derived) → acknowledged`.
 

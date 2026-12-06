@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react/pure";
-import { UploadNotices, UploadProgress } from "./UploadProgress";
+import { UploadNotices, UploadProgress, useRegisterDetailHost } from "./UploadProgress";
 import { UploadActivity, UploadDropzone, UploadEntry } from "./UploadActivity";
 import { checkUploadAttempt, stopUploadChecks, stopUploadTransfer, useUploadJobsStore, type UploadAttempt } from "@/stores/upload-jobs-store";
 import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
@@ -38,6 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  router.location.search = {}; router.location.pathname = "/search";
   useUploadJobsStore.setState({ batches: [], activityAttemptIds: new Set() });
   useLocalPersistenceStore.setState({ batchIssues: {}, descriptorIssue: null, historyIssue: null });
   useToastStore.getState()._clearAll();
@@ -75,9 +76,23 @@ it("preserves the page input and focus when delayed upload permission resolves",
   expect(document.activeElement).toBe(input);
 });
 
+it("hosts activity on the list toolbar until detail renders, then only on the detail toolbar", async () => {
+  load([{ id: "active", name: "active.jpg", size: 1, phase: "transferring" }]);
+  router.location.pathname = "/upload";
+  router.location.search = { image: "outside-batch" };
+  const Detail = () => { useRegisterDetailHost(); return <UploadActivity detail />; };
+  const mounts = (detail: boolean) => <><UploadActivity toolbar />{detail && <Detail />}</>;
+  const view = render(mounts(false));
+  await act(async () => {});
+  expect(screen.getAllByRole("button", { name: /^Upload activity/ })).toHaveLength(1);
+  view.rerender(mounts(true));
+  await act(async () => {});
+  expect(screen.getAllByRole("button", { name: /^Upload activity/ })).toHaveLength(1);
+});
+
 it("can stop an active transfer when new uploads are no longer admitted", async () => {
   load([{ id: "active", name: "active.jpg", size: 1, phase: "transferring" }]);
-  render(<><UploadActivity /><UploadEntry /></>);
+  render(<><UploadActivity toolbar /><UploadEntry /></>);
   await act(async () => {});
   expect(screen.queryByRole("button", { name: "Upload files" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Stop transfer for active.jpg" }));
