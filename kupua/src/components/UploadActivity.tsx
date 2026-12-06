@@ -8,12 +8,12 @@ import { pushNavigate } from "@/lib/orchestration/search";
 import { setPrevParamsSerialized } from "@/lib/orchestration/search";
 import { useUiPrefsStore } from "@/stores/ui-prefs-store";
 import { withFreshKupuaKey } from "@/lib/orchestration/history-key";
-import { stopUploadTransfer, submitUploadFiles, useUploadJobsStore, useUploadPresets } from "@/stores/upload-jobs-store";
+import { submitUploadFiles, useUploadJobsStore, useUploadPresets } from "@/stores/upload-jobs-store";
 import { MetadataEditorContext } from "./MetadataEditing";
-import { UploadProgress, useActivitySurface } from "./UploadProgress";
+import { ActivityTrigger } from "./ActivityMenu";
 import { formatRecentGridDate } from "@/lib/format-grid-date";
 import { useUploadLayoutStore } from "@/stores/upload-layout-store";
-export { UploadNotices } from "./UploadProgress";
+export { UploadNotices } from "./ActivitySurface";
 
 export function useToolbarUploadFit(enabled = true) {
   const ref = useRef<HTMLElement>(null);
@@ -154,13 +154,12 @@ export function UploadDropzone({ children }: { children: ReactNode }) {
   </div>;
 }
 
-export function UploadEntry({ withActivity = false, onSubmitted }: { withActivity?: boolean; onSubmitted?: () => void }) {
+export function UploadEntry({ onSubmitted }: { onSubmitted?: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const available = useUploadAvailable();
   if (!available) return null;
   return <div className="upload-primary">
-    {withActivity && <UploadActivity split />}
     <input ref={input} type="file" multiple aria-label="Upload files" className="hidden" onChange={event => {
       const files = Array.from(event.target.files ?? []);
       event.target.value = "";
@@ -242,25 +241,6 @@ export function UploadBatchSelector({ batch }: { batch?: string }) {
   </div>;
 }
 
-function UnadmittedTransferControl({ kind }: { kind: "toolbar" | "split" | "detail" }) {
-  const hosted = useActivitySurface(kind);
-  const active = useUploadJobsStore(state => {
-    for (const batch of state.batches) {
-      const transfer = batch.attempts.find(attempt => attempt.phase === "transferring");
-      if (transfer) return transfer;
-    }
-  });
-  return hosted && active ? <div className="upload-activity"><button type="button" className="upload-link" aria-label={`Stop transfer for ${active.name}`} onClick={() => stopUploadTransfer(active.id)}>Stop transfer</button></div> : null;
-}
-
-export function UploadActivity({ toolbar = false, split = false, detail = false }: { toolbar?: boolean; split?: boolean; detail?: boolean }) {
-  const navigate = useNavigate();
-  const available = useUploadAvailable();
-  const showBatchControls = useRouterState({ select: state => state.location.pathname === "/search"
-    && !state.location.search.image && !state.location.search.cropping });
-  const kind = toolbar ? "toolbar" : split ? "split" : "detail";
-  // Activity and stopping an in-flight transfer stay available when new uploads are no longer admitted.
-  return <><UploadProgress toolbar={toolbar} split={split} detail={detail} renderBatchControls={!showBatchControls || !available ? undefined : () => <div className="upload-popup-header">
-    <button type="button" className="upload-link" onClick={() => enterUploads(navigate)}>Go to recent uploads</button>
-  </div>} />{!available && <UnadmittedTransferControl kind={kind} />}</>;
+export function UploadActivity({ toolbar = false }: { toolbar?: boolean; detail?: boolean }) {
+  return <ActivityTrigger kind={toolbar ? "toolbar" : "detail"} />;
 }

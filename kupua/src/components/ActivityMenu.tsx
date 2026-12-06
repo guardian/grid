@@ -1,0 +1,279 @@
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useStore } from "zustand";
+import { activityIssues } from "@/lib/activity-issues";
+import { projectActivity, type ActivityFile, type NeedsRow, type ProgressRow } from "@/lib/activity-view";
+import { useActivity, type ActivitySummary } from "@/lib/activity-summary";
+import { dismissJustUploaded, type UploadedRow } from "@/lib/just-uploaded";
+import { SELECTION_CAP } from "@/constants/tuning";
+import { redactUploadError } from "@/lib/upload-error";
+import { pushNavigate } from "@/lib/orchestration/search";
+import { retryEntryId } from "@/stores/metadata-editor-store";
+import { checkUploadAttempts, dismissUploadAttempts, stopUploadChecksFor, stopUploadTransfer, useUploadJobsStore } from "@/stores/upload-jobs-store";
+import { refuseSelectionOverflow, useSelectionStore } from "@/stores/selection-store";
+import { useIsCompact } from "@/hooks/useShell";
+import { BottomSheet } from "./BottomSheet";
+import { MetadataEditorContext, OutlineWarningGlyph } from "./MetadataEditing";
+import { ProgressGlyph } from "./ProgressGlyph";
+import { containPillActivation } from "./SearchPill";
+import { StatusIcon, registerActivitySheet, useActivitySurface } from "./ActivitySurface";
+
+function CloseGlyph() {
+  return <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>;
+}
+
+function CopyGlyph() {
+  return <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" /></svg>;
+}
+
+function FileError({ file }: { file: ActivityFile }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const outputRef = useRef<HTMLPreElement>(null);
+  const serverError = redactUploadError(file.error!);
+  const text = `File: ${file.name}\nMedia ID: ${file.statusId ?? "Not available"}\n\n${JSON.stringify({ data: { status: "FAILED", errorMessage: serverError } }, null, 2)}`;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); }
+    catch {
+      if (!outputRef.current) return;
+      const range = document.createRange(); range.selectNodeContents(outputRef.current);
+      const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
+    }
+  };
+  return <>
+    <button type="button" className="upload-link" aria-expanded={open} onClick={() => setOpen(value => !value)}>Server response</button>
+    {open && <section className="upload-error-detail" role="region" aria-label={`Upload error for ${file.name}`}>
+      <div className="flex items-center gap-2"><span className="text-xs text-grid-text-muted">Server response</span>
+        {copied && <span role="status" className="ml-auto text-xs">Copied</span>}
+        <button type="button" className="upload-dismiss ml-auto" title="Copy error" aria-label="Copy error" onClick={() => { void copy(); }}><CopyGlyph /></button>
+      </div>
+      <pre ref={outputRef} tabIndex={0}>{text}</pre>
+    </section>}
+  </>;
+}
+
+function useRowActions() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: state => state.location.pathname });
+  return {
+    openBatch: (batchId: string) => pushNavigate(navigate, { to: "/upload", search: { batch: batchId }, state: { _uploadAddressed: true } }),
+    openImage: (imageId: string) => pushNavigate(navigate, { to: pathname === "/upload" ? "/upload" : "/search",
+      search: ((previous: Record<string, unknown>) => ({ ...previous, image: imageId, crop: undefined, cropping: undefined, ...(pathname === "/upload" ? { section: "other" } : {}) })) as never,
+      state: { _detailEntryImageId: imageId } }),
+  };
+}
+
+const MAX_GROUP_RETRY = 10;
+
+function NeedsItem({ row, onDismiss, onOpened }: { row: NeedsRow; onDismiss: (rows: readonly NeedsRow[]) => void; onOpened: () => void }) {
+  const editor = useContext(MetadataEditorContext);
+  const retries = useStore(editor, state => state.retries);
+  const { openBatch, openImage } = useRowActions();
+  const [files, setFiles] = useState(false);
+  const [, tick] = useState(0);
+  const entryIds = useMemo(() => new Set(row.entryIds), [row.entryIds]);
+  const live = row.retryField === undefined ? [] : [...retries.values()].filter(need => need.safe && entryIds.has(retryEntryId(need)));
+  const ready = live.filter(need => Date.now() >= need.availableAt);
+  const waiting = Math.min(...live.filter(need => Date.now() < need.availableAt).map(need => need.availableAt));
+  useEffect(() => {
+    if (!Number.isFinite(waiting)) return;
+    const timer = setTimeout(() => tick(value => value + 1), Math.max(0, waiting - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  const canRetry = live.length > 0 && live.length <= MAX_GROUP_RETRY;
+  return <li className="activity-row" data-activity-row={row.id}>
+    <div className="activity-line">
+      <span className="activity-glyph"><OutlineWarningGlyph size={16} /></span>
+      <span className="activity-what" title={row.what}>{row.what}</span>
+      <span className="activity-state">{row.state}</span>
+      {canRetry && <button type="button" className="upload-link" disabled={!ready.length} title={ready.length ? undefined : "Available shortly"}
+        onClick={() => { for (const need of ready) editor.getState().retry(need.saveId, need.imageId); }}>Retry</button>}
+      {row.checkIds.length > 0 && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>Check again</button>}
+      {row.selectable && <button type="button" className="upload-link" onClick={() => {
+        const ids = [...new Set(row.imageIds)];
+        if (ids.length > SELECTION_CAP) { refuseSelectionOverflow(); return; }
+        const selection = useSelectionStore.getState(); selection.clear(); selection.add(ids);
+      }}>{new Set(row.imageIds).size === 1 ? "Select it" : "Select them"}</button>}
+      {row.files.length > 0 && <button type="button" className="upload-link" aria-expanded={files} onClick={() => setFiles(value => !value)}>Show files</button>}
+      {row.batchId && <button type="button" className="upload-link" onClick={() => { openBatch(row.batchId!); onOpened(); }}>Open</button>}
+      {row.openImage && <button type="button" className="upload-link" onClick={() => { openImage(row.openImage!); onOpened(); }}>Open</button>}
+      <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss ${row.what}`} onClick={() => onDismiss([row])}><CloseGlyph /></button>
+    </div>
+    {files && <ul className="activity-files">
+      {row.files.map(file => <li key={file.id}><span className="upload-filename" title={file.name}>{file.name}</span>{file.reason && <span>{file.reason}</span>}{file.error && <FileError file={file} />}</li>)}
+      {row.more > 0 && <li className="text-grid-text-muted">and {row.more.toLocaleString()} more</li>}
+    </ul>}
+  </li>;
+}
+
+function ProgressItem({ row }: { row: ProgressRow }) {
+  return <li className="activity-row" data-activity-row={row.id}>
+    <div className="activity-line">
+      {row.paused ? <StatusIcon status="paused" /> : <ProgressGlyph className="upload-status-icon" />}
+      <span className="activity-what">{row.what}</span>
+      {!row.paused && <span className="activity-bar" role="progressbar" aria-label={row.what} aria-valuemin={0} aria-valuemax={row.total} aria-valuenow={row.done}><i style={{ width: `${row.total ? row.done / row.total * 100 : 0}%` }} /></span>}
+      {!row.paused && <span className="activity-state">{row.done.toLocaleString()} of {row.total.toLocaleString()}</span>}
+      {row.transferId && <button type="button" className="upload-link" onClick={() => stopUploadTransfer(row.transferId!)}>Stop transfer</button>}
+      {row.stopCheckIds.length > 0 && <button type="button" className="upload-link" title="Grid may still finish. Automatic metadata won’t start while checks are stopped."
+        onClick={() => stopUploadChecksFor(row.stopCheckIds)}>Stop checking</button>}
+      {row.paused && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>Check again</button>}
+    </div>
+    {row.paused && <p className="text-xs text-grid-text-muted">Grid may still finish. Automatic metadata won’t start until you check again.</p>}
+  </li>;
+}
+
+function UploadedItem({ row, onOpened }: { row: UploadedRow; onOpened: () => void }) {
+  const { openBatch } = useRowActions();
+  return <li className="activity-row" data-activity-row={row.id}>
+    <div className="activity-line">
+      <StatusIcon status="complete" />
+      <span className="activity-what">{row.count.toLocaleString()} uploaded</span>
+      <button type="button" className="upload-link" onClick={() => { dismissJustUploaded(row.batchId); openBatch(row.batchId); onOpened(); }}>Open batch</button>
+      <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss ${row.count.toLocaleString()} uploaded`} onClick={() => { dismissJustUploaded(row.batchId); }}><CloseGlyph /></button>
+    </div>
+  </li>;
+}
+
+/** The list shared by the toolbar popover and the compact sheet. It reads the stores only while mounted, that is while open. */
+export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { onEmpty: () => void; onDismissed: () => void; onOpened?: () => void }) {
+  const batches = useUploadJobsStore(state => state.batches);
+  const entries = useStore(activityIssues, state => state.entries);
+  const editor = useContext(MetadataEditorContext);
+  const uploadedKey = useActivity().uploadedKey;
+  const view = useMemo(() => projectActivity(batches, entries), [batches, entries, uploadedKey]);
+  const dismiss = (rows: readonly NeedsRow[]) => {
+    const attempts = rows.flatMap(row => row.attemptIds);
+    if (attempts.length) dismissUploadAttempts(attempts);
+    const ids = new Set(rows.flatMap(row => row.entryIds));
+    for (const need of editor.getState().retryNeeds()) if (ids.has(retryEntryId(need))) editor.getState().dismissRetry(need.saveId, need.imageId);
+    for (const id of ids) activityIssues.getState().dismissIssue(id);
+    onDismissed();
+  };
+  useEffect(() => { if (!view.needs.length && !view.progress.length && !view.uploaded.length) onEmpty(); }, [view, onEmpty]);
+  return <>
+    {view.needs.length > 0 && <section className="activity-section" aria-label="Needs you">
+      <h3><span>Needs you · {view.needs.length.toLocaleString()}</span><button type="button" className="upload-link" onClick={() => dismiss(view.needs)}>Dismiss all</button></h3>
+      <ul>{view.needs.map(row => <NeedsItem key={row.id} row={row} onDismiss={dismiss} onOpened={onOpened} />)}</ul>
+    </section>}
+    {view.progress.length > 0 && <section className="activity-section" aria-label="In progress">
+      <h3><span>In progress</span></h3>
+      <ul>{view.progress.map(row => <ProgressItem key={row.id} row={row} />)}</ul>
+    </section>}
+    {view.uploaded.length > 0 && <section className="activity-section" aria-label="Just uploaded">
+      <h3><span>Just uploaded</span></h3>
+      <ul>{view.uploaded.map(row => <UploadedItem key={row.id} row={row} onOpened={onOpened} />)}</ul>
+    </section>}
+  </>;
+}
+
+export function ActivityTrigger({ kind }: { kind: "toolbar" | "detail" }) {
+  const compact = useIsCompact();
+  const hosted = useActivitySurface(kind);
+  const activity = useActivity(hosted && !compact);
+  const href = useRouterState({ select: state => state.location.href });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [position, setPosition] = useState({ top: 44, right: 12, maxWidth: 560, maxHeight: 400 });
+  useEffect(() => { setExpanded(false); }, [href]);
+  useEffect(() => { if (!activity.visible) setExpanded(false); }, [activity.visible]);
+  useLayoutEffect(() => {
+    const anchor = triggerRef.current;
+    if (!expanded || !anchor) return;
+    const place = () => {
+      const bounds = anchor.getBoundingClientRect();
+      const visual = window.visualViewport;
+      const left = visual?.offsetLeft ?? 0;
+      const right = left + (visual?.width ?? innerWidth);
+      const bottom = (visual?.offsetTop ?? 0) + (visual?.height ?? innerHeight);
+      const maxWidth = Math.max(0, Math.min(560, right - left - 24));
+      const edge = Math.min(Math.max(bounds.right, left + 12 + maxWidth), right - 12);
+      const next = { top: bounds.bottom + 4, right: innerWidth - edge, maxWidth, maxHeight: Math.max(0, bottom - bounds.bottom - 16) };
+      setPosition(current => current.top === next.top && current.right === next.right && current.maxWidth === next.maxWidth && current.maxHeight === next.maxHeight ? current : next);
+    };
+    place();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
+    observer?.observe(anchor);
+    window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("scroll", place);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place); };
+  }, [expanded]);
+  useEffect(() => {
+    if (!expanded) return;
+    const outside = (event: PointerEvent) => {
+      if (!triggerRef.current?.contains(event.target as Node) && !panelRef.current?.contains(event.target as Node)) setExpanded(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault(); event.stopPropagation(); setExpanded(false); triggerRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape, true);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape, true); };
+  }, [expanded]);
+  const onEmpty = useRef(() => setExpanded(false)).current;
+  // After a dismissal: the next row, else Dismiss all, else the trigger; if the trigger has gone, the control beside it.
+  const onDismissed = useRef(() => queueMicrotask(() => {
+    const panel = panelRef.current?.isConnected ? panelRef.current : undefined;
+    const target = panel?.querySelector<HTMLElement>("li button") ?? panel?.querySelector<HTMLElement>("h3 button")
+      ?? (triggerRef.current?.isConnected ? triggerRef.current : document.querySelector<HTMLElement>(".upload-entry:not(:disabled), button[aria-label='Settings']"));
+    target?.focus();
+  })).current;
+  if (!activity.visible || !hosted || compact) return null;
+  const idle = activity.problems === 0 && !activity.running;
+  return <div className="upload-activity">
+    <button ref={triggerRef} type="button" className="activity-trigger" aria-label={`Activity: ${activity.label}`} title={`Activity: ${activity.label}`}
+      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      {activity.running && <><ProgressGlyph className="upload-status-icon" size={16} />
+        <span className="activity-mini" aria-hidden="true"><i style={{ width: `${activity.total ? activity.done / activity.total * 100 : 0}%` }} /></span></>}
+      {activity.problems > 0 && <OutlineWarningGlyph size={16} />}
+      {idle && <StatusIcon status={activity.paused ? "paused" : "complete"} />}
+      <span aria-live="polite" className={activity.problems > 0 ? undefined : "sr-only"}>{activity.problems > 0 ? activity.problems : activity.label}</span>
+    </button>
+    {expanded && createPortal(<div ref={panelRef} className="upload-activity-popup" style={position} role="region" aria-label="Activity" onKeyDown={event => {
+      containPillActivation(event);
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"].includes(event.key)) event.stopPropagation();
+    }}>
+      <ActivityList onEmpty={onEmpty} onDismissed={onDismissed} />
+    </div>, triggerRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body)}
+  </div>;
+}
+
+/** The compact list: the same rows, as a bottom sheet opened from the Settings menu. It owns Escape while open. */
+export function ActivitySheet({ onClose }: { onClose: () => void }) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => registerActivitySheet(), []);
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault(); event.stopImmediatePropagation(); close.current();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, []);
+  const onEmpty = useRef(() => close.current()).current;
+  // After a dismissal: the next row, else Dismiss all, else the sheet's own close button.
+  const onDismissed = useRef(() => queueMicrotask(() => {
+    const root = rootRef.current?.isConnected ? rootRef.current : undefined;
+    (root?.querySelector<HTMLElement>("li button") ?? root?.querySelector<HTMLElement>("h3 button")
+      ?? document.querySelector<HTMLElement>('[aria-label="Collapse Activity"]'))?.focus();
+  })).current;
+  return <BottomSheet label="Activity" header={<span>Activity</span>} expanded onExpandedChange={expanded => { if (!expanded) close.current(); }} onDismiss={() => close.current()}>
+    <div ref={rootRef} className="activity-sheet" role="region" aria-label="Activity">
+      <ActivityList onEmpty={onEmpty} onDismissed={onDismissed} onOpened={onEmpty} />
+    </div>
+  </BottomSheet>;
+}
+
+export function ActivityBadge({ activity }: { activity: ActivitySummary }): ReactNode {
+  if (!activity.visible) return null;
+  return <span className="activity-badge" aria-hidden="true">
+    {activity.running && <ProgressGlyph className="activity-badge-ring" size={12} />}
+    {activity.problems > 0 && <span>{activity.problems}</span>}
+  </span>;
+}

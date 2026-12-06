@@ -83,11 +83,29 @@ function attemptById(id: string): UploadAttempt | undefined {
   return useUploadJobsStore.getState().batches.flatMap(batch => batch.attempts).find(attempt => attempt.id === id);
 }
 
+/** What currently needs the user on an attempt, so a later, different need can be told from one already dismissed. */
+export function attentionItems(attempt: UploadAttempt): Set<string> {
+  const items = new Set<string>();
+  if (attentionUploadPhases.has(attempt.phase)) items.add(`phase:${attempt.phase}`);
+  for (const result of attempt.followups ?? []) if (result.attention) items.add(`followup:${result.kind ?? ""}:${result.label}:${result.notSent === true || result.summary.startsWith("Not saved") ? "saved" : "confirmed"}`);
+  return items;
+}
+
+/** A dismissed attempt that gains a new need is shown again. */
+export function applyAttemptPatch(attempt: UploadAttempt, patch: Partial<UploadAttempt>): UploadAttempt {
+  const next = { ...attempt, ...patch };
+  if (attempt.notificationDismissed && !("notificationDismissed" in patch)) {
+    const before = attentionItems(attempt);
+    if ([...attentionItems(next)].some(item => !before.has(item))) next.notificationDismissed = false;
+  }
+  return next;
+}
+
 const presentationOnly = new WeakSet<UploadBatch>();
 function update(id: string, patch: Partial<UploadAttempt>, unchangedDescriptor = false): void {
   useUploadJobsStore.setState(state => ({ batches: state.batches.map(batch => {
     if (!batch.attempts.some(attempt => attempt.id === id)) return batch;
-    const next = { ...batch, attempts: batch.attempts.map(attempt => attempt.id === id ? { ...attempt, ...patch } : attempt) };
+    const next = { ...batch, attempts: batch.attempts.map(attempt => attempt.id === id ? applyAttemptPatch(attempt, patch) : attempt) };
     if (unchangedDescriptor) presentationOnly.add(next);
     return next;
   }) }));
@@ -166,6 +184,18 @@ export function dismissUploadAttempt(id: string): void {
   if (!attempt || !uploadAttention(attempt)) return;
   update(id, { notificationDismissed: true });
   useUploadJobsStore.setState(state => ({ activityAttemptIds: new Set([...state.activityAttemptIds].filter(attemptId => attemptId !== id)) }));
+}
+
+/** One state change for a whole group, so a batch of thousands is one write, not one per attempt. */
+export function dismissUploadAttempts(ids: readonly string[]): void {
+  const wanted = new Set(ids);
+  const dismissible = (attempt: UploadAttempt) => wanted.has(attempt.id) && uploadAttention(attempt);
+  useUploadJobsStore.setState(state => ({
+    batches: state.batches.map(batch => batch.attempts.some(dismissible)
+      ? { ...batch, attempts: batch.attempts.map(attempt => dismissible(attempt) ? { ...attempt, notificationDismissed: true } : attempt) } : batch),
+    activityAttemptIds: new Set([...state.activityAttemptIds].filter(id => !wanted.has(id))),
+  }));
+  refreshLifecycle();
 }
 
 function warnBeforeUnload(event: BeforeUnloadEvent): void {
@@ -397,21 +427,37 @@ async function observeAttempt(id: string): Promise<void> {
   }
 }
 
-export function stopUploadChecks(id: string): void {
-  if (!observation.delete(id)) return;
-  requests.get(id)?.abort();
-  update(id, { phase: "paused", message: undefined });
+/** One state change for the whole group: one descriptor write and one observation reschedule. */
+function patchAttempts(ids: ReadonlySet<string>, patch: (attempt: UploadAttempt) => Partial<UploadAttempt>): void {
+  useUploadJobsStore.setState(state => ({ batches: state.batches.map(batch => batch.attempts.some(attempt => ids.has(attempt.id))
+    ? { ...batch, attempts: batch.attempts.map(attempt => ids.has(attempt.id) ? applyAttemptPatch(attempt, patch(attempt)) : attempt) } : batch) }));
+  refreshLifecycle();
+}
+
+export function stopUploadChecksFor(ids: readonly string[]): void {
+  const stopping = new Set(ids.filter(id => observation.delete(id)));
+  if (!stopping.size) return;
+  for (const id of stopping) requests.get(id)?.abort();
+  patchAttempts(stopping, () => ({ phase: "paused", message: undefined }));
   scheduleObservation();
 }
 
-export function checkUploadAttempt(id: string): void {
-  const attempt = attemptById(id);
-  if (!attempt?.statusId || !["paused", "uncertain", "interrupted"].includes(attempt.phase) || files.has(id) || observation.has(id)) return;
-  update(id, { phase: attempt.processingComplete ? "visibility" : "processing", interrupted: false, message: undefined });
-  const deadline = attempt.submission?.outcome === "accepted" ? undefined : Date.now() + OBSERVE_FOR;
-  observation.set(id, { due: Date.now(), deadline });
+export function checkUploadAttempts(ids: readonly string[]): void {
+  const wanted = new Set(ids);
+  const checking = new Map<string, UploadAttempt>();
+  for (const batch of useUploadJobsStore.getState().batches) {
+    for (const attempt of batch.attempts) {
+      if (wanted.has(attempt.id) && attempt.statusId && ["paused", "uncertain", "interrupted"].includes(attempt.phase) && !files.has(attempt.id) && !observation.has(attempt.id)) checking.set(attempt.id, attempt);
+    }
+  }
+  if (!checking.size) return;
+  patchAttempts(new Set(checking.keys()), attempt => ({ phase: attempt.processingComplete ? "visibility" : "processing", interrupted: false, message: undefined }));
+  for (const [id, attempt] of checking) observation.set(id, { due: Date.now(), deadline: attempt.submission?.outcome === "accepted" ? undefined : Date.now() + OBSERVE_FOR });
   scheduleObservation();
 }
+
+export const stopUploadChecks = (id: string) => stopUploadChecksFor([id]);
+export const checkUploadAttempt = (id: string) => checkUploadAttempts([id]);
 
 export function disposeUploadJobs(): void {
   if (timer) clearTimeout(timer);

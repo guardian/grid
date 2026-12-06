@@ -20,7 +20,8 @@ import { pressFeedback } from "@/lib/dom-utils";
 import { HiJoshuaContext } from "./HiJoshua";
 import { RootCollectionsAdmin } from "./RootCollectionsAdmin";
 import { RecentUploadsEntry, UploadEntry } from "./UploadActivity";
-import { activeUploadPhases, useUploadJobsStore } from "@/stores/upload-jobs-store";
+import { ActivityBadge, ActivitySheet } from "./ActivityMenu";
+import { useActivity } from "@/lib/activity-summary";
 
 function ZoomRow() {
   const density = useUiPrefsStore((s) => s.density);
@@ -88,10 +89,9 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const openJoshua = useContext(HiJoshuaContext);
-  const uploading = useUploadJobsStore(state => uploadMenu === "search" && state.batches.some(batch =>
-    batch.attempts.some(attempt => activeUploadPhases.has(attempt.phase))));
-
   const isCompact = useIsCompact();
+  const activity = useActivity(isCompact);
+  const [activityOpen, setActivityOpen] = useState(false);
   const isUpload = useUiPrefsStore((s) => s.densityContext === "upload");
   const effectiveMode = useEffectiveFocusMode();
   const setFocusMode = useUiPrefsStore((s) => s.setFocusMode);
@@ -116,8 +116,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
         menuRef.current &&
         !menuRef.current.contains(e.target as Node) &&
         buttonRef.current &&
-        !buttonRef.current.contains(e.target as Node) &&
-        !(uploadMenu && (e.target as Element).closest?.(".upload-activity-popup"))
+        !buttonRef.current.contains(e.target as Node)
       ) {
         setOpen(false);
       }
@@ -135,7 +134,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
       document.removeEventListener("pointerdown", handleClick, true);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [open, fullscreen, closeWithFocus, uploadMenu]);
+  }, [open, fullscreen, closeWithFocus]);
 
   const handleModeChange = useCallback(
     (mode: FocusMode) => {
@@ -163,8 +162,8 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
         aria-expanded={open}
         aria-haspopup="menu"
         className="tap-feedback relative w-11 h-11 flex items-center justify-center hover:bg-grid-hover transition-colors text-grid-text-muted hover:text-grid-text"
-        title={uploading ? "Settings - uploads in progress" : "Settings"}
-        aria-description={uploading ? "Uploads in progress" : undefined}
+        title={isCompact && activity.visible ? `Settings - activity: ${activity.label}` : "Settings"}
+        aria-description={isCompact && activity.visible ? `Activity: ${activity.label}` : undefined}
       >
         {/* Material Design more_vert icon */}
         <svg
@@ -177,8 +176,9 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
           <circle cx="12" cy="12" r="2" />
           <circle cx="12" cy="19" r="2" />
         </svg>
-        {uploading && <span className="upload-settings-dot" aria-hidden="true" />}
+        {isCompact && <ActivityBadge activity={activity} />}
       </button>
+      {activityOpen && isCompact && <ActivitySheet onClose={() => { setActivityOpen(false); requestAnimationFrame(() => buttonRef.current?.focus()); }} />}
 
       {open && (
         <div
@@ -186,9 +186,15 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
           role="menu"
           className={`absolute right-[5px] top-full mt-1 w-56 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-grid-bg border border-grid-border rounded shadow-lg py-1 ${isCompact ? "z-[53]" : "z-50"}`}
         >
+          {isCompact && activity.visible && <button type="button" role="menuitem" onClick={() => { setOpen(false); setActivityOpen(true); }}
+            className="w-full text-left px-3 py-2 text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/15 border-b border-grid-separator">
+            <span>Activity</span>
+            {activity.problems > 0 && <span className="ml-auto text-xs text-grid-text-muted">{activity.problems} {activity.problems === 1 ? "needs" : "need"} you</span>}
+            {activity.problems === 0 && activity.running && <span className="ml-auto text-xs text-grid-text-muted">Working</span>}
+          </button>}
           {uploadMenu && <div className="settings-upload-controls flex items-center gap-2 px-3 py-2 border-b border-grid-separator" data-upload-menu={uploadMenu} role="group" aria-label="Upload controls">
             {uploadMenu === "search" && <RecentUploadsEntry shortLabel onOpen={() => setOpen(false)} />}
-            <UploadEntry withActivity={uploadMenu === "search"} onSubmitted={() => setOpen(false)} />
+            <UploadEntry onSubmitted={() => setOpen(false)} />
           </div>}
           {showViewControls && <ZoomRow />}
 

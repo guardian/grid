@@ -12,6 +12,7 @@ import { FullscreenCornerButton } from "@/components/NavStrip";
 import { StackedNotice, ToastNotice } from "@/components/ToastContainer";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { UploadActivity } from "@/components/UploadActivity";
+import { activitySheetOpen } from "@/components/ActivitySurface";
 import { useIsCompact } from "@/hooks/useShell";
 import { useCursorAutoHide } from "@/hooks/useCursorAutoHide";
 import { getFullImageUrl, getThumbnailUrl, getZoomImageUrl } from "@/lib/image-urls";
@@ -422,7 +423,7 @@ export function CropEditor({ image, actionImage, previewSrc, onClose, onHome, on
       }
       if (e.key === "Escape") {
         // An open activity popup claims Escape first (its own listener closes it and refocuses the trigger).
-        if (editorRef.current?.querySelector(".upload-activity-popup")) return;
+        if (editorRef.current?.querySelector(".upload-activity-popup") || activitySheetOpen()) return;
         e.preventDefault(); e.stopImmediatePropagation();
         if (e.repeat) return;
         if (isCompact && precisionOpen) {

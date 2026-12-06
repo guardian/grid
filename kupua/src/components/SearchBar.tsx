@@ -442,11 +442,9 @@ export function SearchBar() {
         aria-hidden="true"
       >●</span>
 
-      {UPLOAD_BROWSING_ENABLED && uploadAccess === "available" && <>
-        {!compactBrowser && <RecentUploadsEntry iconOnly={isCompact && installed} />}
-        {!compactBrowser && <div className="results-upload"><UploadEntry withActivity /></div>}
-      </>}
-      {uploadAccess !== "available" && <UploadActivity toolbar />}
+      {UPLOAD_BROWSING_ENABLED && uploadAccess === "available" && !compactBrowser && <RecentUploadsEntry iconOnly={isCompact && installed} />}
+      <UploadActivity toolbar />
+      {UPLOAD_BROWSING_ENABLED && uploadAccess === "available" && !compactBrowser && <div className="results-upload"><UploadEntry /></div>}
 
       {/* Settings menu — three-dot, far right */}
       <div className="results-settings shrink-0">

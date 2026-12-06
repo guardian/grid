@@ -1,0 +1,302 @@
+/** @vitest-environment jsdom */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react/pure";
+import { UploadNotices, activitySheetOpen, useRegisterDetailHost } from "./ActivitySurface";
+import { ActivitySheet } from "./ActivityMenu";
+import { useSelectionStore } from "@/stores/selection-store";
+import { UploadActivity, UploadDropzone, UploadEntry } from "./UploadActivity";
+import { checkUploadAttempts, stopUploadChecksFor, stopUploadTransfer, useUploadJobsStore, type UploadAttempt } from "@/stores/upload-jobs-store";
+import { activityIssues } from "@/lib/activity-issues";
+import { resetJustUploaded } from "@/lib/just-uploaded";
+import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
+import { useToastStore } from "@/stores/toast-store";
+import { getGridSessionPermissions } from "@/lib/grid-api-instance";
+
+const router = vi.hoisted(() => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  return { navigate: vi.fn(), location: { pathname: "/search", search: {}, href: "/search" } };
+});
+const access = vi.hoisted(() => ({ enabled: true, canUpload: false }));
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => router.navigate,
+  useRouterState: ({ select }: { select: (state: unknown) => unknown }) => select({ location: router.location }),
+}));
+vi.mock("@/lib/upload-commands", () => ({
+  gridUploadsEnabled: () => access.enabled, submitGridUpload: vi.fn(), observeGridUpload: vi.fn(), observeUploadedImage: vi.fn(),
+}));
+vi.mock("@/lib/grid-api-instance", async original => ({
+  ...await original<typeof import("@/lib/grid-api-instance")>(),
+  getGridSessionPermissions: vi.fn(async () => ({ canUpload: access.canUpload })),
+}));
+vi.mock("@/lib/site-settings", async original => ({
+  ...await original<typeof import("@/lib/site-settings")>(),
+  siteSettings: () => ({ upload: { transport: "direct" } }),
+}));
+vi.mock("@/stores/upload-jobs-store", async original => ({
+  ...await original<typeof import("@/stores/upload-jobs-store")>(), checkUploadAttempts: vi.fn(), stopUploadChecksFor: vi.fn(), stopUploadTransfer: vi.fn(),
+}));
+
+beforeEach(() => {
+  access.enabled = true; access.canUpload = false;
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  router.location.search = {}; router.location.pathname = "/search"; router.location.href = "/search";
+  useUploadJobsStore.setState({ batches: [], activityAttemptIds: new Set() });
+  activityIssues.setState({ entries: new Map(), imageIds: new Set() });
+  resetJustUploaded();
+  useLocalPersistenceStore.setState({ batchIssues: {}, descriptorIssue: null, historyIssue: null });
+  useToastStore.getState()._clearAll();
+  vi.restoreAllMocks(); vi.clearAllMocks();
+});
+
+function load(attempts: UploadAttempt[]) {
+  useUploadJobsStore.setState({ batches: [{ id: "local-fixture", createdAt: 1, attempts }],
+    activityAttemptIds: new Set(attempts.map(attempt => attempt.id)) });
+}
+const damaged = (id: string): UploadAttempt => ({ id, name: `${id}.jpg`, size: 1, phase: "failed", serverError: "com.drew.imaging.ImageProcessingException: bad" });
+const trigger = (name: RegExp | string = /^Activity:/) => screen.getByRole("button", { name });
+function openActivity() {
+  fireEvent.click(trigger());
+  return screen.getByRole("region", { name: "Activity" });
+}
+const rowOf = (panel: HTMLElement, id: string) => panel.querySelector<HTMLElement>(`[data-activity-row="${id}"]`)!;
+
+it.each(["permission", "preference"])("hides upload entry and drop handling when %s refuses uploads", async reason => {
+  access.enabled = reason !== "preference";
+  access.canUpload = reason === "preference";
+  const { container } = render(<UploadDropzone><span>Search content</span><UploadEntry /></UploadDropzone>);
+  await act(async () => {});
+  expect(screen.getByText("Search content")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Upload files" })).toBeNull();
+  expect(container.querySelector('input[type="file"]')).toBeNull();
+  expect(container.querySelector("[data-upload-dropzone]")).toBeNull();
+});
+
+it("preserves the page input and focus when delayed upload permission resolves", async () => {
+  let permit!: () => void;
+  vi.mocked(getGridSessionPermissions).mockImplementationOnce(() => new Promise(resolve => {
+    permit = () => resolve({ canUpload: true });
+  }));
+  render(<UploadDropzone><input aria-label="Search draft" /></UploadDropzone>);
+  const input = screen.getByRole("textbox", { name: "Search draft" });
+  fireEvent.change(input, { target: { value: "Uncommitted search" } });
+  input.focus();
+  await act(async () => permit());
+  expect(screen.getByRole("textbox", { name: "Search draft" })).toBe(input);
+  expect((input as HTMLInputElement).value).toBe("Uncommitted search");
+  expect(document.activeElement).toBe(input);
+});
+
+it("hosts activity on the list toolbar until detail renders, then only on the detail toolbar", async () => {
+  load([{ id: "active", name: "active.jpg", size: 1, phase: "transferring" }]);
+  router.location.pathname = "/upload";
+  router.location.search = { image: "outside-batch" };
+  const Detail = () => { useRegisterDetailHost(); return <UploadActivity detail />; };
+  const mounts = (detail: boolean) => <><UploadActivity toolbar />{detail && <Detail />}</>;
+  const view = render(mounts(false));
+  await act(async () => {});
+  expect(screen.getAllByRole("button", { name: /^Activity:/ })).toHaveLength(1);
+  view.rerender(mounts(true));
+  await act(async () => {});
+  expect(screen.getAllByRole("button", { name: /^Activity:/ })).toHaveLength(1);
+});
+
+it("is hidden when idle and can stop an active transfer when new uploads are no longer admitted", async () => {
+  render(<><UploadActivity toolbar /><UploadEntry /></>);
+  await act(async () => {});
+  expect(screen.queryByRole("button", { name: /^Activity:/ })).toBeNull();
+  act(() => load([{ id: "active", name: "active.jpg", size: 1, phase: "transferring" }, { id: "next", name: "next.jpg", size: 1, phase: "waiting" }]));
+  expect(screen.queryByRole("button", { name: "Upload files" })).toBeNull();
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: uploading 0 of 2");
+  const panel = openActivity();
+  expect(within(panel).getByText("0 of 2")).toBeTruthy();
+  fireEvent.click(within(panel).getByRole("button", { name: "Stop transfer" }));
+  expect(stopUploadTransfer).toHaveBeenCalledExactlyOnceWith("active");
+});
+
+it("shows one row per batch with a combined state, checks what can be checked, and Dismiss all leaves running work alone", () => {
+  load([damaged("one"), damaged("two"), { id: "unknown", name: "unknown.jpg", size: 1, phase: "uncertain", statusId: "b".repeat(40) },
+    { id: "running", name: "running.jpg", size: 1, phase: "processing" }]);
+  useUploadJobsStore.setState(state => ({ batches: [...state.batches, { id: "local-older", createdAt: 7_200_000, attempts: [{ id: "older", name: "older.jpg", size: 1, phase: "failed" as const }] }] }));
+  render(<UploadActivity toolbar />);
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 2 need you, uploading 3 of 4");
+  const panel = openActivity();
+  expect(within(panel).getByText("Needs you · 2")).toBeTruthy();
+  const row = rowOf(panel, "upload:local-fixture");
+  expect(within(row).getByText("2 not uploaded: file damaged · 1 not confirmed")).toBeTruthy();
+  expect(within(panel).queryByText("one.jpg")).toBeNull();
+  fireEvent.click(within(row).getByRole("button", { name: "Show files" }));
+  expect(within(row).getByText("two.jpg")).toBeTruthy();
+  expect(within(row).getByText("unknown.jpg").parentElement!.textContent).toContain("Not confirmed");
+  fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+  expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["unknown"]);
+  fireEvent.click(within(rowOf(panel, "upload:local-older")).getByRole("button", { name: /^Dismiss/ }));
+  expect(useUploadJobsStore.getState().batches[1].attempts[0].notificationDismissed).toBe(true);
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you, uploading 3 of 4");
+  fireEvent.click(within(panel).getByRole("button", { name: "Dismiss all" }));
+  expect(useUploadJobsStore.getState().batches[0].attempts.map(attempt => !!attempt.notificationDismissed)).toEqual([true, true, true, false]);
+  expect(within(panel).queryByText(/^Needs you/)).toBeNull();
+  expect(within(panel).getByText("In progress")).toBeTruthy();
+  expect(stopUploadTransfer).not.toHaveBeenCalled();
+});
+
+it("offers Stop checking while observed and Check again for paused work without calling it a problem", () => {
+  const attempt: UploadAttempt = { id: "late", name: "late.jpg", size: 2, phase: "processing", statusId: "a".repeat(40), submission: { outcome: "accepted", stage: "transfer" } };
+  load([attempt]);
+  render(<UploadActivity toolbar />);
+  fireEvent.click(within(openActivity()).getByRole("button", { name: "Stop checking" }));
+  expect(stopUploadChecksFor).toHaveBeenCalledWith(["late"]);
+
+  act(() => load([{ ...attempt, phase: "paused" }]));
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: checks stopped");
+  const panel = screen.getByRole("region", { name: "Activity" });
+  expect(within(panel).queryByText(/^Needs you/)).toBeNull();
+  fireEvent.click(within(panel).getByRole("button", { name: "Check again" }));
+  expect(checkUploadAttempts).toHaveBeenCalledWith(["late"]);
+});
+
+it("combines follow-up problems into the batch row and keeps routine follow-ups quiet", () => {
+  const preserved = { label: "Filename description", summary: "Existing description preserved", pending: false, attention: false };
+  load([
+    { id: "done", name: "done.jpg", size: 1, phase: "complete", followups: [preserved] },
+    { id: "running", name: "running.jpg", size: 1, phase: "complete", followups: [{ ...preserved, summary: "Saving: 0/1 visible", pending: true }] },
+    { id: "partial", name: "partial.jpg", size: 1, phase: "complete", imageId: "p".repeat(40), followups: [preserved,
+      { label: "Preset label: Example", summary: "Not saved", pending: false, attention: true, kind: "labels" },
+      { label: "Preset label: Other", summary: "Not confirmed", pending: false, attention: true, kind: "labels" }] },
+  ]);
+  render(<UploadActivity toolbar />);
+  const panel = openActivity();
+  expect(within(panel).getByText("Needs you · 1")).toBeTruthy();
+  expect(within(rowOf(panel, "upload:local-fixture")).getByText("1 Labels not saved · 1 Labels not confirmed")).toBeTruthy();
+  expect(within(panel).getAllByRole("button", { name: "Select it" })).toHaveLength(1);
+  expect(within(panel).getByText("Saving metadata")).toBeTruthy();
+  expect(within(panel).queryByText(/Existing description preserved|done\.jpg/)).toBeNull();
+});
+
+it("expands names and redacted server details without letting the page react to keys", () => {
+  const target = new URL("https://example.test/storage"); target.searchParams.set("X-Amz-Signature", "synthetic");
+  load([{ ...damaged("corrupt"), name: "broken.jpg", statusId: "c".repeat(40), serverError: `com.drew.imaging.ImageProcessingException: Invalid image ${target.href}` },
+    { id: "large", name: "large.tif", size: 742_000_000, phase: "failed", submission: { outcome: "failed", stage: "preparation", failureKind: "size", maxFileBytes: 666_000_000 } },
+    { id: "no-id", name: "unknown.jpg", size: 1, phase: "interrupted" }]);
+  render(<UploadActivity toolbar />);
+  const panel = openActivity();
+  expect(within(panel).getByText("1 not uploaded: file damaged · 1 not uploaded: file too large (max 666 MB) · 1 not confirmed; can't be checked")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: "Check again" })).toBeNull();
+  fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Server response" }));
+  const detail = screen.getByRole("region", { name: "Upload error for broken.jpg" });
+  expect(detail.textContent).toContain("ImageProcessingException");
+  expect(detail.textContent).not.toContain("X-Amz-Signature");
+  expect(within(detail).getByRole("button", { name: "Copy error" })).toBeTruthy();
+  const resultsKey = vi.fn();
+  document.addEventListener("keydown", resultsKey);
+  try {
+    const event = new KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true });
+    fireEvent(detail.querySelector("pre")!, event);
+    expect(resultsKey).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  } finally { document.removeEventListener("keydown", resultsKey); }
+});
+
+it("shows activity entries as one row per operation and closes with Escape returning focus", () => {
+  const at = Date.now();
+  activityIssues.getState().recordIssue({ id: "crop:a", kind: "crop", plane: "crop", outcomeClass: "uncertain", imageIds: ["a".repeat(40)], count: 1 });
+  for (const image of ["x", "y"]) activityIssues.getState().recordIssue({ id: `retry:${image}:description`, kind: "retry", plane: "metadata", outcomeClass: "uncertain", imageIds: [image], createdAt: at,
+    payload: { fieldId: "description" } });
+  render(<UploadActivity toolbar />);
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 2 need you");
+  const panel = openActivity();
+  expect(within(panel).getByText("Not confirmed. It may have saved.")).toBeTruthy();
+  expect(within(panel).getByText("Not confirmed on 2")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.keyDown(panel, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Activity" })).toBeNull();
+  expect(document.activeElement).toBe(trigger());
+  fireEvent.click(trigger());
+  fireEvent.click(within(screen.getByRole("region", { name: "Activity" })).getByRole("button", { name: "Dismiss all" }));
+  expect(activityIssues.getState().entries.size).toBe(0);
+});
+
+it("offers Just uploaded once for a batch that finished here, without counting it as a problem", () => {
+  load([{ id: "a", name: "a.jpg", size: 1, phase: "transferring" }, { id: "b", name: "b.jpg", size: 1, phase: "waiting" }]);
+  render(<UploadActivity toolbar />);
+  act(() => load([{ id: "a", name: "a.jpg", size: 1, phase: "complete", imageId: "a".repeat(40) }, { id: "b", name: "b.jpg", size: 1, phase: "complete", imageId: "b".repeat(40) }]));
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 2 just uploaded");
+  const panel = openActivity();
+  expect(within(panel).queryByText(/^Needs you/)).toBeNull();
+  fireEvent.click(within(panel).getByRole("button", { name: "Open batch" }));
+  expect(router.navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/upload", search: { batch: "local-fixture" } }));
+  expect(screen.queryByRole("button", { name: /^Activity:/ })).toBeNull();
+});
+
+it("uses warning toasts only for upload-history failures, logs history-only problems and suppresses identical reports", () => {
+  useLocalPersistenceStore.setState({ batchIssues: { "local-fixture": "Synthetic descriptor failure" }, descriptorIssue: "Synthetic unavailable record", historyIssue: "Synthetic history failure" });
+  render(<UploadNotices />);
+  expect(useToastStore.getState().queue.map(toast => [toast.category, toast.message])).toEqual([
+    ["warning", "Requested upload list unavailable"], ["warning", "Upload list couldn’t be saved; it may not survive reload"],
+  ]);
+  expect(console.error).toHaveBeenCalledTimes(3);
+  act(() => useLocalPersistenceStore.setState({ batchIssues: { "local-fixture": "Synthetic descriptor failure" } }));
+  expect(console.error).toHaveBeenCalledTimes(3);
+  expect(useToastStore.getState().queue).toHaveLength(2);
+});
+
+it("moves focus to the next row after a dismissal and to the Upload button when the trigger has gone", async () => {
+  access.canUpload = true;
+  load([damaged("one")]);
+  useUploadJobsStore.setState(state => ({ batches: [...state.batches, { id: "local-older", createdAt: 7_200_000, attempts: [{ id: "older", name: "older.jpg", size: 1, phase: "failed" as const }] }] }));
+  render(<><UploadActivity toolbar /><UploadEntry /></>);
+  await act(async () => {});
+  const panel = openActivity();
+  fireEvent.click(within(rowOf(panel, "upload:local-older")).getByRole("button", { name: /^Dismiss/ }));
+  await act(async () => {});
+  expect(rowOf(screen.getByRole("region", { name: "Activity" }), "upload:local-fixture").contains(document.activeElement)).toBe(true);
+  fireEvent.click(within(rowOf(screen.getByRole("region", { name: "Activity" }), "upload:local-fixture")).getByRole("button", { name: /^Dismiss/ }));
+  await act(async () => {});
+  expect(screen.queryByRole("button", { name: /^Activity:/ })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Upload files" }));
+});
+
+it("refuses Select them above the selection cap and leaves the selection alone", () => {
+  const attempts: UploadAttempt[] = Array.from({ length: 5_001 }, (_, index) => ({ id: `a${index}`, name: `f${index}.jpg`, size: 1, phase: "complete", imageId: String(index).padStart(40, "0"),
+    followups: [{ label: "Labels", summary: "Not saved", pending: false, attention: true, kind: "labels" }] }));
+  load(attempts);
+  useSelectionStore.setState({ selectedIds: new Set(["keep"]) });
+  render(<UploadActivity toolbar />);
+  fireEvent.click(within(openActivity()).getByRole("button", { name: "Select them" }));
+  expect([...useSelectionStore.getState().selectedIds]).toEqual(["keep"]);
+  expect(useToastStore.getState().queue.map(toast => toast.message)).toEqual(["Select at most 5,000 images. Selection unchanged."]);
+  useSelectionStore.setState({ selectedIds: new Set() });
+});
+
+it("lets the compact sheet claim Escape first and tells other handlers it is open", () => {
+  const onClose = vi.fn();
+  const other = vi.fn();
+  document.addEventListener("keydown", other, true);
+  load([damaged("one")]);
+  try {
+    render(<ActivitySheet onClose={onClose} />);
+    expect(activitySheetOpen()).toBe(true);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+    cleanup();
+    expect(activitySheetOpen()).toBe(false);
+  } finally { document.removeEventListener("keydown", other, true); }
+});
+
+it("stamps a finished upload even while no host is mounted", () => {
+  load([{ id: "a", name: "a.jpg", size: 1, phase: "transferring" }]);
+  act(() => load([{ id: "a", name: "a.jpg", size: 1, phase: "complete" }]));
+  render(<UploadActivity toolbar />);
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 just uploaded");
+});
+
+it("only offers Select them when every file in the row exists in Grid", () => {
+  load([{ id: "a", name: "a.jpg", size: 1, phase: "complete", imageId: "a".repeat(40), followups: [{ label: "Labels", summary: "Not saved", pending: false, attention: true, kind: "labels" }] },
+    { id: "b", name: "b.jpg", size: 1, phase: "failed" }]);
+  render(<UploadActivity toolbar />);
+  expect(within(openActivity()).queryByRole("button", { name: /^Select/ })).toBeNull();
+});

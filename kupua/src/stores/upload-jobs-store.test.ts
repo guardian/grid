@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadBatchMembership } from "@/lib/browsing-context";
-import { acknowledgeUploadNavigation, checkUploadAttempt, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, outstandingBatch, retainUploadBatches, stopUploadChecks, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets, type UploadBatch } from "./upload-jobs-store";
+import { acknowledgeUploadNavigation, applyAttemptPatch, checkUploadAttempt, checkUploadAttempts, stopUploadChecksFor, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, outstandingBatch, retainUploadBatches, stopUploadChecks, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets, type UploadBatch } from "./upload-jobs-store";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
 import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { invalidateGridSession, resetGridSessionForTests, restoreGridSession } from "@/lib/grid-api-instance";
@@ -966,5 +966,37 @@ describe("route-independent upload jobs", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
+  });
+});
+
+describe("group actions and dismissal", () => {
+  it("checks and stops many attempts with one descriptor write and one observation timer each", () => {
+    vi.useFakeTimers();
+    const { persist } = trackDescriptorWrites();
+    const attempts = Array.from({ length: 500 }, (_, index) => ({ id: `a${index}`, name: `f${index}.jpg`, size: 1, phase: "uncertain" as const, statusId: String(index).padStart(40, "0") }));
+    const ids = attempts.map(attempt => attempt.id);
+    useUploadJobsStore.setState({ batches: [{ id: "local-big", createdAt: 1, attempts }] });
+    persist.mockClear();
+    checkUploadAttempts(ids);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(useUploadJobsStore.getState().batches[0].attempts.every(attempt => attempt.phase === "processing")).toBe(true);
+    persist.mockClear();
+    stopUploadChecksFor(ids);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(useUploadJobsStore.getState().batches[0].attempts.every(attempt => attempt.phase === "paused")).toBe(true);
+  });
+
+  it("shows a dismissed attempt again only when it gains a need it did not have", () => {
+    const labels = { label: "Labels", summary: "Not saved", pending: false, attention: true, kind: "labels" as const };
+    const description = { label: "Description", summary: "Saving", pending: true, attention: false, kind: "description" as const };
+    const dismissed = { id: "a", name: "a.jpg", size: 1, phase: "complete" as const, notificationDismissed: true, followups: [labels, description] };
+    expect(applyAttemptPatch(dismissed, { followups: [labels, description] }).notificationDismissed).toBe(true);
+    expect(applyAttemptPatch(dismissed, { followups: [labels, { ...description, summary: "Not confirmed", pending: false, attention: true }] }).notificationDismissed).toBe(false);
+    const presetA = { ...labels, label: "Preset label: A" };
+    const presetB = { label: "Preset label: B", summary: "Not saved", pending: true, attention: false, kind: "labels" as const };
+    const afterA = { ...dismissed, followups: [presetA, presetB] };
+    expect(applyAttemptPatch(afterA, { followups: [presetA, { ...presetB, pending: false, attention: true }] }).notificationDismissed).toBe(false);
   });
 });

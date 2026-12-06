@@ -79,7 +79,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { DetailNavigation } from "@/components/DetailNavigation";
 import { SettingsMenu } from "@/components/SettingsMenu";
 import { UploadActivity } from "@/components/UploadActivity";
-import { useRegisterDetailHost } from "@/components/UploadProgress";
+import { useRegisterDetailHost } from "@/components/ActivitySurface";
 import { imageFullscreenElement } from "@/lib/app-fullscreen";
 import { getEffectiveFocusMode } from "@/stores/ui-prefs-store";
 import { useTouchCapable } from "@/hooks/useShell";

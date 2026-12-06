@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MetadataSave } from "@/stores/metadata-editor-store";
 import { isNotSaved, labelStepStatus, sessionStopReason } from "@/lib/metadata-edit-execution";
-import { StatusIcon } from "./UploadProgress";
+import { StatusIcon } from "./ActivitySurface";
 import { Chevron } from "./Chevron";
 
 export function editIssue(imageId: string, field: string, item?: MetadataSave["items"][number], missingNotSent = false) {

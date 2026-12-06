@@ -215,7 +215,7 @@ const CONFIRMED_SCOPES_MAX = 2000;
 interface BatchIssue { rejected: Set<string>; unsent: Set<string>; /** Per image, the scope keys of the failed save it has not yet been confirmed for. */ open: Map<string, Set<string>>;
   excluded: number; total: number; createdAt: number; sequence: number; fieldId: string; action: string; cause?: "session-lost"; lostAt?: number }
 const derivedFailed = (item: MetadataEditItem) => item.result?.outcome === "acknowledged" && !!item.result.metadataFromRights && item.result.metadataFromRights !== "acknowledged";
-const retryEntryId = (need: RetryNeed) => `retry:${need.imageId}:${need.fieldId}${need.fieldId === "location" && typeof need.intent.value === "object" ? ":" + Object.keys(need.intent.value).sort().join(",") : ""}`;
+export const retryEntryId = (need: RetryNeed) => `retry:${need.imageId}:${need.fieldId}${need.fieldId === "location" && typeof need.intent.value === "object" ? ":" + Object.keys(need.intent.value).sort().join(",") : ""}`;
 const safeToRepeat = (intent: MetadataIntent) => intent.action !== "append" && intent.action !== "prepend" && !(intent.fieldId === "leases" && intent.value.kind === "add");
 const retryPayload = z.object({ fieldId: z.string(), intent: z.object({ fieldId: z.string(), action: z.string(), targetIds: z.array(z.string()) }).passthrough(),
   reason: z.enum(["uncertain", "not-visible"]), safe: z.boolean(), availableAt: z.number() });

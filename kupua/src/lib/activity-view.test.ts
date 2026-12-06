@@ -1,0 +1,96 @@
+import { afterEach, expect, it } from "vitest";
+import { projectActivity, summariseUploads, countEntryGroups, ACTIVITY_NAMES } from "./activity-view";
+import { noteUploadBatches, justUploaded, nextJustUploadedExpiry, resetJustUploaded, setShownUploadBatch, JUST_UPLOADED_MS } from "./just-uploaded";
+import { createActivityStore } from "./activity-issues";
+import type { UploadAttempt, UploadBatch } from "@/stores/upload-jobs-store";
+
+afterEach(resetJustUploaded);
+
+const damaged = (id: number): UploadAttempt => ({ id: `a${id}`, name: `f${id}.jpg`, size: 1, phase: "failed", serverError: "ImageProcessingException" });
+const batch = (id: string, attempts: UploadAttempt[]): UploadBatch => ({ id, createdAt: 1_000, attempts });
+
+it("collapses thousands of failed attempts into one row per batch with true counts and bounded names", () => {
+  const attempts = Array.from({ length: 3_000 }, (_, index) => damaged(index));
+  attempts.push({ id: "big", name: "big.tif", size: 1, phase: "failed", submission: { outcome: "failed", stage: "preparation", failureKind: "size" } });
+  const view = projectActivity([batch("b1", attempts)], new Map());
+  expect(view.needs).toHaveLength(1);
+  const [row] = view.needs;
+  expect(row.state).toBe("3,000 not uploaded: file damaged · 1 not uploaded: file too large");
+  expect(row.count).toBe(3_001);
+  expect(row.files).toHaveLength(ACTIVITY_NAMES);
+  expect(row.more).toBe(3_001 - ACTIVITY_NAMES);
+  expect(row.attemptIds).toHaveLength(3_001);
+  expect(summariseUploads([batch("b1", attempts)]).problems).toBe(1);
+});
+
+it("words entries by what happened, hides saved work, and never calls possibly-landed work not saved", () => {
+  const store = createActivityStore({ storage: () => undefined });
+  const record = (entry: Parameters<ReturnType<typeof store.getState>["recordIssue"]>[0]) => store.getState().recordIssue(entry);
+  record({ id: "ff", kind: "full-frame", plane: "full-frame", outcomeClass: "partial", imageIds: ["a", "b", "c"], count: 5,
+    payload: { rejected: 1, notSent: 1, uncertain: 1, notVisible: 2, total: 10 } });
+  record({ id: "ff-seen", kind: "full-frame", plane: "full-frame", outcomeClass: "not-visible", imageIds: ["z"], count: 2, payload: { rejected: 0, notSent: 0, uncertain: 0, notVisible: 2, total: 2 } });
+  record({ id: "crop:old", kind: "crop", plane: "crop", outcomeClass: "not-visible", imageIds: ["o"], count: 1 });
+  record({ id: "rec:1", kind: "recovery", plane: "journal", outcomeClass: "uncertain", cause: "recovery-unavailable", imageIds: ["r"], count: 4 });
+  record({ id: "rec:2", kind: "recovery", plane: "journal", outcomeClass: "failed", cause: "storage-failed", imageIds: [], count: 1 });
+  const { needs } = projectActivity([], store.getState().entries);
+  expect(needs.map(row => [row.what, row.state])).toEqual(expect.arrayContaining([
+    ["Full frame", "Not saved on 2 of 10, not confirmed on 1 of 10"],
+    ["Earlier edits", "Unfinished edits couldn’t be recovered after reload"],
+    ["Earlier edits", "Recovery record couldn’t be saved"],
+  ]));
+  expect(needs).toHaveLength(3);
+  expect(countEntryGroups(store.getState().entries)).toBe(3);
+});
+
+it("groups retry entries by field and outcome and reads counts from the true entry count", () => {
+  const store = createActivityStore({ storage: () => undefined });
+  for (const image of ["x", "y", "z"]) store.getState().recordIssue({ id: `retry:${image}:credit`, kind: "retry", plane: "metadata", outcomeClass: "uncertain", imageIds: [image], payload: { fieldId: "metadata_credit" } });
+  store.getState().recordIssue({ id: "batch:1", kind: "batch-issue", plane: "metadata", outcomeClass: "partial", imageIds: ["p", "q"], count: 3, payload: { fieldId: "metadata_credit", total: 120 } });
+  store.getState().recordIssue({ id: "dl", kind: "zip", plane: "download", outcomeClass: "partial", imageIds: ["p"], count: 1, payload: { total: 10 } });
+  const { needs } = projectActivity([], store.getState().entries);
+  expect(needs.map(row => [row.what, row.state, row.selectable])).toEqual(expect.arrayContaining([
+    ["Credit", "Not confirmed on 3", true], ["Credit", "Not saved on 3 of 120", false], ["Download", "Not downloaded: 1 of 10", true],
+  ]));
+  expect(needs).toHaveLength(3);
+});
+
+it("keeps Just uploaded in memory for ten minutes and only for batches seen finishing without a problem", () => {
+  const running = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "transferring" }]);
+  const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "complete" }]);
+  expect(noteUploadBatches([done], 0)).toBe(false);
+  noteUploadBatches([running], 0);
+  expect(noteUploadBatches([done], 100)).toBe(true);
+  expect(justUploaded([done], 200).map(row => row.count)).toEqual([1]);
+  expect(nextJustUploadedExpiry(200)).toBe(100 + JUST_UPLOADED_MS - 200);
+  expect(justUploaded([done], 100 + JUST_UPLOADED_MS)).toEqual([]);
+  resetJustUploaded();
+  noteUploadBatches([running], 0);
+  const failed = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "failed" }]);
+  expect(noteUploadBatches([failed], 5)).toBe(false);
+  expect(justUploaded([failed], 6)).toEqual([]);
+});
+
+it("hides the row only while its batch is the one shown on Upload, and navigating elsewhere keeps it", () => {
+  const running = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "transferring" }]);
+  const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "complete" }]);
+  noteUploadBatches([running], 0);
+  noteUploadBatches([done], 1);
+  setShownUploadBatch("b1");
+  expect(justUploaded([done], 2)).toEqual([]);
+  setShownUploadBatch(undefined);
+  expect(justUploaded([done], 3)).toHaveLength(1);
+});
+
+it("withdraws a success row once a follow-up needs the user", () => {
+  const running = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "transferring" }]);
+  const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "complete" }]);
+  noteUploadBatches([running], 0);
+  noteUploadBatches([done], 1);
+  expect(justUploaded([done], 2)).toHaveLength(1);
+  const late = batch("b1", [{ ...done.attempts[0], followups: [{ label: "Labels", summary: "Not saved", pending: false, attention: true, kind: "labels" }] }]);
+  expect(justUploaded([late], 3)).toEqual([]);
+  expect(projectActivity([late], new Map(), 3).needs[0].state).toBe("1 Labels not saved");
+  const pending = batch("b1", [{ ...done.attempts[0], followups: [{ label: "Labels", summary: "Saving", pending: true, attention: false }] }]);
+  noteUploadBatches([pending], 4);
+  expect(justUploaded([pending], 5)).toEqual([]);
+});

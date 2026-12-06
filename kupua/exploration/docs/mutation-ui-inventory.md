@@ -43,16 +43,15 @@ Operator-approved direction; this section is the single tracker for the work. It
 | Acknowledgement = saved (removes "not visible" as a state) | Done 6 Dec |
 | 1. Shared wording applied to every producer (field signal, selection disclosure, upload rows and follow-ups, crop, Full frame, collections, download) | Done 6 Dec ("Not uploaded" for upload attempts) |
 | 3. Truthful issues: field vs selection disagreement on rejection; later success resolves batch issues; one identity for an automatic upload edit | Done 6 Dec (automatic resend of halted work rejected after review) |
-| 2/4. Activity design checkpoint (layout, grouping, compact placement, upload progress), then one Activity surface over existing stores replacing the upload trigger | Pending |
+| 2/4a. Activity design (approved mock) and one Activity surface over upload batches and stored issues, replacing the upload trigger | Done 6 Dec |
+| 4b. Move selection-bar progress and issue disclosure (live metadata and Full frame) into Activity; selection bar keeps count and Deselect | Next |
 | 5. Remove duplicates and dead paths | Pending |
 
 **Removal list** (must be empty when the work ends):
-- Activity issue store entries with no UI reader (crop, Full frame, collection, download, recovery, batch-issue, retry): connect in slice 4 or delete the producer.
-- Upload per-row Activity list and its separate trigger: replaced by the shared surface.
 - `metadataSaveStatus` strings shown to users (upload follow-up summaries, admission toasts): replace with shared wording; keep for logs/tests only.
 - Toast `session`/`persistent` lifespans that imply persistence they do not have.
 - UI logic keyed on message text (`message.startsWith("Not saved"/"Stopped")` in MetadataEditing and MetadataTextEditor): replace with structured outcome fields.
-- Compact issue-popover browser witness removed with the "not visible" state: re-add with the Activity surface.
+- Selection-bar progress bar and "N issues" disclosure (SelectionSaveIndicator, EditIssueDisclosure): moved into Activity in 4b.
 
 ## Design roadmap (proposal, not implementation approval)
 
