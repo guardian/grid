@@ -191,7 +191,7 @@ describe("metadata edit execution", () => {
       expect(metadataSaveStatus(editor.getState().saves.get(old)!)).toContain("1 superseded");
       const reported: { summary: string; attention: boolean }[] = [];
       reportUploadFollowups(editor as never, [{ label: "Description", id: old }], rows => { reported.push(...rows); });
-      expect(reported.at(-1)).toMatchObject({ attention: false, summary: expect.stringContaining("1 superseded") });
+      expect(reported.at(-1)).toMatchObject({ attention: false, summary: "" });
       expect(editor.getState().saves.get(credit)?.items[0].result?.outcome).toBe("acknowledged");
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });

@@ -41,7 +41,7 @@ Operator-approved direction; this section is the single tracker for the work. It
 | 0. Visual fixes: selection count, Download glyph, Activity trigger in Detail/crop toolbars, single toast stack, shorter ZIP warning | Done 6 Dec |
 | Session renewal: quiet attempts whenever possible, return-to-tab re-check, automatic resend after verified same account | Done 6 Dec |
 | Acknowledgement = saved (removes "not visible" as a state) | Done 6 Dec |
-| 1. Shared wording applied to every producer (field signal, selection disclosure, upload rows and follow-ups, crop, Full frame, collections, download) | Next |
+| 1. Shared wording applied to every producer (field signal, selection disclosure, upload rows and follow-ups, crop, Full frame, collections, download) | Done 6 Dec ("Not uploaded" for upload attempts) |
 | 3. Truthful issues: field vs selection disagreement on rejection; later success resolves batch issues; one identity for an automatic upload edit; automatic resend of provably unsent safe edits | Pending |
 | 2/4. Activity design checkpoint (layout, grouping, compact placement, upload progress), then one Activity surface over existing stores replacing the upload trigger | Pending |
 | 5. Remove duplicates and dead paths | Pending |
@@ -51,6 +51,7 @@ Operator-approved direction; this section is the single tracker for the work. It
 - Upload per-row Activity list and its separate trigger: replaced by the shared surface.
 - `metadataSaveStatus` strings shown to users (upload follow-up summaries, admission toasts): replace with shared wording; keep for logs/tests only.
 - Toast `session`/`persistent` lifespans that imply persistence they do not have.
+- UI logic keyed on message text (`message.startsWith("Not saved"/"Stopped")` in MetadataEditing and MetadataTextEditor): replace with structured outcome fields.
 - Compact issue-popover browser witness removed with the "not visible" state: re-add with the Activity surface.
 
 ## Design roadmap (proposal, not implementation approval)

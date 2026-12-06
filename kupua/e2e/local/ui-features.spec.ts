@@ -506,7 +506,7 @@ test.describe("Crop editor dry run", () => {
     };
     page.on("request", onRequest);
     await crop.click();
-    await expect(page.getByRole("alert").filter({ hasText: "Crop was not sent" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Crop not saved" })).toBeVisible();
     page.off("request", onRequest);
     expect(writes).toEqual([]);
     await editor.focus();

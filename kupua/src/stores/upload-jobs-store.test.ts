@@ -19,7 +19,7 @@ it("reports owned followup transitions but not unrelated metadata activity", asy
     });
     reportUploadFollowups(editor, [{ id: 1, label: "Filename" }], report);
     expect(report.mock.calls[0][0][0].pending).toBe(true);
-    expect(report.mock.lastCall?.[0]).toEqual([{ label: "Filename", pending: false, attention: true, summary: "Save unavailable" }]);
+    expect(report.mock.lastCall?.[0]).toEqual([{ label: "Filename", pending: false, attention: true, summary: "Not confirmed" }]);
     editor.setState({ saves: new Map() });
     expect(report).toHaveBeenCalledTimes(2);
   } finally { editor.getState().dispose(); }
@@ -245,7 +245,7 @@ describe("route-independent upload jobs", () => {
     try {
       const attempt = restored.useUploadJobsStore.getState().batches.find(batch => batch.id === batchId)!.attempts[0];
       expect(attempt.followupNeeds).toEqual([{ kind: "description", outcome: "unconfirmed" }]);
-      expect(attempt.followups).toMatchObject([{ label: "Metadata", attention: true }]);
+      expect(attempt.followups).toMatchObject([{ label: "Description", summary: "Not confirmed. Open it to check.", attention: true }]);
     } finally {
       restored.disposeUploadJobs();
       restored.useUploadJobsStore.setState({ batches: [] });

@@ -178,16 +178,18 @@ it("keeps routine follow-ups quiet and only reveals problem details on demand", 
     { id: "running", name: "running.jpg", size: 1, phase: "complete", followups: [{ ...preserved, summary: "Saving: 0/1 visible", pending: true }] },
     { id: "partial", name: "partial.jpg", size: 1, phase: "complete", followups: [preserved,
       { label: "Preset label: Next", summary: "Saving: 0/1 visible", pending: true, attention: false },
-      { label: "Preset label: Example", summary: "Not sent", pending: false, attention: true }] },
+      { label: "Preset label: Example", summary: "Not saved", pending: false, attention: true, kind: "labels" },
+      { label: "Preset label: Other", summary: "Not confirmed", pending: false, attention: true, kind: "labels" }] },
   ]);
   render(<UploadProgress split />);
   fireEvent.click(screen.getByRole("button", { name: "Upload activity: 1 need attention" }));
   expect(screen.queryByText(/Existing description preserved|Saving: 0\/1 visible|Preset label: Example/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Uploaded; metadata needs attention" }));
+  fireEvent.click(screen.getByRole("button", { name: "Labels: 1 not saved, 1 not confirmed" }));
   const row = screen.getByText("partial.jpg").closest("li")!;
   expect(row.querySelector('[data-upload-status="error"]')).toBeTruthy();
-  expect(within(row).getByText("Preset label: Next: Saving: 0/1 visible")).toBeTruthy();
-  expect(screen.getByText("Preset label: Example: Not sent")).toBeTruthy();
+  expect(within(row).getByText("Preset label: Next: Saving…")).toBeTruthy();
+  expect(screen.getByText("Preset label: Other: Not confirmed")).toBeTruthy();
+  expect(screen.getByText("Preset label: Example: Not saved")).toBeTruthy();
   expect(screen.queryByText(/Existing description preserved/)).toBeNull();
 });
 
@@ -203,15 +205,17 @@ it("uses approved copy, keeps uncheckable outcomes honest and expands redacted s
   ]);
   render(<UploadProgress split />);
   fireEvent.click(screen.getByRole("button", { name: "Upload activity: 4 need attention" }));
-  expect(screen.getByText("Image available; transfer not confirmed")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "existing.jpg" })).toBeTruthy();
+  const existing = screen.getByRole("button", { name: "existing.jpg" }).closest("li")!;
+  expect(existing.querySelector('[data-upload-status="complete"]')).toBeTruthy();
+  expect(existing.querySelector('[data-upload-status="error"]')).toBeNull();
+  expect(existing.querySelector(".upload-row-label")).toBeNull();
   expect(screen.queryByRole("button", { name: "Dismiss notice for existing.jpg" })).toBeNull();
-  expect(screen.getByText("Server error")).toBeTruthy();
+  expect(screen.getByText("Not uploaded")).toBeTruthy();
   expect(screen.queryByText("Upload permission is unavailable.")).toBeNull();
-  expect(screen.getByText("Filesize exceeds max 666MB")).toBeTruthy();
-  expect(screen.getByText("Outcome unknown; can't check automatically")).toBeTruthy();
+  expect(screen.getByText("Not uploaded: file too large (max 666 MB)")).toBeTruthy();
+  expect(screen.getByText("Not confirmed; can't be checked")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Image corrupted" }));
+  fireEvent.click(screen.getByRole("button", { name: "Not uploaded: file damaged" }));
   const detail = screen.getByRole("region", { name: "Upload error for broken.jpg" });
   expect(detail.textContent).toContain("ImageProcessingException");
   expect(detail.textContent).not.toContain("X-Amz-Signature");
@@ -230,7 +234,7 @@ it("uses warning toasts only for upload-history failures, logs history-only prob
   useLocalPersistenceStore.setState({ batchIssues: { "local-fixture": "Synthetic descriptor failure" }, descriptorIssue: "Synthetic unavailable record", historyIssue: "Synthetic history failure" });
   render(<UploadNotices />);
   expect(useToastStore.getState().queue.map(toast => [toast.category, toast.message])).toEqual([
-    ["warning", "Requested upload history unavailable"], ["warning", "Upload history saving error"],
+    ["warning", "Requested upload list unavailable"], ["warning", "Upload list couldn’t be saved; it may not survive reload"],
   ]);
   expect(console.error).toHaveBeenCalledTimes(3);
   act(() => useLocalPersistenceStore.setState({ batchIssues: { "local-fixture": "Synthetic descriptor failure" } }));

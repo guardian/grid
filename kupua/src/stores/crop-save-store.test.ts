@@ -51,7 +51,7 @@ it("resumes a reloaded manual crop by reading, lands only a newer export, and gi
   store.resumeCropSaves();
   await vi.advanceTimersByTimeAsync(store.CROP_RESUME_MS + 30_000);
   expect(store.isCropBusy("A")).toBe(false);
-  expect(useToastStore.getState().queue.at(-1)?.message).toBe("Could not confirm whether the crop was saved");
+  expect(useToastStore.getState().queue.at(-1)?.message).toBe("Crop not confirmed. It may have saved.");
   expect(read.mock.calls.length).toBeLessThan(40);
   expect(issues()).toMatchObject([{ id: "crop:A", kind: "crop", plane: "crop", outcomeClass: "uncertain", imageIds: ["A"], payload: { expectedId: "0_0_600_400" } }]);
 

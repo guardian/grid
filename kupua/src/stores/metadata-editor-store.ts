@@ -6,7 +6,8 @@ import { createEditGate, createEditScheduler, ALL_LABELS_KEY, type EditFamily, t
 import { addressableLabel } from "@/lib/grid-mutation-policy";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { createMetadataOperation, createRightsReadback, matchesPhotoshoot, type MetadataIntent, type MetadataReceipt } from "@/lib/metadata-operation";
-import { createItemJournal, isSavedUnseen, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
+import { NOT_CONFIRMED, NOT_SAVED, TOO_MANY_EDITS, blockedWording } from "@/lib/outcome-wording";
+import { createItemJournal, isNotSaved, isSavedUnseen, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals, resumeJournal, type JournalItem, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
 import { rightsValueSchema, type MetadataCommand } from "@/lib/grid-commands";
 import { leaseChangeSchema, type LeaseChange } from "@/lib/lease-change";
@@ -434,13 +435,13 @@ export function createMetadataEditorStore(
       if (targetIds.length === 1) for (const key of keysFor(intent)) latestSingle.set(key, id);
       if ((intent.fieldId === "photoshoot" || intent.fieldId === "archived") && targetIds.length > SELECTION_CAP) {
         set({ saves: new Map(get().saves).set(id, { id, intent, sequence, state: "finished", items: [], excluded: 0,
-          message: `Not sent: select at most ${SELECTION_CAP.toLocaleString()} images.` }) });
+          message: `Not saved: select at most ${SELECTION_CAP.toLocaleString()} images.` }) });
         return id;
       }
       const release = watchQueuedLabelTargets(intent.targetIds);
       if (!release) {
         set({ saves: new Map(get().saves).set(id, { id, intent, sequence, draftRevision, state: "finished", items: [], excluded: 0,
-          message: "Not sent: session editing capacity reached. Reload before starting this action." }) });
+          message: TOO_MANY_EDITS }) });
         return id;
       }
       const pairs = pairsFor(intent);
@@ -568,7 +569,7 @@ export function createMetadataEditorStore(
         capturedDrafts.delete(id);
         closeJournal(id);
         const { intent } = get().saves.get(id)!;
-        update(id, { state: "finished", message: "Stopped; changes not sent", ...(usesGroupedReceipt(intent) && { items: intent.targetIds.map(imageId => ({ imageId, state: "stopped" as const })) }) });
+        update(id, { state: "finished", message: "Stopped. Not saved.", ...(usesGroupedReceipt(intent) && { items: intent.targetIds.map(imageId => ({ imageId, state: "stopped" as const })) }) });
       } else settleUnsent(id, imageId => ({ imageId, state: "stopped" }));
     },
     dispose() {
@@ -1005,7 +1006,7 @@ export function createMetadataEditorStore(
               const own = progress.get(member.id)!;
               const items = boundedProgress ? receipt.items : [...own.items, ...[...chunks].flatMap(chunk => chunk.getSnapshot()?.items.filter(item => ownerOf(item.imageId).id === member.id) ?? [])];
               saves.set(member.id, { ...saves.get(member.id)!, items, excluded: own.excluded,
-                ...(boundedProgress && { settled }), ...(receipt.blocked && !groupedAction ? { message: `Not sent: ${receipt.blocked}` } : {}) });
+                ...(boundedProgress && { settled }), ...(receipt.blocked && !groupedAction ? { message: blockedWording(receipt.blocked) } : {}) });
             }
             return { saves };
           });
@@ -1067,7 +1068,7 @@ export function createMetadataEditorStore(
             completed.items = member.intent.targetIds.map(imageId => byId.get(imageId) ?? { imageId, state: "stopped" });
           }
           saves.set(member.id, { ...saves.get(member.id)!, ...completed, settled: undefined, state: "finished",
-            ...(stopped.has(member.id) ? { message: "Stopped remaining; submitted outcomes retained" } : {}) });
+            ...(stopped.has(member.id) ? { message: "Stopped. Remaining images not saved." } : {}) });
         }
         let removedPills: Map<string, readonly string[]> | undefined;
         for (const member of group) {
@@ -1161,14 +1162,21 @@ export async function resumeMetadataWork(editor: typeof metadataEditorStore) {
   for (const record of readJournals("metadata")) editor.getState().resumeWork(record, await resumeJournal(record, undefined, { onAbandon: recordAbandonment }));
 }
 
+function followupWording(save: MetadataSave) {
+  if (save.items.some(item => item.state === "unknown")) return NOT_CONFIRMED;
+  if (save.message) return save.message.startsWith(NOT_SAVED) ? NOT_SAVED : NOT_CONFIRMED;
+  return save.excluded > 0 || save.items.some(isNotSaved) ? NOT_SAVED : NOT_CONFIRMED;
+}
+
 export function reportUploadFollowups(editor: typeof metadataEditorStore, operations: readonly { label: string; id: number | undefined; kind?: "description" | "labels" }[], report: (rows: readonly import("./upload-jobs-store").UploadFollowup[]) => void) {
   const publish = () => {
     const { saves } = editor.getState();
     const rows = operations.map(operation => {
       const save = operation.id === undefined ? undefined : saves.get(operation.id);
-      return { label: operation.label, summary: save ? metadataSaveStatus(save) : "Not sent",
-        pending: Boolean(save && save.state !== "finished"), attention: !save || save.state === "finished"
-          && (Boolean(save.message) || save.excluded > 0 || save.items.some(item => item.state === "unknown" || item.observation !== "observed" && item.observation !== "superseded" && !isSavedUnseen(item))),
+      const attention = !save || save.state === "finished"
+        && (Boolean(save.message) || save.excluded > 0 || save.items.some(item => item.state === "unknown" || item.observation !== "observed" && item.observation !== "superseded" && !isSavedUnseen(item)));
+      return { label: operation.label, summary: !save ? NOT_SAVED : attention ? followupWording(save) : "",
+        pending: Boolean(save && save.state !== "finished"), attention,
         ...(operation.kind && { kind: operation.kind }), ...(!save || save.state === "finished" && save.items.length > 0 && save.items.every(item => item.state === "not-started") ? { notSent: true as const } : {}) };
     });
     if (operations.every(({ id }) => id === undefined || saves.get(id)?.state === "finished")) unsubscribe();

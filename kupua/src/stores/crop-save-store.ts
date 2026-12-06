@@ -9,6 +9,7 @@ import { hasNewerImageCopy, publishImages, tagStandalonePublication } from "@/li
 import type { CropRequest } from "@/lib/crop/crop-request";
 import type { CropDraft } from "@/lib/crop/crop-draft";
 import { addToast } from "./toast-store";
+import { MAY_HAVE_SAVED } from "@/lib/outcome-wording";
 import { clearCropIssue, recordCropIssue, type CropIssue } from "@/lib/operation-issues";
 import { continuesRecordedWork } from "@/lib/work-journal";
 import { CROP_OBSERVATION_MS, CROP_SAVE_TIMEOUT_MS, CROP_UNCERTAIN_LOCK_MS } from "@/constants/tuning";
@@ -141,13 +142,12 @@ export function saveCrop(imageId: string, request: CropRequest, frame: CropDraft
         if (!readback || !land(imageId, readback, result.crop.id)) { if (!isGridSessionInvalidated()) { reportNotShown(imageId, receipt, attempt); issue("not-visible", receipt.id); } }
         else clearCropIssue(imageId);
       } else {
-        addToast({ category: "warning", message: uncertain ? "Could not confirm whether the crop was saved"
-          : result.outcome === "rejected" ? "Grid rejected the crop" : "Crop was not sent" });
+        addToast({ category: "warning", message: uncertain ? `Crop not confirmed. ${MAY_HAVE_SAVED}` : "Crop not saved" });
         issue(uncertain ? "uncertain" : result.outcome === "rejected" ? "rejected" : "not-sent", undefined, "status" in result ? result.status : undefined);
       }
     } catch {
       uncertain = true;
-      addToast({ category: "warning", message: "Could not confirm whether the crop was saved" });
+      addToast({ category: "warning", message: `Crop not confirmed. ${MAY_HAVE_SAVED}` });
       issue("uncertain");
     } finally {
       finishCropSave(imageId, uncertain);
@@ -201,7 +201,7 @@ async function resume(save: Manual) {
   }
   if (save.receipt && isGridSessionInvalidated()) { finishCropSave(save.imageId, false); return; }
   if (save.receipt) reportNotShown(save.imageId, save.receipt, attempt);
-  else addToast({ category: "warning", message: "Could not confirm whether the crop was saved" });
+  else addToast({ category: "warning", message: `Crop not confirmed. ${MAY_HAVE_SAVED}` });
   recordUnconfirmed(save);
   finishCropSave(save.imageId, false);
 }

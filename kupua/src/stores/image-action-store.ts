@@ -206,7 +206,7 @@ export function createImageActionStore(execute = executeGridCommand,
     if (!intent) return false;
     if (action === "full-frame") {
       if (get().submitFullFrame(intent)) return intent;
-      addToast({ category: "information", message: "Full frame was not sent. Another Full frame batch is still saving." });
+      addToast({ category: "information", message: "Full frame not saved. Another Full frame batch is still saving." });
       return false;
     }
     const count = intent.skipped.length;

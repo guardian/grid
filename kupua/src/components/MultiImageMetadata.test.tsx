@@ -923,7 +923,7 @@ describe("metadata field preparation", () => {
     fireEvent.change(screen.getByLabelText("Taken on"), { target: { value: "2026-11-19T13:15" } });
     expect(useMetadataDrafts.getState().drafts.get(image.id)?.get("location_city")?.value).toBe("Manchester");
     expect(useMetadataDrafts.getState().drafts.get(image.id)?.has("metadata_dateTaken")).toBe(true);
-    expect(screen.queryByText("Not sent")).toBeNull();
+    expect(screen.queryByText("Not saved")).toBeNull();
     expect(image.metadata.city).toBe("London");
     expect(image.metadata.dateTaken).toBe("2026-11-18T12:00:00Z");
     mounted.unmount();
@@ -1014,7 +1014,7 @@ describe("metadata field preparation", () => {
     const input = screen.getByLabelText("Description") as HTMLTextAreaElement;
     expect(input.value).toBe("Retained draft");
     expect(input.readOnly).toBe(true);
-    expect(screen.queryByText("Not sent")).toBeNull();
+    expect(screen.queryByText("Not saved")).toBeNull();
     next.rerender(view("New canonical"));
     fireEvent.change(input, { target: { value: "" } });
     expect(input.checkValidity()).toBe(false);
@@ -1445,7 +1445,7 @@ describe("metadata field preparation", () => {
     fireEvent.change(screen.getByLabelText("City"), { target: { value: "London" } });
     fireEvent.keyDown(screen.getByLabelText("City"), { key: "Enter" });
     expect(prepare).toHaveBeenCalledWith({ fieldId: "location", action: "overwrite", value: { city: "London" }, targetIds: ["first", "second"] });
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Location change prepared for 2 images.");
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Location change prepared for 2 images.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel Location" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Location" }));
     expect(screen.queryByRole("button", { name: "Clear City" })).not.toBeNull();
@@ -1604,7 +1604,7 @@ describe("metadata field preparation", () => {
     }
     fireEvent.click(screen.getByRole("radio", { name: "Overwrite" }));
     fireEvent.click(commit);
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Description change prepared for 2 images.");
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Description change prepared for 2 images.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel Description" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "New description" } });
@@ -1663,7 +1663,7 @@ describe("metadata field preparation", () => {
     expect(within(row).getByText("Editorial")).toBeTruthy();
     expect(within(row).getByText("News")).toBeTruthy();
     fireEvent.click(within(row).getByRole("button", { name: "Remove editorial/news from all selected images" }));
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Remove collection prepared for 1 image.");
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Remove collection prepared for 1 image.");
     expect(selected[0].collections).toHaveLength(1);
     expect(within(row).getByRole("button", { name: "Apply editorial/news to all selected images" }).title).toContain("all 2 images");
     const overlay = useEnrichmentStore.getState().data.get(selected[0].id)!;
@@ -1673,7 +1673,7 @@ describe("metadata field preparation", () => {
     expect((inRow.getByRole("button", { name: "Remove editorial/news from all selected images" }) as HTMLButtonElement).disabled).toBe(true);
     expect((inRow.getByRole("button", { name: "Apply editorial/news to all selected images" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(inRow.getByRole("button", { name: "Apply editorial/news to all selected images" }));
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Add collection prepared for 1 image.");
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Add collection prepared for 1 image.");
     fireEvent.click(screen.getByRole("button", { name: "Add keyword" }));
     fireEvent.change(screen.getByRole("combobox", { name: "New keyword" }), { target: { value: "shared" } });
     expect(screen.getByRole("button", { name: "Commit new keyword" }).hasAttribute("disabled")).toBe(true);
@@ -1722,7 +1722,7 @@ describe("metadata field preparation", () => {
     fireEvent.change(input, { target: { value: "" } });
     expect(commit.hasAttribute("disabled")).toBe(false);
     fireEvent.click(commit);
-    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not sent - Description change prepared for 2 images.");
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Description change prepared for 2 images.");
     expect(shared.every(image => image.metadata.description === "Shared description")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Cancel Description" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Description" }));
@@ -1920,8 +1920,7 @@ describe("label editing", () => {
     // An unconfirmed write offers a per-image Retry from the recorded need, never for an unsafe one.
     const need = { saveId: 2, imageId: ids[0], fieldId: "metadata_byline", intent: { ...byline.intent, targetIds: [ids[0]] }, reason: "not-visible" as const, safe: true, availableAt: Date.now() - 1 };
     act(() => editor.setState({ retries: new Map([["2\0issue-a", need], ["2\0issue-b", { ...need, imageId: ids[1], safe: false }]]) }));
-    expect(screen.getByRole("button", { name: /^Retry .+ on issue-a$/, hidden: true })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Retry .+ on issue-b/, hidden: true })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Retry .+ \(image [12]\)$/, hidden: true })).toHaveLength(1);
     act(() => editor.setState({ retries: new Map() }));
     entries.push(save(3, "metadata_credit", ""));
     act(publish);
@@ -1950,7 +1949,7 @@ describe("label editing", () => {
         result: { outcome: "acknowledged", metadataFromRights: "not-sent", reloadRequired: true } }] };
     editor.setState({ panelSaves: [{ id: save.id, targetKey }], saves: new Map([[save.id, save]]) });
     render(<MetadataEditorContext value={editor}><SelectionSaveIndicator targetKey={targetKey} /></MetadataEditorContext>);
-    expect(screen.getByRole("button", { name: "1 issue" }).title).toBe("Metadata from rights: 1 not saved\nReload page");
+    expect(screen.getByRole("button", { name: "1 issue" }).title).toBe("Fields set by Rights: 1 not saved");
   });
 
   it.each([1, 2])("holds the existing Details controls across a collection fence for %i images", async count => {
@@ -2149,7 +2148,7 @@ describe("label editing", () => {
       expect(screen.getByRole("status", { name: "1 selected" })).toBeTruthy();
       expect(screen.getByText("Location").parentElement?.textContent).toBe("Location: 1 not saved");
       expect(fixture.reveal).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText("Select only this image"));
+      fireEvent.click(screen.getByText("Select it"));
       expect([...useSelectionStore.getState().selectedIds]).toEqual(targetIds);
       expect(useSearchStore.getState().focusedImageId).toBe(imageId);
       expect(fixture.reveal).toHaveBeenCalledOnce();
@@ -2167,8 +2166,8 @@ describe("label editing", () => {
     editor.setState({ panelSaves: [{ id: 1, targetKey: labelTargetKey(ids) }], saves: new Map([[1, save]]) });
     render(<MetadataEditorContext value={editor}><SelectedEditStatus /></MetadataEditorContext>);
     fireEvent.click(screen.getByRole("button", { name: "2 issues" }));
-    expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Labels: 2 not saved\nReload page");
-    fireEvent.click(screen.getByText("Select only these 2"));
+    expect(screen.getByRole("button", { name: "2 issues" }).title).toBe("Labels: 2 not saved");
+    fireEvent.click(screen.getByText("Select them (2)"));
     expect([...useSelectionStore.getState().selectedIds]).toEqual(ids);
     act(() => useSelectionStore.getState().clear());
   });
@@ -2190,7 +2189,7 @@ describe("label editing", () => {
         { id: 1, active: false, receipts }] }));
       expect(screen.getByRole("button", { name: "1 issue" }).title).toBe("Full frame: 1 not saved");
       act(() => useImageActionStore.setState({ fullFrameBatches: [{ id: 1, active: false, receipts }] }));
-      fireEvent.click(screen.getByText("Select only these 2"));
+      fireEvent.click(screen.getByText("Select them (2)"));
       expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(ids.slice(1).sort());
       expect(useImageActionStore.getState().fullFrameBatches).toEqual([]);
     } finally { useImageActionStore.setState({ fullFrameBatches: [] }); useSelectionStore.getState().clear(); vi.useRealTimers(); }

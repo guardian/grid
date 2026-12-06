@@ -4,6 +4,9 @@ import { editingAllowedAtStartup } from "./editing-preference";
 import { getGridServiceOrigin, getGridSessionPermissions, invalidateGridSession, isGridSessionInvalidated, serviceLink } from "./grid-api-instance";
 import { collectionNameError, isCollectionTreeWrite } from "./collection-tree-policy";
 import { recordCollectionIssue } from "./operation-issues";
+import { NOT_CONFIRMED, NOT_SAVED, NO_PERMISSION, SESSION_EXPIRED } from "./outcome-wording";
+
+const UNCERTAIN = `${NOT_CONFIRMED}. Check Browse before trying again.`;
 
 const enabled = () => import.meta.env.VITE_USE_MEDIA_API === "true" && editingAllowedAtStartup && !isGridSessionInvalidated();
 const options = () => ({ credentials: "include", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) }) as const;
@@ -76,16 +79,17 @@ export async function changeCollectionTree(path: readonly string[], name: string
   try {
     const deleting = name === null, privileged = deleting ? path.length === 1 : !path.length;
     const origin = await getGridServiceOrigin("collections");
-    if (!origin || origin !== useCollectionStore.getState().countServiceUri || !await getGridSessionPermissions() || privileged && !await hasRootCollectionAccess(adminImage)) return fail("Not permitted. Nothing sent.");
+    if (!origin || origin !== useCollectionStore.getState().countServiceUri) return fail(NOT_SAVED);
+    if (!await getGridSessionPermissions() || privileged && !await hasRootCollectionAccess(adminImage)) return fail(NO_PERMISSION);
     const before = await fetchCollectionTree(origin, true);
     const target = before && locate(before, path);
-    if (!target || deleting && !canRemoveTreeNode(before!, target)) return fail("Collection changed or is unavailable. Nothing sent.");
+    if (!target || deleting && !canRemoveTreeNode(before!, target)) return fail(NOT_SAVED);
     const error = name !== null && collectionNameError(name, target.data.children);
     if (error) return fail(error);
     const method = deleting ? "DELETE" : "POST", expectedPath = "/collections" + path.map(bit => "/" + segment(bit)).join("");
     const action = target.actions.find(item => (item as { name?: string })?.name === (deleting ? "remove" : "add-child") && (item as { method?: string })?.method === method) as { href?: string } | undefined;
     const url = gridServiceUrl("collections", action?.href, expectedPath, origin);
-    if (!url || !isCollectionTreeWrite(method, expectedPath) || !enabled()) return fail("Action unavailable. Nothing sent.");
+    if (!url || !isCollectionTreeWrite(method, expectedPath) || !enabled()) return fail(NOT_SAVED);
     sent = true;
     sentAt = Date.now();
     const res = await fetch(url, { ...options(), method, ...(name !== null && { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: name.trim() }) }) });
@@ -94,7 +98,7 @@ export async function changeCollectionTree(path: readonly string[], name: string
     if (!res.ok) {
       const refused = [400,401,403,404,409,419,422].includes(res.status);
       issue(refused ? "rejected" : "uncertain");
-      return fail(refused ? `Grid rejected the change (${res.status}).` : "Submission uncertain. Check Browse before trying again.");
+      return fail(!refused ? UNCERTAIN : res.status === 401 || res.status === 419 ? SESSION_EXPIRED : res.status === 403 ? NO_PERMISSION : NOT_SAVED);
     }
     acknowledged = true;
     const actualPath = name === null ? path : [...path, name.trim()];
@@ -108,7 +112,7 @@ export async function changeCollectionTree(path: readonly string[], name: string
   } catch {
     if (acknowledged) return keepRefreshing(origin);
     if (sent) issue("uncertain");
-    return fail(sent ? "Submission uncertain. Check Browse before trying again." : "Could not check the collection. Nothing sent.");
+    return fail(sent ? UNCERTAIN : NOT_SAVED);
   }
   finally { busy = false; }
 }

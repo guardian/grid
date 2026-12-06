@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { uploadPending, uploadAttention, unconfirmedTransfer, checkUploadAttempt, dismissUploadAttempt, stopUploadChecks, stopUploadTransfer, useUploadJobsStore, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
+import { uploadPending, uploadAttention, unconfirmedTransfer, checkUploadAttempt, dismissUploadAttempt, stopUploadChecks, stopUploadTransfer, useUploadJobsStore, type UploadAttempt, type UploadBatch, type UploadFollowup } from "@/stores/upload-jobs-store";
 import { redactUploadError, uploadFailureLabel } from "@/lib/upload-error";
 import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { pushNavigate } from "@/lib/orchestration/search";
@@ -12,6 +12,7 @@ import { containPillActivation } from "./SearchPill";
 import { getCurrentKupuaKey } from "@/lib/orchestration/history-key";
 import { formatRecentGridDate } from "@/lib/format-grid-date";
 import { ProgressGlyph } from "./ProgressGlyph";
+import { NOT_SAVED } from "@/lib/outcome-wording";
 
 export function StatusIcon({ status }: { status: "complete" | "active" | "error" | "paused" }) {
   if (status === "active") return <ProgressGlyph className="upload-status-icon" />;
@@ -27,6 +28,18 @@ function ToolIcon({ copy = false }: { copy?: boolean }) {
     : "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"} /></svg>;
 }
 
+const followupKinds = { description: "Description", labels: "Labels" } as const;
+function followupLabel(rows: readonly UploadFollowup[]) {
+  const tally = new Map<string, { saved: number; confirmed: number }>();
+  for (const row of rows) {
+    const name = row.kind ? followupKinds[row.kind] : "Metadata";
+    const counts = tally.get(name) ?? tally.set(name, { saved: 0, confirmed: 0 }).get(name)!;
+    counts[row.summary.startsWith(NOT_SAVED) ? "saved" : "confirmed"] += row.count ?? 1;
+  }
+  return [...tally].map(([name, { saved, confirmed }]) => saved && confirmed ? `${name}: ${saved} not saved, ${confirmed} not confirmed`
+    : `${name} ${saved ? "not saved" : "not confirmed"}`).join(" · ");
+}
+
 function ActivityRow({ attempt, batch, showBatch, onDismiss }: {
   attempt: UploadAttempt; batch: UploadBatch; showBatch: boolean; onDismiss: (id: string) => void;
 }) {
@@ -40,7 +53,7 @@ function ActivityRow({ attempt, batch, showBatch, onDismiss }: {
   const followupIssues = attempt.phase === "complete" ? attempt.followups?.filter(result => result.attention) : undefined;
   const hasFollowupIssues = Boolean(followupIssues?.length);
   const uncertainTransfer = unconfirmedTransfer(attempt);
-  const label = hasFollowupIssues ? uncertainTransfer ? "Metadata needs attention" : "Uploaded; metadata needs attention" : failed && !uncertainTransfer ? uploadFailureLabel(attempt) : null;
+  const label = hasFollowupIssues ? followupLabel(followupIssues!) : failed && !uncertainTransfer ? uploadFailureLabel(attempt) : null;
   const paused = attempt.phase === "paused";
   const recheckable = Boolean(attempt.statusId && (paused || attempt.phase === "uncertain" || attempt.phase === "interrupted"));
   const canStopChecks = attempt.statusId && attempt.submission && (attempt.phase === "processing" || attempt.phase === "visibility");
@@ -75,19 +88,18 @@ function ActivityRow({ attempt, batch, showBatch, onDismiss }: {
       {attempt.phase === "complete" && attempt.imageId
         ? <button type="button" className="upload-filename upload-link" title={attempt.name} onClick={openImage}>{attempt.name}</button>
         : <span className="upload-filename" title={attempt.name}>{attempt.name}</span>}
-      {uncertainTransfer && <span className="upload-row-label">Image available; transfer not confirmed</span>}
       {serverError || hasFollowupIssues ? <button type="button" className="upload-link upload-row-action" aria-expanded={details} onClick={() => setDetails(value => !value)}>{label}</button>
         : label && <span className="upload-row-label">{label}</span>}
       {paused && <span className="upload-row-label">Checks stopped</span>}
       {(recheckable || canStopChecks) && <button type="button" className="upload-link upload-row-action"
-        title={canStopChecks ? "Grid may still finish processing. Kupua will not start automatic metadata while checks are stopped." : undefined}
+        title={canStopChecks ? "Grid may still finish. Automatic metadata won’t start while checks are stopped." : undefined}
         onClick={() => canStopChecks ? stopUploadChecks(attempt.id) : checkUploadAttempt(attempt.id)}>{canStopChecks ? "Stop checking" : "Check again"}</button>}
       {attempt.phase === "transferring" && <button type="button" className="upload-link upload-row-action" aria-label={`Stop transfer for ${attempt.name}`} onClick={() => stopUploadTransfer(attempt.id)}>Stop transfer</button>}
       {showBatch && <span className="upload-row-batch">{batchLabel}</span>}
       {failed && <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss notice for ${attempt.name}`} onClick={() => onDismiss(attempt.id)}><ToolIcon /></button>}
     </div>
-    {paused && <p className="text-xs text-grid-text-muted">Grid may still finish processing. Pending automatic metadata won’t start while checks are stopped.</p>}
-    {details && hasFollowupIssues && attempt.followups?.filter(result => result.attention || result.pending).map((result, index) => <p key={index} className="text-xs text-grid-text-muted wrap-anywhere">{result.label}: {result.summary}</p>)}
+    {paused && <p className="text-xs text-grid-text-muted">Grid may still finish. Automatic metadata won’t start until you check again.</p>}
+    {details && hasFollowupIssues && attempt.followups?.filter(result => result.attention || result.pending).map((result, index) => <p key={index} className="text-xs text-grid-text-muted wrap-anywhere">{result.label}: {result.pending ? "Saving…" : result.summary}</p>)}
     {details && serverError && <section className="upload-error-detail" role="region" aria-label={`Upload error for ${attempt.name}`}>
       <div className="flex items-center gap-2"><span className="text-xs text-grid-text-muted">Server response</span>
         {copied && <span role="status" className="ml-auto text-xs">Copied</span>}
@@ -210,9 +222,9 @@ export function UploadNotices() {
       for (const [key, message] of issues) {
         if (seen.current.get(key) === message) continue;
         console.error("[Upload storage]", { filename: null, mediaId: null, message: redactUploadError(message) });
-        if (key === "descriptor") addToast({ category: "warning", message: "Requested upload history unavailable" });
+        if (key === "descriptor") addToast({ category: "warning", message: "Requested upload list unavailable" });
       }
-      if (Object.keys(state.batchIssues).length && !warned.current) addToast({ category: "warning", message: "Upload history saving error" });
+      if (Object.keys(state.batchIssues).length && !warned.current) addToast({ category: "warning", message: "Upload list couldn’t be saved; it may not survive reload" });
       warned.current = Object.keys(state.batchIssues).length > 0;
       seen.current = issues;
     };

@@ -73,7 +73,7 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
     if (!canAdd || !additions.length) return;
     const save = commit({ fieldId: "labels", action: "add", value: additions, targetIds }, addRef.current);
     if (save?.state !== "finished") {
-      setDraft(""); setAdding(false); setNotice(save ? "" : "Not sent - Add labels prepared for this image.");
+      setDraft(""); setAdding(false); setNotice(save ? "" : "Not saved: Add labels prepared for this image.");
     }
   };
   const canCommit = dirty && canAdd && (available || Object.values(changes).every(Boolean));
@@ -83,7 +83,7 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
     const removed = SUBJECTS.filter(subject => changes[subject] === false);
     const save = commit({ fieldId: "subjects", action: "add", value, removed, targetIds }, addRef.current);
     setLastSubjectSave(save?.id);
-    if (panelSaveAdmitted(save, "Not sent - Subjects edit unavailable.")) closeChooser();
+    if (panelSaveAdmitted(save, "Not saved: Subjects edit unavailable.")) closeChooser();
   };
   const prepare = (action: "add" | "remove", value: string) => {
     if (field.id === "labels" && !addressableLabel(action === "add" ? value.trim() : value)) {
@@ -97,7 +97,7 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
     const intent: MetadataEditIntent = { fieldId: field.id, action, value: normalized, targetIds: recipients };
     const submitted = onPrepare ? (onPrepare(intent), undefined) : commit(intent, addRef.current);
     if (bounded) setLastSubjectSave(submitted?.id);
-    const message = `Not sent - ${action === "add" ? "Add" : "Remove"} ${noun} prepared for ${intent.targetIds.length} ${intent.targetIds.length === 1 ? "image" : "images"}.`;
+    const message = `Not saved: ${action === "add" ? "Add" : "Remove"} ${noun} prepared for ${intent.targetIds.length} ${intent.targetIds.length === 1 ? "image" : "images"}.`;
     if (form) setNotice(submitted === undefined ? message : "");
     const admitted = form ? submitted?.state !== "finished" : panelSaveAdmitted(submitted, message) || !submitted;
     if (admitted && action === "add" && value === draft) { setAdding(false); setDraft(""); }

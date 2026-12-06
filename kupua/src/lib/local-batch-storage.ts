@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { create } from "zustand";
-import type { UploadBatch } from "@/stores/upload-jobs-store";
+import type { UploadAttempt, UploadBatch, UploadFollowup } from "@/stores/upload-jobs-store";
+import { NOT_CONFIRMED, NOT_SAVED } from "./outcome-wording";
 
 export const BATCH_STORAGE_PREFIX = "kupua:uploadBatch:v2:";
 export const BATCH_STORAGE_BUDGET = 2 * 1024 * 1024;
@@ -93,6 +94,13 @@ function encodeBatch(batch: UploadBatch, revision: number): z.input<typeof descr
   return { version: 2, id: batch.id, createdAt: batch.createdAt, revision, attempts, messages: [...messages.keys()] };
 }
 
+function restoredFollowups(needs: UploadAttempt["followupNeeds"]): UploadFollowup[] {
+  const rows = needs?.map(need => ({ label: need.kind === "labels" ? "Preset labels" : "Description", kind: need.kind, pending: false, attention: true,
+    summary: `${need.outcome === "not-sent" ? NOT_SAVED : NOT_CONFIRMED}. Open it to check.`,
+    ...(need.outcome === "not-sent" && { notSent: true as const }), ...(need.count && { count: need.count }) }));
+  return rows?.length ? rows : [{ label: "Metadata", summary: `${NOT_CONFIRMED}. Open it to check.`, pending: false, attention: true }];
+}
+
 function restoreBatch({ id, createdAt, revision, attempts, messages }: Descriptor): UploadBatch & { revision: number } {
   return { id, createdAt, revision, restored: true, attempts: attempts.map(([id, name, size, phase, extra]) => {
     const { s: statusId, i, m, r, metadataNeedsAttention, ...details } = extra;
@@ -104,7 +112,7 @@ function restoreBatch({ id, createdAt, revision, attempts, messages }: Descripto
         : m === undefined ? undefined : messages[m],
       submission: r && { outcome: r.o, stage: r.t, imageId: resolve(r.i), queued: r.q, failureKind: r.f,
         lostAt: r.l, maxFileBytes: r.b, httpStatus: r.h },
-      ...(metadataNeedsAttention && { followups: [{ label: "Metadata", summary: "Check the image: one or more edits were not confirmed before reload.", pending: false, attention: true }] }),
+      ...(metadataNeedsAttention && { followups: restoredFollowups(details.followupNeeds) }),
     };
   }) };
 }

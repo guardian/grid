@@ -64,7 +64,7 @@ export function MetadataLocationEditor({ fields, targetIds, available: dataAvail
     const intent: MetadataEditIntent = { fieldId: "location", action: "overwrite", value: changes, targetIds: [...targetIds] };
     const submitted = onPrepare ? (onPrepare(intent), undefined) : commit(intent, editRef.current);
     if (submitted) submission.track(submitted.id);
-    else panelSaveAdmitted(submitted, `Not sent - Location change prepared for ${targetIds.length} ${targetIds.length === 1 ? "image" : "images"}.`);
+    else panelSaveAdmitted(submitted, `Not saved: Location change prepared for ${targetIds.length} ${targetIds.length === 1 ? "image" : "images"}.`);
   };
   const cancel = () => { submission.track(undefined); setEditing(false); };
   const beginEditing = () => {

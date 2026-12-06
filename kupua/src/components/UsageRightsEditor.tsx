@@ -147,6 +147,6 @@ export function UsageRightsEditor({ ids, rights, allowed, form = false, inactive
       </select> : <input className={inputClass} value={value} required={property.required} autoComplete="off"
         placeholder={property.examples ? `e.g. ${property.examples}` : undefined} onChange={event => setField(name, event.target.value)} />}</label>;
     })}
-    <MetadataFormActions count={ids.length} cancel={close} saving={submitted.state === "Saving…" ? "rights" : undefined} disabled={!enabled || !selected || !rightsValueSchema.safeParse(values).success || !!(draft.restricted && !values.restrictions?.trim())} />
+    <MetadataFormActions count={ids.length} cancel={close} saving={submitted.state === "Saving…" ? "rights" : undefined} disabled={!enabled || submitted.state === "Saving…" || !selected || !rightsValueSchema.safeParse(values).success || !!(draft.restricted && !values.restrictions?.trim())} />
   </form></fieldset>{submitted.state === "Not confirmed" && <button type="button" onClick={close}>Cancel</button>}</>;
 }

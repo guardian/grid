@@ -17,11 +17,13 @@ export interface MetadataEditTarget {
 let editSequence = 0;
 export function nextEditSequence() { return ++editSequence; }
 
+export const isNotSaved = (item: { state: string; result?: { outcome: string } }) => ["not-started", "queued", "stopped", "rejected"].includes(item.state) || item.result?.outcome === "blocked";
+
 export function labelStepStatus(result?: GridCommandResult): string | undefined {
   if (!result || !("labelSteps" in result) || !result.labelSteps) return;
-  const { acknowledged, rejected, notSent, uncertain } = result.labelSteps;
-  return [acknowledged && `${acknowledged} acknowledged`, rejected && `${rejected} rejected`,
-    uncertain && `${uncertain} uncertain`, notSent && `${notSent} not sent`].filter(Boolean).join(", ");
+  const { rejected, notSent, uncertain } = result.labelSteps;
+  const notSaved = rejected + notSent;
+  return [notSaved && `${notSaved} not saved`, uncertain && `${uncertain} not confirmed`].filter(Boolean).join(", ");
 }
 
 export function sessionStopReason(result?: GridCommandResult): "disabled" | "reload-required" | undefined {

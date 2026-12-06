@@ -10,7 +10,7 @@ import { redactUploadError } from "@/lib/upload-error";
 import { claimWork, continuesRecordedWork, holdWork } from "@/lib/work-journal";
 
 export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "failed" | "blocked" | "uncertain" | "interrupted" | "paused";
-export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean; kind?: FollowupNeed["kind"]; notSent?: true };
+export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean; kind?: FollowupNeed["kind"]; notSent?: true; count?: number };
 /** What a follow-up still owes the image, kept in the descriptor so a reload can say it; a copy only displays it. */
 export type FollowupNeed = { kind: "description" | "labels"; outcome: "not-sent" | "unconfirmed" | "interrupted"; count?: number; cause?: "editing-off" | "session-lost"; lostAt?: number };
 export type UploadAttempt = {
@@ -344,8 +344,8 @@ async function observeAttempt(id: string): Promise<void> {
         ...((missingDescription || missingLabels) && {
           followups: [...attempt.followups ?? [],
             ...missingDescription ? [{ kind: "description" as const, label: "Description",
-              summary: interruptedSession ? "Not sent. Open the image to review it." : "No Description found. Open the image to review it.", pending: false, attention: true }] : [],
-            ...missingLabels ? [{ kind: "labels" as const, label: "Preset labels", summary: "Not sent. Open the image to review them.", pending: false, attention: true }] : []],
+              summary: interruptedSession ? "Not saved. Open it to check." : "Not confirmed. Open it to check.", pending: false, attention: true }] : [],
+            ...missingLabels ? [{ kind: "labels" as const, label: "Preset labels", summary: "Not saved. Open it to check.", pending: false, attention: true }] : []],
           followupNeeds: [...attempt.followupNeeds ?? [],
             ...missingDescription ? [{ kind: "description" as const, ...(interruptedSession ? lost : { outcome: "unconfirmed" as const }) }] : [],
             ...missingLabels ? [{ kind: "labels" as const, ...lost, count: attempt.presets?.length }] : []],

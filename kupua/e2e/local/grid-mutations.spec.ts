@@ -82,7 +82,7 @@ test.describe("U3 isolated uploads", () => {
     await page.getByRole("button", { name: "Edit collections", exact: true }).click();
     const trigger = page.getByRole("button", { name: "Actions for Desk", exact: true });
     const popup = page.getByRole("dialog", { name: "Collection actions for Desk" });
-    for (const [outcome, receipt] of [["denied", "Grid rejected the change (403)."], ["lost", "Submission uncertain."], ["refresh", undefined]] as const) {
+    for (const [outcome, receipt] of [["denied", "Not saved: no permission"], ["lost", "Not confirmed. Check Browse before trying again."], ["refresh", undefined]] as const) {
       mode = outcome;
       const previous = writes;
       await trigger.click();
@@ -537,10 +537,10 @@ test.describe("U3 isolated uploads", () => {
       const creditField = first.locator('[data-measured-field="metadata_credit"]');
       const progress = creditField.getByRole("button", { name: "Applying Credit to 2 other images", exact: true });
       await expect(progress.locator("circle")).toBeVisible();
-      await expect(creditField.getByText(/Saving: \d\/2 visible/)).toHaveCount(0);
+      await expect(creditField.locator("p", { hasText: "Applying Credit to 2 other images" })).toHaveCount(0);
       await progress.click();
       await expect(creditField.getByRole("button", { name: "Stop batch save", exact: true })).toHaveCount(0);
-      await expect(creditField.getByText(/Saving: \d\/2 visible/)).toBeVisible();
+      await expect(creditField.locator("p", { hasText: "Applying Credit to 2 other images" })).toBeVisible();
     } finally { release(); await page.unroute(pattern); }
     await expect.poll(async () => Object.values((await results()).metadata).filter(value => value.credit === "Shared batch credit").length).toBe(3);
     expect((await results()).metadataWrites.slice(beforeArrow).filter(write => write.method === "PUT").map(write => write.id).sort()).toEqual([...ids].sort());
@@ -619,7 +619,7 @@ test.describe("U3 isolated uploads", () => {
     await page.route(derivedPath, route => route.fulfill({ status: 403, json: {} }));
     try {
       await editRights("publisher-photography", "Unlisted photographer");
-      await expect(first.getByText(/Metadata from rights: 1 not saved/)).toBeVisible();
+      await expect(first.getByText(/Fields set by Rights: not saved/)).toBeVisible();
       await expect(first.getByLabel("Byline", { exact: true })).toHaveValue("Unlisted illustrator");
     } finally { await page.unroute(derivedPath); }
     await editRights("pay-to-use", "");
@@ -1305,7 +1305,7 @@ test.describe("U3 isolated uploads", () => {
       const attempts = (await import(jobsPath)).useUploadJobsStore.getState().batches.at(-1).attempts;
       return attempts.filter((attempt: any) => ["m-duplicate.jpg", "z-original.jpg"].includes(attempt.name)).map((attempt: any) => attempt.imageId);
     })).toEqual([secondId, secondId]);
-    await expect(page.getByText("Filesize exceeds max 20B", { exact: true })).toBeVisible();
+    await expect(page.getByText("Not uploaded: file too large (max 20 B)", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /^Upload activity:/ }).click();
     await page.getByRole("button", { name: "Sort by: Filename", exact: true }).click();
     for (const name of ["Last used", "Added to collection", "Uploader"]) {
@@ -1478,7 +1478,7 @@ test.describe("U3 isolated uploads", () => {
     });
     try {
       await page.locator('input[type="file"]').setInputFiles({ name: "quota.jpg", mimeType: "image/jpeg", buffer: Buffer.from("quota") });
-      const warning = page.getByText("Upload history saving error", { exact: true });
+      const warning = page.getByText("Upload list couldn’t be saved; it may not survive reload", { exact: true });
       await expect(warning).toBeVisible();
       await expect(page.getByRole("button", { name: "Upload activity: 1 completed", exact: true })).toBeVisible();
       await restore.evaluate(restoreStorage => restoreStorage());
@@ -5223,7 +5223,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     expect(await titleInput.evaluate((input: HTMLTextAreaElement) => input.selectionStart === input.value.length && input.selectionEnd === input.value.length)).toBe(true);
     await titleInput.fill("Prepared title only");
     await titleInput.press("Control+Enter");
-    await expect(page.getByText("Not sent - Title change prepared for 1 image.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Not saved: Title change prepared for 1 image.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Cancel Title", exact: true }).click();
     await expect(page.getByRole("button", { name: "Edit Title", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Edit Image type", exact: true }).click();
@@ -5251,7 +5251,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     await expect(page.getByRole("textbox", { name: "Year", exact: true })).toHaveValue("2026");
     await expect(page.getByRole("button", { name: "Choose date and time", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Commit Taken on", exact: true }).click();
-    await expect(page.getByText("Not sent - Taken on change prepared for 1 image.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Not saved: Taken on change prepared for 1 image.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Cancel Taken on", exact: true }).click();
     const creditOptions = async (route: import("@playwright/test").Route) => route.fulfill({ json: {
       fields: { "metadata.credit": { buckets: [{ key: "Reuters", count: 2 }] } }, isFilterCounts: {},

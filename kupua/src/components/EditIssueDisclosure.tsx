@@ -1,12 +1,12 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MetadataSave } from "@/stores/metadata-editor-store";
-import { labelStepStatus, sessionStopReason } from "@/lib/metadata-edit-execution";
+import { isNotSaved, labelStepStatus, sessionStopReason } from "@/lib/metadata-edit-execution";
 import { StatusIcon } from "./UploadProgress";
 import { Chevron } from "./Chevron";
 
 export function editIssue(imageId: string, field: string, item?: MetadataSave["items"][number], missingNotSent = false) {
   const result = item?.result;
-  const notSaved = item ? ["not-started", "queued", "stopped", "rejected"].includes(item.state) || result?.outcome === "blocked" : missingNotSent;
+  const notSaved = item ? isNotSaved(item) : missingNotSent;
   const reload = item?.reloadRequired === true || sessionStopReason(result) === "reload-required";
   const steps = labelStepStatus(result);
   return { imageId, field, notSaved, reload, ...(steps && { steps }) };
@@ -70,8 +70,7 @@ export function EditIssueDisclosure({ issues, retries = [], count, compact, belo
     }).concat([...stepGroups].map(([steps, images]) => ({ field: `Label changes (${images.size} ${images.size === 1 ? "image" : "images"})`,
       reasons: `${steps}${images.size > 1 ? " per image" : ""}`, mixed: false })));
   }, [issues]);
-  const reload = issues.some(issue => issue.reload);
-  const summary = lines.map(line => `${line.field}: ${line.reasons}`).concat(reload ? ["Reload page"] : []).join("\n");
+  const summary = lines.map(line => `${line.field}: ${line.reasons}`).join("\n");
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
@@ -87,6 +86,7 @@ export function EditIssueDisclosure({ issues, retries = [], count, compact, belo
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [open, below, summary]);
+  const images = useMemo(() => [...new Set(issues.map(issue => issue.imageId))], [issues]);
   const text = `${count.toLocaleString()} ${count === 1 ? "issue" : "issues"}`;
   return <span className="inline-flex shrink-0 items-center text-sm">
     <button ref={trigger} type="button" popoverTarget={popId} aria-expanded={open} aria-controls={popId} title={summary}
@@ -95,9 +95,8 @@ export function EditIssueDisclosure({ issues, retries = [], count, compact, belo
     </button>
     <div ref={popup} id={popId} popover="auto" onToggle={event => setOpen(event.newState === "open")} className="fixed m-0 max-w-[calc(100vw-8px)] overflow-y-auto rounded border border-grid-separator bg-grid-bg px-3 py-2 text-sm text-grid-text shadow-lg">
       {lines.map(({field, reasons, mixed}) => <p key={field + reasons}><strong>{field}</strong>{mixed ? <br /> : ": "}{reasons}</p>)}
-      {reload && <p>Reload page</p>}
-      {retries.map(item => <button key={item.key} type="button" className="upload-link block pointer-coarse:min-h-11" disabled={item.disabled} onClick={() => { popup.current?.hidePopover?.(); item.run(); }}>Retry {item.label} on {item.imageId}</button>)}
-      {onSelect && <button type="button" className="upload-link pointer-coarse:min-h-11" onClick={() => { popup.current?.hidePopover?.(); onSelect(); }}>{count === 1 ? "Select only this image" : `Select only these ${count.toLocaleString()}`}</button>}
+      {retries.map(item => <button key={item.key} type="button" className="upload-link block pointer-coarse:min-h-11" disabled={item.disabled} onClick={() => { popup.current?.hidePopover?.(); item.run(); }}>Retry {item.label}{images.length > 1 && ` (image ${images.indexOf(item.imageId) + 1})`}</button>)}
+      {onSelect && <button type="button" className="upload-link pointer-coarse:min-h-11" onClick={() => { popup.current?.hidePopover?.(); onSelect(); }}>{count === 1 ? "Select it" : `Select them (${count.toLocaleString()})`}</button>}
     </div>
   </span>;
 }

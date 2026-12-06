@@ -1,4 +1,7 @@
 import type { UploadAttempt } from "@/stores/upload-jobs-store";
+import { NOT_CONFIRMED } from "./outcome-wording";
+
+const NOT_UPLOADED = "Not uploaded";
 
 export function redactUploadError(value: string): string {
   return value
@@ -10,22 +13,22 @@ export function redactUploadError(value: string): string {
 }
 
 export function uploadFailureLabel(attempt: UploadAttempt): string | null {
-  if (attempt.phase === "interrupted" && !attempt.statusId) return "Outcome unknown; can't check automatically";
-  if (attempt.phase === "uncertain" || attempt.phase === "interrupted") return attempt.statusId ? null : "Not confirmed";
+  if (attempt.phase === "interrupted" && !attempt.statusId) return "Not confirmed; can't be checked";
+  if (attempt.phase === "uncertain" || attempt.phase === "interrupted") return attempt.statusId ? null : NOT_CONFIRMED;
   if (attempt.serverError) return /\b(?:ImageProcessingException|JpegProcessingException|PngProcessingException|TiffProcessingException)\b/.test(attempt.serverError)
-    ? "Image corrupted" : "Processing error";
+    ? "Not uploaded: file damaged" : NOT_UPLOADED;
   switch (attempt.submission?.failureKind) {
-    case "server": return "Server error";
-    case "session": return "Reload page and try again";
+    case "server": return NOT_UPLOADED;
+    case "session": return `${NOT_UPLOADED}: session expired`;
     case "size": {
       const limit = attempt.submission.maxFileBytes;
-      if (!limit) return "Filesize too large";
+      if (!limit) return "Not uploaded: file too large";
       const unit = limit >= 1_000_000 ? "MB" : limit >= 1_000 ? "KB" : "B";
       const divisor = unit === "MB" ? 1_000_000 : unit === "KB" ? 1_000 : 1;
-      return `Filesize exceeds max ${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 }).format(limit / divisor)}${unit}`;
+      return `Not uploaded: file too large (max ${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 }).format(limit / divisor)} ${unit})`;
     }
   }
-  if (["Upload permission is unavailable.", "Loader service is unavailable.", "Upload configuration is unavailable.", "Direct loading is unavailable."].includes(attempt.message ?? "")) return "Server error";
-  if (attempt.message?.startsWith("Session expired")) return "Reload page and try again";
-  return "Failed";
+  if (["Upload permission is unavailable.", "Loader service is unavailable.", "Upload configuration is unavailable.", "Direct loading is unavailable."].includes(attempt.message ?? "")) return NOT_UPLOADED;
+  if (attempt.message?.startsWith("Session expired")) return `${NOT_UPLOADED}: session expired`;
+  return NOT_UPLOADED;
 }

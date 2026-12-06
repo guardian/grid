@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { pillCommandField, pillDisplayField } from "@/lib/metadata-pill-fields";
-import { metadataEditorStore, metadataIntent, metadataSaveStatus, type MetadataSave } from "@/stores/metadata-editor-store";
+import { metadataEditorStore, metadataIntent, type MetadataSave } from "@/stores/metadata-editor-store";
 import { addToast } from "@/stores/toast-store";
 import { FIELDS_BY_ID } from "@/lib/field-registry";
 import { labelTargetKey } from "@/lib/target-key";
@@ -14,9 +14,10 @@ import { createLabelIssueIndex, editIssue, EditIssueDisclosure, type EditIssue }
 import { isSavedUnseen } from "@/lib/metadata-edit-execution";
 import type { LeaseChange } from "@/lib/lease-change";
 import { ProgressGlyph } from "./ProgressGlyph";
+import { MAY_HAVE_SAVED, NOT_SAVED, NO_PERMISSION, SESSION_EXPIRED } from "@/lib/outcome-wording";
 
 export const MetadataEditorContext = createContext(metadataEditorStore);
-export type FieldSaveState = "Saving…" | "Not saved" | "Not confirmed" | "Partially saved";
+export type FieldSaveState = "Saving…" | "Not saved" | "Not confirmed" | "Not fully saved";
 const derivedItems = new WeakMap<MetadataSave["items"], ReadonlyMap<string, MetadataSave["items"][number]>>();
 function derivedItem(items: MetadataSave["items"], id: string) {
   let index = derivedItems.get(items);
@@ -70,7 +71,7 @@ export function useSubmittedField(onConfirmed: () => void, retainedId?: number) 
   const confirmed = !!save && save.state === "finished" && !save.message && !save.excluded && save.items.length === save.intent.targetIds.length && save.items.every(item =>
     (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "accepted-awaiting-visibility" || item.state === "unchanged"));
   const state: FieldSaveState | undefined = !save || confirmed ? undefined : save.state !== "finished" ? "Saving…"
-    : save.items.some(item => item.state === "partial") && !save.items.some(item => item.state === "unknown") ? "Partially saved"
+    : save.items.some(item => item.state === "partial") && !save.items.some(item => item.state === "unknown") ? "Not fully saved"
     : save.items.every(item => editIssue(item.imageId, "", item).notSaved) ? "Not saved" : "Not confirmed";
   useEffect(() => { if (confirmed) { track(undefined); onConfirmed(); } }, [confirmed, onConfirmed]);
   const reload = !!save && (save.settled?.reload || save.items.some(item => editIssue(item.imageId, "", item).reload));
@@ -131,21 +132,29 @@ export function FieldSignal({ state, label, detail, onDismiss, retry }: { state:
   const name = busy ? `Saving ${label}` : `${label} ${state.toLowerCase()}`;
   if (busy && !visible) return <span aria-hidden="true" className="metadata-edit-tool invisible" />;
   return <span className="metadata-field-signal" {...disclosure.events(open)}><span className="sr-only" role="status">{name}</span><button ref={disclosure.trigger} type="button" className="metadata-edit-tool" aria-label={name} title={name} {...disclosure.attributes(open)} onClick={() => disclosure.toggle("field")}><SaveGlyph busy={busy}/></button>
-    {open && <span id={disclosure.popId} role="group" aria-label={name} className="metadata-batch-popover text-xs"><strong>{name}</strong>{detail && <span className="block">{detail}</span>}{state === "Not confirmed" && <span className="block">Couldn’t verify the change. It may have saved.</span>}{state === "Not confirmed" && retry && <button type="button" className="block underline" disabled={retry.disabled} onClick={() => { disclosure.close(); retry.run(); }}>Retry</button>}<button type="button" className="block underline" onClick={() => { disclosure.close(); disclosure.focusTrigger(); if (!busy) onDismiss?.(); }}>{!busy && onDismiss ? "Dismiss" : "Close"}</button></span>}
+    {open && <span id={disclosure.popId} role="group" aria-label={name} className="metadata-batch-popover text-xs"><strong>{name}</strong>{detail && <span className="block">{detail}</span>}{state === "Not confirmed" && <span className="block">{MAY_HAVE_SAVED}</span>}{state === "Not confirmed" && retry && <button type="button" className="block underline" disabled={retry.disabled} onClick={() => { disclosure.close(); retry.run(); }}>Retry</button>}<button type="button" className="block underline" onClick={() => { disclosure.close(); disclosure.focusTrigger(); if (!busy) onDismiss?.(); }}>{!busy && onDismiss ? "Dismiss" : "Close"}</button></span>}
   </span>;
 }
 
 function batchIssueSummary(save: MetadataSave, label: string) {
-  if (save.message || save.excluded || save.items.length !== save.intent.targetIds.length) return metadataSaveStatus(save);
+  if (save.message) return save.message;
   const groups = new Map<string, number>();
+  const add = (reason: string, count = 1) => count > 0 && groups.set(reason, (groups.get(reason) ?? 0) + count);
+  const notSaved = `${label} not saved on`;
+  add(notSaved, Math.max(0, save.intent.targetIds.length - save.items.length));
   for (const item of save.items) {
+    if (item.observation === "superseded") continue;
     const issue = editIssue(item.imageId, label, item);
-    if (issue.steps || issue.reload || derivedIssue(item) || item.state === "partial" || item.observation === "superseded") return metadataSaveStatus(save);
+    const derived = derivedIssue(item);
+    if (derived) { add(`Fields set by Rights ${derived.notSaved ? "not saved" : "not confirmed"} on`); continue; }
+    if (item.state !== "unknown") {
+      if (issue.reload && issue.notSaved) { add(`${SESSION_EXPIRED} on`); continue; }
+      if (issue.steps || item.state === "partial") { add(`${label} not fully saved on`); continue; }
+    }
     if ((item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) continue;
-    const reason = item.result?.outcome === "rejected" && item.result.status === 403 ? "No permission to edit" : `${label} ${issue.notSaved ? "not saved" : "not confirmed"} on`;
-    groups.set(reason, (groups.get(reason) ?? 0) + 1);
+    add(item.result?.outcome === "rejected" && item.result.status === 403 ? `${NO_PERMISSION} on` : issue.notSaved ? notSaved : `${label} not confirmed on`);
   }
-  return [...groups].map(([reason, count]) => `${reason} ${count} other ${count === 1 ? "image" : "images"}.`).join(" ") || metadataSaveStatus(save);
+  return [...groups].map(([reason, count]) => `${reason} ${count} other ${count === 1 ? "image" : "images"}.`).join(" ");
 }
 export function SavingValue({ saving, state = saving ? "Saving…" : undefined, children }: { saving?: boolean; state?: FieldSaveState; children: React.ReactNode }) {
   if (!state) return <>{children}</>;
@@ -231,9 +240,9 @@ export function MetadataBatchArrow({ imageId, fieldId, label, value, disabled, h
     {showConfirmation && <div id={disclosure.popId} role="group" aria-label={question} className="metadata-batch-popover text-xs"><button ref={confirmButton} type="button" className="bg-grid-error text-white p-1" onBlur={() => setConfirming(undefined)} onClick={() => { setConfirming(undefined); apply(true); disclosure.focusTrigger(); }}>{question}</button></div>}
     <span className="sr-only" role="status">{needsAttention || sourceIssue || showBusy || showSourceBusy ? tooltip : ""}</span>
     {expanded && <div id={disclosure.popId} role="group" aria-label={`${label} update`} className="metadata-batch-popover text-xs">
-      {source && <p>{sourceText} on this image.{source.detail && ` ${source.detail}`}{source.state === "Not confirmed" && " It may have saved."}</p>}
+      {source && <p>{sourceText} on this image.{source.detail && ` ${source.detail}`}{source.state === "Not confirmed" && ` ${MAY_HAVE_SAVED}`}</p>}
       {source?.state === "Not confirmed" && source.retry && <button type="button" className="mr-2 underline" disabled={source.retry.disabled} onClick={() => { disclosure.close(); source.retry!.run(); }}>Retry</button>}
-      {save && (busy || needsAttention) && <p>{busy ? metadataSaveStatus(save) : batchIssueSummary(save, label)}{reload && " Reload before saving again."}</p>}
+      {save && (busy || needsAttention) && <p>{busy ? batchText : batchIssueSummary(save, label)}</p>}
       {!needsAttention && !busy && source && !disabled && valid && peerCount > 0 && <button type="button" className="mr-2 underline" onClick={() => { disclosure.close(); apply(); }}>{applyLabel}</button>}
       {busy && !disabled && valid && save?.intent.value !== value && <button type="button" className="mr-2 underline"
         onClick={() => { apply(); disclosure.focusTrigger(); }}>Apply newer value</button>}
@@ -300,7 +309,7 @@ const inspectedPanelIssues = new WeakSet<MetadataSave>();
 function derivedIssue(item: MetadataSave["items"][number]): EditIssue | undefined {
   const result = item.result;
   if (result?.outcome !== "acknowledged" || !result.metadataFromRights || result.metadataFromRights === "acknowledged") return;
-  return { imageId: item.imageId, field: "Metadata from rights", notSaved: result.metadataFromRights !== "unknown", reload: result.reloadRequired || result.status === 401 || result.status === 419 };
+  return { imageId: item.imageId, field: "Fields set by Rights", notSaved: result.metadataFromRights !== "unknown", reload: result.reloadRequired || result.status === 401 || result.status === 419 };
 }
 export interface ExtraEditStatus { label: string; total: number; confirmed: number; issues: readonly EditIssue[]; inspect: () => void }
 export function SelectionSaveIndicator({ targetKey, compact = false, below = true, detailImageId, desktopCount, renderSlot = status => status, extra }: { targetKey: string; compact?: boolean; below?: boolean; detailImageId?: string; desktopCount?: number; renderSlot?: (status: React.ReactElement | null) => React.ReactNode; extra?: ExtraEditStatus }) {
@@ -357,7 +366,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
           if (detailImageId && id !== detailImageId) continue;
           const item = items.get(id);
           if (item && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) updates.set(id, null);
-          else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) updates.set(id, editIssue(id, "Labels", item, !message || message.startsWith("Not sent")));
+          else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) updates.set(id, editIssue(id, "Labels", item, !message || message.startsWith("Not saved")));
         }
         labelIssues.apply(labels, updates);
         continue;
@@ -378,7 +387,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
             fields.set("metadata-from-rights", derived);
           }
           if (item && (item.observation === "observed" || isSavedUnseen(item)) && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility")) affected.delete(id);
-          else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) affected.set(id, editIssue(id, field, item, !message || message.startsWith("Not sent")));
+          else if (!inspectedPanelIssues.has(save) && !(message?.startsWith("Stopped") && (!item || item.state === "stopped"))) affected.set(id, editIssue(id, field, item, !message || message.startsWith("Not saved")));
         }
         fields.set(key, affected);
       }
@@ -468,7 +477,7 @@ export function SelectionSaveIndicator({ targetKey, compact = false, below = tru
 
 export function panelSaveAdmitted(save: MetadataSave | undefined, preparedMessage: string) {
   if (save && save.state !== "finished") return true;
-  addToast({ category: save ? "warning" : "information", message: save ? metadataSaveStatus(save) : preparedMessage });
+  addToast({ category: save ? "warning" : "information", message: save ? save.message ?? NOT_SAVED : preparedMessage });
   return false;
 }
 
@@ -488,6 +497,6 @@ export function MetadataSaveFeedback({ fieldId, targetIds, saveId }: { fieldId: 
   const item = save.items.find(item => item.imageId === targetIds[0]);
   const derived = item && derivedIssue(item);
   const issue = derived ?? editIssue(targetIds[0], fieldId, item, true);
-  if (issue.steps) return <p role="status" className="metadata-field-status">{fieldId === "collections" ? "Collection" : "Label"} changes: {issue.steps}{issue.reload && ". Reload page"}</p>;
-  return <p role="status" className="metadata-field-status">{derived ? "Metadata from rights: 1 " : ""}{issue.notSaved ? derived ? "not saved" : "Not saved" : derived ? "not confirmed" : "Not confirmed"}</p>;
+  if (issue.steps) return <p role="status" className="metadata-field-status">{fieldId === "collections" ? "Collection" : "Label"} changes: {issue.steps}</p>;
+  return <p role="status" className="metadata-field-status">{derived ? "Fields set by Rights: " : ""}{issue.notSaved ? derived ? "not saved" : "Not saved" : derived ? "not confirmed" : "Not confirmed"}</p>;
 }

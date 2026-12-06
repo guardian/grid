@@ -10,6 +10,7 @@ import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { detailsDrafts, draftKey, useStoredDetailsDraft } from "@/lib/details-draft-persistence";
 import { useStore } from "zustand";
 import { editIssue } from "./EditIssueDisclosure";
+import { NO_PERMISSION, SESSION_EXPIRED } from "@/lib/outcome-wording";
 import { MetadataBatchArrow, MetadataEditorContext, FieldSignal, useSubmittedField, useRetryAction, useDerivedFieldState, panelSaveAdmitted, panelSaveSucceeded, useMetadataCommit, usePendingPanelIntent, type FieldSaveState } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
 
@@ -113,10 +114,10 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
   const id = current?.id ?? (fromRights ? owner : undefined);
   const item = current?.items[0];
   const issue = item && editIssue(imageId, field.label, item);
-  const state: FieldSaveState | undefined = id === undefined || id === dismissed && !reload ? undefined : current ? current.state !== "finished" ? "Saving…" : panelSaveSucceeded(current) ? undefined : item?.state === "partial" ? "Partially saved" : issue?.notSaved || current.message?.startsWith("Not sent") ? "Not saved" : "Not confirmed" : derived;
+  const state: FieldSaveState | undefined = id === undefined || id === dismissed && !reload ? undefined : current ? current.state !== "finished" ? "Saving…" : panelSaveSucceeded(current) ? undefined : item?.state === "partial" ? "Not fully saved" : issue?.notSaved || current.message?.startsWith("Not saved") ? "Not saved" : "Not confirmed" : derived;
   const fieldRef = useRef<HTMLDivElement>(null);
   const retryField = useRetryAction(current?.id, imageId);
-  const detail = current ? current.message ?? (issue?.reload ? "Reload before saving again." : item?.result?.outcome === "rejected" && item.result.status === 403 ? "No permission to edit this image." : undefined) : `${field.label} update from Rights.`;
+  const detail = current ? current.message ?? (issue?.reload && state === "Not saved" ? SESSION_EXPIRED : item?.result?.outcome === "rejected" && item.result.status === 403 ? NO_PERMISSION : undefined) : `${field.label} update from Rights.`;
   const displayed = draft?.value ?? baseline;
   const placeholder = !editorialGuidance ? undefined : field.id === "metadata_description"
     ? "Give some context about the image including who, what, where, when and why"
@@ -331,14 +332,14 @@ export function MetadataTextEditor({ field, targetIds, selectionKey, retainHint,
       submitted.track(save.id);
       if (persistId !== undefined) savedDraft.current = { imageId: persistId, revision: detailsDrafts.getState().revisionOf(persistId, field.id) };
     }
-    else panelSaveAdmitted(save, `Not sent - ${field.label} change prepared for ${intent.targetIds.length} ${intent.targetIds.length === 1 ? "image" : "images"}.`);
+    else panelSaveAdmitted(save, `Not saved: ${field.label} change prepared for ${intent.targetIds.length} ${intent.targetIds.length === 1 ? "image" : "images"}.`);
   };
   const stacked = field.detailLayout === "stacked" || editing && control === "datetime-local";
   const Layout = stacked ? MetadataBlock : MetadataRow;
   const signal = editing ? submitted.state : pending ? "Saving…" : derived;
   if (!editable && !editing && !pending) return readOnly ?? null;
   return <Layout label={field.label} {...(stacked ? {} : { fill: true })} action={
-    signal ? <FieldSignal label={field.label} state={signal} retry={submitted.retry} detail={submitted.reload ? "Reload before saving again." : !editing && derived && !pending ? `${field.label} update from Rights.` : undefined} onDismiss={editing && !submitted.reload ? () => { submitted.track(undefined); requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus()); } : undefined} /> : <MetadataEditButton ref={editRef} label={field.label} editing={editing} disabled={!available} onClick={beginEditing} />
+    signal ? <FieldSignal label={field.label} state={signal} retry={submitted.retry} detail={submitted.reload && signal === "Not saved" ? SESSION_EXPIRED : !editing && derived && !pending ? `${field.label} update from Rights.` : undefined} onDismiss={editing && !submitted.reload ? () => { submitted.track(undefined); requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus()); } : undefined} /> : <MetadataEditButton ref={editRef} label={field.label} editing={editing} disabled={!available} onClick={beginEditing} />
   }>
     {!editing && signal ? <div className="metadata-saving" data-field-state={signal}><div aria-busy={signal === "Saving…"}>{pending?.action === "overwrite" && typeof pending.value === "string" ? <span className="whitespace-pre-wrap">{pending.value || "Unknown"}</span> : children}</div></div> : !editing ?
       (available || retainHint) && (mixed || !value) ? <MetadataEditHint label={field.label} mixed={mixed} disabled={!available}
