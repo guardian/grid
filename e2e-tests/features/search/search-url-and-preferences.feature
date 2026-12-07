@@ -12,7 +12,7 @@ Feature: Search filters kept in the page address and saved preferences
   #   records it        |                              |                                      |                       |
   # Address to          | Link or back/forward         | Link or back/forward                 | Link or back/forward  | Link or back/forward
   #   checkbox          |                              |                                      |                       |
-  # Saved for the tab   | No                           | Yes                                  | Yes                   | No
+  # Saved for the tab   | No                           | No                                   | Yes                   | No
   # Clicking the logo   | Unticks it                   | Resets to what my permission allows  | Unticks it            | Unticks it (query cleared)
 
   Background:
@@ -111,23 +111,16 @@ Feature: Search filters kept in the page address and saved preferences
     And the page address should <address after reopening>
     When I open the image search page in a new browser tab
     Then the "<checkbox>" checkbox should <default state> in the new tab
-  # Evidence: kahuna/public/js/search/query.js lines 162-193, 319-324, 698-743
+  # Evidence: kahuna/public/js/search/query.js lines 108-117, 163-194, 319-325, 699-745
   # Evidence: kahuna/public/js/util/storage.js lines 5-24
 
     # title-format: The "<checkbox>" checkbox is <saved> for the browser tab
     Examples:
-      | checkbox   | saved     | change  | state after reopening | address after reopening | default state |
-      | AI search  | not saved | ticked  | not be ticked         | not ask for AI search   | not be ticked |
-      | My uploads | saved     | ticked  | be ticked             | have me as the uploader | not be ticked |
-      | GNM-owned  | not saved | ticked  | not be ticked         | not have a query        | not be ticked |
-
-    # @fixme: in the classic layout Kahuna's filter watcher saves the default "free only" value on
-    # page load, before getSession() reads the saved choice back, so reopening search ticks the
-    # checkbox again (kahuna/public/js/search/query.js lines 319-324, 698-738).
-    @fixme
-    Examples:
-      | checkbox         | saved | change   | state after reopening | address after reopening | default state |
-      | Free to use only | saved | unticked | not be ticked         | include payable images  | be ticked     |
+      | checkbox         | saved     | change   | state after reopening | address after reopening    | default state |
+      | AI search        | not saved | ticked   | not be ticked         | not ask for AI search      | not be ticked |
+      | Free to use only | not saved | unticked | be ticked             | not include payable images | be ticked     |
+      | My uploads       | saved     | ticked   | be ticked             | have me as the uploader    | not be ticked |
+      | GNM-owned        | not saved | ticked   | not be ticked         | not have a query           | not be ticked |
 
   Scenario Outline: After clicking the logo <permission> show paid permission the "<checkbox>" checkbox should <state after logo>
     Given I am signed in <permission> show paid permission

@@ -107,6 +107,7 @@ query.controller('SearchQueryCtrl', [
 
     // Seeded from the stored preference so the React toggle mounts in agreement
     // with the navigation the getSession() callback below is about to make.
+    // Only the permissions filter layout restores a stored preference.
     function initialNonFree() {
       const stored = storage.getJs("isNonFree", true);
       if ($stateParams.nonFree !== undefined || stored === null || !ctrl.usePermissionsFilter) {
@@ -719,14 +720,19 @@ query.controller('SearchQueryCtrl', [
       const defNonFree = session.user.permissions ? session.user.permissions.showPaid : undefined;
       storage.setJs("defaultIsNonFree", toNonFreeString(defNonFree), true);
 
-      // If nonFree is provided in URL params use that, otherwise the stored
-      // preference, falling back to the user's showPaid permission on first login.
+      // If nonFree is provided in URL params use that. Otherwise the classic layout shows free
+      // images only, while the permissions filter layout uses the stored preference, falling back
+      // to the user's showPaid permission on first login.
       if (ctrl.usePermissionsFilter && !hasNonFreePreference) {
         ctrl.filter.nonFree = toNonFreeString(defNonFree);
         storage.setJs("isNonFree", ctrl.filter.nonFree, true);
       } else if ($stateParams.nonFree !== undefined) {
         ctrl.filter.nonFree = toNonFreeString($stateParams.nonFree);
         storage.setJs("isNonFree", ctrl.filter.nonFree, true);
+      } else if (!ctrl.usePermissionsFilter) {
+        // Deliberately not restored for the tab: a search without nonFree in the URL starts free only.
+        ctrl.filter.nonFree = nonFreeFromParam(undefined);
+        storage.setJs("isNonFree", toNonFreeString(ctrl.filter.nonFree), true);
       } else {
         const isNonFree = storage.getJs("isNonFree", true);
         if (isNonFree === null) {

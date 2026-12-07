@@ -12,19 +12,21 @@ this, and the checkboxes are defined in [`query.html`](../../kahuna/public/js/se
 | **How the URL records the change** | `useAISearch=true` | `nonFree=true` (added when **unticked**) | `uploadedBy=<my email>` | `is:GNM-owned` chip in `query` |
 | **URL → checkbox** (link, back/forward) | Its own watcher on `useAISearch` | Shared parameter watcher, which treats a missing value as ticked | Shared parameter watcher, plus a special case to stop it re-adding `uploadedBy` | Read from the chips in `query` |
 | **Checkbox → URL** | Its own watcher on the checkbox | Shared filter watcher | Shared filter watcher; needs my email from the session first | Shared filter watcher; adds or removes the chip |
-| **Saved for the browser tab** | No | Yes | Yes | No |
+| **Saved for the browser tab** | No | No | Yes | No |
 | **Clicking the logo** | Unticks it | Resets to what my permission allows | Unticks it | Unticks it (query cleared) |
 
 ## Saved for the browser tab
 
-"Free to use only" and "My uploads" are saved in `sessionStorage` (`isNonFree` and `isUploadedByMe`). That means:
+Only "My uploads" is restored for the tab. It's saved in `sessionStorage` (`isUploadedByMe`), so:
 
-- reopening search in the same tab without those URL parameters restores the saved choice
-- a new browser tab starts from the defaults
+- reopening search in the same tab without `uploadedBy` in the URL restores the saved choice
+- a new browser tab starts from the default
 - a URL parameter always wins over the saved choice
 
-There's a known bug in the classic layout: the filter watcher saves the default "free only" value on page load, before
-the saved choice is read back. So reopening search in the same tab ticks "Free to use only" again.
+"Free to use only" is deliberately not restored in the classic layout: opening search without `nonFree` in the URL
+always shows free images only. Kahuna still keeps the current choice in `sessionStorage` (`isNonFree`), so links
+elsewhere in the app (labels, collections, image metadata) carry it over. In the permissions filter layout, the "Show
+payable images" toggle is restored for the tab, falling back to the user's `showPaid` permission.
 
 ## Clicking the logo
 
