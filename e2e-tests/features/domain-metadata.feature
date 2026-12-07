@@ -120,7 +120,7 @@ Feature: Viewing and editing an image's domain metadata
       And the image has the "Producer" value "Jane Doe"
       And I have opened the single image view of the image
       And I have shown the "Production" section
-      When I click "Jane Doe"
+      When I click the "Jane Doe" domain metadata value
       Then the search results are shown for the query 'producer:"Jane Doe"'
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 825-829
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 421, 437
@@ -203,7 +203,7 @@ Feature: Viewing and editing an image's domain metadata
       And I have shown the "Production" section
       And saving metadata will fail
       When I set the "Producer" field to "Jane Doe" and save
-      Then I see "failed to save (press esc to cancel)"
+      Then I see "failed to save (press esc to cancel)" in the domain metadata section
       And the "Producer" field is still being edited
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 808-816
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 250-293

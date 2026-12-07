@@ -197,18 +197,18 @@ const toggleName = (modelLabel: string, action: 'Show' | 'Hide' | 'Show|Hide') =
  * The section for the model labelled `modelLabel`, in the single image view or the info panel.
  * Every section is a "Domain metadata" region, so one is found by its show/hide button.
  */
-export const domainSection = (page: Page, modelLabel: string): Locator =>
+export const domainMetadataSection = (page: Page, modelLabel: string): Locator =>
   page
     .getByRole('region', { name: 'Domain metadata', exact: true })
     .filter({ has: page.getByRole('button', { name: toggleName(modelLabel, 'Show|Hide') }) });
 
 /** The button that shows the section when it is collapsed. */
 export const showSectionButton = (page: Page, modelLabel: string): Locator =>
-  domainSection(page, modelLabel).getByRole('button', { name: toggleName(modelLabel, 'Show') });
+  domainMetadataSection(page, modelLabel).getByRole('button', { name: toggleName(modelLabel, 'Show') });
 
 /** The button that collapses the section when it is shown. */
 export const hideSectionButton = (page: Page, modelLabel: string): Locator =>
-  domainSection(page, modelLabel).getByRole('button', { name: toggleName(modelLabel, 'Hide') });
+  domainMetadataSection(page, modelLabel).getByRole('button', { name: toggleName(modelLabel, 'Hide') });
 
 /** Show the section, and wait for it to be shown. */
 export async function showSection(page: Page, modelLabel: string): Promise<void> {
@@ -224,7 +224,7 @@ export async function hideSection(page: Page, modelLabel: string): Promise<void>
 
 /** The heading of the field labelled `fieldLabel` in the section, when it is shown. */
 export const domainFieldHeading = (page: Page, modelLabel: string, fieldLabel: string): Locator =>
-  domainSection(page, modelLabel)
+  domainMetadataSection(page, modelLabel)
     .getByRole('term')
     .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(fieldLabel)}\\s*$`) });
 

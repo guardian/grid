@@ -52,7 +52,7 @@ Feature: Domain metadata in the single image view and search results panel
     And an image with the "Producer" value "Jane" is shown in search results for "boats"
     And I have selected the image
     And I have shown the "Production" section
-    When I <modifier>-click "Jane"
+    When I <modifier>-click the "Jane" domain metadata value
     Then the search results are shown for the query "<query>"
 
     # title-format: <modifier>-clicking an aliased field value <effect> the current search

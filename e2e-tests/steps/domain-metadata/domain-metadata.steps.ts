@@ -10,7 +10,7 @@ import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import type { EditorKind } from '../utils/parameter-types.ts';
 import {
   configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
-  domainFieldHeading, domainFieldValue, overrideDomainMetadata, domainModel, domainSection, editOption, editOptionLabel, editor,
+  domainFieldHeading, domainFieldValue, overrideDomainMetadata, domainModel, domainMetadataSection, editOption, editOptionLabel, editor,
   expectStoredDomainValue, fieldValue, fillEditor, hideSection, hideSectionButton, imageIds, openEditor,
   save, showSection, showSectionButton,
 } from './helpers.ts';
@@ -156,7 +156,7 @@ Then('I do not see the {string} section', async ({ page }, model: string) => {
   await expect(page.getByRole('region', { name: 'Image metadata', exact: true }).or(
     page.getByRole('region', { name: 'Matched image search results' }),
   ).first()).toBeVisible();
-  await expect(domainSection(page, model)).toHaveCount(0);
+  await expect(domainMetadataSection(page, model)).toHaveCount(0);
 });
 
 Then('the {string} domain metadata field shows {string}', async ({ page, testContext }, field: string, text: string) => {
@@ -174,7 +174,7 @@ Then('I do not see the {string} domain metadata field', async ({ page, testConte
 });
 
 Then('I see {string} in the {string} section', async ({ page }, text: string, model: string) => {
-  await expect(domainSection(page, model)).toContainText(text);
+  await expect(domainMetadataSection(page, model)).toContainText(text);
 });
 
 Then('I( do not) see an edit button for the {string} field', async ({ page, testContext, $step }, field: string) => {
@@ -189,21 +189,21 @@ Then('I( do not) see an edit button for the {string} field', async ({ page, test
 });
 
 Then('{string} is not a search link', async ({ page, testContext }, value: string) => {
-  const section = domainSection(page, domainModel(testContext).label);
+  const section = domainMetadataSection(page, domainModel(testContext).label);
   await expect(section.getByText(value, { exact: true })).toBeVisible();
   await expect(section.getByRole('link').filter({ hasText: value })).toHaveCount(0);
 });
 
-const clickValue = async (page: Page, testContext: TestContext, value: string, modifiers: ('Shift' | 'Alt')[] = []) => {
-  await domainSection(page, domainModel(testContext).label).getByRole('link').filter({ hasText: value }).click({ modifiers });
+const clickDomainMetadataValue = async (page: Page, testContext: TestContext, value: string, modifiers: ('Shift' | 'Alt')[] = []) => {
+  await domainMetadataSection(page, domainModel(testContext).label).getByRole('link').filter({ hasText: value }).click({ modifiers });
 };
 
-When('I click {string}', async ({ page, testContext }, value: string) => {
-  await clickValue(page, testContext, value);
+When('I click the {string} domain metadata value', async ({ page, testContext }, value: string) => {
+  await clickDomainMetadataValue(page, testContext, value);
 });
 
-When('I {clickModifier}-click {string}', async ({ page, testContext }, modifier: 'Shift' | 'Alt', value: string) => {
-  await clickValue(page, testContext, value, [modifier]);
+When('I {clickModifier}-click the {string} domain metadata value', async ({ page, testContext }, modifier: 'Shift' | 'Alt', value: string) => {
+  await clickDomainMetadataValue(page, testContext, value, [modifier]);
 });
 
 When('I start editing the {string} field', async ({ page, testContext }, field: string) => {
@@ -254,8 +254,8 @@ Then('the image still has the {string} value {string} after a reload', async ({ 
   await expect(fieldValue(page, testContext, field)).toHaveText(shown, { useInnerText: true });
 });
 
-Then('I see {string}', async ({ page, testContext }, text: string) => {
-  await expect(domainSection(page, domainModel(testContext).label).getByText(text, { exact: true })).toBeVisible();
+Then('I see {string} in the domain metadata section', async ({ page, testContext }, text: string) => {
+  await expect(domainMetadataSection(page, domainModel(testContext).label).getByText(text, { exact: true })).toBeVisible();
 });
 
 Then('the {string} choices are {string} and {string}', async ({ page, testContext }, field: string, first: string, second: string) => {
@@ -270,7 +270,7 @@ When('I choose the blank {string} option and save', async ({ page, testContext, 
 });
 
 Then('{string} and {string} buttons are shown', async ({ page, testContext }, first: string, second: string) => {
-  const section = domainSection(page, domainModel(testContext).label);
+  const section = domainMetadataSection(page, domainModel(testContext).label);
   await expect(section.getByRole('button', { name: first })).toBeVisible();
   await expect(section.getByRole('button', { name: second })).toBeVisible();
 });
