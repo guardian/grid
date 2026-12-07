@@ -33,6 +33,8 @@ case class ApiAccessor(identity: String, tier: Tier,  expiresAt: Option[Instant]
 }
 
 object ApiAccessor extends ArgoHelpers with GridLogging {
+  private val imageUploadPaths = Set("/prepare", "/images", "/enqueueDerivativeImage", "/images/restore")
+
   def apply(content: String): ApiAccessor = {
     // Determine if the content is in V1 or V2 format based on the presence of JSON structure
     if (content.trim.startsWith("{") || content.trim.startsWith("[")) parseContentV2(content)
@@ -58,10 +60,13 @@ object ApiAccessor extends ArgoHelpers with GridLogging {
     ApiAccessor(name, tier)
   }
 
-  def hasAccess(apiKey: ApiAccessor, request: RequestHeader, services: Services): Boolean = apiKey.tier match {
-    case Internal => request.method != "DELETE"
-    case ReadOnly => request.method == "GET"
-    case Syndication => request.method == "GET" && request.host == services.apiHost && request.path.startsWith("/images")
-    case Administrator => true
+  def hasAccess(apiKey: ApiAccessor, request: RequestHeader, services: Services): Boolean = (apiKey.tier, request.method) match {
+    case (Internal, "DELETE") => false
+    case (Internal, "POST")   => !imageUploadPaths.contains(request.path)
+    case (Internal, _)        => true
+    case (ReadOnly, method)   => method == "GET"
+    case (Syndication, method) =>
+      method == "GET" && request.host == services.apiHost && request.path.startsWith("/images")
+    case (Administrator, _) => true
   }
 }
