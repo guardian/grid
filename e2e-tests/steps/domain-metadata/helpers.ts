@@ -122,7 +122,7 @@ const elasticsearchPath = (testContext: TestContext, fieldLabel: string): string
  * A `seedImage` override giving the scenario's fields the `values` keyed by label, leaving out
  * any that are undefined. Number fields are stored as numbers, as Kahuna saves them.
  */
-export function domainMetadataWith(
+export function overrideDomainMetadata(
   testContext: TestContext,
   values: Record<string, string | undefined>,
 ): Partial<ImageSource> {

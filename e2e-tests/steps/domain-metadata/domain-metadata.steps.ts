@@ -10,7 +10,7 @@ import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import type { EditorKind } from '../utils/parameter-types.ts';
 import {
   configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
-  domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection, editOption, editOptionLabel, editor,
+  domainFieldHeading, domainFieldValue, overrideDomainMetadata, domainModel, domainSection, editOption, editOptionLabel, editor,
   expectStoredDomainValue, fieldValue, fillEditor, hideSection, hideSectionButton, imageIds, openEditor,
   save, showSection, showSectionButton,
 } from './helpers.ts';
@@ -81,30 +81,30 @@ Given('the search alias {string} is configured for the {string} field', async ({
 Given('the image has no {string} metadata', async ({ seedImage, testContext }, model: string) => {
   const configured = domainModel(testContext).label;
   if (configured !== model) throw new Error(`An earlier step configured the "${configured}" model, not "${model}"`);
-  await seedTheImage({ seedImage, testContext }, domainMetadataWith(testContext, {}));
+  await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, {}));
 });
 
 Given('the image has no {string} value', async ({ seedImage, testContext }, field: string) => {
   domainField(testContext, field);
-  await seedTheImage({ seedImage, testContext }, domainMetadataWith(testContext, {}));
+  await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, {}));
 });
 
 Given('the image has the {string} value {string}', async ({ seedImage, testContext }, field: string, value: string) => {
-  await seedTheImage({ seedImage, testContext }, domainMetadataWith(testContext, { [field]: value }));
+  await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, { [field]: value }));
 });
 
 Given(
   'the image has the {string} value {string} and no {string} value',
   async ({ seedImage, testContext }, field: string, value: string, emptyField: string) => {
     domainField(testContext, emptyField);
-    await seedTheImage({ seedImage, testContext }, domainMetadataWith(testContext, { [field]: value }));
+    await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, { [field]: value }));
   },
 );
 
 Given(
   'images with these domain metadata values are shown in search results:',
   async ({ page, seedImage, testContext }, table: DataTable) => {
-    await seedForSelection({ page, seedImage, testContext }, valuesPerImage(table).map(values => domainMetadataWith(testContext, values)));
+    await seedForSelection({ page, seedImage, testContext }, valuesPerImage(table).map(values => overrideDomainMetadata(testContext, values)));
   },
 );
 
@@ -117,7 +117,7 @@ Given('I have selected all {int} images', async ({ page, testContext }, count: n
 Given(
   'an image with the {string} value {string} is shown in search results for {string}',
   async ({ page, seedImage, testContext }, field: string, value: string, query: string) => {
-    const overrides = domainMetadataWith(testContext, { [field]: value });
+    const overrides = overrideDomainMetadata(testContext, { [field]: value });
     const id = await seedImage(PLAIN_IMAGE._source, {
       ...overrides,
       metadata: { ...overrides.metadata, title: query },
