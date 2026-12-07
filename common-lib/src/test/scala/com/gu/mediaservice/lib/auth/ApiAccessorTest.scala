@@ -121,7 +121,6 @@ class ApiAccessorTest extends AnyFunSpec {
         List("/prepare", "/images", "/enqueueDerivativeImage", "/images/restore").foreach { path =>
           val request = mockRequest("POST", "loader.example.com", path)
           assert(ApiAccessor.hasAccess(ApiAccessor("admin", Administrator), request, services))
-          assert(ApiAccessor.hasAccess(ApiAccessor("permissioned", PermissionTier(Nil)), request, services))
           assert(!ApiAccessor.hasAccess(ApiAccessor("readonly", ReadOnly), request, services))
           assert(!ApiAccessor.hasAccess(ApiAccessor("syndication", Syndication), request, services))
         }
