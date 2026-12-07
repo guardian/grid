@@ -8,8 +8,10 @@ import type { ImageOverrides } from '../setup/seed-image.ts';
 import { addCoverage } from '../setup/mcr.config.ts';
 import { Dialogs } from './utils/dialogs.ts';
 import { HeldRequests } from './utils/routes.ts';
+import { MetadataSaves } from './utils/metadata-saves.ts';
 import type { HealthcheckContext } from './healthcheck/context.ts';
 import type { ImageTitleAndDescriptionContext } from './image-title-and-description/context.ts';
+import type { ImageMetadataContext } from './image-metadata/context.ts';
 import type { ImageUsagesContext } from './image-usages/context.ts';
 import type { LeasesContext } from './leases/context.ts';
 import type { RightsAndRestrictionsContext } from './rights-and-restrictions/context.ts';
@@ -27,10 +29,16 @@ export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
 export interface TestContext {
   /** The disposable image copy that "the image" steps refer to. */
   imageId?: string;
+  /**
+   * Ids of the images a `Given` showed in search results, in order, for the selection steps
+   * to select and later steps to act on. Set by showForSelection; read with selectedImageIds.
+   */
+  selectedImages?: string[];
   /** The page region a `Then` found, for later steps to assert on its contents. */
   region?: Locator;
   healthcheck: HealthcheckContext;
   imageTitleAndDescription: ImageTitleAndDescriptionContext;
+  imageMetadata: ImageMetadataContext;
   imageUsages: ImageUsagesContext;
   leases: LeasesContext;
   rightsAndRestrictions: RightsAndRestrictionsContext;
@@ -39,8 +47,6 @@ export interface TestContext {
   upload: UploadContext;
   /** The metadata template a `Given` chose, for a later step to select or apply. */
   metadataTemplate?: string;
-  /** Ids of the images an earlier step showed in search results, for a later step to select. */
-  searchImageIds?: string[];
 }
 
 /** Index a disposable copy of `source`, with `overrides` applied, and return its id. */
@@ -63,6 +69,8 @@ export const test = base.extend<{
   seedImage: SeedImage;
   dialogs: Dialogs;
   heldRequests: HeldRequests;
+  /** Records the metadata saves Kahuna makes, for steps to check. */
+  metadataSaves: MetadataSaves;
   coverage: void;
 }>({
   page: async ({ page }, use) => {
@@ -75,6 +83,7 @@ export const test = base.extend<{
     await use({
       healthcheck: {},
       imageTitleAndDescription: {},
+      imageMetadata: {},
       imageUsages: {},
       leases: {},
       rightsAndRestrictions: {},
@@ -104,6 +113,9 @@ export const test = base.extend<{
     const held = new HeldRequests(page);
     await use(held);
     held.releaseAll();
+  },
+  metadataSaves: async ({ page }, use) => {
+    await use(new MetadataSaves(page));
   },
   coverage: [async ({ page, browserName }, use, testInfo) => {
     if (process.env.GRID_ENABLE_COVERAGE !== 'true') {

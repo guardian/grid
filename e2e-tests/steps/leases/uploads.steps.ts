@@ -43,18 +43,18 @@ const nthUploadLeases = (page: Page, word: string) => uploadLeases(nthUpload(pag
 const removeAllPrompt = (scope: Locator) => removeAllLeasesButton(scope);
 
 const uploadIds = (testContext: TestContext): string[] => {
-  expect(testContext.leases.surfaceImageIds, 'no images were uploaded by an earlier step').toBeDefined();
-  return testContext.leases.surfaceImageIds!;
+  expect(testContext.leases.uploadedImageIds, 'no images were uploaded by an earlier step').toBeDefined();
+  return testContext.leases.uploadedImageIds!;
 };
 
 Given('I( have) upload(ed) {int} image(s)', async ({ page, testContext }, count: number) => {
-  testContext.leases.surfaceImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
+  testContext.leases.uploadedImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
 });
 
 When('I upload an image that another user has already uploaded', async ({ page, testContext }) => {
   const { path } = uniqueImage();
   await uploadAsAnotherUser(page, path);
-  testContext.leases.surfaceImageIds = await uploadImages(page, [path]);
+  testContext.leases.uploadedImageIds = await uploadImages(page, [path]);
 });
 
 When('I add a(n) {string} lease to the upload', async ({ page, dialogs, testContext }, access: string) => {
