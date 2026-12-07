@@ -16,7 +16,7 @@ const resultCards = (page: Page) =>
   results(page).getByRole('listitem').filter({ has: page.getByRole('img') });
 
 /** The card of `imageId`, found by its pop-out link, which is there even while selecting. */
-const resultCard = (page: Page, imageId: string) =>
+export const resultCard = (page: Page, imageId: string) =>
   resultCards(page).filter({ has: page.locator(`a[href="/images/${imageId}"]`) });
 
 export const infoPanel = (page: Page) => page.getByRole('region', { name: 'Image information' });

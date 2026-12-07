@@ -5,7 +5,7 @@ import type { TestContext } from '../setup.ts';
 import { seedTheImage } from '../image-metadata/helpers.ts';
 import type { MetadataSaves } from '../utils/metadata-saves.ts';
 import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
-import { seedForSelection, selectImages, selectedImageIds } from '../utils/search-selection.ts';
+import { resultCard, seedForSelection, selectImages, selectedImageIds } from '../utils/search-selection.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import type { EditorKind } from '../utils/parameter-types.ts';
 import {
@@ -124,11 +124,7 @@ Given(
     });
     testContext.selectedImages = [id];
     await page.goto(`${KAHUNA_APP_URL}/search?query=${encodeURIComponent(query)}&nonFree=true`);
-    const card = page.getByRole('main', { name: 'Image search results' })
-      .getByRole('listitem')
-      .filter({ has: page.getByRole('img') })
-      .filter({ has: page.locator(`a[href="/images/${id}"]`) });
-    await expect(card).toBeVisible();
+    await expect(resultCard(page, id)).toBeVisible();
   },
 );
 
