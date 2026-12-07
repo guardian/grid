@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { defineParameterType } from 'playwright-bdd';
+import type { DataTable } from 'playwright-bdd';
 import { E2E_IMAGE_METADATA_TEMPLATE } from '../../setup/config.ts';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
@@ -23,6 +24,10 @@ defineParameterType({
     throw new Error(`Unknown domain metadata field type: ${type}`);
   },
 });
+
+/** One row per image, headed by field labels; a blank cell means the image has no value. */
+const valuesPerImage = (table: DataTable): Record<string, string | undefined>[] =>
+  table.hashes().map(row => Object.fromEntries(Object.entries(row).map(([field, value]) => [field, value || undefined])));
 
 Given('a domain metadata model {string} is configured', async ({ page, testContext }, model: string) => {
   await configureDomainMetadataModel(page, testContext, model, [{ label: 'Producer' }]);
@@ -105,18 +110,9 @@ Given(
 );
 
 Given(
-  '{int} images with the {string} values {string} and {string} are shown in search results',
-  async ({ page, seedImage, testContext }, count: number, field: string, first: string, second: string) => {
-    expect(count).toBe(2);
-    await seedForSelection({ page, seedImage, testContext }, [first, second].map(value => domainMetadataWith(testContext, { [field]: value })));
-  },
-);
-
-Given(
-  '{int} images with the {string} values {string}, {string} and none are shown in search results',
-  async ({ page, seedImage, testContext }, count: number, field: string, first: string, second: string) => {
-    expect(count).toBe(3);
-    await seedForSelection({ page, seedImage, testContext }, [first, second, undefined].map(value => domainMetadataWith(testContext, { [field]: value })));
+  'images with these domain metadata values are shown in search results:',
+  async ({ page, seedImage, testContext }, table: DataTable) => {
+    await seedForSelection({ page, seedImage, testContext }, valuesPerImage(table).map(values => domainMetadataWith(testContext, values)));
   },
 );
 
@@ -348,16 +344,17 @@ When(/^I save "([^"]+)" to the "([^"]+)" field (?:using "([^"]+)"|without choosi
   await save(page, testContext, metadataSaves, field);
 });
 
-Then('both images have the {string} value {string}', async ({ page, testContext }, field: string, value: string) => {
-  const ids = selectedImageIds(testContext);
-  expect(ids).toHaveLength(2);
-  for (const id of ids) await expectStoredDomainValue(page, testContext, id, field, value);
+Then('every selected image has the {string} value {string}', async ({ page, testContext }, field: string, value: string) => {
+  for (const id of selectedImageIds(testContext)) await expectStoredDomainValue(page, testContext, id, field, value);
 });
 
-Then('the images have the {string} values {string}, {string} and {string}', async ({ page, testContext }, field: string, first: string, second: string, third: string) => {
+Then('the images have these domain metadata values:', async ({ page, testContext }, table: DataTable) => {
   const ids = selectedImageIds(testContext);
-  expect(ids).toHaveLength(3);
-  for (const [index, value] of [first, second, third].entries()) {
-    await expectStoredDomainValue(page, testContext, ids[index], field, value);
+  const rows = valuesPerImage(table);
+  if (rows.length !== ids.length) throw new Error(`Give a row for each of the ${ids.length} images, not ${rows.length}`);
+  for (const [index, values] of rows.entries()) {
+    for (const [field, value] of Object.entries(values)) {
+      await expectStoredDomainValue(page, testContext, ids[index], field, value);
+    }
   }
 });

@@ -69,7 +69,11 @@ Feature: Domain metadata in the single image view and search results panel
   Scenario: A user with edit permission is prompted to edit differing domain metadata values together
     Given I am signed in with edit metadata permission
     And a domain metadata model "Production" with a field "Producer" is configured
-    And 3 images with the "Producer" values "Jane", "John" and none are shown in search results
+    And images with these domain metadata values are shown in search results:
+      | Producer |
+      | Jane     |
+      | John     |
+      |          |
     And I have selected all 3 images
     When I show the "Production" section
     Then the "Producer" domain metadata field shows "3 values (click ✎ to edit all)"
@@ -81,7 +85,10 @@ Feature: Domain metadata in the single image view and search results panel
   Scenario: A user without edit permission sees how many differing domain metadata values are selected
     Given I am signed in without edit metadata permission
     And a domain metadata model "Production" with a field "Producer" is configured
-    And 2 images with the "Producer" values "Jane" and "John" are shown in search results
+    And images with these domain metadata values are shown in search results:
+      | Producer |
+      | Jane     |
+      | John     |
     And I have selected both images
     When I show the "Production" section
     Then the "Producer" domain metadata field shows "2 values"
@@ -92,11 +99,14 @@ Feature: Domain metadata in the single image view and search results panel
   Scenario: Saving a value for several images replaces each image's value
     Given I am signed in with edit metadata permission
     And a domain metadata model "Production" with a field "Producer" is configured
-    And 2 images with the "Producer" values "Jane" and "John" are shown in search results
+    And images with these domain metadata values are shown in search results:
+      | Producer |
+      | Jane     |
+      | John     |
     And I have selected both images
     And I have shown the "Production" section
     When I set the "Producer" field to "Alex" and save
-    Then both images have the "Producer" value "Alex"
+    Then every selected image has the "Producer" value "Alex"
     And the "Producer" domain metadata field shows "Alex"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 808-825
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 72-87, 250-260
@@ -106,11 +116,19 @@ Feature: Domain metadata in the single image view and search results panel
   Scenario Outline: Saving an edit-options field for several images applies the chosen edit option
     Given I am signed in with edit metadata permission
     And a domain metadata model "Production" with a text field "Notes" that allows edit options is configured
-    And 3 images with the "Notes" values "Boats", "Cars" and none are shown in search results
+    And images with these domain metadata values are shown in search results:
+      | Notes |
+      | Boats |
+      | Cars  |
+      |       |
     And I have selected all 3 images
     And I have shown the "Production" section
     When I save "Old" to the "Notes" field <how>
-    Then the images have the "Notes" values "<first>", "<second>" and "<third>"
+    Then the images have these domain metadata values:
+      | Notes    |
+      | <first>  |
+      | <second> |
+      | <third>  |
 
     # title-format: <option> gives the Notes values <first>, <second> and <third>
     Examples:
