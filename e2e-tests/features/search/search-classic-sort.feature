@@ -64,6 +64,13 @@ Feature: Sort control in the classic search layout
   # escapes the quotes (~"\"...\""), which the sort control doesn't recognise as a collection.
   Rule: Searching a collection switches to collection order
 
+    Scenario: The collection sort order is offered while searching a collection
+      Given I open a search link with the query '~"e2e-batch"'
+      When I open the sort options
+      Then the sort options should include "Added to collection (new to old)"
+    # Evidence: kahuna/public/js/components/gr-sort-control/base-sort-control.tsx lines 193-211
+    # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control.tsx lines 19-32, 45-49
+
     Scenario: The collection sort order is not offered when not searching a collection
       When I open the sort options
       Then the sort options should not include "Added to collection (new to old)"
@@ -79,12 +86,6 @@ Feature: Sort control in the classic search layout
     # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control.tsx lines 63-75
     # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control-config.ts lines 34-39, 43
 
-    Scenario: The collection sort order is offered while searching a collection
-      Given I open a search link with the query '~"e2e-batch"'
-      When I open the sort options
-      Then the sort options should include "Added to collection (new to old)"
-    # Evidence: kahuna/public/js/components/gr-sort-control/base-sort-control.tsx lines 193-211
-    # Evidence: kahuna/public/js/components/gr-sort-control/gr-sort-control.tsx lines 19-32, 45-49
 
   # The permissions filter layout reverts a date taken sort to the default when the query has
   # no "has:dateTaken" filter, but that check only runs when usePermissionsFilter is on
