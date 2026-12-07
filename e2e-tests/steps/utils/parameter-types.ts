@@ -19,3 +19,34 @@ defineParameterType({
   regexp: /shown|not shown/,
   transformer: (v) => v === 'shown',
 });
+
+/** "still" or "no longer", as a boolean, e.g. `the … field is {stillOrNoLonger} being edited`. */
+defineParameterType({
+  name: 'stillOrNoLonger',
+  regexp: /still|no longer/,
+  transformer: (v) => v === 'still',
+});
+
+/** "shift" or "alt", as the modifier key Playwright holds, e.g. `I {clickModifier}-click …`. */
+defineParameterType({
+  name: 'clickModifier',
+  regexp: /shift|alt/,
+  transformer: (v): 'Shift' | 'Alt' => (v === 'shift' ? 'Shift' : 'Alt'),
+});
+
+/** The input type of a domain metadata field's editor, or "select" for a drop-down list. */
+export type EditorKind = 'text' | 'datetime-local' | 'number' | 'select';
+
+const EDITOR_KINDS: Record<string, EditorKind> = {
+  'text box': 'text',
+  'date and time picker': 'datetime-local',
+  'number box': 'number',
+  'drop-down list': 'select',
+};
+
+/** How a field is edited, e.g. `edited with a {editorKind}`. */
+defineParameterType({
+  name: 'editorKind',
+  regexp: oneOf(Object.keys(EDITOR_KINDS)),
+  transformer: (v): EditorKind => EDITOR_KINDS[v],
+});

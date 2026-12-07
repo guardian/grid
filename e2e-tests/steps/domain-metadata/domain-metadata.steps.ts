@@ -9,6 +9,7 @@ import type { MetadataSaves } from '../utils/metadata-saves.ts';
 import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
 import { seedForSelection, selectImages, selectedImageIds } from '../utils/search-selection.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
+import type { EditorKind } from '../utils/parameter-types.ts';
 import {
   configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
   domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection,
@@ -195,14 +196,14 @@ Then('I see {string} in the {string} section', async ({ page }, text: string, mo
   await expect(domainSection(page, model)).toContainText(text);
 });
 
-Then(/^I (see|do not see) an edit button for the "([^"]+)" field$/, async ({ page, testContext }, action: string, field: string) => {
+Then('I( do not) see an edit button for the {string} field', async ({ page, testContext, $step }, field: string) => {
   const model = domainModel(testContext).label;
   await expect(hideSectionButton(page, model)).toBeVisible();
-  if (action === 'see') {
+  if ($step.title.includes('do not')) {
+    await expect(domainEditButton(page, model, field)).toHaveCount(0);
+  } else {
     await domainFieldValue(page, model, field).hover();
     await expect(domainEditButton(page, model, field)).toBeVisible();
-  } else {
-    await expect(domainEditButton(page, model, field)).toHaveCount(0);
   }
 });
 
@@ -212,9 +213,16 @@ Then('{string} is not a search link', async ({ page, testContext }, value: strin
   await expect(section.getByRole('link').filter({ hasText: value })).toHaveCount(0);
 });
 
-When(/^I (?:(shift|alt)-)?click "([^"]+)"$/, async ({ page, testContext }, modifier: string | undefined, value: string) => {
-  const modifiers = modifier === 'shift' ? ['Shift' as const] : modifier === 'alt' ? ['Alt' as const] : [];
+const clickValue = async (page: Page, testContext: TestContext, value: string, modifiers: ('Shift' | 'Alt')[] = []) => {
   await domainSection(page, domainModel(testContext).label).getByRole('link').filter({ hasText: value }).click({ modifiers });
+};
+
+When('I click {string}', async ({ page, testContext }, value: string) => {
+  await clickValue(page, testContext, value);
+});
+
+When('I {clickModifier}-click {string}', async ({ page, testContext }, modifier: 'Shift' | 'Alt', value: string) => {
+  await clickValue(page, testContext, value, [modifier]);
 });
 
 const fieldValue = (page: Page, context: TestContext, field: string): Locator =>
@@ -256,14 +264,13 @@ When('I start editing the {string} field', async ({ page, testContext }, field: 
   await openEditor(page, testContext, field);
 });
 
-Then(/^the "([^"]+)" field is being edited with a (text box|date and time picker|number box|drop-down list)$/, async ({ page, testContext }, field: string, kind: string) => {
+Then('the {string} field is being edited with a {editorKind}', async ({ page, testContext }, field: string, kind: EditorKind) => {
   const input = editor(page, testContext, field);
   await expect(input).toBeVisible();
-  if (kind === 'drop-down list') {
+  if (kind === 'select') {
     await expect(input).toHaveJSProperty('tagName', 'SELECT');
   } else {
-    const type = kind === 'text box' ? 'text' : kind === 'number box' ? 'number' : 'datetime-local';
-    await expect(input).toHaveAttribute('type', type);
+    await expect(input).toHaveAttribute('type', kind);
   }
 });
 
@@ -284,8 +291,8 @@ When('I change the {string} field to {string} and cancel', async ({ page, testCo
   await expect(editor(page, testContext, field)).toBeHidden();
 });
 
-Then(/^the "([^"]+)" field is (still|no longer) being edited$/, async ({ page, testContext }, field: string, state: string) => {
-  if (state === 'still') await expect(editor(page, testContext, field)).toBeVisible();
+Then('the {string} field is {stillOrNoLonger} being edited', async ({ page, testContext }, field: string, still: boolean) => {
+  if (still) await expect(editor(page, testContext, field)).toBeVisible();
   else await expect(editor(page, testContext, field)).toBeHidden();
 });
 
@@ -321,23 +328,33 @@ Then('{string} and {string} buttons are shown', async ({ page, testContext }, fi
 });
 
 Then(
-  /^I (see|do not see) the "([^"]+)", "([^"]+)" and "([^"]+)" options for the "([^"]+)" field$/,
-  async ({ page, testContext }, see: string, first: string, second: string, third: string, field: string) => {
+  'I( do not) see the {string}, {string} and {string} options for the {string} field',
+  async ({ page, testContext, $step }, first: string, second: string, third: string, field: string) => {
     for (const option of [first, second, third]) {
       const label = fieldValue(page, testContext, field).locator('gr-radio-list label').filter({ hasText: option });
-      if (see === 'see') await expect(label).toBeVisible();
-      else await expect(label).toHaveCount(0);
+      if ($step.title.includes('do not')) await expect(label).toHaveCount(0);
+      else await expect(label).toBeVisible();
     }
   },
 );
 
-When(/^I save "([^"]+)" to the "([^"]+)" field (?:using "([^"]+)"|without choosing an edit option)$/, async ({ page, testContext, metadataSaves }, value: string, field: string, option: string | undefined) => {
+async function saveWithEditOption(
+  page: Page, testContext: TestContext, metadataSaves: MetadataSaves, value: string, field: string, option?: string,
+): Promise<void> {
   await openEditor(page, testContext, field);
   await fillEditor(page, testContext, field, value);
   if (option) {
     await fieldValue(page, testContext, field).locator('gr-radio-list label').filter({ hasText: option }).click();
   }
   await save(page, testContext, metadataSaves, field);
+}
+
+When('I save {string} to the {string} field using {string}', async ({ page, testContext, metadataSaves }, value: string, field: string, option: string) => {
+  await saveWithEditOption(page, testContext, metadataSaves, value, field, option);
+});
+
+When('I save {string} to the {string} field without choosing an edit option', async ({ page, testContext, metadataSaves }, value: string, field: string) => {
+  await saveWithEditOption(page, testContext, metadataSaves, value, field);
 });
 
 Then('every selected image has the {string} value {string}', async ({ page, testContext }, field: string, value: string) => {
