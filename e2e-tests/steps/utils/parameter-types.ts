@@ -1,4 +1,5 @@
 import { defineParameterType } from 'playwright-bdd';
+import type { DomainFieldType } from '../domain-metadata/helpers.ts';
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -49,4 +50,13 @@ defineParameterType({
   name: 'editorKind',
   regexp: oneOf(Object.keys(EDITOR_KINDS)),
   transformer: (v): EditorKind => EDITOR_KINDS[v],
+});
+
+const DOMAIN_FIELD_TYPES: readonly DomainFieldType[] = ['text', 'date', 'number', 'choice'];
+
+/** The type of a domain metadata field, e.g. `a {domainFieldType} field`. */
+defineParameterType({
+  name: 'domainFieldType',
+  regexp: oneOf(DOMAIN_FIELD_TYPES),
+  transformer: (v) => v as DomainFieldType,
 });

@@ -1,4 +1,4 @@
-import { Before, Given, KAHUNA_APP_URL, Then, expect } from './setup.ts';
+import { Before, Given, KAHUNA_APP_URL, Then, When, expect } from './setup.ts';
 import { TEST_ACCOUNTS } from '../setup/constants.ts';
 import type { TestAccount } from '../setup/constants.ts';
 import type { Page } from '@playwright/test';
@@ -42,6 +42,10 @@ Given('I am signed in without edit metadata permission', async ({ page }) => {
 
 Given('I am signed in with edit metadata permission', async ({ page }) => {
   await switchAccount(page, TEST_ACCOUNTS.fullAccess);
+});
+
+When('I reload the page', async ({ page }) => {
+  await page.reload();
 });
 
 Then('I see a(n) {string} button', async ({ page }, name: string) => {

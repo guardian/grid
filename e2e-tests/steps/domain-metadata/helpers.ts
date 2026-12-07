@@ -13,6 +13,7 @@ import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 import { imageMetadata as mediaApiMetadata } from '../utils/api/media-api.ts';
+import type { MetadataSaves } from '../utils/metadata-saves.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import type { DomainMetadataSpecConfig } from '../utils/test-config.ts';
 
@@ -234,3 +235,57 @@ export const domainFieldValue = (page: Page, modelLabel: string, fieldLabel: str
 /** The ✎ button that starts editing the field. */
 export const domainEditButton = (page: Page, modelLabel: string, fieldLabel: string): Locator =>
   domainFieldValue(page, modelLabel, fieldLabel).getByRole('button', { name: '✎', exact: true, includeHidden: true });
+
+// ---------------------------------------------------------------------------
+// Editing
+// ---------------------------------------------------------------------------
+
+/** The value of the field labelled `fieldLabel` in the model an earlier step configured. */
+export const fieldValue = (page: Page, testContext: TestContext, fieldLabel: string): Locator =>
+  domainFieldValue(page, domainModel(testContext).label, fieldLabel);
+
+/** The input or drop-down list the field is edited with, once its editor is open. */
+export const editor = (page: Page, testContext: TestContext, fieldLabel: string): Locator =>
+  fieldValue(page, testContext, fieldLabel).locator('input:not([type=radio]), select');
+
+/** Open the field's editor, and wait for it to open. */
+export async function openEditor(page: Page, testContext: TestContext, fieldLabel: string): Promise<void> {
+  const model = domainModel(testContext).label;
+  await domainFieldValue(page, model, fieldLabel).hover();
+  await domainEditButton(page, model, fieldLabel).click();
+  await expect(editor(page, testContext, fieldLabel)).toBeVisible();
+}
+
+/** Type `value` into the field's open editor. */
+export async function fillEditor(page: Page, testContext: TestContext, fieldLabel: string, value: string): Promise<void> {
+  const input = editor(page, testContext, fieldLabel);
+  await expect(async () => {
+    await input.fill(value);
+    await expect(input).toHaveValue(value, { timeout: 1_000 });
+  }).toPass();
+}
+
+/** The images an earlier step selected, or else the one it seeded. */
+export function imageIds(testContext: TestContext): string[] {
+  if (testContext.selectedImages?.length) return testContext.selectedImages;
+  if (testContext.imageId) return [testContext.imageId];
+  throw new Error('No image was seeded by an earlier step');
+}
+
+/**
+ * Save the field's open editor, and wait for the metadata editor to answer each image's save as
+ * the scenario set it up to. An accepted save must have kept the value, or cleared it when `clearing`.
+ */
+export async function save(
+  page: Page,
+  testContext: TestContext,
+  metadataSaves: MetadataSaves,
+  fieldLabel: string,
+  clearing = false,
+): Promise<void> {
+  await fieldValue(page, testContext, fieldLabel).getByRole('button', { name: 'Save' }).click();
+  for (const id of imageIds(testContext)) {
+    const response = await metadataSaves.expectAnswered(id);
+    if (response) await expectSaveKeptDomainValue(response, testContext, fieldLabel, clearing);
+  }
+}

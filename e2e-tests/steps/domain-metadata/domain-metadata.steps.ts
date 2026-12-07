@@ -1,7 +1,5 @@
-import type { Locator, Page } from '@playwright/test';
-import { defineParameterType } from 'playwright-bdd';
+import type { Page } from '@playwright/test';
 import type { DataTable } from 'playwright-bdd';
-import { E2E_IMAGE_METADATA_TEMPLATE } from '../../setup/config.ts';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 import { seedTheImage } from '../image-metadata/helpers.ts';
@@ -12,19 +10,11 @@ import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import type { EditorKind } from '../utils/parameter-types.ts';
 import {
   configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
-  domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection,
-  expectSaveKeptDomainValue, expectStoredDomainValue, hideSection, hideSectionButton, showSection, showSectionButton,
+  domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection, editor,
+  expectStoredDomainValue, fieldValue, fillEditor, hideSection, hideSectionButton, imageIds, openEditor,
+  save, showSection, showSectionButton,
 } from './helpers.ts';
 import type { DomainFieldType } from './helpers.ts';
-
-defineParameterType({
-  name: 'domainFieldType',
-  regexp: /text|date|number|choice/,
-  transformer: (type): DomainFieldType => {
-    if (type === 'text' || type === 'date' || type === 'number' || type === 'choice') return type;
-    throw new Error(`Unknown domain metadata field type: ${type}`);
-  },
-});
 
 /** One row per image, headed by field labels; a blank cell means the image has no value. */
 const valuesPerImage = (table: DataTable): Record<string, string | undefined>[] =>
@@ -142,10 +132,6 @@ Given(
   },
 );
 
-Given("a metadata template that changes the image's metadata", async ({ testContext }) => {
-  testContext.metadataTemplate = E2E_IMAGE_METADATA_TEMPLATE.templateName;
-});
-
 Given('I have selected that metadata template, which locks domain metadata editing', async ({ page, testContext }) => {
   await chooseThatMetadataTemplate(page, testContext);
   await expect(domainEditButton(page, domainModel(testContext).label, 'Producer')).toHaveCount(0);
@@ -161,10 +147,6 @@ When('I( have) show(n) the {string} section', async ({ page }, model: string) =>
 
 When('I hide the {string} section', async ({ page }, model: string) => {
   await hideSection(page, model);
-});
-
-When('I reload the page', async ({ page }) => {
-  await page.reload();
 });
 
 Then('the {string} section is collapsed', async ({ page }, model: string) => {
@@ -224,41 +206,6 @@ When('I click {string}', async ({ page, testContext }, value: string) => {
 When('I {clickModifier}-click {string}', async ({ page, testContext }, modifier: 'Shift' | 'Alt', value: string) => {
   await clickValue(page, testContext, value, [modifier]);
 });
-
-const fieldValue = (page: Page, context: TestContext, field: string): Locator =>
-  domainFieldValue(page, domainModel(context).label, field);
-
-const editor = (page: Page, context: TestContext, field: string): Locator =>
-  fieldValue(page, context, field).locator('input:not([type=radio]), select');
-
-async function openEditor(page: Page, context: TestContext, field: string): Promise<void> {
-  const model = domainModel(context).label;
-  await domainFieldValue(page, model, field).hover();
-  await domainEditButton(page, model, field).click();
-  await expect(editor(page, context, field)).toBeVisible();
-}
-
-async function fillEditor(page: Page, context: TestContext, field: string, value: string): Promise<void> {
-  const input = editor(page, context, field);
-  await expect(async () => {
-    await input.fill(value);
-    await expect(input).toHaveValue(value, { timeout: 1_000 });
-  }).toPass();
-}
-
-function imageIds(context: TestContext): string[] {
-  if (context.selectedImages?.length) return context.selectedImages;
-  if (context.imageId) return [context.imageId];
-  throw new Error('No image was seeded by an earlier step');
-}
-
-async function save(page: Page, context: TestContext, metadataSaves: MetadataSaves, field: string, clearing = false): Promise<void> {
-  await fieldValue(page, context, field).getByRole('button', { name: 'Save' }).click();
-  for (const id of imageIds(context)) {
-    const response = await metadataSaves.expectAnswered(id);
-    if (response) await expectSaveKeptDomainValue(response, context, field, clearing);
-  }
-}
 
 When('I start editing the {string} field', async ({ page, testContext }, field: string) => {
   await openEditor(page, testContext, field);
