@@ -126,6 +126,37 @@ describe("route-independent upload jobs", () => {
     expect(next.phase).toBe("complete");
     expect(submitGridUpload).toHaveBeenCalledTimes(2);
   });
+
+  it("continues a waiting batch after verifying a held signed transfer without replay or follow-up writes", async () => {
+    vi.useFakeTimers();
+    trackDescriptorWrites();
+    const firstId = "a".repeat(40);
+    const nextId = "b".repeat(40);
+    const followups = vi.fn();
+    configureUploadFollowups(followups);
+    useUploadPresets.setState({ labels: ["News"] });
+    vi.mocked(submitGridUpload).mockImplementationOnce(async (_file, progress, signal, recovery) => {
+      progress("transfer", firstId);
+      recovery?.dispatched(firstId);
+      await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+      return { outcome: "uncertain", stage: "transfer", imageId: firstId };
+    }).mockResolvedValueOnce({ outcome: "failed", stage: "transfer", imageId: nextId });
+    vi.mocked(observeUploadedImage).mockResolvedValueOnce({ outcome: "missing" })
+      .mockResolvedValueOnce({ outcome: "unavailable" }).mockResolvedValue({ outcome: "visible", hasDescription: true });
+    try {
+      submitUploadFiles([file("a.jpg"), file("b.jpg")]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(observeUploadedImage).toHaveBeenCalledTimes(2);
+      expect(submitGridUpload).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(15_000);
+      const [first] = useUploadJobsStore.getState().batches[0].attempts;
+      expect(first).toMatchObject({ phase: "complete", imageId: firstId, submission: { outcome: "uncertain" } });
+      expect(first.followupNeeds).toEqual([{ kind: "labels", outcome: "not-sent", count: 1 }]);
+      expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ recoveredByVisibility: true, submission: { outcome: "uncertain" }, followupNeeds: first.followupNeeds });
+      expect(vi.mocked(submitGridUpload).mock.calls.map(([input]) => input.name)).toEqual(["a.jpg", "b.jpg"]);
+      expect(followups).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("starts uploads in current batch filename order even when the picker returns them out of order", async () => {
     vi.useFakeTimers();
     vi.mocked(submitGridUpload).mockImplementation(async input => ({

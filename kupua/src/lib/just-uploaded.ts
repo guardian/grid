@@ -1,4 +1,4 @@
-import { uploadAttention, uploadPending, type UploadBatch } from "@/stores/upload-jobs-store";
+import { hasUnconfirmedTransfer, uploadAttention, uploadPending, type UploadBatch } from "@/stores/upload-jobs-store";
 
 export const JUST_UPLOADED_MS = 10 * 60_000;
 
@@ -19,7 +19,7 @@ export function subscribeJustUploaded(listener: () => void) {
 }
 
 /** Every attempt finished, with nothing pending and no follow-up that needs the user. */
-const clean = (batch: UploadBatch) => batch.attempts.length > 0 && batch.attempts.every(attempt => attempt.phase === "complete" && !uploadPending(attempt) && !uploadAttention(attempt));
+const clean = (batch: UploadBatch) => batch.attempts.length > 0 && batch.attempts.every(attempt => attempt.phase === "complete" && !hasUnconfirmedTransfer(attempt) && !uploadPending(attempt) && !uploadAttention(attempt));
 
 export function noteUploadBatches(batches: readonly UploadBatch[], now = Date.now()): boolean {
   let changed = false;

@@ -19,6 +19,7 @@ const attemptSchema = z.object({
   id: z.string().min(1), name: z.string(), size: z.number().int().nonnegative(),
   phase: z.enum(["waiting", "preparing", "transferring", "processing", "visibility", "complete", "failed", "blocked", "uncertain", "interrupted", "paused"]),
   processingComplete: z.boolean().optional(), notificationDismissed: z.boolean().optional(),
+  recoveredByVisibility: z.literal(true).optional(),
   presets: z.array(z.string()).readonly().optional(), metadataNeedsAttention: z.literal(true).optional(),
   followupNeeds: z.array(z.object({
     kind: z.enum(["description", "labels"]), outcome: z.enum(["not-sent", "unconfirmed", "interrupted"]), count: z.number().int().positive().optional(),
@@ -74,6 +75,7 @@ function encodeBatch(batch: UploadBatch, revision: number): z.input<typeof descr
       details.m = messageIndex;
     }
     if (attempt.processingComplete !== undefined) details.processingComplete = attempt.processingComplete;
+    if (attempt.recoveredByVisibility) details.recoveredByVisibility = true;
     if (attempt.notificationDismissed !== undefined) details.notificationDismissed = attempt.notificationDismissed;
     if (attempt.presets !== undefined) details.presets = attempt.presets;
     if (attempt.followupNeeds !== undefined) details.followupNeeds = attempt.followupNeeds;

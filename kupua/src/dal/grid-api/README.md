@@ -241,6 +241,12 @@ matching image IDs and repeated messages without copying their values. Older
 descriptor formats are not migrated or removed automatically.
 Live upload follow-ups do not depend on descriptor writes. On reload, accepted
 uploads with known IDs can resume status reads, not automatic metadata writes.
+While a live signed PUT is outstanding with other files waiting, a bounded
+read-only check can release the queue if the exact image becomes readable and
+searchable after a missing pre-dispatch read. A failed or missing read does not
+release it. Recovery does not confirm a receipt, retry bytes, send a queued
+notification, or grant authority to write automatic metadata. Direct uploads
+and duplicate handling before transfer are unchanged.
 A saved descriptor may no longer reflect the user's edits.
 Descriptor failures show a warning toast, unavailable requested history has its own
 warning, and history-only write problems are console diagnostics. Failed history

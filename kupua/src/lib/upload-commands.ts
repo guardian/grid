@@ -26,6 +26,7 @@ export type UploadObservation =
   | { outcome: "visible"; hasDescription?: true }
   | { outcome: "failed"; errorMessage?: string }
   | { outcome: "missing" | "unavailable" };
+type TransferRecovery = { shouldCheck: () => boolean; dispatched: (imageId: string) => void; settled: () => void };
 const imageIdPattern = /^[a-f0-9]{40}$/;
 const linksSchema = z.object({ links: z.array(z.object({ rel: z.string(), href: z.string() })) });
 const statusSchema = z.object({ data: z.object({ status: z.enum(["PREPARED", "QUEUED", "PROCESSING", "PENDING", "COMPLETED", "FAILED"]), errorMessage: z.string().nullish() }) });
@@ -78,21 +79,25 @@ function signedStorageTarget(value: unknown): value is string {
   } catch { return false; }
 }
 
-async function write(target: string, init: RequestInit, signal: AbortSignal, storage = false): Promise<{ outcome: UploadWriteOutcome; httpStatus?: number; reason?: string }> {
+async function write(target: string, init: RequestInit, signal: AbortSignal, onStorageDispatch?: () => void, onStorageSettled?: () => void): Promise<{ outcome: UploadWriteOutcome; httpStatus?: number; reason?: string }> {
+  const storage = onStorageDispatch !== undefined;
   const reason = await admission();
   if (signal.aborted || reason || signal.aborted) return { outcome: "blocked", reason };
   try {
-    const response = await fetch(target, { ...init, credentials: storage ? "omit" : "include", redirect: "error",
+    const pending = fetch(target, { ...init, credentials: storage ? "omit" : "include", redirect: "error",
       referrerPolicy: "no-referrer", signal: storage ? signal : AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+    onStorageDispatch?.();
+    const response = await pending;
     if (!storage && (response.status === 401 || response.status === 419)) invalidateGridSession();
     return response.ok ? { outcome: "acknowledged" } : {
       outcome: [400, 401, 403, 413, 415, 419, 422].includes(response.status) ? "rejected" : "uncertain", httpStatus: response.status,
     };
   } catch { return { outcome: "uncertain" }; }
+  finally { onStorageSettled?.(); }
 }
 
 export async function submitGridUpload(file: File, progress: (stage: UploadStage, imageId?: string) => void,
-  signal: AbortSignal): Promise<UploadSubmission> {
+  signal: AbortSignal, recovery?: TransferRecovery): Promise<UploadSubmission> {
   let stage: UploadStage = "preparation";
   let imageId: string | undefined;
   let dispatched = false;
@@ -143,9 +148,22 @@ export async function submitGridUpload(file: File, progress: (stage: UploadStage
     const capability = z.record(z.string(), z.string()).safeParse(body);
     const target = capability.success ? capability.data[imageId] : undefined;
     if (!signedStorageTarget(target)) return { outcome: "failed", stage, imageId, reason: "Preparation returned an invalid storage target. No bytes sent.", failureKind: "server" };
+    let wasMissing = false;
+    if (recovery?.shouldCheck()) {
+      try {
+        const baseline = await fetch(mediaApiUrl(`/images/${imageId}`), { credentials: "include", redirect: "error",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]) });
+        if (baseline.status === 401 || baseline.status === 419) invalidateGridSession();
+        wasMissing = baseline.status === 404;
+        void baseline.body?.cancel().catch(() => {});
+      } catch { /* An unavailable baseline cannot arm recovery. */ }
+    }
     stage = "transfer";
-    progress(stage, imageId);
-    const transferred = await write(target, { method: "PUT", body: file, headers: { "x-amz-meta-media-id": imageId } }, signal, true);
+    const statusId = imageId;
+    const transferred = await write(target, { method: "PUT", body: file, headers: { "x-amz-meta-media-id": imageId } }, signal, () => {
+      progress("transfer", statusId);
+      if (wasMissing) recovery?.dispatched(statusId);
+    }, recovery?.settled);
     if (transferred.outcome !== "acknowledged") return { outcome: transferred.outcome === "blocked" ? "blocked" : transferred.outcome === "rejected" ? "failed" : "uncertain", stage, imageId,
       ...(transferred.httpStatus ? { httpStatus: transferred.httpStatus } : {}), reason: transferred.reason, failureKind: "server" };
     stage = "queued";

@@ -132,6 +132,23 @@ describe("Grid upload transport", () => {
     expect(JSON.stringify({ result, progress: progress.mock.calls })).not.toContain("X-Amz");
   });
 
+  it.each([404, 200, 503])("arms recovery only for a missing image (baseline %s) and closes it before QUEUED", async status => {
+    signedConfig();
+    const recovery = { shouldCheck: () => true, dispatched: vi.fn(), settled: vi.fn() };
+    const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader())
+      .mockResolvedValueOnce(Response.json({ [digest]: storageTarget.href }))
+      .mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 })).mockImplementationOnce(async () => {
+        expect(recovery.settled).toHaveBeenCalledTimes(1);
+        return Response.json({ data: { status: "QUEUED" } });
+      });
+    vi.stubGlobal("fetch", transport);
+    const { submitGridUpload } = await import("./upload-commands");
+    expect(await submitGridUpload(file, vi.fn(), new AbortController().signal, recovery)).toMatchObject({ outcome: "accepted", queued: "acknowledged" });
+    expect(transport.mock.calls[4][0]).toBe(`/api/images/${digest}`);
+    expect(recovery.dispatched.mock.calls).toEqual(status === 404 ? [[digest]] : []);
+  });
+
   it.each([
     ["prepare", 503, "uncertain", "preparation", undefined, 0, 0],
     ["put", 403, "failed", "transfer", undefined, 1, 0],

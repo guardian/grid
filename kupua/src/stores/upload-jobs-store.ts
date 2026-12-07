@@ -30,6 +30,7 @@ export type UploadAttempt = {
   serverError?: string;
   followups?: readonly UploadFollowup[];
   followupNeeds?: readonly FollowupNeed[];
+  recoveredByVisibility?: true;
 };
 export type UploadBatch = { id: string; createdAt: number; restored?: boolean; attempts: readonly UploadAttempt[] };
 export const activeUploadPhases = new Set<UploadPhase>(["waiting", "preparing", "transferring", "processing", "visibility"]);
@@ -44,8 +45,9 @@ let runFollowups: ((imageId: string, filename: string | undefined, labels: reado
 
 export function configureUploadFollowups(run: typeof runFollowups): void { runFollowups = run; }
 export const uploadPending = (attempt: UploadAttempt) => activeUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.pending) === true;
-export const availableWithUnconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" &&
+export const hasUnconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" &&
   (attempt.submission ? attempt.submission.outcome === "uncertain" : Boolean(attempt.statusId));
+export const availableWithUnconfirmedTransfer = (attempt: UploadAttempt) => !attempt.recoveredByVisibility && hasUnconfirmedTransfer(attempt);
 export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || availableWithUnconfirmedTransfer(attempt)
   || attempt.followups?.some(result => result.attention) === true;
 /** Batches with unfinished or undismissed-problem work are never pruned. */
@@ -75,9 +77,11 @@ const OBSERVE_INTERVAL = 2_000;
 const OBSERVE_FAST_CHECKS = 16;
 const OBSERVE_MAX_INTERVAL = 30_000;
 const OBSERVE_START_GAP = 50;
+const TRANSFER_VISIBILITY_INTERVAL = 15_000;
 let nextObservationStart = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let transferring = false;
+let cancelTransferRecovery: (() => void) | undefined;
 let observing = false;
 let lifecycleOwned = false;
 
@@ -269,18 +273,52 @@ async function transferNext(): Promise<void> {
   try {
     for (const [id, file] of files) {
       const controller = new AbortController();
+      const recovery = new AbortController();
+      const recoverySignal = AbortSignal.any([controller.signal, recovery.signal]);
+      let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+      const cancelRecovery = () => { clearTimeout(recoveryTimer); recovery.abort(); };
+      cancelTransferRecovery = cancelRecovery;
       requests.set(id, controller);
       update(id, { phase: "preparing" }, true);
       try {
         let reportedStatusId: string | undefined;
         const startedAt = Date.now();
         const sessionLoss = getLastGridSessionLoss();
+        let visibility: { imageId: string; hasDescription?: true } | undefined;
+        const canRecover = () => !recoverySignal.aborted && !isGridSessionInvalidated() && getLastGridSessionLoss() === sessionLoss;
+        const canAdvance = () => files.size > 1 && ![...files].some(([otherId, queuedFile]) => otherId !== id && queuedFile.name === file.name);
+        const scheduleRecovery = (imageId: string, until: number) => {
+          if (!canRecover() || Date.now() + TRANSFER_VISIBILITY_INTERVAL > until) return;
+          recoveryTimer = setTimeout(async () => {
+            if (!canRecover() || Date.now() >= until) return;
+            if (canAdvance()) {
+              const result = await observeUploadedImage(imageId, recoverySignal, paceVisibilityRead);
+              if (result.outcome === "visible" && canRecover() && canAdvance() && Date.now() < until) {
+                visibility = { imageId, hasDescription: result.hasDescription };
+                controller.abort("transfer-image-verified");
+                return;
+              }
+            }
+            scheduleRecovery(imageId, until);
+          }, TRANSFER_VISIBILITY_INTERVAL);
+        };
         const submission = await submitGridUpload(file, (stage, statusId) => {
           if (controller.signal.aborted) return;
           update(id, { phase: stage === "preparation" ? "preparing" : stage === "transfer" ? "transferring" : "processing",
             ...(statusId ? { statusId } : {}) }, !statusId || statusId === reportedStatusId);
           if (statusId) reportedStatusId = statusId;
-        }, controller.signal);
+        }, controller.signal, { shouldCheck: () => canRecover() && canAdvance(),
+          dispatched: statusId => scheduleRecovery(statusId, Date.now() + OBSERVE_FOR), settled: cancelRecovery });
+        if (visibility && controller.signal.reason === "transfer-image-verified" && !attemptById(id)?.interrupted) {
+          const presets = attemptById(id)?.presets ?? [];
+          const followups: UploadFollowup[] = [];
+          if (runFollowups && !visibility.hasDescription) followups.push({ kind: "description", label: "Description", summary: "Not saved. Open it to check.", pending: false, attention: true, notSent: true });
+          if (runFollowups && presets.length) followups.push({ kind: "labels", label: "Preset labels", summary: "Not saved. Open it to check.", pending: false, attention: true, notSent: true, count: presets.length });
+          const followupNeeds = needsOf(followups, undefined).map(need => need.kind === "labels" ? { ...need, count: presets.length } : need);
+          update(id, { phase: "complete", imageId: visibility.imageId, statusId: visibility.imageId, submission,
+            recoveredByVisibility: true, presets: undefined, followups, followupNeeds: followupNeeds.length ? followupNeeds : undefined });
+          continue;
+        }
         // Authentication refusals reach here as server or failed outcomes too, so a loss during the transfer counts unless the file was refused for its size.
         const lostAt = submission.failureKind === "session" ? getLastGridSessionLoss()?.lostAt
           : (submission.outcome !== "accepted" || submission.queued && submission.queued !== "acknowledged") && submission.failureKind !== "size" ? sessionCause("not-sent", startedAt).lostAt : undefined;
@@ -295,6 +333,8 @@ async function transferNext(): Promise<void> {
       } catch {
         update(id, { phase: "uncertain", message: "Upload was interrupted. No automatic retry was made." });
       } finally {
+        cancelRecovery();
+        cancelTransferRecovery = undefined;
         files.delete(id);
         requests.delete(id);
       }
@@ -495,6 +535,7 @@ export async function resumeUploadWork(): Promise<void> {
 
 subscribeGridSessionChange(() => {
   if (isGridSessionInvalidated()) {
+    cancelTransferRecovery?.();
     for (const id of observation.keys()) requests.get(id)?.abort();
   }
   scheduleObservation();
