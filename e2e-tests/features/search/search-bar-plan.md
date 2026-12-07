@@ -46,7 +46,7 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 
 ## Classic layout only
 
-- [ ] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
+- [x] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
       from config (covered in
       [search-url-and-preferences.feature](./search-url-and-preferences.feature)),
       and the checked/unchecked meaning flips depending on
@@ -60,14 +60,14 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [x] **Sort control**: hidden during AI search. Feature file:
       [search-classic-sort.feature](./search-classic-sort.feature).
-  - Changes the sort order. Clicking the logo puts it back to the default.
-  - Searching a collection (`~"..."`) switches automatically to collection sort.
+  - [x] Changes the sort order. Clicking the logo puts it back to the default.
+  - [x]Searching a collection (`~"..."`) switches automatically to collection sort.
     The scenarios search a collection from the Collections panel: typing
     `~"..."` into the CQL box escapes the quotes (`~"\"...\""`), which the
     sort control doesn't recognise as a collection.
     Opening a link that already has a collection query doesn't switch the
     page address; only a change to a collection query does.
-  - Sorting by date taken is **kept** in this layout. The revert to the default
+  - [x] Sorting by date taken is **kept** in this layout. The revert to the default
     sort when the query has no `has:dateTaken` filter only runs when
     `usePermissionsFilter` is on (`query.js` lines 328-339), so it belongs in
     the permissions-filter layout.
