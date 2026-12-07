@@ -244,9 +244,19 @@ export const domainEditButton = (page: Page, modelLabel: string, fieldLabel: str
 export const fieldValue = (page: Page, testContext: TestContext, fieldLabel: string): Locator =>
   domainFieldValue(page, domainModel(testContext).label, fieldLabel);
 
-/** The input or drop-down list the field is edited with, once its editor is open. */
-export const editor = (page: Page, testContext: TestContext, fieldLabel: string): Locator =>
-  fieldValue(page, testContext, fieldLabel).locator('input:not([type=radio]), select');
+/** The text box, number box or drop-down list the field is edited with, once its editor is open. */
+export const editor = (page: Page, testContext: TestContext, fieldLabel: string): Locator => {
+  const value = fieldValue(page, testContext, fieldLabel);
+  return value.getByRole('textbox').or(value.getByRole('spinbutton')).or(value.getByRole('combobox'));
+};
+
+/** gr-radio-list hides each edit option's radio and shows its label, which holds a minimal and full copy. */
+export const editOption = (page: Page, testContext: TestContext, fieldLabel: string, option: string): Locator =>
+  fieldValue(page, testContext, fieldLabel).getByRole('radio', { name: option, includeHidden: true });
+
+/** The label shown, and clicked, for an edit option. */
+export const editOptionLabel = (page: Page, testContext: TestContext, fieldLabel: string, option: string): Locator =>
+  fieldValue(page, testContext, fieldLabel).locator('gr-radio-list label').filter({ hasText: option });
 
 /** Open the field's editor, and wait for it to open. */
 export async function openEditor(page: Page, testContext: TestContext, fieldLabel: string): Promise<void> {

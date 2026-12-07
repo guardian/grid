@@ -10,7 +10,7 @@ import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import type { EditorKind } from '../utils/parameter-types.ts';
 import {
   configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
-  domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection, editor,
+  domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection, editOption, editOptionLabel, editor,
   expectStoredDomainValue, fieldValue, fillEditor, hideSection, hideSectionButton, imageIds, openEditor,
   save, showSection, showSectionButton,
 } from './helpers.ts';
@@ -208,12 +208,13 @@ When('I start editing the {string} field', async ({ page, testContext }, field: 
 });
 
 Then('the {string} field is being edited with a {editorKind}', async ({ page, testContext }, field: string, kind: EditorKind) => {
-  const input = editor(page, testContext, field);
-  await expect(input).toBeVisible();
+  const value = fieldValue(page, testContext, field);
   if (kind === 'select') {
-    await expect(input).toHaveJSProperty('tagName', 'SELECT');
+    await expect(value.getByRole('combobox')).toBeVisible();
+  } else if (kind === 'number') {
+    await expect(value.getByRole('spinbutton')).toBeVisible();
   } else {
-    await expect(input).toHaveAttribute('type', kind);
+    await expect(value.getByRole('textbox')).toHaveAttribute('type', kind);
   }
 });
 
@@ -255,7 +256,7 @@ Then('I see {string}', async ({ page, testContext }, text: string) => {
 });
 
 Then('the {string} choices are {string} and {string}', async ({ page, testContext }, field: string, first: string, second: string) => {
-  await expect(editor(page, testContext, field).locator('option')).toHaveText([first, second]);
+  await expect(editor(page, testContext, field).getByRole('option')).toHaveText([first, second]);
 });
 
 When('I choose the blank {string} option and save', async ({ page, testContext, metadataSaves }, field: string) => {
@@ -274,9 +275,8 @@ Then(
   'I( do not) see the {string}, {string} and {string} options for the {string} field',
   async ({ page, testContext, $step }, first: string, second: string, third: string, field: string) => {
     for (const option of [first, second, third]) {
-      const label = fieldValue(page, testContext, field).locator('gr-radio-list label').filter({ hasText: option });
-      if ($step.title.includes('do not')) await expect(label).toHaveCount(0);
-      else await expect(label).toBeVisible();
+      if ($step.title.includes('do not')) await expect(editOption(page, testContext, field, option)).toHaveCount(0);
+      else await expect(editOptionLabel(page, testContext, field, option)).toBeVisible();
     }
   },
 );
@@ -287,7 +287,8 @@ async function saveWithEditOption(
   await openEditor(page, testContext, field);
   await fillEditor(page, testContext, field, value);
   if (option) {
-    await fieldValue(page, testContext, field).locator('gr-radio-list label').filter({ hasText: option }).click();
+    await editOptionLabel(page, testContext, field, option).click();
+    await expect(editOption(page, testContext, field, option)).toBeChecked();
   }
   await save(page, testContext, metadataSaves, field);
 }
