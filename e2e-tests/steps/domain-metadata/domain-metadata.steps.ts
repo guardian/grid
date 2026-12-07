@@ -79,7 +79,8 @@ Given('the search alias {string} is configured for the {string} field', async ({
 });
 
 Given('the image has no {string} metadata', async ({ seedImage, testContext }, model: string) => {
-  expect(domainModel(testContext).label).toBe(model);
+  const configured = domainModel(testContext).label;
+  if (configured !== model) throw new Error(`An earlier step configured the "${configured}" model, not "${model}"`);
   await seedTheImage({ seedImage, testContext }, domainMetadataWith(testContext, {}));
 });
 
@@ -109,7 +110,7 @@ Given(
 
 Given('I have selected all {int} images', async ({ page, testContext }, count: number) => {
   const ids = selectedImageIds(testContext);
-  expect(ids).toHaveLength(count);
+  if (ids.length !== count) throw new Error(`An earlier step showed ${ids.length} images, not ${count}`);
   await selectImages(page, ids);
 });
 
@@ -129,8 +130,10 @@ Given(
 );
 
 Given('I have selected that metadata template, which locks domain metadata editing', async ({ page, testContext }) => {
+  const model = domainModel(testContext);
+  if (model.fields.length === 0) throw new Error(`The "${model.label}" model has no fields to lock`);
   await chooseThatMetadataTemplate(page, testContext);
-  await expect(domainEditButton(page, domainModel(testContext).label, 'Producer')).toHaveCount(0);
+  for (const field of model.fields) await expect(domainEditButton(page, model.label, field.label)).toHaveCount(0);
 });
 
 Given('saving metadata will fail', async ({ metadataSaves }) => {
