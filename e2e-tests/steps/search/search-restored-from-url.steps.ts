@@ -1,13 +1,19 @@
 import type { Page } from '@playwright/test';
-import { Given, Then, When, expect } from '../setup.ts';
-import { expectSearchBoxEmpty, searchBoxEditable } from './helpers.ts';
+import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
+import { expectSearchBoxEmpty, openSearchPage, searchBoxEditable } from './helpers.ts';
 
 async function typeAndWaitForSearch(page: Page, text: string, query: string) {
     await searchBoxEditable(page).pressSequentially(text);
     await expect(page).toHaveURL((url) => url.searchParams.get('query') === query);
 }
 
+/** Open the search page, unless a step has already opened Kahuna, whose pages all have a search box. */
+async function openKahunaForSearch(page: Page) {
+    if (new URL(page.url()).origin !== KAHUNA_APP_URL) await openSearchPage(page);
+}
+
 Given('I have searched for {string}', async ({ page }, query: string) => {
+    await openKahunaForSearch(page);
     await typeAndWaitForSearch(page, query, query);
 });
 
@@ -17,6 +23,7 @@ Given(
         if (!second.startsWith(first)) {
             throw new Error(`"${second}" must carry on from "${first}" so it can be typed after it`);
         }
+        await openKahunaForSearch(page);
         await typeAndWaitForSearch(page, first, first);
         await typeAndWaitForSearch(page, second.slice(first.length), second);
     },

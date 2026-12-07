@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { KAHUNA_APP_URL } from '../setup.ts';
 
 type ClientConfig = {
   systemName: string;
@@ -29,10 +30,14 @@ declare global {
   }
 }
 
-/** Set on the browser context, so a tab a scenario opens later gets the same config. */
+/**
+ * Set on the browser context, so a tab a scenario opens later gets the same config. Kahuna
+ * reads it as its page loads, so an open Kahuna page is reloaded; otherwise it applies to
+ * whichever page a later step opens.
+ */
 export async function setTestClientConfig(page: Page, config: Partial<ClientConfig>) {
   await page.context().addInitScript((config) => {
     window._testClientConfig = config;
   }, config);
-  await page.reload();
+  if (new URL(page.url()).origin === KAHUNA_APP_URL) await page.reload();
 }
