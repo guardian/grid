@@ -244,9 +244,13 @@ uploads with known IDs can resume status reads, not automatic metadata writes.
 While a live signed PUT is outstanding with other files waiting, a bounded
 read-only check can release the queue if the exact image becomes readable and
 searchable after a missing pre-dispatch read. A failed or missing read does not
-release it. Recovery does not confirm a receipt, retry bytes, send a queued
-notification, or grant authority to write automatic metadata. Direct uploads
-and duplicate handling before transfer are unchanged.
+release it. Recovery does not confirm a receipt, retry bytes or send a queued
+notification. The original live tab, under the same session, uses the normal
+authorized if-empty Description and preset-label follow-ups. Activity waits for
+those follow-ups before showing success. A lost transfer reply alone does not
+warn. After reload, unsent recovered follow-ups are not dispatched and already
+sent work can only be checked. Direct uploads and duplicate handling before transfer
+are unchanged.
 A saved descriptor may no longer reflect the user's edits.
 Descriptor failures show a warning toast, unavailable requested history has its own
 warning, and history-only write problems are console diagnostics. Failed history

@@ -127,12 +127,12 @@ describe("route-independent upload jobs", () => {
     expect(submitGridUpload).toHaveBeenCalledTimes(2);
   });
 
-  it("continues a waiting batch after verifying a held signed transfer without replay or follow-up writes", async () => {
+  it.each([false, true])("continues a waiting batch with normal metadata after a held signed transfer (has Description: %s)", async hasDescription => {
     vi.useFakeTimers();
     trackDescriptorWrites();
     const firstId = "a".repeat(40);
     const nextId = "b".repeat(40);
-    const followups = vi.fn();
+    const followups = vi.fn<NonNullable<Parameters<typeof configureUploadFollowups>[0]>>((_id, _filename, _labels, report) => report([]));
     configureUploadFollowups(followups);
     useUploadPresets.setState({ labels: ["News"] });
     vi.mocked(submitGridUpload).mockImplementationOnce(async (_file, progress, signal, recovery) => {
@@ -142,19 +142,28 @@ describe("route-independent upload jobs", () => {
       return { outcome: "uncertain", stage: "transfer", imageId: firstId };
     }).mockResolvedValueOnce({ outcome: "failed", stage: "transfer", imageId: nextId });
     vi.mocked(observeUploadedImage).mockResolvedValueOnce({ outcome: "missing" })
-      .mockResolvedValueOnce({ outcome: "unavailable" }).mockResolvedValue({ outcome: "visible", hasDescription: true });
+      .mockResolvedValueOnce({ outcome: "unavailable" }).mockResolvedValue({ outcome: "visible", ...(hasDescription && { hasDescription: true }) });
     try {
-      submitUploadFiles([file("a.jpg"), file("b.jpg")]);
+      const batchId = submitUploadFiles([file("a.jpg")]);
+      submitUploadFiles([file("b.jpg")]);
+      const completedPending: boolean[] = [];
+      const unsubscribe = useUploadJobsStore.subscribe(state => {
+        const attempt = state.batches.find(batch => batch.id === batchId)?.attempts[0];
+        if (attempt?.phase === "complete") completedPending.push(attempt.followups?.some(row => row.pending) === true);
+      });
+      try {
       await vi.advanceTimersByTimeAsync(30_000);
       expect(observeUploadedImage).toHaveBeenCalledTimes(2);
       expect(submitGridUpload).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(15_000);
       const [first] = useUploadJobsStore.getState().batches[0].attempts;
       expect(first).toMatchObject({ phase: "complete", imageId: firstId, submission: { outcome: "uncertain" } });
-      expect(first.followupNeeds).toEqual([{ kind: "labels", outcome: "not-sent", count: 1 }]);
-      expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ recoveredByVisibility: true, submission: { outcome: "uncertain" }, followupNeeds: first.followupNeeds });
+      expect(completedPending[0]).toBe(true);
+      expect(followups).toHaveBeenCalledExactlyOnceWith(firstId, hasDescription ? undefined : "a.jpg", ["News"], expect.any(Function), true);
+      expect(uploadAttention(first)).toBe(false);
+      expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ recoveredByVisibility: true, submission: { outcome: "uncertain" } });
       expect(vi.mocked(submitGridUpload).mock.calls.map(([input]) => input.name)).toEqual(["a.jpg", "b.jpg"]);
-      expect(followups).not.toHaveBeenCalled();
+      } finally { unsubscribe(); }
     } finally { vi.unstubAllGlobals(); }
   });
   it("starts uploads in current batch filename order even when the picker returns them out of order", async () => {

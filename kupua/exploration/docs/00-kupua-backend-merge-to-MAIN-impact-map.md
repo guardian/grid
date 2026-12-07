@@ -70,6 +70,12 @@ tests before making any claim; old branch commits are not the review boundary.
   cancellation limitations; new routes still share service resources. Separate lean
   read handling in [ElasticSearch](../../../media-api/app/lib/elasticsearch/ElasticSearch.scala)
   from existing GET response handling.
+  The branch-only search-after, window, rank, sort-profile, keys and count actions
+  accept up to 192 KiB of JSON instead of Play's default 100 KiB. Disclose the larger
+  per-request buffer and the existing query work now admitted for large Upload scopes.
+  This is a byte budget, not a batch-size or concurrent-capacity guarantee. The
+  query model, authentication, legacy GET, aggregations, mget and global Play
+  configuration are unchanged by this adjustment.
   U6c optionally matches literal prefix/contains on one field before popularity limiting,
   and acknowledges only matched reads with `matchedField`. Describe the separate text/size
   bounds, fragment-specific typing traffic and shared-cluster cost. Neither the limited

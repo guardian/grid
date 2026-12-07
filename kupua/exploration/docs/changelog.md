@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 7 December 2026 - Keep normal metadata after live upload recovery
+
+An image recovered from a lost signed PUT reply now receives the normal live if-empty filename Description and preset-label follow-ups under the original session. Pending metadata prevents early Activity success; only actual metadata problems require attention. Reload does not send unsent recovered follow-ups, and the original receipt is unchanged.
+
 ### 7 December 2026 - Release signed uploads after verified visibility
 
 When other files are waiting, a signed transfer with a known-missing image can be released after a bounded read-only check verifies that the exact image is available. A normal storage response closes recovery before queued notification. Recovery keeps the transfer receipt unconfirmed internally, shows no transfer warning for the usable image, and reports any unsent metadata without replaying a write. Direct uploads and pre-upload duplicate handling are unchanged.

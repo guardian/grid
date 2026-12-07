@@ -77,6 +77,7 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-056](#kup-056) | Editing-enabled Table uses more renderer time while scrolling | Measured in matched loopback builds; attribution open | Parked performance investigation, not a queue gate |
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
 | [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Open residual; reproduced in a mounted-store receipt after the bounded authority repair | Editing correctness; original UI exclusions remain unattributed |
+| [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
 
@@ -1081,6 +1082,13 @@ and browse-only repair direction; they do not approve wider API implementation o
 
 ### Independent Backlog: Parked
 
+#### KUP-065
+**Skip the transfer of an exact image already available in Grid.**
+- **Evidence:** two signed uploads of identical bytes under different names each sent a PUT, but [the disposable-local library kept one image and its original filename](upload-activity-regression-evidence.md#acknowledged-same-hash-duplicate). Kupua calculates the signed hash before preparation. The direct path does not provide that identity upfront in the client.
+- **Candidate:** before signed preparation, skip sending bytes on a positive, authorized exact-image check. Decide separately whether the existing image belongs in the new batch view; do not add a second library image, imply a transfer occurred, or silently apply the new submission's metadata. Missing and unavailable reads are not proof that the image already exists.
+- **Acceptance / cost:** verify a known image produces no prepare, PUT, queued notification or implicit metadata write; a fresh file still follows the normal path. Define the behavior when the lookup is unavailable, and assess additional read cost on healthy fresh batches before enabling it by default.
+- **Disposition:** parked client improvement, not a Grid defect or part of recovering an already-dispatched transfer with a lost reply. No direct-path redesign or implementation approved here.
+
 #### KUP-041
 **API cancellation does not reach outgoing Elasticsearch reads**
 - **Component / responsibility:** Kupua's API-backed read lifecycle across [browser signals](../../src/dal/grid-api-search-adapter.ts), [ordered-read controllers](../../../media-api/app/controllers/ImageQueryController.scala), and the [shared ES execution/client](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/elasticsearch/ElasticSearchExecutions.scala). API integration ownership, with shared-client changes requiring explicit permission and review of other Grid consumers.
@@ -1643,6 +1651,16 @@ local result does not establish deployment incidence, behavior for larger files,
 or identical behavior in other clients. Investigate backend object identity and
 event ownership before selecting a fix; do not treat PUT acknowledgement as
 ingestion success or automatically replay the unresolved transfers.
+
+A [separate local signed-upload probe](upload-activity-regression-evidence.md#disposable-local-two-lane-experiment)
+confirmed that two distinct hashes with the same filename received the same
+pending path, both PUTs returned 200, and only one image was searchable within
+the bounded observation. **Repair acceptance:** keep pending objects and their
+read/delete operations isolated between overlapping submissions while preserving
+the original filename. In a disposable backend test, overlap two distinct files
+with the same uploader and filename and verify both canonical images match their
+original bytes and metadata. Cover signed and direct ingestion if the repair
+changes both; the direct overlap has not been reproduced here.
 
 #### GRID-035
 **Local LocalStack Kinesis stalls `PutRecord` for 3.5-4.2s about every 8.6s, which stalls every metadata-editor write**

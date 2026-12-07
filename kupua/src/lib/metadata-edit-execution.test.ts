@@ -960,6 +960,11 @@ describe("metadata edit execution", () => {
     expect(restored.has("b")).toBe(false);
     expect(restored.get("c")).toMatchObject({ state: "unknown", observation: "pending" });
     expect(derivedAfter.size).toBe(0);
+    const liveOnly = { ...record, payload: { origin: "upload", liveOnly: true } };
+    expect(restoreJournalItems(liveOnly as never, ["b", "c"]).restored).toEqual(new Map([
+      ["b", { imageId: "b", state: "not-started", observation: "unavailable" }],
+      ["c", { imageId: "c", state: "unknown", result: { outcome: "unknown" }, observation: "pending" }],
+    ]));
   });
 
   it("discards recorded work written before the journal version, never resuming it", async () => {
@@ -1065,6 +1070,8 @@ describe("metadata edit execution", () => {
     first.getState().submit({ fieldId: "usageRights_category", action: "overwrite", value, targetIds: ["a", "b", "c", "d"] });
     expect(firstLabels.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ["e"] })).toBeDefined();
     await vi.advanceTimersByTimeAsync(1500);
+    openJournal("metadata", { v: METADATA_JOURNAL_VERSION, origin: "upload", liveOnly: true,
+      intent: { fieldId: "labels", action: "add", value: "news", targetIds: ["live-upload"] } }, ["live-upload"]);
     // Reload: the page dies with its work in flight; the tab keeps its sessionStorage.
     const reloaded = new Map(storage);
     first.getState().dispose();
@@ -1091,6 +1098,8 @@ describe("metadata edit execution", () => {
       indexed.add("d");
       await vi.advanceTimersByTimeAsync(15_000);
       expect(sent.sort()).toEqual(["b:derived-only", "d", "e:add-labels"]);
+      expect([...second.getState().saves.values()].find(save => save.intent.targetIds.includes("live-upload"))?.items)
+        .toMatchObject([{ imageId: "live-upload", state: "not-started" }]);
       const items = new Map(second.getState().saves.get(save.id)!.items.map(item => [item.imageId, item]));
       expect(items.get("a")).toMatchObject({ observation: "observed" });
       expect(items.get("c")).toMatchObject({ state: "unknown" });

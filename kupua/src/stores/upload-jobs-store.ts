@@ -41,13 +41,12 @@ const reportedProblems = new Map<string, Set<string>>();
 const followupStarted = new Map<string, number>();
 const followupSessions = new Map<string, ReturnType<typeof getLastGridSessionLoss>>();
 export const useUploadPresets = create<{ labels: readonly string[] }>(() => ({ labels: [] }));
-let runFollowups: ((imageId: string, filename: string | undefined, labels: readonly string[], report: (results: readonly UploadFollowup[]) => void) => void) | undefined;
+let runFollowups: ((imageId: string, filename: string | undefined, labels: readonly string[], report: (results: readonly UploadFollowup[]) => void, liveOnly?: true) => void) | undefined;
 
 export function configureUploadFollowups(run: typeof runFollowups): void { runFollowups = run; }
 export const uploadPending = (attempt: UploadAttempt) => activeUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.pending) === true;
-export const hasUnconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" &&
+export const availableWithUnconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" && !attempt.recoveredByVisibility &&
   (attempt.submission ? attempt.submission.outcome === "uncertain" : Boolean(attempt.statusId));
-export const availableWithUnconfirmedTransfer = (attempt: UploadAttempt) => !attempt.recoveredByVisibility && hasUnconfirmedTransfer(attempt);
 export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || availableWithUnconfirmedTransfer(attempt)
   || attempt.followups?.some(result => result.attention) === true;
 /** Batches with unfinished or undismissed-problem work are never pruned. */
@@ -310,13 +309,19 @@ async function transferNext(): Promise<void> {
         }, controller.signal, { shouldCheck: () => canRecover() && canAdvance(),
           dispatched: statusId => scheduleRecovery(statusId, Date.now() + OBSERVE_FOR), settled: cancelRecovery });
         if (visibility && controller.signal.reason === "transfer-image-verified" && !attemptById(id)?.interrupted) {
-          const presets = attemptById(id)?.presets ?? [];
+          const presets = attemptById(id)?.presets;
+          const eligible = presets !== undefined && !isGridSessionInvalidated() && getLastGridSessionLoss() === sessionLoss;
           const followups: UploadFollowup[] = [];
-          if (runFollowups && !visibility.hasDescription) followups.push({ kind: "description", label: "Description", summary: "Not saved. Open it to check.", pending: false, attention: true, notSent: true });
-          if (runFollowups && presets.length) followups.push({ kind: "labels", label: "Preset labels", summary: "Not saved. Open it to check.", pending: false, attention: true, notSent: true, count: presets.length });
-          const followupNeeds = needsOf(followups, undefined).map(need => need.kind === "labels" ? { ...need, count: presets.length } : need);
+          if (presets && runFollowups) {
+            const status = eligible ? { summary: "", pending: true, attention: false }
+              : { summary: "Not saved. Open it to check.", pending: false, attention: true, notSent: true as const };
+            if (!visibility.hasDescription) followups.push({ kind: "description", label: "Description", ...status });
+            if (presets.length) followups.push({ kind: "labels", label: "Preset labels", count: presets.length, ...status });
+          }
+          const followupNeeds = needsOf(followups, undefined).map(need => need.kind === "labels" ? { ...need, count: presets?.length } : need);
           update(id, { phase: "complete", imageId: visibility.imageId, statusId: visibility.imageId, submission,
             recoveredByVisibility: true, presets: undefined, followups, followupNeeds: followupNeeds.length ? followupNeeds : undefined });
+          if (eligible) startUploadFollowups(id, visibility.imageId, file.name, visibility.hasDescription, presets, true);
           continue;
         }
         // Authentication refusals reach here as server or failed outcomes too, so a loss during the transfer counts unless the file was refused for its size.
@@ -346,6 +351,20 @@ export function stopUploadTransfer(id: string): void {
   if (attemptById(id)?.phase !== "transferring" || !files.has(id)) return;
   update(id, { presets: undefined });
   requests.get(id)?.abort("stop-transfer");
+}
+
+function startUploadFollowups(id: string, imageId: string, filename: string, hasDescription: true | undefined, presets: readonly string[], liveOnly?: true): void {
+  followupStarted.set(id, Date.now());
+  if (runFollowups) {
+    const preserved: UploadFollowup = { label: "Filename description", summary: "Existing description preserved", pending: false, attention: false };
+    const report = (followups: readonly UploadFollowup[]) => updateFollowups(id, hasDescription ? [preserved, ...followups] : followups);
+    if (hasDescription && !presets.length) report([]);
+    else runFollowups(imageId, hasDescription ? undefined : filename, presets, report, ...(liveOnly ? [liveOnly] as const : []));
+  } else {
+    const wanted: FollowupNeed[] = [...hasDescription ? [] : [{ kind: "description" as const, outcome: "not-sent" as const, cause: "editing-off" as const }],
+      ...presets.length ? [{ kind: "labels" as const, outcome: "not-sent" as const, count: presets.length, cause: "editing-off" as const }] : []];
+    update(id, { followups: [{ label: "Metadata", summary: "Not sent: editing disabled", pending: false, attention: false }], ...(wanted.length && { followupNeeds: wanted }) });
+  }
 }
 
 function scheduleObservation(): void {
@@ -423,20 +442,7 @@ async function observeAttempt(id: string): Promise<void> {
             ...missingLabels ? [{ kind: "labels" as const, ...lost, count: attempt.presets?.length }] : []],
         }),
       });
-      if (presets) {
-        const { hasDescription } = result;
-        followupStarted.set(id, Date.now());
-        if (runFollowups) {
-          const preserved: UploadFollowup = { label: "Filename description", summary: "Existing description preserved", pending: false, attention: false };
-          const report = (followups: readonly UploadFollowup[]) => updateFollowups(id, hasDescription ? [preserved, ...followups] : followups);
-          if (hasDescription && !presets.length) report([]);
-          else runFollowups(attempt.statusId, hasDescription ? undefined : attempt.name, presets, report);
-        } else {
-          const wanted: FollowupNeed[] = [...hasDescription ? [] : [{ kind: "description" as const, outcome: "not-sent" as const, cause: "editing-off" as const }],
-            ...presets.length ? [{ kind: "labels" as const, outcome: "not-sent" as const, count: presets.length, cause: "editing-off" as const }] : []];
-          update(id, { followups: [{ label: "Metadata", summary: "Not sent: editing disabled", pending: false, attention: false }], ...(wanted.length && { followupNeeds: wanted }) });
-        }
-      }
+      if (presets) startUploadFollowups(id, attempt.statusId, attempt.name, result.hasDescription, presets);
     } else if (result.outcome === "failed") {
       update(id, { phase: "failed", message: "The loader reports processing failed.", serverError: result.errorMessage });
       observation.delete(id);

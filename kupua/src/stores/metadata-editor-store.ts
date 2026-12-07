@@ -339,7 +339,7 @@ export function createMetadataEditorStore(
     arrowSaves: ReadonlyMap<string, number>;
     removedPills: ReadonlyMap<string, readonly string[]>;
     submitArrow: (intent: MetadataIntent, key: string) => void;
-    submit: (intent: MetadataIntent, newRevision?: boolean | number, pillSource?: string, origin?: "details-scalar" | "user" | "upload") => number | undefined;
+    submit: (intent: MetadataIntent, newRevision?: boolean | number, pillSource?: string, origin?: "details-scalar" | "user" | "upload", liveOnly?: true) => number | undefined;
     /** Continues a save recorded before a reload; `journal` is undefined when another tab owns it. */
     resumeWork: (record: JournalRecord, journal: WorkJournal | undefined) => void;
     schedule: (imageId: string, fieldId: string) => void;
@@ -456,7 +456,7 @@ export function createMetadataEditorStore(
       // The restored selection's panel shows the resumed save's progress, as before the reload.
       if (id !== undefined && intent.targetIds.length > 1) set(state => ({ panelSaves: [{ id: id!, targetKey: labelTargetKey(intent.targetIds) }, ...state.panelSaves] }));
     },
-    submit(input, newRevision = false, pillSource, origin) {
+    submit(input, newRevision = false, pillSource, origin, liveOnly) {
       if (!execute || !observation || disposed || !input.targetIds.length) return;
       const resumed = resuming;
       const targetIds = [...new Set(input.targetIds)];
@@ -553,7 +553,7 @@ export function createMetadataEditorStore(
       }
       pending.push(id);
       if (!resumed) supersedeEarlier(id, intent);
-      journals.set(id, createItemJournal(resumed?.journal ?? openJournal("metadata", { intent, origin, v: METADATA_JOURNAL_VERSION }, targetIds, { onAbandon: info => recordAbandonment(info, activity) }), resumed?.items, intent.fieldId));
+      journals.set(id, createItemJournal(resumed?.journal ?? openJournal("metadata", { intent, origin, liveOnly, v: METADATA_JOURNAL_VERSION }, targetIds, { onAbandon: info => recordAbandonment(info, activity) }), resumed?.items, intent.fieldId));
       if (resumed) resumes.set(id, resumed);
       // Metadata saves preflight-read their targets after admission, so an early fresh release is safe for them.
       gates.set(id, gate.reserve(resumed ? targetIds.filter(imageId => !resumed.restored.has(imageId)) : targetIds, familyOf(intent), true, gateKeys(intent)));

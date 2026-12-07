@@ -98,15 +98,15 @@ const metadataEditor = gridLabelEditingEnabled()
   ? createMetadataEditorStore(executeGridCommand, createLabelReadback(useSearchStore.getState().dataSource), editing)
   : createMetadataEditorStore();
 setActivityEditor(metadataEditor);
-if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labels, report) => {
+if (gridLabelEditingEnabled()) configureUploadFollowups((imageId, filename, labels, report, liveOnly) => {
   const state = metadataEditor.getState();
   const operations: { label: string; id: number | undefined; kind: "description" | "labels" }[] = [];
   if (filename !== undefined) {
     const extension = filename.lastIndexOf(".");
     const description = (extension > 0 ? filename.slice(0, extension) : filename).replaceAll("_", " ");
-    operations.push({ label: "Filename description", kind: "description", id: state.submit({ fieldId: "metadata_description", action: "if-empty", value: description, targetIds: [imageId] }, false, undefined, "upload") });
+    operations.push({ label: "Filename description", kind: "description", id: state.submit({ fieldId: "metadata_description", action: "if-empty", value: description, targetIds: [imageId] }, false, undefined, "upload", liveOnly) });
   }
-  operations.push(...labels.map(label => ({ label: `Preset label: ${label}`, kind: "labels" as const, id: state.submit({ fieldId: "labels", action: "add", value: label, targetIds: [imageId] }, false, undefined, "upload") })));
+  operations.push(...labels.map(label => ({ label: `Preset label: ${label}`, kind: "labels" as const, id: state.submit({ fieldId: "labels", action: "add", value: label, targetIds: [imageId] }, false, undefined, "upload", liveOnly) })));
   reportUploadFollowups(metadataEditor, operations, report);
 });
 // A reload continues this tab's recorded work; back/forward navigation never restores or restarts it.

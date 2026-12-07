@@ -63,8 +63,9 @@ owns those boundaries.
 `lib/upload-commands.ts` owns the separately admitted configured direct/signed
 ingestion contracts. `stores/upload-jobs-store.ts` retains submissions, per-file
 attempts, processing/visibility observations and partial outcomes independently of
-routes and rows. One transfer/hash and one observation request are active at a time;
-settled files are released. Canonical readability plus exact ID-scoped indexed count
+routes and rows. Transfers and hashing stay serial. A bounded read-only recovery
+check can run while a signed PUT is outstanding; this is not another transfer lane.
+Settled files are released. Canonical readability plus exact ID-scoped indexed count
 visibility are required before IDs publish into the same U1 membership
 registry, deduplicated without discarding attempts. `components/UploadActivity.tsx`
 owns multi-file entry, external-file drop with internal-drag exclusion and short-reference

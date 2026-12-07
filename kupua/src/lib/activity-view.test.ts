@@ -55,9 +55,10 @@ it("groups retry entries by field and outcome and reads counts from the true ent
   expect(needs).toHaveLength(3);
 });
 
-it("keeps Just uploaded in memory for ten minutes and only for batches seen finishing without a problem", () => {
+it.each([false, true])("keeps Just uploaded only for batches seen finishing without a problem (recovered: %s)", recovered => {
   const running = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "transferring" }]);
-  const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "complete" }]);
+  const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "complete",
+    ...(recovered && { recoveredByVisibility: true, submission: { outcome: "uncertain", stage: "transfer" } }) }]);
   expect(noteUploadBatches([done], 0)).toBe(false);
   noteUploadBatches([running], 0);
   expect(noteUploadBatches([done], 100)).toBe(true);

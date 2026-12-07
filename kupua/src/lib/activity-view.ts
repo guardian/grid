@@ -7,7 +7,7 @@ import { formatRecentGridDate } from "./format-grid-date";
 import { MAY_HAVE_SAVED, NOT_CONFIRMED, NOT_SAVED, activityState, countedLabel, downloadState } from "./outcome-wording";
 import { justUploaded, type UploadedRow } from "./just-uploaded";
 import { uploadFailureLabel } from "./upload-error";
-import { attentionUploadPhases, availableWithUnconfirmedTransfer, hasUnconfirmedTransfer, uploadAttention, uploadPending, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
+import { attentionUploadPhases, availableWithUnconfirmedTransfer, uploadAttention, uploadPending, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
 
 /** One projection of the two existing stores (upload batches and activity entries) for the Activity surface. Nothing here is stored. */
 export interface ActivityFile { id: string; name: string; reason?: string; error?: string; statusId?: string }
@@ -150,7 +150,7 @@ function entryWording(entry: ActivityEntry, count: number): { what: string; stat
 }
 
 const batchLabel = (batch: UploadBatch) => `Uploads ${formatRecentGridDate(batch.createdAt)}`;
-const uploadConfirmed = (attempt: UploadAttempt) => attempt.phase === "complete" && !hasUnconfirmedTransfer(attempt);
+const uploadConfirmed = (attempt: UploadAttempt) => attempt.phase === "complete" && !availableWithUnconfirmedTransfer(attempt);
 
 export function uploadProgressText(done: number, total: number) {
   return `${done.toLocaleString()} of ${total.toLocaleString()} uploads confirmed`;

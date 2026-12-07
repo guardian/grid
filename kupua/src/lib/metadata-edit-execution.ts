@@ -595,6 +595,8 @@ export function createItemJournal(journal: WorkJournal, initial?: Readonly<Recor
 
 /** Splits a reloaded record: items to show or observe without sending, and Rights items whose derived write may continue. */
 export function restoreJournalItems(record: JournalRecord, ids: readonly string[]) {
+  const payload = record.payload as { origin?: unknown; liveOnly?: unknown } | null;
+  const liveOnly = payload?.origin === "upload" && payload.liveOnly === true;
   const restored = new Map<string, MetadataEditItem>();
   const derivedAfter = new Map<string, string>();
   const reasserts = new Map<string, Record<string, unknown>>();
@@ -602,7 +604,10 @@ export function restoreJournalItems(record: JournalRecord, ids: readonly string[
     const entry = record.items[imageId];
     if (entry?.reassert && Object.keys(entry.reassert).length) reasserts.set(imageId, entry.reassert);
     if (!entry) { restored.set(imageId, { imageId, state: "unknown", result: { outcome: "unknown" }, observation: "pending" }); continue; }
-    if (entry.s === "unsent") continue;
+    if (entry.s === "unsent") {
+      if (liveOnly) restored.set(imageId, { imageId, state: "not-started", observation: "unavailable" });
+      continue;
+    }
     if (entry.s === "rights" && entry.before) { derivedAfter.set(imageId, entry.before); continue; }
     if (entry.s === "done" && entry.final) { restored.set(imageId, entry.final as MetadataEditItem); continue; }
     const result = entry.result as GridCommandResult | undefined;
