@@ -357,6 +357,7 @@
             <dt class="metadata-line image-info__wrap metadata-line__key image-info__group--dl__key--panel">Taken on</dt>
             <dd class="image-info__wrap metadata-line image-info__dateTaken metadata-line__info image-info__group--dl__value--panel">
                 <button data-cy="it-edit-dateTaken-button"
+                        aria-label="Edit date taken"
                         class="image-info__edit"
                         ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                         ng-click="takenEditForm.$show()"
@@ -402,6 +403,7 @@
                 </span>
                 <span ng-if="!ctrl.metadataUpdatedByTemplate.includes('byline')">
                     <button data-cy="it-edit-byline-button"
+                            aria-label="Edit byline"
                             class="image-info__edit"
                             ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                             ng-click="bylineEditForm.$show()"
@@ -449,6 +451,7 @@
                 </span>
                 <span ng-if="!ctrl.metadataUpdatedByTemplate.includes('credit')">
                     <button data-cy="it-edit-credit-button"
+                            aria-label="Edit credit"
                             class="image-info__edit"
                             ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                             ng-click="creditEditForm.$show()"
@@ -497,6 +500,7 @@
                             ctrl.hasMultipleValues(ctrl.rawMetadata.state) ||
                             ctrl.hasMultipleValues(ctrl.rawMetadata.country))  || ctrl.userCanEdit" class="image-info__wrap metadata-line metadata-line__info image-info__group--dl__value--panel">
                 <button data-cy="it-edit-loc-button"
+                        aria-label="Edit location"
                         class="image-info__edit"
                         ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                         ng-click="locationEditForm.$show()"
@@ -621,6 +625,7 @@
                 </span>
                 <span ng-if="!ctrl.metadataUpdatedByTemplate.includes('copyright')">
                     <button data-cy="it-edit-copyright-button"
+                            aria-label="Edit copyright"
                             class="image-info__edit"
                             ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                             ng-click="copyrightEditForm.$show()"

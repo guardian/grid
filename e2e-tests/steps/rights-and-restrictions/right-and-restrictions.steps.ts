@@ -242,8 +242,10 @@ Given(
   },
 );
 
+// Scoped, as the image metadata feature's step of the same name seeds a copy instead.
 Given(
   "the image was uploaded by {string}",
+  { tags: "@rights-and-restrictions" },
   async ({ page }, uploader: string) => {
     await openImage(
       page,

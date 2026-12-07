@@ -2,6 +2,11 @@ import { defineConfig, devices } from '@playwright/test';
 import { cucumberReporter, defineBddConfig } from 'playwright-bdd';
 import { AUTH_STATE_PATH, KAHUNA_PORT } from './setup/constants.ts';
 
+/* Steps compute expected dates in Node's time zone, so match the browser's (timezoneId below).
+   Set before workers start, which inherit it. */
+const timezoneId = 'UTC';
+process.env.TZ = timezoneId;
+
 /* Generate Playwright test files from the Gherkin feature files and step definitions.
    Run via `bddgen` (see package.json scripts) before `playwright test`. */
 const testDir = defineBddConfig({
@@ -60,6 +65,10 @@ export default defineConfig({
        terminates TLS with a locally-generated (self-signed) certificate. Ignore cert
        validation so browser tests can load the https://*.media.<domain> origins. */
     ignoreHTTPSErrors: true,
+
+    /* Kahuna formats dates in the browser's time zone, so pin it for date assertions to
+       mean the same on every machine. */
+    timezoneId,
 
     video: {
       mode: process.env.GRID_RECORD_VIDEO === 'true' ? 'on' : 'on-first-retry',

@@ -46,9 +46,8 @@ export async function seedSpecialInstructionsImage(
   seedImage: SeedImage,
   { uploadedBy, specialInstructions, withUsageInstructions }: SpecialInstructionsImage,
 ): Promise<string> {
-  const { specialInstructions: _, ...metadata } = (PLAIN_IMAGE._source.metadata ?? {}) as Record<string, unknown>;
   return seedImage(PLAIN_IMAGE._source, {
-    metadata: specialInstructions === undefined ? metadata : { ...metadata, specialInstructions },
+    metadata: { specialInstructions },
     ...(uploadedBy && { uploadedBy }),
     ...(withUsageInstructions && { usageRights: structuredClone(AGENCY_RIGHTS) }),
   });

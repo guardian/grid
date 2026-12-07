@@ -7,6 +7,8 @@ export interface LeasesContext {
   shownDuringWrites?: string[];
   /** The element recordShownDuringSaves reads during each lease write; the add lease control by default. */
   watchDuringWrites?: Locator;
-  /** Ids of the images a scenario uploaded, in order. */
-  surfaceImageIds?: string[];
+  /** Ids of the images a scenario uploaded, in order. Set and read by the lease upload steps. */
+  uploadedImageIds?: string[];
+  /** The metadata template a `Given` chose for a later step to select or apply. */
+  metadataTemplate?: string;
 }
