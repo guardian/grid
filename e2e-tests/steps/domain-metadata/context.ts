@@ -6,6 +6,4 @@ export interface DomainMetadataContext {
    * that name its fields, to find what each field is stored as.
    */
   model?: DomainMetadataSpecConfig;
-  /** Set when a scenario deliberately makes metadata saves fail. */
-  savingFails?: boolean;
 }

@@ -1,10 +1,10 @@
-import type { Locator, Page, Response } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { defineParameterType } from 'playwright-bdd';
-import { DOMAIN } from '../../setup/constants.ts';
 import { E2E_IMAGE_METADATA_TEMPLATE } from '../../setup/config.ts';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 import { seedTheImage } from '../image-metadata/helpers.ts';
+import type { MetadataSaves } from '../utils/metadata-saves.ts';
 import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
 import { seedForSelection, selectImages, selectedImageIds } from '../utils/search-selection.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
@@ -154,15 +154,8 @@ Given('I have selected that metadata template, which locks domain metadata editi
   await expect(domainEditButton(page, domainModel(testContext).label, 'Producer')).toHaveCount(0);
 });
 
-Given('saving metadata will fail', async ({ page, testContext }) => {
-  testContext.domainMetadata.savingFails = true;
-  await page.route(`https://media-metadata.${DOMAIN}/metadata/*/metadata`, async route => {
-    if (route.request().method() === 'PUT') {
-      await route.fulfill({ status: 500, body: 'Simulated metadata save failure' });
-    } else {
-      await route.continue();
-    }
-  });
+Given('saving metadata will fail', async ({ metadataSaves }) => {
+  await metadataSaves.failAll();
 });
 
 When('I( have) show(n) the {string} section', async ({ page }, model: string) => {
@@ -249,30 +242,18 @@ async function fillEditor(page: Page, context: TestContext, field: string, value
   }).toPass();
 }
 
-const saveResponse = (id: string) => (response: Response): boolean => {
-  const url = new URL(response.url());
-  return response.request().method() === 'PUT' &&
-    url.hostname === `media-metadata.${DOMAIN}` && url.pathname === `/metadata/${id}/metadata`;
-};
-
 function imageIds(context: TestContext): string[] {
   if (context.selectedImages?.length) return context.selectedImages;
   if (context.imageId) return [context.imageId];
   throw new Error('No image was seeded by an earlier step');
 }
 
-async function save(page: Page, context: TestContext, field: string, clearing = false): Promise<void> {
+async function save(page: Page, context: TestContext, metadataSaves: MetadataSaves, field: string, clearing = false): Promise<void> {
   const ids = imageIds(context);
-  const [responses] = await Promise.all([
-    Promise.all(ids.map(id => page.waitForResponse(saveResponse(id)))),
-    fieldValue(page, context, field).getByRole('button', { name: 'Save' }).click(),
-  ]);
-  if (context.domainMetadata.savingFails) {
-    for (const response of responses) expect(response.status()).toBe(500);
-    return;
-  }
-  for (const [index, response] of responses.entries()) {
-    expect(response.ok(), `saving ${response.url()}: ${await response.text()}`).toBeTruthy();
+  await fieldValue(page, context, field).getByRole('button', { name: 'Save' }).click();
+  for (const id of ids) {
+    const response = await metadataSaves.expectAnswered(id);
+    if (!response) continue;
     const body: { data?: { domainMetadata?: unknown } } = await response.json();
     const saved = readValue(body.data?.domainMetadata, context, field);
     if (clearing) {
@@ -280,7 +261,7 @@ async function save(page: Page, context: TestContext, field: string, clearing = 
     } else {
       expect(saved, `the saved "${field}" value; restart the stack if metadata-editor dropped it`).toBeDefined();
     }
-    await expectStoredDomainValue(page, context, ids[index], field, saved);
+    await expectStoredDomainValue(page, context, id, field, saved);
   }
 }
 
@@ -299,13 +280,13 @@ Then(/^the "([^"]+)" field is being edited with a (text box|date and time picker
   }
 });
 
-When('I set the {string} field to {string} and save', async ({ page, testContext }, field: string, value: string) => {
+When('I set the {string} field to {string} and save', async ({ page, testContext, metadataSaves }, field: string, value: string) => {
   await openEditor(page, testContext, field);
   await fillEditor(page, testContext, field, value);
   if (domainField(testContext, field).fieldType === 'integer' && Number(value) < 0) {
     await fieldValue(page, testContext, field).getByRole('button', { name: 'Save' }).click();
   } else {
-    await save(page, testContext, field);
+    await save(page, testContext, metadataSaves, field);
   }
 });
 
@@ -341,10 +322,10 @@ Then('the {string} choices are {string} and {string}', async ({ page, testContex
   await expect(editor(page, testContext, field).locator('option')).toHaveText([first, second]);
 });
 
-When('I choose the blank {string} option and save', async ({ page, testContext }, field: string) => {
+When('I choose the blank {string} option and save', async ({ page, testContext, metadataSaves }, field: string) => {
   await openEditor(page, testContext, field);
   await editor(page, testContext, field).selectOption({ label: '' });
-  await save(page, testContext, field, true);
+  await save(page, testContext, metadataSaves, field, true);
 });
 
 Then('{string} and {string} buttons are shown', async ({ page, testContext }, first: string, second: string) => {
@@ -364,13 +345,13 @@ Then(
   },
 );
 
-When(/^I save "([^"]+)" to the "([^"]+)" field (?:using "([^"]+)"|without choosing an edit option)$/, async ({ page, testContext }, value: string, field: string, option: string | undefined) => {
+When(/^I save "([^"]+)" to the "([^"]+)" field (?:using "([^"]+)"|without choosing an edit option)$/, async ({ page, testContext, metadataSaves }, value: string, field: string, option: string | undefined) => {
   await openEditor(page, testContext, field);
   await fillEditor(page, testContext, field, value);
   if (option) {
     await fieldValue(page, testContext, field).locator('gr-radio-list label').filter({ hasText: option }).click();
   }
-  await save(page, testContext, field);
+  await save(page, testContext, metadataSaves, field);
 });
 
 Then('both images have the {string} value {string}', async ({ page, testContext }, field: string, value: string) => {
