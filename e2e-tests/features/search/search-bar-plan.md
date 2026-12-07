@@ -46,23 +46,18 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 
 ## Classic layout only
 
-- [x] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
-      from config, and the checked/unchecked meaning flips depending on
-      `costFilterChargeable`. Ticking and unticking it with the default config,
-      and how it's kept in the URL and browser storage, are covered in
-      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-      Feature file:
-      [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
+- [ ] **Cost (non-free) checkbox** (in the filters dropdown): the label comes
+      from config (covered in
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature)),
+      and the checked/unchecked meaning flips depending on
+      `costFilterChargeable`. The flip still needs a scenario.
 - [x] **My uploads checkbox** (in the filters dropdown): only shown if the user
-      can upload, and a URL that names another uploader is respected. Filtering
-      by my own email, saving the choice and the logo reset are covered in
-      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-      Feature file:
-      [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
+      can upload, and a URL that names another uploader is respected. Feature
+      file: [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [x] **Org-owned checkbox** (in the filters dropdown): only shown if
       `maybeOrgOwnedValue` is configured. It adds or removes the `is:<org>`
       chip, and the checkbox and chip stay in step. Feature file:
-      [search-classic-filter-checkboxes.feature](./search-classic-filter-checkboxes.feature).
+      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
 - [x] **Sort control**: hidden during AI search. Feature file:
       [search-classic-sort.feature](./search-classic-sort.feature).
   - Changes the sort order. Clicking the logo puts it back to the default.

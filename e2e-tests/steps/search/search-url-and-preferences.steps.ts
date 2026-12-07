@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
+import { expectNoUploadPermission } from '../utils/api/media-api.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import {
@@ -12,6 +13,9 @@ import {
   searchCheckbox,
   searchRegion,
 } from './helpers.ts';
+
+/** Another test account, standing in for someone else whose uploads a search link can name. */
+const OTHER_UPLOADER = TEST_ACCOUNTS.restricted;
 
 /** Wait for Kahuna to move to a new page address, after an action that changes the filters. */
 async function afterAddressChange(page: Page, action: () => Promise<void>): Promise<void> {
@@ -43,7 +47,9 @@ Given('I am signed in without show paid permission', async ({ page }) => {
 
 Given('I am signed in without upload permission', async ({ page }) => {
   await switchAccount(page, TEST_ACCOUNTS.noUpload);
-  await searchBoxReady(page);
+  await expectNoUploadPermission(page);
+  // Wait for a search: by then media-api's root has loaded, so Kahuna knows whether I can upload.
+  await openSearchLink(page, {});
 });
 
 Given('I am signed in with upload permission', async ({ page }) => {
@@ -82,6 +88,15 @@ Given('the GNM-owned filter is turned on', async ({ page }) => {
 Given('all the search filter checkboxes are shown', async ({ page }) => {
   await setTestClientConfig(page, { aiSearchEnabled: true, maybeOrgOwnedValue: 'GNM-owned' });
   await searchBoxReady(page);
+});
+
+Given('the cost checkbox is labelled {string} in the configuration', async ({ page }, label: string) => {
+  await setTestClientConfig(page, { costFilterLabel: label });
+  await searchBoxReady(page);
+});
+
+Given('I open a search link that has another person as the uploader', async ({ page }) => {
+  await openSearchLink(page, { uploadedBy: OTHER_UPLOADER });
 });
 
 Given('I open a search link that includes payable images', async ({ page }) => {
