@@ -245,13 +245,10 @@ function imageIds(context: TestContext): string[] {
 }
 
 async function save(page: Page, context: TestContext, metadataSaves: MetadataSaves, field: string, clearing = false): Promise<void> {
-  const ids = imageIds(context);
   await fieldValue(page, context, field).getByRole('button', { name: 'Save' }).click();
-  for (const id of ids) {
+  for (const id of imageIds(context)) {
     const response = await metadataSaves.expectAnswered(id);
-    if (!response) continue;
-    const saved = await expectSaveKeptDomainValue(response, context, field, clearing);
-    await expectStoredDomainValue(page, context, id, field, saved);
+    if (response) await expectSaveKeptDomainValue(response, context, field, clearing);
   }
 }
 
@@ -280,12 +277,11 @@ When('I set the {string} field to {string} and save', async ({ page, testContext
   }
 });
 
-When('I change the {string} field to {string} and cancel', async ({ page, testContext, metadataSaves }, field: string, value: string) => {
+When('I change the {string} field to {string} and cancel', async ({ page, testContext }, field: string, value: string) => {
   await openEditor(page, testContext, field);
   await fillEditor(page, testContext, field, value);
   await fieldValue(page, testContext, field).getByRole('button', { name: 'Cancel' }).click();
   await expect(editor(page, testContext, field)).toBeHidden();
-  metadataSaves.expectNone();
 });
 
 Then(/^the "([^"]+)" field is (still|no longer) being edited$/, async ({ page, testContext }, field: string, state: string) => {

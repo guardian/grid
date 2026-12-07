@@ -174,6 +174,7 @@ Feature: Viewing and editing an image's domain metadata
       When I change the "Field" field to "John Doe" and cancel
       Then the "Field" domain metadata field shows "Jane Doe"
       And the "Field" field is no longer being edited
+      And no metadata change is saved
 
       # title-format: cancelling an edit of <kind> keeps the original value
       Examples:
