@@ -2,6 +2,8 @@ import type { Keyboard, Locator, Page, Request } from '@playwright/test';
 import { DOMAIN } from '../../setup/constants.ts';
 import { KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
+import { setTestClientConfig } from '../utils/test-config.ts';
+import type { ClientConfig } from '../utils/test-config.ts';
 
 /** The top bar region holding the search box and its filters (kahuna/public/js/search/view.html). */
 export const searchRegion = (page: Page): Locator =>
@@ -71,6 +73,21 @@ export function recordSearches(page: Page, testContext: TestContext): void {
 
 /** A parameter in the page's current address. */
 export const addressParam = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
+
+/** Switch to the permissions filter layout (kahuna/public/js/search/view.html), with any other config it needs. */
+export async function enablePermissionsFilterLayout(page: Page, config: Partial<ClientConfig> = {}): Promise<void> {
+  // Start from a first visit in this layout: the classic page opened by the Background has
+  // already saved a payable images preference for the tab, which this layout would reuse.
+  // Clear it before Kahuna starts on the reload, and only once, so later page loads keep it.
+  await page.context().addInitScript(() => {
+    if (!window.sessionStorage.getItem('e2e-search-preferences-cleared')) {
+      window.sessionStorage.clear();
+      window.sessionStorage.setItem('e2e-search-preferences-cleared', 'true');
+    }
+  });
+  await setTestClientConfig(page, { ...config, usePermissionsFilter: true });
+  await searchBoxReady(page);
+}
 
 /** Open the search page with no page address parameters. */
 export async function openSearchPage(page: Page): Promise<void> {
