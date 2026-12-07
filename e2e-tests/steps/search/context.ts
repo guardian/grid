@@ -5,6 +5,6 @@ export interface SearchContext {
   newTab?: Page;
   /** The `q` of each search Kahuna ran since recording started (see recordSearches). */
   searchesRun?: string[];
-  /** Ids of image copies seeded with a date field set to a relative time, keyed by that time. */
-  datedImages?: Record<string, string>;
+  /** Ids of image copies seeded for a scenario, keyed by how the scenario describes them (e.g. "5 days ago"). */
+  seededImages?: Record<string, string>;
 }
