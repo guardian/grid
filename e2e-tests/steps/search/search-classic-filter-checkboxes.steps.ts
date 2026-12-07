@@ -33,13 +33,6 @@ Given('the org-owned filter is not configured', async ({ page }) => {
   await searchBoxReady(page);
 });
 
-Given('I am signed in without upload permission', async ({ page }) => {
-  await switchAccount(page, TEST_ACCOUNTS.noUpload);
-  await expectNoUploadPermission(page);
-  // Wait for a search: by then media-api's root has loaded, so Kahuna knows whether I can upload.
-  await openSearchLink(page, {});
-});
-
 Given('an image uploaded by me and an image uploaded by someone else', async ({ seedImage, testContext }) => {
   testContext.search.seededImages = {
     me: await seedImage(PLAIN_IMAGE._source, { uploadedBy: TEST_ACCOUNTS.fullAccess }),
