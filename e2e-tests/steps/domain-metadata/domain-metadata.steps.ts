@@ -11,7 +11,7 @@ import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import {
   configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
   domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection,
-  expectStoredDomainValue, hideSection, hideSectionButton, readValue, showSection, showSectionButton,
+  expectSaveKeptDomainValue, expectStoredDomainValue, hideSection, hideSectionButton, showSection, showSectionButton,
 } from './helpers.ts';
 import type { DomainFieldType } from './helpers.ts';
 
@@ -254,13 +254,7 @@ async function save(page: Page, context: TestContext, metadataSaves: MetadataSav
   for (const id of ids) {
     const response = await metadataSaves.expectAnswered(id);
     if (!response) continue;
-    const body: { data?: { domainMetadata?: unknown } } = await response.json();
-    const saved = readValue(body.data?.domainMetadata, context, field);
-    if (clearing) {
-      expect(saved).toBeUndefined();
-    } else {
-      expect(saved, `the saved "${field}" value; restart the stack if metadata-editor dropped it`).toBeDefined();
-    }
+    const saved = await expectSaveKeptDomainValue(response, context, field, clearing);
     await expectStoredDomainValue(page, context, id, field, saved);
   }
 }

@@ -163,21 +163,26 @@ export async function expectStoredDomainValue(
 }
 
 /**
- * Check a metadata save that set the field was accepted and kept the value. The metadata editor
- * silently drops fields missing from its config, as they are when the stack started before the
- * field was added to E2E_DOMAIN_METADATA_FIELDS.
+ * Check a metadata save the metadata editor accepted kept the field's value, or cleared it when
+ * `cleared`, and return the saved value. The metadata editor silently drops fields missing from
+ * its config, as they are when the stack started before the field was added to
+ * E2E_DOMAIN_METADATA_FIELDS.
  */
 export async function expectSaveKeptDomainValue(
   response: Response,
   testContext: TestContext,
   label: string,
-): Promise<void> {
+  cleared = false,
+): Promise<string | undefined> {
   expect(response.ok(), `saving the "${label}" field`).toBeTruthy();
   const { data } = (await response.json()) as { data?: { domainMetadata?: unknown } };
-  expect(
-    readValue(data?.domainMetadata, testContext, label),
-    `the saved "${label}" value; restart the stack if the metadata editor dropped it`,
-  ).toBeDefined();
+  const saved = readValue(data?.domainMetadata, testContext, label);
+  if (cleared) {
+    expect(saved, `the saved "${label}" value`).toBeUndefined();
+  } else {
+    expect(saved, `the saved "${label}" value; restart the stack if the metadata editor dropped it`).toBeDefined();
+  }
+  return saved;
 }
 
 // ---------------------------------------------------------------------------
