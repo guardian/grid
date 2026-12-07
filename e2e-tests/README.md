@@ -127,7 +127,8 @@ npm run test:report:cucumber  # Cucumber: http://localhost:9324
 Each run writes timed startup and cleanup messages to `target/logs/<timestamp>/stack.log`.
 A fresh stack also saves Docker build output in `builds/` and container output in
 `containers/`. Check `stack.log` first if startup fails. Set `E2E_DEBUG=1` to also
-see build and container output in the terminal.
+see build and container output in the terminal. When Chekov runs, its own file
+log is saved in `extra/chekov/chekov.log` inside the run directory.
 
 CI splits the suite into 4 shards with Playwright's native `--shard` option. Each shard
 boots its own stack and writes a blob report instead of the HTML reports. A

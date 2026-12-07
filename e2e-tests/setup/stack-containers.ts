@@ -276,7 +276,13 @@ export async function startStack(
             {
               ...sequence('Chekov', [
                 step('start:chekov', async (ctx) => {
-                  ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!));
+                  let logsDir: string | undefined;
+                  try {
+                    logsDir = diagnostics.createExtraLogDirectory('chekov');
+                  } catch (error) {
+                    diagnostics.error('chekov:log-directory', error);
+                  }
+                  ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!, logsDir));
                 }),
                 step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
               ]),
