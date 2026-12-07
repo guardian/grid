@@ -5,12 +5,13 @@ import { E2E_IMAGE_METADATA_TEMPLATE } from '../../setup/config.ts';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 import { seedTheImage } from '../image-metadata/helpers.ts';
+import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
 import { seedForSelection, selectImages, selectedImageIds } from '../utils/search-selection.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import {
   configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
-  domainFieldValue, domainMetadataWith, domainModel, domainSection, expectStoredDomainValue,
-  hideSection, hideSectionButton, readValue, showSection, showSectionButton,
+  domainFieldHeading, domainFieldValue, domainMetadataWith, domainModel, domainSection,
+  expectStoredDomainValue, hideSection, hideSectionButton, readValue, showSection, showSectionButton,
 } from './helpers.ts';
 import type { DomainFieldType } from './helpers.ts';
 
@@ -148,6 +149,11 @@ Given("a metadata template that changes the image's metadata", async ({ testCont
   testContext.metadataTemplate = E2E_IMAGE_METADATA_TEMPLATE.templateName;
 });
 
+Given('I have selected that metadata template, which locks domain metadata editing', async ({ page, testContext }) => {
+  await chooseThatMetadataTemplate(page, testContext);
+  await expect(domainEditButton(page, domainModel(testContext).label, 'Producer')).toHaveCount(0);
+});
+
 Given('saving metadata will fail', async ({ page, testContext }) => {
   testContext.domainMetadata.savingFails = true;
   await page.route(`https://media-metadata.${DOMAIN}/metadata/*/metadata`, async route => {
@@ -180,6 +186,20 @@ Then('I do not see the {string} section', async ({ page }, model: string) => {
     page.getByRole('region', { name: 'Matched image search results' }),
   ).first()).toBeVisible();
   await expect(domainSection(page, model)).toHaveCount(0);
+});
+
+Then('the {string} domain metadata field shows {string}', async ({ page, testContext }, field: string, text: string) => {
+  await expect(domainFieldValue(page, domainModel(testContext).label, field)).toHaveText(text, { useInnerText: true });
+});
+
+Then('I see the {string} domain metadata field', async ({ page, testContext }, field: string) => {
+  await expect(domainFieldHeading(page, domainModel(testContext).label, field)).toBeVisible();
+});
+
+Then('I do not see the {string} domain metadata field', async ({ page, testContext }, field: string) => {
+  const model = domainModel(testContext).label;
+  await expect(hideSectionButton(page, model)).toBeVisible();
+  await expect(domainFieldHeading(page, model, field)).toHaveCount(0);
 });
 
 Then('I see {string} in the {string} section', async ({ page }, text: string, model: string) => {
@@ -332,6 +352,17 @@ Then('{string} and {string} buttons are shown', async ({ page, testContext }, fi
   await expect(section.getByRole('button', { name: first })).toBeVisible();
   await expect(section.getByRole('button', { name: second })).toBeVisible();
 });
+
+Then(
+  /^I (see|do not see) the "([^"]+)", "([^"]+)" and "([^"]+)" options for the "([^"]+)" field$/,
+  async ({ page, testContext }, see: string, first: string, second: string, third: string, field: string) => {
+    for (const option of [first, second, third]) {
+      const label = fieldValue(page, testContext, field).locator('gr-radio-list label').filter({ hasText: option });
+      if (see === 'see') await expect(label).toBeVisible();
+      else await expect(label).toHaveCount(0);
+    }
+  },
+);
 
 When(/^I save "([^"]+)" to the "([^"]+)" field (?:using "([^"]+)"|without choosing an edit option)$/, async ({ page, testContext }, value: string, field: string, option: string | undefined) => {
   await openEditor(page, testContext, field);

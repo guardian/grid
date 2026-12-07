@@ -15,7 +15,7 @@ Feature: Domain metadata in the single image view and search results panel
     And the image has the "Producer" value "Jane"
     And I have opened the image in the search results panel
     When I show the "Production" section
-    Then the "Producer" field shows "Jane"
+    Then the "Producer" domain metadata field shows "Jane"
     And I do not see an edit button for the "Producer" field
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 54-59
@@ -29,7 +29,7 @@ Feature: Domain metadata in the single image view and search results panel
     And I have shown the "Production" section
     When I set the "Producer" field to "Alex" and save
     And I deselect the image and select it again
-    Then the "Producer" field shows "Alex"
+    Then the "Producer" domain metadata field shows "Alex"
   # Evidence: kahuna/public/js/search/results.js lines 831-849
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 789-803, 830-835
@@ -72,7 +72,7 @@ Feature: Domain metadata in the single image view and search results panel
     And 3 images with the "Producer" values "Jane", "John" and none are shown in search results
     And I have selected all 3 images
     When I show the "Production" section
-    Then the "Producer" field shows "3 values (click ✎ to edit all)"
+    Then the "Producer" domain metadata field shows "3 values (click ✎ to edit all)"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 824-826
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-425
   # Evidence: kahuna/public/js/edits/domainMetadata.js lines 32-46
@@ -84,7 +84,7 @@ Feature: Domain metadata in the single image view and search results panel
     And 2 images with the "Producer" values "Jane" and "John" are shown in search results
     And I have selected both images
     When I show the "Production" section
-    Then the "Producer" field shows "2 values"
+    Then the "Producer" domain metadata field shows "2 values"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 789, 827-829
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-425, 657-660
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
@@ -97,7 +97,7 @@ Feature: Domain metadata in the single image view and search results panel
     And I have shown the "Production" section
     When I set the "Producer" field to "Alex" and save
     Then both images have the "Producer" value "Alex"
-    And the "Producer" field shows "Alex"
+    And the "Producer" domain metadata field shows "Alex"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 808-825
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 72-87, 250-260
   # Evidence: kahuna/public/js/edits/service.js lines 323-331

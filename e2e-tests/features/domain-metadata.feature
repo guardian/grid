@@ -27,7 +27,7 @@ Feature: Viewing and editing an image's domain metadata
       And I have opened the single image view of an image
       When I show the "Production" section
       Then I see "Production details" in the "Production" section
-      And I see the "Producer" field
+      And I see the "Producer" domain metadata field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 786-798
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 427-435
 
@@ -45,7 +45,7 @@ Feature: Viewing and editing an image's domain metadata
       And I have opened the single image view of an image
       And I have shown the "Production" section
       When I reload the page
-      Then I see the "Producer" field
+      Then I see the "Producer" domain metadata field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 786-792
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 382-391, 427-435
 
@@ -78,7 +78,7 @@ Feature: Viewing and editing an image's domain metadata
       Given the image has no "Producer" value
       And I have opened the single image view of the image
       When I show the "Production" section
-      Then the "Producer" field shows "Unknown (click ✎ to add)"
+      Then the "Producer" domain metadata field shows "Unknown (click ✎ to add)"
       And I see an edit button for the "Producer" field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784, 797-809, 832-834
     # Evidence: kahuna/public/js/image/view.html lines 169-172
@@ -93,8 +93,8 @@ Feature: Viewing and editing an image's domain metadata
       And the image has the "Producer" value "Jane Doe" and no "Budget" value
       And I have opened the single image view of the image
       When I show the "Production" section
-      Then the "Producer" field shows "Jane Doe"
-      And I do not see the "Budget" field
+      Then the "Producer" domain metadata field shows "Jane Doe"
+      And I do not see the "Budget" domain metadata field
       And I do not see an edit button for the "Producer" field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784, 797-809, 829-830
     # Evidence: kahuna/public/js/image/view.html lines 169-172
@@ -153,7 +153,7 @@ Feature: Viewing and editing an image's domain metadata
       And I have opened the single image view of an image
       And I have shown the "Production" section
       When I set the "Field" field to "<entered>" and save
-      Then the "Field" field shows "<shown>"
+      Then the "Field" domain metadata field shows "<shown>"
       And the image still has the "Field" value "<shown>" after a reload
 
       # title-format: saving the <type> field shows <shown>
@@ -172,7 +172,7 @@ Feature: Viewing and editing an image's domain metadata
       And I have opened the single image view of the image
       And I have shown the "Production" section
       When I change the "Field" field to "John Doe" and cancel
-      Then the "Field" field shows "Jane Doe"
+      Then the "Field" domain metadata field shows "Jane Doe"
       And the "Field" field is no longer being edited
 
       # title-format: cancelling an edit of <kind> keeps the original value
@@ -222,7 +222,7 @@ Feature: Viewing and editing an image's domain metadata
       And I have opened the single image view of the image
       And I have shown the "Production" section
       When I choose the blank "Genre" option and save
-      Then the "Genre" field shows "Unknown (click ✎ to add)"
+      Then the "Genre" domain metadata field shows "Unknown (click ✎ to add)"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 970-986, 1001-1003
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-412
     # Evidence: kahuna/public/js/edits/domainMetadata.js lines 6-30
@@ -238,7 +238,7 @@ Feature: Viewing and editing an image's domain metadata
       And I have shown the "Production" section
       When I start editing the "Notes" field
       Then "Cancel" and "Save" buttons are shown
-      And I do not see the "Overwrite", "Add before" and "Add after" options
+      And I do not see the "Overwrite", "Add before" and "Add after" options for the "Notes" field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 838-893
     # Evidence: kahuna/public/js/edits/domainMetadata.js lines 60-65
 
@@ -258,7 +258,7 @@ Feature: Viewing and editing an image's domain metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 69, 588-598
 
     Scenario: Cancelling a metadata template restores domain metadata editing
-      Given I have selected that metadata template
+      Given I have selected that metadata template, which locks domain metadata editing
       When I cancel the metadata template
       Then I see an edit button for the "Producer" field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2, 808-810

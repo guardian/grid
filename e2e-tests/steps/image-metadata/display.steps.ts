@@ -16,7 +16,6 @@ import {
   searchLink,
 } from './helpers.ts';
 import type { MetadataField } from './helpers.ts';
-import { domainFieldHeading, domainFieldValue, domainModel, hideSectionButton } from '../domain-metadata/helpers.ts';
 
 /** The fields with ✎ buttons of their own. */
 const EDITABLE_FIELDS = ['Taken on', 'By', 'Credit', 'Location', 'Copyright'].map(fieldWithLabel);
@@ -65,34 +64,21 @@ Then('I cannot add people to the image', async ({ page }) => {
   await expect(addPeopleButton(page)).toHaveCount(0);
 });
 
-Then('the {string} field shows {string}', async ({ page, testContext }, label: string, text: string) => {
-  if (testContext.domainMetadata.model) {
-    await expect(domainFieldValue(page, domainModel(testContext).label, label)).toHaveText(text, { useInnerText: true });
-  } else {
-    await expectFieldShows(page, label, text);
-  }
+Then('the {string} field shows {string}', async ({ page }, label: string, text: string) => {
+  await expectFieldShows(page, label, text);
 });
 
 Then('the fields show:', async ({ page }, table: DataTable) => {
   await expectFieldsShow(page, table.raw());
 });
 
-Then('I see the {string} field', async ({ page, testContext }, label: string) => {
-  const heading = testContext.domainMetadata.model
-    ? domainFieldHeading(page, domainModel(testContext).label, label)
-    : fieldHeading(page, label);
-  await expect(heading).toBeVisible();
+Then('I see the {string} field', async ({ page }, label: string) => {
+  await expect(fieldHeading(page, label)).toBeVisible();
 });
 
-Then('I do not see the {string} field', async ({ page, testContext }, label: string) => {
-  if (testContext.domainMetadata.model) {
-    const model = domainModel(testContext).label;
-    await expect(hideSectionButton(page, model)).toBeVisible();
-    await expect(domainFieldHeading(page, model, label)).toHaveCount(0);
-  } else {
-    await expectSectionShown(page);
-    await expect(fieldHeading(page, label)).toHaveCount(0);
-  }
+Then('I do not see the {string} field', async ({ page }, label: string) => {
+  await expectSectionShown(page);
+  await expect(fieldHeading(page, label)).toHaveCount(0);
 });
 
 Then(
