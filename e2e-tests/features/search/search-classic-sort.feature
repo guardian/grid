@@ -64,7 +64,7 @@ Feature: Sort control in the classic search layout
   # escapes the quotes (~"\"...\""), which the sort control doesn't recognise as a collection.
   Rule: Searching a collection switches to collection order
 
-    Scenario: The collection sort order is only offered when searching a collection
+    Scenario: The collection sort order is not offered when not searching a collection
       When I open the sort options
       Then the sort options should not include "Added to collection (new to old)"
     # Evidence: kahuna/public/js/components/gr-sort-control/base-sort-control.tsx lines 193-211
