@@ -1,5 +1,6 @@
 import { defineParameterType } from 'playwright-bdd';
 import type { DomainFieldType } from '../domain-metadata/helpers.ts';
+import { E2E_DOMAIN_METADATA_FIELD_TYPES } from '../../setup/config.js';
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -52,11 +53,9 @@ defineParameterType({
   transformer: (v): EditorKind => EDITOR_KINDS[v],
 });
 
-const DOMAIN_FIELD_TYPES: readonly DomainFieldType[] = ['text', 'date', 'number', 'choice'];
-
 /** The type of a domain metadata field, e.g. `a {domainFieldType} field`. */
 defineParameterType({
   name: 'domainFieldType',
-  regexp: oneOf(DOMAIN_FIELD_TYPES),
+  regexp: oneOf(Object.keys(E2E_DOMAIN_METADATA_FIELD_TYPES)),
   transformer: (v) => v as DomainFieldType,
 });
