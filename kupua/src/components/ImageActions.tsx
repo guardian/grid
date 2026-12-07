@@ -104,7 +104,7 @@ async function shareImages(ids: readonly string[], selection: boolean) {
   } catch { /* The same link remains available. */ }
   if (attempt !== latestShare) return;
   addToast({ category: copied ? "success" : "information", message: copied ? "Share link copied to clipboard." : "Share with URL",
-    lifespan: "session", interaction: "share", link });
+    lifespan: "sticky", interaction: "share", link });
 }
 
 export function SelectionImageActions(props: Omit<ImageActionsProps, "context" | "resolveContext">) {

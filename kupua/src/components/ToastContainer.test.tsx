@@ -60,9 +60,9 @@ describe("toast-store", () => {
   });
 
   it("accepts explicit lifespan and durationMs overrides", () => {
-    addToast({ category: "error", message: "e", lifespan: "session", durationMs: 0 });
+    addToast({ category: "error", message: "e", lifespan: "sticky", durationMs: 0 });
     const t = useToastStore.getState().queue[0];
-    expect(t.lifespan).toBe("session");
+    expect(t.lifespan).toBe("sticky");
     expect(t.durationMs).toBe(0);
   });
 
@@ -176,7 +176,7 @@ describe("ToastContainer", () => {
 
   it("a toast action runs once and closes the toast", () => {
     const run = vi.fn();
-    addToast({ category: "warning", message: "2 weren't downloaded.", lifespan: "session", action: { label: "Select the 2", run } });
+    addToast({ category: "warning", message: "2 weren't downloaded.", lifespan: "sticky", action: { label: "Select the 2", run } });
     render(<ToastContainer />);
     fireEvent.click(screen.getByRole("button", { name: "Select the 2" }));
     expect(run).toHaveBeenCalledOnce();
@@ -192,7 +192,7 @@ describe("ToastContainer", () => {
   });
 
   it("does NOT auto-dismiss when durationMs is 0", () => {
-    addToast({ category: "error", message: "persist", lifespan: "session", durationMs: 0 });
+    addToast({ category: "error", message: "persist", lifespan: "sticky", durationMs: 0 });
     render(<ToastContainer />);
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(useToastStore.getState().queue).toHaveLength(1);

@@ -44,7 +44,6 @@ let runFollowups: ((imageId: string, filename: string | undefined, labels: reado
 
 export function configureUploadFollowups(run: typeof runFollowups): void { runFollowups = run; }
 export const uploadPending = (attempt: UploadAttempt) => activeUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.pending) === true;
-export const unconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" && !!attempt.statusId && attempt.submission?.outcome !== "accepted";
 export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.attention) === true;
 /** Batches with unfinished or undismissed-problem work are never pruned. */
 export const outstandingBatch = (batch: UploadBatch) => batch.attempts.some(attempt => uploadPending(attempt)

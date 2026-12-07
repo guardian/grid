@@ -143,34 +143,6 @@ function usesGroupedReceipt(intent: MetadataIntent) {
   return (intent.fieldId === "archived" || intent.fieldId === "photoshoot") && intent.targetIds.length > BATCH_POLICY.maxTargets;
 }
 
-export function metadataSaveStatus(save: MetadataSave): string {
-  if (save.message) return save.message;
-  const observed = (save.settled?.observed ?? 0) + save.items.filter(item => item.observation === "observed" && !(item.result && "labelSteps" in item.result && item.result.labelSteps)).length;
-  const steps = { acknowledged: 0, rejected: 0, uncertain: 0, notSent: 0 };
-  for (const { result } of save.items) {
-    if (!result || !("labelSteps" in result) || !result.labelSteps) continue;
-    for (const key of ["acknowledged", "rejected", "uncertain", "notSent"] as const) steps[key] += result.labelSteps[key];
-  }
-  const stepSummary = [steps.acknowledged && `${steps.acknowledged} acknowledged`, steps.rejected && `${steps.rejected} rejected`,
-    steps.uncertain && `${steps.uncertain} uncertain`, steps.notSent && `${steps.notSent} not sent`].filter(Boolean).join(" · ");
-  const unknown = (save.settled?.unknown ?? 0) + save.items.filter(item => item.state === "unknown").length;
-  const superseded = (save.settled?.superseded ?? 0) + save.items.filter(item => item.observation === "superseded").length;
-  const grouped = usesGroupedReceipt(save.intent);
-  const notSent = grouped ? save.items.filter(item => item.state === "not-started" || item.state === "stopped" || item.result?.outcome === "blocked").length : 0;
-  const rejected = (save.settled?.rejected ?? 0) + save.items.filter(item => grouped ? item.state === "rejected" && item.result?.outcome !== "blocked" : item.state === "rejected" || item.result?.outcome === "blocked").length;
-  const derived = save.items.flatMap(item => item.result?.outcome === "acknowledged" && item.result.metadataFromRights ? [item.result.metadataFromRights] : []);
-  const notSaved = derived.filter(state => state === "rejected" || state === "not-sent").length;
-  const notConfirmed = derived.filter(state => state === "unknown").length;
-  return `${save.state === "queued" ? "Queued" : save.state === "saving" ? "Saving" : "Finished"}: ${observed}/${save.intent.targetIds.length} visible`
-    + (unknown ? `; ${unknown} uncertain` : "") + (rejected ? `; ${rejected} ${grouped ? "rejected" : "not saved"}` : "") + (notSent ? `; ${notSent} not sent` : "")
-    + (superseded ? `; ${superseded} superseded` : "")
-    + (save.reapplied ? `; your edit re-applied after Rights metadata on ${save.reapplied}` : "")
-    + (save.excluded ? `; ${save.excluded} excluded` : "")
-    + (save.items.some(item => item.result?.outcome === "blocked" && item.result.reason === "unaddressable-label") ? "; An existing label cannot be removed by Grid's member URL" : "")
-    + (stepSummary ? `; Interrupted ${save.intent.fieldId === "collections" ? "collection" : "label"} steps: ${stepSummary}` : "")
-    + (notSaved || notConfirmed ? `; Metadata from rights: ${[notSaved && `${notSaved} not saved`, notConfirmed && `${notConfirmed} not confirmed`].filter(Boolean).join(" · ")}` : "");
-}
-
 export interface EditingCoordination {
   gate: EditGate; scheduler: EditScheduler; halt: () => void; resume: () => void;
   /** Bounds the tab's concurrent editing reads (preflight and visibility). */

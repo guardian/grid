@@ -214,7 +214,7 @@ describe("StatusBar AI totals", () => {
     const link = screen.getByRole("link", { name: "Open link" });
     expect(link.getAttribute("href")).toBe(url);
     expect(link.getAttribute("target")).toBe("_blank");
-    act(() => useToastStore.getState().add({ category: "warning", message: "Keep this warning", lifespan: "session", durationMs: 0 }));
+    act(() => useToastStore.getState().add({ category: "warning", message: "Keep this warning", lifespan: "sticky", durationMs: 0 }));
     fireEvent.click(screen.getByRole("button", { name: "Share with URL" }));
     expect(screen.getByRole("link", { name: "Open link" })).toBe(link);
     await act(async () => {});

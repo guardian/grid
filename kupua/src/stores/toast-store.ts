@@ -8,9 +8,8 @@
  * `Notification.category → ToastCategory` without a type mismatch.
  * See exploration/docs/deviations.md for the alignment note.
  *
- * Lifespan strings also match BBC's vocabulary. In S2.5 only 'transient' is
- * used. 'session' / 'persistent' are included so that the type is stable when
- * S3b+ adds longer-lived toasts.
+ * Lifespan is 'transient' (auto-dismisses) or 'sticky' (stays until dismissed
+ * or used; in memory only, gone on reload).
  *
  * `addToast` is exported as a standalone imperative function so that
  * non-React code (e.g. selection-store hydration in S3b) can fire toasts
@@ -38,11 +37,7 @@ export type ToastCategory =
   | "success"
   | "announcement";
 
-/**
- * Matches BBC's `lifespan` enum from gr-notifications-banner exactly.
- * Only 'transient' is wired in S2.5.
- */
-export type ToastLifespan = "transient" | "session" | "persistent";
+export type ToastLifespan = "transient" | "sticky";
 
 export interface ToastItem {
   /** Auto-generated via crypto.randomUUID(). */
@@ -57,7 +52,7 @@ export interface ToastItem {
   lifespan: ToastLifespan;
   /**
    * Auto-dismiss after this many ms. Only applied to 'transient' toasts.
-   * 0 = no auto-dismiss (used for 'session'/'persistent').
+   * 0 = no auto-dismiss.
    */
   durationMs: number;
 }

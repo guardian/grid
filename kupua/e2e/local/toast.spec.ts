@@ -61,10 +61,10 @@ test.describe("Toast primitive (S2.5)", () => {
     await page.evaluate(() => {
       const store = (window as any).__kupua_toast_store__._store.getState();
       for (let index = 0; index < 5; index++) {
-        store.add({ category: "warning", message: `Warning ${index}: Selection unchanged. Select fewer images to continue.`, lifespan: "session", durationMs: 0 });
+        store.add({ category: "warning", message: `Warning ${index}: Selection unchanged. Select fewer images to continue.`, lifespan: "sticky", durationMs: 0 });
       }
       store.add({ category: "success", message: "Share link copied to clipboard.", interaction: "share",
-        lifespan: "session", durationMs: 0, link: { href: "/search?nonFree=true", label: "Open link" } });
+        lifespan: "sticky", durationMs: 0, link: { href: "/search?nonFree=true", label: "Open link" } });
     });
     const stack = page.getByLabel("Notifications");
     const link = stack.getByRole("link", { name: "Open link" });
@@ -85,7 +85,7 @@ test.describe("Toast primitive (S2.5)", () => {
       observer.observe(stackElement, { childList: true });
       const store = (window as any).__kupua_toast_store__._store.getState();
       store.add({ category: "information", message: "Replacement Share", interaction: "share",
-        lifespan: "session", durationMs: 0, link: { href: "/search?nonFree=true", label: "Open link" } });
+        lifespan: "sticky", durationMs: 0, link: { href: "/search?nonFree=true", label: "Open link" } });
     }));
     try {
       await fireToast(page, "warning", "Another warning arrived during replacement");

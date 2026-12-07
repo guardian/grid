@@ -5,6 +5,7 @@ import type { Image, Lease, LeaseAccess } from "@/types/image";
 import { leaseTerms } from "@/lib/lease-change";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { useDetailsDraft } from "./DetailsDrafts";
+import { NOT_SAVED } from "@/lib/outcome-wording";
 import { FieldAddButton } from "./FieldAddButton";
 import { MetadataFormActions } from "./MetadataFormActions";
 import { FieldSaveNote, MetadataBatchArrow, MetadataEditorContext, MetadataSaveFeedback, panelSaveAdmitted, useMetadataCommit, useSubmittedField } from "./MetadataEditing";
@@ -98,7 +99,7 @@ export function LeaseEditor({ ids, images, allowed, form = false, canReplace = f
     if (!save) return;
     if (event.currentTarget.contains(document.activeElement)) focus.current = "add";
     if (form && retained) store.getState().trackFormLease(ids[0], save.id, retained.revision);
-    else if (scoped && !form && panelSaveAdmitted(save, "Lease not sent")) change(undefined);
+    else if (scoped && !form && panelSaveAdmitted(save, NOT_SAVED)) change(undefined);
     else submitted.track(save.id);
   }}>
     {submitted.state !== "Saving…" && <FieldSaveNote state={submitted.state} summary={submitted.summary} retry={submitted.retry} />}

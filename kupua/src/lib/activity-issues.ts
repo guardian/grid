@@ -1,5 +1,4 @@
 import { createStore } from "zustand/vanilla";
-import { useStore } from "zustand";
 import { z } from "zod";
 
 /**
@@ -167,7 +166,3 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
 
 export const activityIssues = createActivityStore();
 if (typeof window !== "undefined") window.addEventListener("pagehide", () => activityIssues.getState().flush());
-
-export const useActivityCount = () => useStore(activityIssues, state => state.entries.size);
-export const useActivityEntries = () => useStore(activityIssues, state => state.entries);
-export const useImageHasIssue = (imageId: string) => useStore(activityIssues, state => state.imageIds.has(imageId));

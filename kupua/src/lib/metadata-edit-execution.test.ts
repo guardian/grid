@@ -7,7 +7,7 @@ import type { Image } from "@/types/image";
 import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImageRead, clearMetadataWitness, getMetadataWriteWitness, isLabelAuthorityCurrent, isMetadataWitness, recordImageAvailability, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
 import { attachEnrichment } from "@/stores/enrichment-store";
 import { createMetadataOperation } from "./metadata-operation";
-import { classifyReceipt, createEditingCoordination, createMetadataEditorStore, metadataSaveStatus, reportUploadFollowups, resumeMetadataWork } from "@/stores/metadata-editor-store";
+import { classifyReceipt, createEditingCoordination, createMetadataEditorStore, reportUploadFollowups, resumeMetadataWork } from "@/stores/metadata-editor-store";
 import { leaseSetKey } from "./lease-change";
 import { BATCH_POLICY } from "./batch-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals } from "./work-journal";
@@ -188,7 +188,6 @@ describe("metadata edit execution", () => {
       expect(sent).not.toContain("metadata_description:a:Old");
       expect(sent).toContain("metadata_credit:a:Keep");
       expect(editor.getState().saves.get(old)).toMatchObject({ state: "finished", items: [{ imageId: "a", state: "stopped", observation: "superseded" }] });
-      expect(metadataSaveStatus(editor.getState().saves.get(old)!)).toContain("1 superseded");
       const reported: { summary: string; attention: boolean }[] = [];
       reportUploadFollowups(editor as never, [{ label: "Description", id: old }], rows => { reported.push(...rows); });
       expect(reported.at(-1)).toMatchObject({ attention: false, summary: "" });
@@ -1543,11 +1542,6 @@ describe("metadata edit execution", () => {
       expect(execute).toHaveBeenCalledOnce();
       expect(operation.getSnapshot()?.items).toMatchObject([{ state: "partial", observation: "observed", result }, { state: "stopped" }]);
       expect(publishImages).toHaveBeenCalledExactlyOnceWith([current]);
-      const receipt = operation.getSnapshot()!;
-      const summary = metadataSaveStatus({ id: 1, intent: receipt.intent, items: receipt.items, state: "finished", excluded: 0 });
-      expect(summary).toContain("0/2 visible");
-      expect(summary).toContain("1 acknowledged");
-      expect(summary).toContain("1 rejected");
     } finally { operation.stopRemaining(); operation.cancelObservation(); }
   });
   it("retains shared capacity reservations until every queued owner releases them", () => {

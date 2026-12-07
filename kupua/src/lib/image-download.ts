@@ -200,17 +200,17 @@ export async function startDownload(items: readonly DownloadItem[], skipped: Ski
 async function downloadAsZip(items: readonly DownloadItem[], skipped: Skipped, deps: StartDownloadDeps): Promise<void> {
   const total = items.length + skipped.length;
   let outcome: Awaited<ReturnType<typeof buildZip>>;
-  const progress = addToast({ category: "information", message: `Downloading ${items.length} images as a ZIP…`, lifespan: "session" });
+  const progress = addToast({ category: "information", message: `Downloading ${items.length} images as a ZIP…`, lifespan: "sticky" });
   try { outcome = await buildZip(items, { fetchItem: deps.fetchItem, openSink: deps.openSink }); }
   catch (error) {
     useToastStore.getState().dismiss(progress);
-    addToast({ category: "error", message: `Download failed and no ZIP was saved: ${error instanceof Error ? error.message : "unknown error"}`, lifespan: "session" });
+    addToast({ category: "error", message: `Download failed and no ZIP was saved: ${error instanceof Error ? error.message : "unknown error"}`, lifespan: "sticky" });
     recordDownloadIssue("zip-failed", "failed", [...items.map(item => item.id), ...skipped.map(entry => entry.id)], total);
     return;
   }
   useToastStore.getState().dismiss(progress);
   if (!outcome.saved.length) {
-    addToast({ category: "error", message: `None of the ${total} images could be downloaded.`, lifespan: "session" });
+    addToast({ category: "error", message: `None of the ${total} images could be downloaded.`, lifespan: "sticky" });
     recordDownloadIssue("zip-failed", "failed", [...skipped, ...outcome.failed].map(entry => entry.id), total);
     return;
   }
@@ -231,6 +231,6 @@ function reportLeftOut(skippedIds: readonly string[], failedIds: readonly string
   const one = left.length === 1;
   const reasons = skippedIds.length && failedIds.length ? ` (${skippedIds.length} unavailable, ${failedIds.length} failed)` : "";
   recordDownloadIssue("left-out", "partial", left, total);
-  addToast({ category: "warning", message: `${left.length} ${one ? "image wasn't" : "images weren't"} downloaded${reasons} ·`, lifespan: "session",
+  addToast({ category: "warning", message: `${left.length} ${one ? "image wasn't" : "images weren't"} downloaded${reasons} ·`, lifespan: "sticky",
     action: { label: one ? "Select it" : "Select them", run: () => { const selection = useSelectionStore.getState(); selection.clear(); selection.add(left); } } });
 }

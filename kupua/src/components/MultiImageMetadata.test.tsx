@@ -665,7 +665,6 @@ describe("metadata field preparation", () => {
       expect(activePeak).toBe(BATCH_POLICY.maxTargets);
       // Chunks are queued ahead of observing the previous one, so only the first is guaranteed folded into the counts.
       if (!missing) expect(priorConfirmed).toBeGreaterThanOrEqual(BATCH_POLICY.maxTargets);
-      if (missing && fieldId !== "metadata_byline") expect((await import("@/stores/metadata-editor-store")).metadataSaveStatus(save)).toContain(perImage ? "1 not sent" : "101 not sent");
       expect(readImages.mock.calls.every(([requested]) => requested.length <= 100)).toBe(true);
     } finally { unsubscribe(); editor.getState().dispose(); vi.useRealTimers(); }
   });

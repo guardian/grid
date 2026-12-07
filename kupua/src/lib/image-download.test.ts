@@ -196,7 +196,7 @@ describe("startDownload", () => {
     await startDownload([item("a"), item("down"), item("b")], [{ id: "skipped", reason: "x" }],
       deps({ fetchItem: async entry => entry.id === "down" ? Promise.reject(new TypeError("offline")) : new Response("ok") }));
     const [toast] = toasts();
-    expect(toast).toMatchObject({ category: "warning", message: "2 images weren't downloaded (1 unavailable, 1 failed) ·", lifespan: "session" });
+    expect(toast).toMatchObject({ category: "warning", message: "2 images weren't downloaded (1 unavailable, 1 failed) ·", lifespan: "sticky" });
     toast.action!.run();
     expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(["down", "skipped"]);
     expect([...activityIssues.getState().entries.values()]).toMatchObject([{ plane: "download", kind: "left-out", outcomeClass: "partial", imageIds: ["skipped", "down"] }]);

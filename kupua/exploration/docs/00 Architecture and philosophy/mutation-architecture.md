@@ -1,6 +1,6 @@
 # Mutation architecture
 
-Current implementation reference, checked against `dc8654051` on 3 December 2026. Read this for ownership, delivery, and recovery; see the [UI inventory and roadmap](../mutation-ui-inventory.md) for what people see and what might change. The [original Activity plan](../editing-activity-ui-and-journal.md) retains decisions, implementation history and controlled observations; its earlier tables and executor prompt are not current implementation instructions.
+Current implementation reference, updated 7 December 2026 for the single Activity surface. Read this for ownership, delivery, and recovery; see the [UI inventory and roadmap](../mutation-ui-inventory.md) for what people see and what might change. The [original Activity plan](../editing-activity-ui-and-journal.md) retains decisions, implementation history and controlled observations; its earlier tables and executor prompt are not current implementation instructions.
 
 ## 1. The picture
 
@@ -33,10 +33,9 @@ flowchart LR
     DR[(Details text drafts)]
   end
   subgraph Surface
-    ED[Field, arrow and selection feedback]
-    UA[Upload activity and batch history]
+    ED[Field and arrow feedback]
+    AC[Activity: batches, entries, live saves]
     N[Toasts and session notice]
-    NO[No shared issue surface yet]
   end
   D --> M & DR
   F --> M
@@ -54,14 +53,13 @@ flowchart LR
   UP --> H
   M & MC & FF & TC --> I
   DN[Download failures] --> I
-  M & FF --> ED
-  H & UP --> UA
+  M --> ED
+  H & UP & I & M & FF --> AC
   MC & TC & X & DN --> N
   A -->|When quiet renewal fails| N
-  I -.-> NO
 ```
 
-**The important distinction:** Upload is a page and a transfer workflow. Manual metadata on that page uses the **same** editor as Search and Details. Live upload-generated Description and preset labels also use that editor, but their parent attempt and follow-up summary belong to Upload. The file transfer, metadata queue, manual crop and Full frame are **not** one queue. Shared session handling and a shared issue recorder are not shared execution, and the latter has no product UI subscriber.
+**The important distinction:** Upload is a page and a transfer workflow. Manual metadata on that page uses the **same** editor as Search and Details. Live upload-generated Description and preset labels also use that editor, but their parent attempt and follow-up summary belong to Upload. The file transfer, metadata queue, manual crop and Full frame are **not** one queue. Shared session handling and a shared issue recorder are not shared execution, and the latter is projected, with upload batches and live saves, by the one Activity surface (`ActivityMenu`, `activity-view`, `activity-summary`). Owners push terminal entries; Activity does not copy descriptors or run work. The selection bar shows only the count and Deselect; progress and issues live in Activity. Grid acknowledgement means saved, and search-index lag is not a user-facing state. User wording comes from [`outcome-wording.ts`](../../../src/lib/outcome-wording.ts), not from internal status text.
 
 ## 2. Who owns the work
 
@@ -71,7 +69,7 @@ flowchart LR
 | [Upload jobs](../../../src/stores/upload-jobs-store.ts#L234), [commands](../../../src/lib/upload-commands.ts), [follow-up wiring](../../../src/main.tsx#L99) | Owns file queue, preparation/identity, signed transfer, notification and loader/image observation. A storage response, loader status and a visible image are separate milestones. Live observation can overlap later file transfers. Once visible, an owning live attempt can submit an if-empty filename Description and captured preset labels through the metadata editor. A follow-up can report into the upload descriptor **and** emit a generic metadata issue/retry: two representations of the same underlying edit are possible, but a duplicate shared UI has not shipped. |
 | [Manual crop](../../../src/stores/crop-save-store.ts#L108) and [Full frame](../../../src/stores/image-action-store.ts#L123) | Separate controllers. Manual sends the editor frame for one image; Full frame queues per-image work, including skip/unchanged cases. Crop acknowledgement is followed by readback because the user needs the crop to appear: a manual crop stays saving (spinner, session record, lock) until it shows or two minutes pass, then says "Crop saved, but Grid isn't showing it yet" with a read-only Check again for that attempt. A Full frame crop acknowledged but unseen when its poll ends is saved. Uncertainty can lock further crop submission rather than permitting a second write. Both record applicable terminal issues; a later successful manual crop clears that image's manual-crop issue, not a Full frame batch issue. |
 | [Collection membership](../../../src/components/CollectionTree.tsx#L68) versus [tree commands](../../../src/lib/collection-tree-command.ts#L42) | Membership is a metadata edit, whether triggered from a pill, selection action or drop. Creating or deleting the collection node is a separate command with capability checks and Browse verification; it records dispatched failures/uncertainty, not every local refusal. This is **not** the disconnected image Delete. |
-| [Image actions](../../../src/stores/image-action-store.ts#L205) and [downloads](../../../src/lib/image-download.ts#L185) | Image Delete is permission-shaped and confirmed but not dispatched. Download is adjacent read/packaging work, not a Grid mutation; some failures record in shared Activity. Share is clipboard/URL work, not a mutation. |
+| [Image actions](../../../src/stores/image-action-store.ts#L205) and [downloads](../../../src/lib/image-download.ts#L185) | Image Delete is permission-shaped and confirmed but not dispatched. Download is adjacent read/packaging work, not a Grid mutation; failures record in shared Activity. Share is clipboard/URL work, not a mutation. |
 
 [Grid commands](../../../src/lib/grid-commands.ts), the [API contract](../../../src/dal/grid-api/README.md) and [mutation policy](../../../src/lib/grid-mutation-policy.ts) own transport and admission. [Image publication](../../../src/lib/image-publication.ts) and [read freshness](../../../src/lib/image-read-freshness.ts#L417) reconcile reads and cached views without treating stale bodies/grants as current. Delivery and observation are different dimensions: **never sent**, **rejected**, **send outcome unknown**, **acknowledged**, **observed**, **unchanged**, **superseded**, and **skipped/excluded** are not interchangeable. An observed value can make a repair unnecessary without retroactively confirming delivery of a lost response. A bulk operation can combine several outcomes, including within one image (e.g. Rights and its derived fields).
 

@@ -169,10 +169,6 @@ function batchIssueSummary(save: MetadataSave, label: string) {
   }
   return [...groups].map(([reason, count]) => `${reason} ${count} other ${count === 1 ? "image" : "images"}.`).join(" ");
 }
-export function SavingValue({ saving, state = saving ? "Saving…" : undefined, children }: { saving?: boolean; state?: FieldSaveState; children: React.ReactNode }) {
-  if (!state) return <>{children}</>;
-  return <div className="metadata-saving" data-field-state={state}><FieldSaveNote state={state} /><div aria-busy={state === "Saving…"}>{children}</div></div>;
-}
 export const FormBatchContext = createContext<{ key: string; ids: readonly string[] } | undefined>(undefined);
 
 export function MetadataBatchArrow({ imageId, fieldId, label, value, disabled, hideWhenDisabled = false, source }: {
