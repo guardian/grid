@@ -1,6 +1,7 @@
 package lib.elasticsearch
 
 import org.apache.pekko.actor.{ActorSystem, Scheduler}
+import org.apache.pekko.stream.{Materializer, SystemMaterializer}
 import com.gu.mediaservice.lib.ImageStorageProps
 import com.gu.mediaservice.lib.auth.Authentication.{MachinePrincipal, Principal, UserPrincipal}
 import com.gu.mediaservice.lib.auth.{ApiAccessor, Internal, ReadOnly, Syndication, Tier}
@@ -31,7 +32,7 @@ import play.api.http.HttpEntity
 import play.api.libs.json.{JsArray, JsLookupResult, JsNull, JsNumber, JsObject, JsString, JsValue, Json}
 import play.api.mvc.{AnyContent, Result}
 import play.api.mvc.Security.AuthenticatedRequest
-import play.api.test.FakeRequest
+import play.api.test.{FakeRequest, Helpers}
 
 import java.net.URI
 import scala.concurrent.duration._
@@ -2333,6 +2334,62 @@ class ElasticSearchTest extends ElasticSearchTestBase with Eventually with Elast
         (json \ "total").as[Long]
       }
       def ticker(json: JsValue, name: String): JsLookupResult = json \ "tickerCounts" \ name
+
+      it("preserves ordered Upload reads with 3,000 exclusions through the JSON body parser") {
+        implicit val materializer: Materializer = SystemMaterializer(actorSystem).materializer
+        val excluded = (1 to 3000).map(index => f"$index%040x")
+        val middle = excluded(excluded.size / 2)
+        val older = "a" * 40
+        val newer = "b" * 40
+        val sameUploader = Seq(excluded.head, older, middle, newer, excluded.last).zipWithIndex.map { case (id, hour) =>
+          countFixture(id, Handout(), hour, pick = false).copy(uploadedBy = uploader.email)
+        }
+        val fixtures = sameUploader :+ countFixture("c" * 40, Handout(), 5, pick = false).copy(uploadedBy = otherUploader.email)
+        withImages(fixtures) { _ =>
+          val controller = imageQueryControllerFor(uploader, ES, writer)
+          val scope = Json.obj("uploadedBy" -> uploader.email, "q" -> excluded.map(id => s"""-id:"$id"""").mkString(" "))
+          val ordered = scope ++ Json.obj("sort" -> newestFirst)
+          def rawRequest(path: String, body: String) =
+            FakeRequest("POST", path).withBody(body).withHeaders("Content-Type" -> "application/json")
+          def rawJson(path: String, action: play.api.mvc.Action[JsValue], body: String): JsValue =
+            whenReady(Helpers.call(action, rawRequest(path, body)), timeout, interval) { result =>
+              val response = result.body.asInstanceOf[HttpEntity.Strict].data.utf8String
+              withClue(s"$path: $response ") { result.header.status shouldBe 200 }
+              Json.parse(response)
+            }
+          def read(path: String, action: play.api.mvc.Action[JsValue], body: JsObject): JsValue = rawJson(path, action, Json.stringify(body))
+          def imageIds(page: JsValue): Seq[String] = (page \ "data").as[Seq[JsObject]].map(entity => (entity \ "data" \ "id").as[String])
+
+          val counted = read("/images/count", controller.countImages(), scope)
+          (counted \ "total").as[Long] shouldBe 2L
+          val page = read("/images/search-after", controller.searchAfterImages(), ordered)
+          imageIds(page) shouldBe Seq(newer, older)
+          val window = read("/images/window", controller.windowImages(), ordered ++ Json.obj("offset" -> 1, "length" -> 1))
+          imageIds(window) shouldBe Seq(older)
+          val cursor = (page \ "sortValues").as[Seq[JsValue]].last
+          val rank = read("/images/rank", controller.rankImages(), ordered ++ Json.obj("sortValues" -> cursor))
+          (rank \ "rank").as[Long] shouldBe 1L
+          val keys = read("/images/keys", controller.imageKeys(), ordered ++ Json.obj("size" -> 2))
+          (keys \ "keys").as[Seq[JsObject]].map(key => (key \ "id").as[String]) shouldBe Seq(newer, older)
+          val profile = read("/images/sort-profile", controller.sortProfile(), ordered ++ Json.obj("operation" -> "date-stats", "field" -> "uploadTime"))
+          (profile \ "valueCount").as[Long] shouldBe 2L
+
+          val positiveScope = Json.obj("ids" -> excluded)
+          (read("/images/count", controller.countImages(), positiveScope) \ "total").as[Long] shouldBe 3L
+          val oldestFirst = Json.arr(Json.obj("uploadTime" -> "asc"), Json.obj("id" -> "asc"))
+          imageIds(read("/images/search-after", controller.searchAfterImages(), positiveScope ++ Json.obj("sort" -> oldestFirst))) shouldBe
+            Seq(excluded.head, middle, excluded.last)
+
+          val atLimit = Json.stringify(scope).padTo(192 * 1024, ' ')
+          (rawJson("/images/count", controller.countImages(), atLimit) \ "total").as[Long] shouldBe 2L
+          whenReady(Helpers.call(controller.countImages(), rawRequest("/images/count", atLimit + " ")), timeout, interval) {
+            _.header.status shouldBe 413
+          }
+          whenReady(Helpers.call(controller.aggregateImages(), rawRequest("/images/aggregations", Json.stringify(scope))), timeout, interval) {
+            _.header.status shouldBe 413
+          }
+        }
+      }
 
       it("counts exactly D3's total, with each ticker equal to D3's total under the ticker's own clause") {
         withImages(countFixtures) { base =>

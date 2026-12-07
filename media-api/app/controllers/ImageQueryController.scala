@@ -39,6 +39,7 @@ class ImageQueryController(
   private def AggregationsIncompleteResponse = respondError(ServiceUnavailable, "aggregations-incomplete", ImageAggregationsIncomplete.getMessage)
   private def MgetIncompleteResponse = respondError(ServiceUnavailable, "mget-incomplete", ImageMgetIncomplete.getMessage)
   private def InvalidParamsResponse(message: String) = respondError(BadRequest, "invalid-params", message)
+  private def orderedReadBody = parse.json(maxLength = 192 * 1024)
 
   private val readFailureResponses: PartialFunction[Throwable, Result] = {
     case SearchAfterPitExpired => SearchAfterPitExpiredResponse
@@ -61,7 +62,7 @@ class ImageQueryController(
       "pitId"          -> r.pitId,
     )
 
-  def searchAfterImages() = auth.async(parse.json) { implicit request =>
+  def searchAfterImages() = auth.async(orderedReadBody) { implicit request =>
     implicit val logMarker: LogMarker = MarkerMap(
       "requestType" -> "search-after",
       "requestId"   -> RequestLoggingFilter.getRequestId(request),
@@ -95,7 +96,7 @@ class ImageQueryController(
   )
   private implicit val imageWindowResponseWrites: OWrites[ImageWindowResponse] = Json.writes[ImageWindowResponse]
 
-  def windowImages() = auth.async(parse.json) { implicit request =>
+  def windowImages() = auth.async(orderedReadBody) { implicit request =>
     implicit val logMarker: LogMarker = MarkerMap(
       "requestType" -> "image-window",
       "requestId"   -> RequestLoggingFilter.getRequestId(request),
@@ -123,7 +124,7 @@ class ImageQueryController(
   private case class ImageRankResponse(rank: Long, pitId: Option[String])
   private implicit val imageRankResponseWrites: OWrites[ImageRankResponse] = Json.writes[ImageRankResponse]
 
-  def rankImages() = auth.async(parse.json) { implicit request =>
+  def rankImages() = auth.async(orderedReadBody) { implicit request =>
     implicit val logMarker: LogMarker = MarkerMap(
       "requestType" -> "image-rank",
       "requestId"   -> RequestLoggingFilter.getRequestId(request),
@@ -139,7 +140,7 @@ class ImageQueryController(
     }
   }
 
-  def sortProfile() = auth.async(parse.json) { implicit request =>
+  def sortProfile() = auth.async(orderedReadBody) { implicit request =>
     implicit val logMarker: LogMarker = MarkerMap(
       "requestType" -> "sort-profile",
       "requestId"   -> RequestLoggingFilter.getRequestId(request),
@@ -156,7 +157,7 @@ class ImageQueryController(
     }
   }
 
-  def imageKeys() = auth.async(parse.json) { implicit request =>
+  def imageKeys() = auth.async(orderedReadBody) { implicit request =>
     implicit val logMarker: LogMarker = MarkerMap(
       "requestType" -> "image-keys",
       "requestId"   -> RequestLoggingFilter.getRequestId(request),
@@ -173,7 +174,7 @@ class ImageQueryController(
     }
   }
 
-  def countImages() = auth.async(parse.json) { implicit request =>
+  def countImages() = auth.async(orderedReadBody) { implicit request =>
     implicit val logMarker: LogMarker = MarkerMap(
       "requestType" -> "image-count",
       "requestId"   -> RequestLoggingFilter.getRequestId(request),
