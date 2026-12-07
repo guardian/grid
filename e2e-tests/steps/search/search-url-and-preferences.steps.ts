@@ -4,6 +4,7 @@ import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import {
+  addressParam,
   openSearchFilters,
   openSearchLink,
   openSearchPage,
@@ -11,8 +12,6 @@ import {
   searchCheckbox,
   searchRegion,
 } from './helpers.ts';
-
-const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
 
 /** Wait for Kahuna to move to a new page address, after an action that changes the filters. */
 async function afterAddressChange(page: Page, action: () => Promise<void>): Promise<void> {
@@ -183,7 +182,7 @@ Then('the page address should not have an uploader', async ({ page }) => {
 });
 
 Then('the page address should ask for AI search', async ({ page }) => {
-  await expect.poll(() => param(page, 'useAISearch')).toBe('true');
+  await expect.poll(() => addressParam(page, 'useAISearch')).toBe('true');
 });
 
 Then('the page address should not ask for AI search', async ({ page }) => {
