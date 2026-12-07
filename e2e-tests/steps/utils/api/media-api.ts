@@ -1,13 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Page, Response } from '@playwright/test';
-import { expect } from '../../setup.ts';
-
-async function getMediaApiUrl(page: Page): Promise<string> {
-  const href = await page.locator('link[rel="media-api-uri"]').getAttribute('href');
-  if (!href) throw new Error('Kahuna page has no media-api-uri link');
-  return href;
-}
+import { MEDIA_API_APP_URL, expect } from '../../setup.ts';
 
 /** The Grid identifies an image by the SHA-1 of its bytes. */
 const mediaIdOf = (imagePath: string) =>
@@ -52,7 +46,7 @@ export async function expectUsageRightsSaveAccepted(
 
 /** Wait for media-api to report the image's usage rights category code, once thrall has indexed it. */
 export async function expectUsageRightsCategory(page: Page, imageId: string, category: string): Promise<void> {
-  const imageUrl = `${await getMediaApiUrl(page)}/images/${imageId}`;
+  const imageUrl = `${MEDIA_API_APP_URL}/images/${imageId}`;
   await expect
     .poll(async () => {
       const response = await page.request.get(imageUrl);
@@ -67,7 +61,7 @@ export async function imageMetadata(
   page: Page,
   imageId: string,
 ): Promise<{ specialInstructions?: string; usageInstructions?: string; [field: string]: unknown }> {
-  const response = await page.request.get(`${await getMediaApiUrl(page)}/images/${imageId}`);
+  const response = await page.request.get(`${MEDIA_API_APP_URL}/images/${imageId}`);
   expect(response.ok(), `fetching image ${imageId}`).toBeTruthy();
   const { data } = (await response.json()) as {
     data: { metadata: { specialInstructions?: string; usageInstructions?: string; [field: string]: unknown } };
@@ -92,7 +86,7 @@ export async function expectSpecialInstructions(page: Page, imageId: string, exp
 }
 
 async function mediaApiRootLinks(page: Page): Promise<string[]> {
-  const response = await page.request.get(await getMediaApiUrl(page));
+  const response = await page.request.get(MEDIA_API_APP_URL);
   const { links } = (await response.json()) as { links: { rel: string }[] };
   return links.map((link) => link.rel);
 }
@@ -135,7 +129,7 @@ async function imageLinksForUploader(
   expectedUploader: string,
 ): Promise<string[]> {
   const response = await page.request.get(
-    `${await getMediaApiUrl(page)}/images/${imageId}`,
+    `${MEDIA_API_APP_URL}/images/${imageId}`,
   );
   expect(response.ok()).toBeTruthy();
   const { data, links } = (await response.json()) as {
@@ -154,7 +148,7 @@ export async function expectNoDeletePermission(
   expectedUploader: string,
 ): Promise<void> {
   const response = await page.request.get(
-    `${await getMediaApiUrl(page)}/images/${mediaIdOf(imagePath)}`,
+    `${MEDIA_API_APP_URL}/images/${mediaIdOf(imagePath)}`,
   );
   expect(response.ok()).toBeTruthy();
   const { data, actions } = (await response.json()) as {
@@ -172,11 +166,10 @@ export async function expectInUploadHistory(
   imagePath: string,
   uploadedBy: string,
 ): Promise<void> {
-  const mediaApiUrl = await getMediaApiUrl(page);
   const mediaId = mediaIdOf(imagePath);
   await expect
     .poll(async () => {
-      const response = await page.request.get(`${mediaApiUrl}/images`, {
+      const response = await page.request.get(`${MEDIA_API_APP_URL}/images`, {
         params: { q: '', uploadedBy, length: 50 },
       });
       const { data } = (await response.json()) as { data: { data: { id: string } }[] };

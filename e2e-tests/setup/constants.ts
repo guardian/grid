@@ -30,8 +30,11 @@ export const TEST_ACCOUNTS = {
   noHistory: `grid-e2e-no-history-account@${EMAIL_DOMAIN}`,
 } as const;
 export type TestAccount = (typeof TEST_ACCOUNTS)[keyof typeof TEST_ACCOUNTS];
-/** Saved browser session for TEST_ACCOUNTS.fullAccess, written by setup/auth.setup.ts. */
-export const AUTH_STATE_PATH = path.join(REPO_ROOT, 'e2e-tests', 'playwright', '.auth', 'full-access.json');
+/** Saved browser session for `account`, written by setup/auth.setup.ts. */
+export const authStatePath = (account: TestAccount) =>
+  path.join(E2E_ROOT, 'playwright', '.auth', `${account}.json`);
+/** Saved browser session for TEST_ACCOUNTS.fullAccess, which every browser scenario starts from. */
+export const AUTH_STATE_PATH = authStatePath(TEST_ACCOUNTS.fullAccess);
 
 /** Pre-built application image (see e2e-tests/images/Dockerfile). Assumed to exist. */
 export const GRID_IMAGE = process.env.CI ? 'grid-e2e-ci' : 'grid-e2e-dev';
