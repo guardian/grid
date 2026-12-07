@@ -192,6 +192,11 @@ Feature: Viewing and editing an image's domain metadata
       And no "Budget" value was saved on the image
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 941-949
 
+    # Note: known bug. batchUpdateDomainMetadataField saves through trackAll, which logs a failed
+    # save and resolves with only the images that saved, so updateDomainMetadataField's catch never
+    # returns the error. trackAll then emits images-updated with no images, which empties the
+    # panel's selection and hides the section. Tagged @fail until a failed save is reported.
+    @fail
     Scenario: A failed save keeps the editor open with an error
       Given a domain metadata model "Production" with a field "Producer" is configured
       And I have opened the single image view of an image

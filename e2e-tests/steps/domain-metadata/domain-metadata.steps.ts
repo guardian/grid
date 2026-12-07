@@ -259,7 +259,8 @@ Then('I see {string}', async ({ page, testContext }, text: string) => {
 });
 
 Then('the {string} choices are {string} and {string}', async ({ page, testContext }, field: string, first: string, second: string) => {
-  await expect(editor(page, testContext, field).getByRole('option')).toHaveText([first, second]);
+  // Angular adds a blank "unknown" option (value "?") while the field's value matches no choice; it isn't a choice Kahuna offers.
+  await expect(editor(page, testContext, field).locator('option:not([value="?"])')).toHaveText([first, second]);
 });
 
 When('I choose the blank {string} option and save', async ({ page, testContext, metadataSaves }, field: string) => {

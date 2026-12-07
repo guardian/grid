@@ -325,11 +325,18 @@ Then(/^the (title|description) edit button is (shown|hidden)$/, async ({ page },
 // Searching by title
 // ---------------------------------------------------------------------------
 
-When(/^I (?:(shift|alt)-)?click the title$/, async ({ page }, modifier: string | undefined) => {
+async function clickTitle(page: Page, modifiers: ('Shift' | 'Alt')[] = []): Promise<void> {
   const title = (await shownValue(page, 'title').textContent())?.trim();
   if (!title) throw new Error('The image shows no title to click');
-  const modifiers = modifier === 'shift' ? ['Shift' as const] : modifier === 'alt' ? ['Alt' as const] : [];
   await titleSearchLink(page, title).click({ modifiers });
+}
+
+When('I click the title', async ({ page }) => {
+  await clickTitle(page);
+});
+
+When('I {clickModifier}-click the title', async ({ page }, modifier: 'Shift' | 'Alt') => {
+  await clickTitle(page, [modifier]);
 });
 
 Then('the search results are shown for the query {string}', async ({ page }, query: string) => {
