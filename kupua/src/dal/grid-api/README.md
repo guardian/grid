@@ -217,8 +217,9 @@ Required section-read failures are shown inline, not as successful empty results
 In media-api mode, filename order in either direction counts disjoint positive ID
 groups and a seek reuses its bounds within that operation. Alternate sorts, large
 position-index reads and lower-section exclusions still send the full scope;
-they can be refused for large batches. A lower-section rank is not a verified
-combined position if the upper count failed. See the
+they can be refused for large batches. A failed upper count leaves combined
+lower-section ranks and absolute seeks unavailable; it does not hide an
+independently readable page. See the
 [evidence handoff](../../../exploration/docs/upload-activity-regression-evidence.md#repair-handoff).
 B2's shared backend status/pending-object identities are not repaired: local
 witnesses prove attempt retention, not concurrent server isolation. The

@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 7 December 2026 - Reject unknown Upload positions
+
+Combined lower-section ranks and absolute seeks no longer treat a failed upper-section count as zero. Independently readable results still load; missing bounds no longer produce an apparently exact position.
+
 ### 7 December 2026 - Upload Activity recovery and large-batch review
 
 Activity keeps an uncertain transfer visible even when Grid finds its image, and explains that checking again after reload cannot start automatic metadata. Progress counts confirmed uploads rather than subtracting pending work. Interrupted batches expose every affected file in a paged, selectively dismissible review, and identify how many can be checked without resending. The expanded upload meter no longer shares width with changing controls. Filename-ordered batch counts use disjoint bounded ID groups; unavailable section reads are inline rather than repeated sign-in warnings. Oversized ordered exclusions and other large-scope reads still require an approved API contract.

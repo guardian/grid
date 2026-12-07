@@ -100,6 +100,25 @@ describe("API query forwarding", () => {
     expect(result.uploadOffset).toBe(2);
   });
 
+  it("keeps other uploads readable but refuses combined positions when the batch count fails", async () => {
+    const calls = stubMediaApi({
+      "/images/count": body => body.ids ? failure(503) : { total: 130 },
+      "/images/search-after": () => ({ data: [entity("other-0")], total: 130, sortValues: [[0, "other-0"]] }),
+      "/images/rank": () => ({ rank: 0 }),
+    });
+    const source = new ApiDataSource();
+    const scope = { recentUploadScope: { key: "upload:page:failed-count", uploadedBy: "uploader@example.invalid", combined: true,
+      batch: { key: "upload:failed-count", revision: 1, ids: ["a".repeat(40)] },
+    } };
+    const page = await source.searchAfter(scope, null);
+    expect(page.hits.map(image => image.id)).toEqual(["other-0"]);
+    expect(page.uploadSections?.batchError).toBe("Batch images are unavailable.");
+    await expect(source.countBefore(scope, page.sortValues[0])).rejects.toThrow("Batch images are unavailable.");
+    await expect(source.uploadPage.seek(scope, 1, new AbortController().signal)).rejects.toThrow("Batch images are unavailable.");
+    await expect(source.searchAfter({ ...scope, offset: 1 }, null)).rejects.toThrow("Batch images are unavailable.");
+    expect(calls.some(call => call.path === "/images/rank" || call.path === "/images/window")).toBe(false);
+  });
+
   it("composes an ordered batch and other uploads through one bounded page with section-qualified cursors", async () => {
     const batchIds = ["a".repeat(40), "b".repeat(40)];
     const others = Array.from({ length: 130 }, (_, index) => `other-${index}`);

@@ -59,6 +59,7 @@ export class UploadPageReader {
     let remaining = length;
     let uploadOffset: number | undefined;
     let offset = params.offset ?? 0;
+    if (!decoded && !reverse && offset > 0 && bounds.batchError) throw new Error(bounds.batchError);
     const start = decoded?.section ?? (reverse ? 1 : offset < bounds.batch ? 0 : 1);
     if (!decoded && !reverse && start === 1) offset -= bounds.batch;
     for (const section of reverse ? [1, 0] : [0, 1]) {
@@ -94,8 +95,9 @@ export class UploadPageReader {
   async rank(params: SearchParams, cursor: SortValues, signal?: AbortSignal): Promise<number> {
     const { section, raw } = this.decode(params, cursor);
     const parts = this.parts(params);
-    return (section === 1 ? (await this.bounds(params, signal)).batch : 0)
-      + await this.source.countBefore(parts[section], raw, signal);
+    const bounds = section === 1 ? await this.bounds(params, signal) : undefined;
+    if (bounds?.batchError) throw new Error(bounds.batchError);
+    return (bounds?.batch ?? 0) + await this.source.countBefore(parts[section], raw, signal);
   }
 
   async positions(params: SearchParams, signal: AbortSignal): Promise<PositionMap | null> {
@@ -111,6 +113,7 @@ export class UploadPageReader {
 
   async seek(params: SearchParams, offset: number, signal: AbortSignal): Promise<{ page: SearchAfterResult; offset: number }> {
     const bounds = await this.bounds(params, signal);
+    if (bounds.batchError) throw new Error(bounds.batchError);
     const local = offset - bounds.batch;
     if (local < 10_000) {
       const page = await this.readPage({ ...params, offset }, null, bounds, signal);

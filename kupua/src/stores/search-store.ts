@@ -3612,6 +3612,9 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
           true, // reverse
           true, // seekToEnd — nulls come first in reversed order
         );
+        if (result.uploadSections?.batch === 0 && result.uploadSections.batchError) {
+          throw new Error(result.uploadSections.batchError);
+        }
         if (result.hits.length > 0) {
           actualOffset = Math.max(0, total - result.hits.length);
         }

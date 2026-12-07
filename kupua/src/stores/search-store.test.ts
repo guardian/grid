@@ -827,6 +827,20 @@ describe("seek", () => {
     expect(bufferOffset + results.length).toBe(10_000);
     assertPositionsConsistent("after seek to end");
   });
+
+  it("keeps the current buffer when an Upload end seek has an unknown batch count", async () => {
+    await actions().search();
+    const before = state().results;
+    const hits = before.filter((image): image is NonNullable<typeof image> => !!image);
+    useSearchStore.setState({ total: 65_000, positionMap: null, params: { recentUploadScope: {
+      key: "upload:page:unknown-end", uploadedBy: "uploader@example.invalid", combined: true,
+    } } });
+    vi.spyOn(mock, "searchAfter").mockResolvedValueOnce({ hits, sortValues: hits.map(image => [1, 123, image.id]), total: 65_000,
+      uploadSections: { batch: 0, other: 65_000, batchError: "Batch images are unavailable." } });
+    await actions().seek(64_999);
+    expect(state().bufferOffset).toBe(0);
+    expect(state().results).toBe(before);
+  });
 });
 
 // ---------------------------------------------------------------------------
