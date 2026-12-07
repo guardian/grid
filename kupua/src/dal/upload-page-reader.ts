@@ -35,7 +35,8 @@ export class UploadPageReader {
       batch: counts[0].status === "fulfilled" ? counts[0].value : 0,
       other: counts[1].status === "fulfilled" ? counts[1].value : 0,
       ...(counts[0].status === "rejected" ? { batchError: "Batch images are unavailable." } : {}),
-      ...(counts[1].status === "rejected" ? { otherError: "My other uploads are unavailable. Reload after signing in." } : {}),
+      ...(counts[1].status === "rejected" ? { otherError: other.recentUploadScope!.uploadedBy
+        ? "My other uploads are unavailable." : "My other uploads are unavailable. Reload after signing in." } : {}),
     };
   }
 
@@ -47,6 +48,10 @@ export class UploadPageReader {
 
   async page(params: SearchParams, cursor: SortValues | null, signal?: AbortSignal, reverse = false): Promise<SearchAfterResult> {
     const bounds = await this.bounds(params, signal);
+    return this.readPage(params, cursor, bounds, signal, reverse);
+  }
+
+  private async readPage(params: SearchParams, cursor: SortValues | null, bounds: UploadSections, signal?: AbortSignal, reverse = false): Promise<SearchAfterResult> {
     const parts = this.parts(params);
     const decoded = cursor ? this.decode(params, cursor) : null;
     const length = params.length ?? PAGE_SIZE;
@@ -63,7 +68,7 @@ export class UploadPageReader {
       try {
         const part = { ...parts[section], length: remaining, ...(!decoded && !reverse && offset > 0 ? { offset } : {}) };
         const raw = decoded?.section === section ? decoded.raw : null;
-        const page = section === 0 && part.imageScope?.submittedOrder && !part.orderBy && !part.ids && !part.offset && this.readCountedBatch
+        const page = section === 0 && part.imageScope?.submittedOrder && !part.orderBy && !part.ids && this.readCountedBatch
           ? await this.readCountedBatch(part, raw, signal, reverse, count)
           : await this.source.searchAfter(part, raw, null, signal, reverse, reverse && !decoded);
         pages.push({ ...page, sortValues: page.sortValues.map(values => [section, ...values]) });
@@ -75,7 +80,7 @@ export class UploadPageReader {
           bounds.batchError = "Batch images are unavailable.";
           if (!reverse && !pages.length) { uploadOffset = bounds.batch; offset = 0; continue; }
         }
-        else bounds.otherError = "My other uploads are unavailable. Try reloading.";
+        else bounds.otherError = "My other uploads are unavailable.";
         break;
       }
       offset = 0;
@@ -108,15 +113,15 @@ export class UploadPageReader {
     const bounds = await this.bounds(params, signal);
     const local = offset - bounds.batch;
     if (local < 10_000) {
-      const page = await this.page({ ...params, offset }, null, signal);
+      const page = await this.readPage({ ...params, offset }, null, bounds, signal);
       return { page, offset: page.uploadOffset ?? offset };
     }
     const other = this.parts(params)[1];
     const estimate = await this.source.estimateSortValue(other, "uploadTime", 100 * (1 - local / Math.max(1, bounds.other)), signal);
     signal.throwIfAborted();
     if (estimate === null) throw new Error("Other-upload position is unavailable");
-    const page = await this.page(params, [1, estimate, ""], signal);
-    const actual = page.sortValues[0] ? await this.rank(params, page.sortValues[0], signal) : offset;
+    const page = await this.readPage(params, [1, estimate, ""], bounds, signal);
+    const actual = page.sortValues[0] ? bounds.batch + await this.source.countBefore(other, page.sortValues[0].slice(1), signal) : offset;
     return { page, offset: actual };
   }
 }

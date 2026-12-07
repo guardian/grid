@@ -115,9 +115,9 @@ it("is hidden when idle and can stop an active transfer when new uploads are no 
   expect(screen.queryByRole("button", { name: /^Activity:/ })).toBeNull();
   act(() => load([{ id: "active", name: "active.jpg", size: 1, phase: "transferring" }, { id: "next", name: "next.jpg", size: 1, phase: "waiting" }]));
   expect(screen.queryByRole("button", { name: "Upload files" })).toBeNull();
-  expect(trigger().getAttribute("aria-label")).toBe("Activity: uploading 0 of 2");
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 0 of 2 uploads confirmed");
   const panel = openActivity();
-  expect(within(panel).getByText("0 of 2")).toBeTruthy();
+  expect(within(panel).getByText("0 of 2 uploads confirmed")).toBeTruthy();
   fireEvent.click(within(panel).getByRole("button", { name: "Stop transfer" }));
   expect(stopUploadTransfer).toHaveBeenCalledExactlyOnceWith("active");
 });
@@ -127,9 +127,11 @@ it("shows one row per batch with a combined state, checks what can be checked, a
     { id: "running", name: "running.jpg", size: 1, phase: "processing" }]);
   useUploadJobsStore.setState(state => ({ batches: [...state.batches, { id: "local-older", createdAt: 7_200_000, attempts: [{ id: "older", name: "older.jpg", size: 1, phase: "failed" as const }] }] }));
   render(<UploadActivity toolbar />);
-  expect(trigger().getAttribute("aria-label")).toBe("Activity: 2 need you, uploading 3 of 4");
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 2 need you, 0 of 4 uploads confirmed");
   const panel = openActivity();
   expect(within(panel).getByText("Needs you · 2")).toBeTruthy();
+  expect(within(panel).getByText("Processing uploads")).toBeTruthy();
+  expect(within(panel).getByRole("progressbar", { name: "Uploads confirmed" }).getAttribute("aria-valuenow")).toBe("0");
   const row = rowOf(panel, "upload:local-fixture");
   expect(within(row).getByText("2 not uploaded: file damaged · 1 not confirmed")).toBeTruthy();
   expect(within(panel).queryByText("one.jpg")).toBeNull();
@@ -140,7 +142,7 @@ it("shows one row per batch with a combined state, checks what can be checked, a
   expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["unknown"]);
   fireEvent.click(within(rowOf(panel, "upload:local-older")).getByRole("button", { name: /^Dismiss/ }));
   expect(useUploadJobsStore.getState().batches[1].attempts[0].notificationDismissed).toBe(true);
-  expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you, uploading 3 of 4");
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you, 0 of 4 uploads confirmed");
   fireEvent.click(within(panel).getByRole("button", { name: "Dismiss all" }));
   expect(useUploadJobsStore.getState().batches[0].attempts.map(attempt => !!attempt.notificationDismissed)).toEqual([true, true, true, false]);
   expect(within(panel).queryByText(/^Needs you/)).toBeNull();
@@ -159,8 +161,54 @@ it("offers Stop checking while observed and Check again for paused work without 
   expect(trigger().getAttribute("aria-label")).toBe("Activity: checks stopped");
   const panel = screen.getByRole("region", { name: "Activity" });
   expect(within(panel).queryByText(/^Needs you/)).toBeNull();
+  expect(within(panel).getByText(/After a reload, checking will not start automatic metadata/)).toBeTruthy();
   fireEvent.click(within(panel).getByRole("button", { name: "Check again" }));
   expect(checkUploadAttempts).toHaveBeenCalledWith(["late"]);
+});
+
+it("reviews and dismisses individual files beyond the first page of an interrupted batch", () => {
+  const attempts = Array.from({ length: 3_000 }, (_, index): UploadAttempt => ({ id: `attempt-${index}`, name: `file-${index}.jpg`, size: 1,
+    phase: "interrupted", ...(index === 0 && { statusId: "a".repeat(40) }) }));
+  load(attempts);
+  render(<UploadActivity toolbar />);
+  const panel = openActivity();
+  expect(within(panel).getByText("1 of 3,000 files can be checked")).toBeTruthy();
+  fireEvent.click(within(panel).getByRole("button", { name: "Check again" }));
+  expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["attempt-0"]);
+  fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
+  const pages = within(panel).getByRole("combobox", { name: "File page" }) as HTMLSelectElement;
+  fireEvent.change(pages, { target: { value: pages.options[pages.options.length - 1].value } });
+  expect(within(panel).queryByText("file-0.jpg")).toBeNull();
+  expect(within(panel).getAllByText(/^file-\d+\.jpg$/).length).toBeLessThanOrEqual(25);
+  fireEvent.click(within(panel).getByRole("button", { name: "Dismiss notice for file-2999.jpg" }));
+  expect(within(panel).queryByText("file-2999.jpg")).toBeNull();
+  expect(useUploadJobsStore.getState().batches[0].attempts.filter(attempt => attempt.notificationDismissed).map(attempt => attempt.id)).toEqual(["attempt-2999"]);
+});
+
+it("keeps a visible image with an unconfirmed transfer out of recent successes", () => {
+  const imageId = "a".repeat(40);
+  const attempt: UploadAttempt = { id: "late", name: "late.jpg", size: 2, phase: "transferring", statusId: imageId };
+  load([attempt]);
+  render(<UploadActivity toolbar />);
+  openActivity();
+  act(() => load([{ ...attempt, phase: "complete", imageId, submission: { outcome: "uncertain", stage: "transfer" } }]));
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you");
+  const panel = screen.getByRole("region", { name: "Activity" });
+  expect(within(panel).getByText("1 image available; transfer not confirmed")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: "Check again" })).toBeNull();
+  expect(within(panel).queryByText("Just uploaded")).toBeNull();
+});
+
+it("explains preparation uncertainty in the file details without offering a retry", () => {
+  load([{ id: "prep", name: "prep.jpg", size: 2, phase: "uncertain", statusId: "a".repeat(40),
+    submission: { outcome: "uncertain", stage: "preparation", httpStatus: 502 } }]);
+  render(<UploadActivity toolbar />);
+  const panel = openActivity();
+  fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
+  expect(within(panel).getByText("Preparation not confirmed")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.click(within(panel).getByRole("button", { name: "Check again" }));
+  expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["prep"]);
 });
 
 it("combines follow-up problems into the batch row and keeps routine follow-ups quiet", () => {

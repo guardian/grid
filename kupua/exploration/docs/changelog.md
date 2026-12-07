@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 7 December 2026 - Upload Activity recovery and large-batch review
+
+Activity keeps an uncertain transfer visible even when Grid finds its image, and explains that checking again after reload cannot start automatic metadata. Progress counts confirmed uploads rather than subtracting pending work. Interrupted batches expose every affected file in a paged, selectively dismissible review, and identify how many can be checked without resending. The expanded upload meter no longer shares width with changing controls. Filename-ordered batch counts use disjoint bounded ID groups; unavailable section reads are inline rather than repeated sign-in warnings. Oversized ordered exclusions and other large-scope reads still require an approved API contract.
+
+Recovery also retains uncertainty when the journal has a status ID but no submission receipt. An Upload seek reuses its section bounds and the counted filename-order reader rather than repeating whole-batch counts.
+
 ### 7 December 2026 - Activity cleanup
 
 The removal list for the Activity work is empty. `metadataSaveStatus` had no product callers left and is deleted; the lease admission toast uses shared wording. Toast lifespans are honest: `transient` or `sticky` (stays until dismissed, in memory only), replacing `session`/`persistent`, which implied persistence toasts never had. Unused Activity hooks, `SavingValue` and `unconfirmedTransfer` are removed. The mutation architecture and UI inventory describe the single Activity surface. Validation: unit 4,381 passed; build; full E2E 606 passed.

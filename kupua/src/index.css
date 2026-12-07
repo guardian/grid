@@ -45,11 +45,12 @@
 .activity-what { min-width: 0; max-width: 240px; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-grid-text-bright, #fff); }
 .activity-state { flex: 1 1 auto; min-width: 0; color: var(--color-grid-text); }
 .activity-bar { flex: 1 1 60px; height: 6px; }
+.activity-upload-meter { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: center; gap: 8px; margin-left: 26px; overflow-wrap: anywhere; }
 .activity-line > .upload-link, .activity-line > .upload-dismiss { flex-shrink: 0; white-space: nowrap; }
 .activity-line > .upload-dismiss { margin-left: auto; }
 .activity-line > .activity-state + .upload-link ~ .upload-dismiss { margin-left: 0; }
 .activity-files { margin: 2px 0 6px 24px; padding: 0; list-style: none; font-size: 13px; color: var(--color-grid-text-muted); }
-.activity-files > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.activity-files > ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .activity-sheet { padding: 0 12px 12px; font-size: 14px; line-height: 20px; }
 @media (max-width: 480px) { .activity-line { flex-wrap: wrap; } .activity-state { flex-basis: 100%; order: 3; margin-left: 24px; } }
 @media (prefers-reduced-motion: reduce) { .activity-trigger .upload-progress-arc, .activity-badge .upload-progress-arc { animation: none; } }

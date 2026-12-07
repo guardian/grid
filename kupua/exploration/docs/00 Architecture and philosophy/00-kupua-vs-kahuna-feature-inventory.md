@@ -1292,7 +1292,7 @@ editing and upload operations; inspecting or dismissing a warning is not a retry
 
 Sources: [scalar fields](../../../src/components/MetadataTextEditor.tsx),
 [field and batch feedback](../../../src/components/MetadataEditing.tsx),
-[Upload Activity](../../../src/components/UploadProgress.tsx),
+[Upload Activity](../../../src/components/ActivityMenu.tsx),
 [Kahuna metadata save states](../../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html).
 
 ---

@@ -22,7 +22,7 @@ function stubMediaApi(routes: Record<string, Route>) {
   return calls;
 }
 
-const everyMethod: Record<Exclude<keyof ImageDataSource, "offsetReadLimit" | "supportsBucketNameMatching">, true> = {
+const everyMethod: Record<Exclude<keyof ImageDataSource, "offsetReadLimit" | "supportsBucketNameMatching" | "uploadPage">, true> = {
   searchRange: true, count: true, countWithTickers: true, getById: true,
   getAggregations: true, openPit: true, searchByAi: true, closePit: true, searchAfter: true,
   countBefore: true, estimateSortValue: true, findKeywordSortValue: true, getKeywordDistribution: true,
@@ -44,6 +44,48 @@ const queryCases = [
 ];
 
 describe("API query forwarding", () => {
+  it("reports refused Upload counts as unavailable without assuming identity loss", async () => {
+    const calls = stubMediaApi({ "/images/count": () => failure(413) });
+    const result = await new ApiDataSource().searchAfter({ recentUploadScope: {
+      key: "upload:page:refused", uploadedBy: "uploader@example.invalid", combined: true,
+      batch: { key: "upload:refused", revision: 1, ids: ["a".repeat(40)] },
+    } }, null);
+    expect(result.uploadSections).toEqual({
+      batch: 0, other: 0,
+      batchError: "Batch images are unavailable.", otherError: "My other uploads are unavailable.",
+    });
+    expect(calls.map(call => call.path)).toEqual(["/images/count", "/images/count"]);
+  });
+
+  it("keeps filename-ordered large batches readable when other-upload exclusions exceed the request limit", async () => {
+    const ids = Array.from({ length: 3_000 }, (_, index) => index.toString(16).padStart(40, "0"));
+    const searchable = new Set(ids.slice(1));
+    const calls = stubMediaApi({
+      "/images/count": body => new TextEncoder().encode(JSON.stringify(body)).length > 102_400 ? failure(413)
+        : { total: (body.ids as string[]).filter(id => searchable.has(id)).length },
+      "/images/search-after": body => {
+        const matches = (body.ids as string[]).filter(id => searchable.has(id));
+        return { total: matches.length, data: matches.map(entity), sortValues: matches.map(id => [id]) };
+      },
+    });
+    const source = new ApiDataSource();
+    const scope = { length: 2, recentUploadScope: {
+      key: "upload:page:large", uploadedBy: "uploader@example.invalid", combined: true,
+      batch: { key: "upload:large", revision: 1, ids, submittedOrder: true },
+    } };
+    const result = await source.searchAfter(scope, null);
+    expect(result.hits.map(image => image.id)).toEqual(ids.slice(1, 3));
+    expect(result.uploadSections).toEqual({ batch: 2_999, other: 0, otherError: "My other uploads are unavailable." });
+    expect(calls.filter(call => call.path === "/images/count" && call.body.ids).flatMap(call => call.body.ids)).toEqual(ids);
+    calls.length = 0;
+    const seek = await source.uploadPage.seek(scope, 2_000, new AbortController().signal);
+    expect(seek.offset).toBe(2_000);
+    expect(seek.page.hits.map(image => image.id)).toEqual(ids.slice(2_001, 2_003));
+    const counts = calls.filter(call => call.path === "/images/count");
+    expect(counts.filter(call => !call.body.ids)).toHaveLength(1);
+    expect(counts.filter(call => (call.body.ids as string[] | undefined)?.at(-1) === ids.at(-1))).toHaveLength(1);
+  });
+
   it("retains the independently readable lower section when the upper page fails", async () => {
     stubMediaApi({
       "/images/count": body => ({ total: body.ids ? 2 : 130 }),

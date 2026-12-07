@@ -98,17 +98,14 @@ Detail/fullscreen traversal stays within its captured source; crop returns throu
 that image. Required read errors remain explicit, and a partial source page cannot
 be appended across an unread gap. View all your uploads leaves for ordinary Search
 with the current human's email in `uploadedBy`, without the batch exclusion.
-Startup upload admission is independent of metadata editing. `components/UploadProgress.tsx`
-renders a temporary activity round, not upload history. Search joins its separately
-clickable status segment to the left of the blue Upload button; Upload places activity
-after the batch selector. One error/running/complete icon represents the highest-priority
-state. Expanded outcomes put attention before running and complete files, preserve
-per-file identity, offer individual acknowledgement and read-only Recheck, and link
-successful filenames to their images. Fully completed activity clears on the next
-real navigation; old successes do not return after reload. Batches remain independently
-available. Safe processing details can be expanded/copied; popup navigation keys do
-not control the list underneath. Queued-update failures remain in descriptors and
-deduplicated diagnostics, not a separate receipt UI, and are never acknowledged retroactively.
+Startup upload admission is independent of metadata editing. Upload jobs feed the
+shared [Activity surface](../../../src/components/ActivityMenu.tsx), not batch history.
+Activity distinguishes confirmed progress from files that need attention, and a
+visible image does not confirm its transfer receipt. The file disclosure pages
+through the affected attempts, supports individual dismissal, and offers read-only
+checks only where an eligible status ID exists. Recent successes are in memory;
+batches remain independently available. See the [UI inventory](../mutation-ui-inventory.md)
+for visible actions and the [mutation architecture](mutation-architecture.md) for ownership.
 The
 [upload contract](../../../src/dal/grid-api/README.md#upload-transport-and-jobs)
 owns target validation, interruption and no-replay semantics. Representative local

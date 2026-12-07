@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { projectActivity, summariseUploads, countEntryGroups, liveProgressRows, summariseLive, confirmedOf, ACTIVITY_NAMES } from "./activity-view";
+import { projectActivity, summariseUploads, countEntryGroups, liveProgressRows, summariseLive, confirmedOf } from "./activity-view";
 import { noteUploadBatches, justUploaded, nextJustUploadedExpiry, resetJustUploaded, setShownUploadBatch, JUST_UPLOADED_MS } from "./just-uploaded";
 import { createActivityStore } from "./activity-issues";
 import type { UploadAttempt, UploadBatch } from "@/stores/upload-jobs-store";
@@ -11,7 +11,7 @@ afterEach(resetJustUploaded);
 const damaged = (id: number): UploadAttempt => ({ id: `a${id}`, name: `f${id}.jpg`, size: 1, phase: "failed", serverError: "ImageProcessingException" });
 const batch = (id: string, attempts: UploadAttempt[]): UploadBatch => ({ id, createdAt: 1_000, attempts });
 
-it("collapses thousands of failed attempts into one row per batch with true counts and bounded names", () => {
+it("collapses thousands of failed attempts into one row without losing any files from review", () => {
   const attempts = Array.from({ length: 3_000 }, (_, index) => damaged(index));
   attempts.push({ id: "big", name: "big.tif", size: 1, phase: "failed", submission: { outcome: "failed", stage: "preparation", failureKind: "size" } });
   const view = projectActivity([batch("b1", attempts)], new Map());
@@ -19,8 +19,7 @@ it("collapses thousands of failed attempts into one row per batch with true coun
   const [row] = view.needs;
   expect(row.state).toBe("3,000 not uploaded: file damaged · 1 not uploaded: file too large");
   expect(row.count).toBe(3_001);
-  expect(row.files).toHaveLength(ACTIVITY_NAMES);
-  expect(row.more).toBe(3_001 - ACTIVITY_NAMES);
+  expect(row.files.map(file => file.id)).toEqual(attempts.map(attempt => attempt.id));
   expect(row.attemptIds).toHaveLength(3_001);
   expect(summariseUploads([batch("b1", attempts)]).problems).toBe(1);
 });

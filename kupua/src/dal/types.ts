@@ -312,6 +312,7 @@ export interface IdRangeResult {
 }
 
 export interface ImageDataSource {
+  readonly uploadPage?: { seek(params: SearchParams, offset: number, signal: AbortSignal): Promise<{ page: SearchAfterResult; offset: number }> };
   /**
    * Search without cancelling in-flight requests.
    * Range loads are additive and shouldn't abort each other or other

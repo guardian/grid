@@ -3598,7 +3598,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
         exactOffset = true;
         skipBackwardFetch = true;
       } else if (params.recentUploadScope?.combined && !(clampedOffset + PAGE_SIZE >= total && fetchStart >= DEEP_SEEK_THRESHOLD)) {
-        const prepared = await new UploadPageReader(dataSource).seek({ ...params, length: PAGE_SIZE }, fetchStart, signal);
+        const prepared = await (dataSource.uploadPage ?? new UploadPageReader(dataSource)).seek({ ...params, length: PAGE_SIZE }, fetchStart, signal);
         result = prepared.page;
         actualOffset = prepared.offset;
         exactOffset = clampedOffset >= actualOffset && clampedOffset < actualOffset + result.hits.length;

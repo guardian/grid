@@ -56,6 +56,7 @@ const USAGE_ROLLUP_FIELDS: Record<UsageFilterAggRequest["subField"], string> = {
 };
 const USAGE_ROLLUP_SIZE = 20;
 const DEFAULT_AGGREGATION_SIZE = 10;
+const SUBMITTED_COUNT_CHUNK_SIZE = 1_000;
 
 function isCancellation(error: unknown, signal?: AbortSignal): boolean {
   return signal?.aborted === true || (error instanceof DOMException && error.name === "AbortError");
@@ -76,7 +77,7 @@ function yieldToMain(): Promise<void> {
 export class ApiDataSource implements ImageDataSource {
   readonly supportsBucketNameMatching = true;
   readonly offsetReadLimit = API_WINDOW_OFFSET_LIMIT;
-  readonly uploadPage = new UploadPageReader(this, (params, cursor, signal, reverse, total) => this.submittedPage(params, cursor, signal, reverse, total));
+  readonly uploadPage: UploadPageReader = new UploadPageReader(this, (params, cursor, signal, reverse, total) => this.submittedPage(params, cursor, signal, reverse, total));
 
   searchByAi(params: SearchParams, signal?: AbortSignal): Promise<AiSearchResult | null> {
     return apiSearchByAi(params, signal);
@@ -133,6 +134,16 @@ export class ApiDataSource implements ImageDataSource {
   }
 
   async count(params: SearchParams, signal?: AbortSignal): Promise<number> {
+    const scope = params.imageScope;
+    if (scope?.submittedOrder && !params.orderBy && !params.ids && scope.ids.length > SUBMITTED_COUNT_CHUNK_SIZE) {
+      const ids = [...new Set(scope.ids)];
+      let count = 0;
+      for (let start = 0; start < ids.length; start += SUBMITTED_COUNT_CHUNK_SIZE) {
+        const part = { ...scope, ids: ids.slice(start, start + SUBMITTED_COUNT_CHUNK_SIZE) };
+        count += (await this.countWithTickers({ ...params, imageScope: part }, signal)).count;
+      }
+      return count;
+    }
     return (await this.countWithTickers(params, signal)).count;
   }
 

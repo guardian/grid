@@ -167,11 +167,10 @@ export function UploadBatchStatus() {
   const { batch } = useBrowsingSearch();
   const { recentUploadScope } = useBrowsingContext();
   const record = useUploadJobsStore(state => state.batches.find(item => item.id === batch));
-  const error = useSearchStore(state => !state.loading && recentUploadScope
+  const error = useSearchStore(state => recentUploadScope
     && state.params.recentUploadScope?.key === recentUploadScope.key ? state.uploadSections?.batchError : undefined);
-  const message = !batch ? undefined : error ?? (!record && !recentUploadScope?.batch?.revision ? "This local batch is unavailable in this tab." : undefined);
-  useUploadWarning(message, batch);
-  return null;
+  useUploadWarning(batch && !record && !recentUploadScope?.batch?.revision ? "This local batch is unavailable in this tab." : undefined, batch);
+  return batch && error ? <p role="status" className="text-xs text-grid-error wrap-anywhere">{error}</p> : null;
 }
 
 export function UploadSectionHeading({ section, top, scrollRef, topOffset = 0 }: {
@@ -190,10 +189,9 @@ export function UploadSectionHeading({ section, top, scrollRef, topOffset = 0 }:
     if (headerRef.current) observer.observe(headerRef.current);
     return () => observer.disconnect();
   }, []);
-  const unavailable = useSearchStore(state => !state.loading && recentUploadScope
+  const unavailable = useSearchStore(state => recentUploadScope
     && state.params.recentUploadScope?.key === recentUploadScope.key ? state.uploadSections?.otherError : undefined);
   const warning = linkError ? "Your uploads are unavailable. Reload after signing in." : unavailable;
-  useUploadWarning(warning, recentUploadScope?.key);
   const message = recentStatus === "loading" ? "Loading my other uploads..." : undefined;
   return <div className="upload-other-track absolute inset-x-0 bottom-0 pointer-events-none" style={{ top }}>
     <section ref={headerRef} data-upload-section={section} aria-label="My other uploads"
@@ -211,7 +209,7 @@ export function UploadSectionHeading({ section, top, scrollRef, topOffset = 0 }:
         pushNavigate(navigate, { to: "/search", search: { uploadedBy: identity, nonFree: "true", orderBy: "-uploadTime" } });
       }}><svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg><span className="hidden wide:inline">View all your uploads</span></button>}
     </div>
-    {message && <p role="status" className="text-xs text-grid-text-muted wrap-anywhere mt-1">{message}</p>}
+    {(warning ?? message) && <p role="status" className={`text-xs ${warning ? "text-grid-error" : "text-grid-text-muted"} wrap-anywhere mt-1`}>{warning ?? message}</p>}
     </div>
     </section>
   </div>;

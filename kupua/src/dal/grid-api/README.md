@@ -213,14 +213,17 @@ is neither browser filtering nor a newest-50 limit. Identity and request failure
 not widen the query. The Upload fingerprint retains section membership/revision but
 omits the in-memory human identity. View all your uploads deliberately opens ordinary
 Search with that user's email in `uploadedBy`, matching Kahuna, without batch exclusion.
-Partial pages keep their actual position and required-read failures remain recognizable.
-A temporary activity indicator expands current-round file outcomes;
-it is not batch history or a canonical-image count. Form density is connected, while
-new post-upload metadata/preset writes remain U5-U7. B2's shared backend status/pending-object
-identities are not repaired: local witnesses prove attempt retention, not concurrent server
-isolation. Upload activity uses a left segment joined to Search's Upload button, a
-toolbar control on Upload and a separate affordance elsewhere. Existing image-action
-activity remains independently reachable with its captured targets.
+Required section-read failures are shown inline, not as successful empty results.
+In media-api mode, filename order in either direction counts disjoint positive ID
+groups and a seek reuses its bounds within that operation. Alternate sorts, large
+position-index reads and lower-section exclusions still send the full scope;
+they can be refused for large batches. A lower-section rank is not a verified
+combined position if the upper count failed. See the
+[evidence handoff](../../../exploration/docs/upload-activity-regression-evidence.md#repair-handoff).
+B2's shared backend status/pending-object identities are not repaired: local
+witnesses prove attempt retention, not concurrent server isolation. The
+[mutation architecture](../../../exploration/docs/00%20Architecture%20and%20philosophy/mutation-architecture.md)
+owns Activity and automatic metadata follow-up behavior.
 
 [`local-batch-storage.ts`](../../lib/local-batch-storage.ts) persists tab-session
 descriptors: submitted names/sizes, attempt and batch IDs, canonical/status IDs,

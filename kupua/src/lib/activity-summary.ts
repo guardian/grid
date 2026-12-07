@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { activityIssues } from "./activity-issues";
-import { countEntryGroups, summariseLive, summariseUploads } from "./activity-view";
+import { countEntryGroups, summariseLive, summariseUploads, uploadProgressText } from "./activity-view";
 import { justUploaded, justUploadedVersion, nextJustUploadedExpiry, noteUploadBatches, subscribeJustUploaded } from "./just-uploaded";
 import { metadataEditorStore } from "@/stores/metadata-editor-store";
 import { useImageActionStore } from "@/stores/image-action-store";
@@ -77,7 +77,7 @@ function refresh(): boolean {
     const paused = uploads.paused > 0;
     const total = (uploading ? uploads.total : 0) + live.total;
     const done = (uploading ? uploads.done : 0) + live.done;
-    const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, uploading && `uploading ${uploads.done} of ${uploads.total}`, saving && "saving",
+    const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, uploading && uploadProgressText(uploads.done, uploads.total), saving && "saving",
       paused && "checks stopped", !problems && !uploading && !saving && !paused && rows.length && `${uploadedFiles} just uploaded`].filter(Boolean).join(", ");
     const running = uploading || saving;
     const next: ActivitySummary = { problems, running, paused, done: uploads.done, total: uploads.total, percent: total ? Math.floor(100 * done / total) : 0, uploaded: rows.length, uploadedFiles,

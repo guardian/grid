@@ -919,13 +919,13 @@ describe("route-independent upload jobs", () => {
     expect(uploadBatchMembership.getState().batches.get(batch)?.ids).toEqual([id, "e".repeat(40)]);
   });
 
-  it.each([true, false])("reports only missing metadata after a read-only upload recheck (has Description: %s)", async hasDescription => {
+  it.each([[true, true], [false, true], [true, false]])("retains transfer uncertainty after a read-only upload recheck (has Description: %s, has receipt: %s)", async (hasDescription, hasReceipt) => {
     vi.useFakeTimers();
     trackDescriptorWrites();
     const statusId = "a".repeat(40);
     const batch: UploadBatch = { id: "local-interrupted", createdAt: Date.now(), restored: true, attempts: [{
       id: "unowned-attempt", name: "interrupted.jpg", size: 10, phase: "interrupted", statusId, presets: ["News"],
-      submission: { outcome: "uncertain", stage: "transfer" },
+      ...(hasReceipt && { submission: { outcome: "uncertain", stage: "transfer" } }),
     }] };
     const followups = vi.fn();
     configureUploadFollowups(followups);
@@ -937,9 +937,11 @@ describe("route-independent upload jobs", () => {
       await vi.advanceTimersByTimeAsync(1);
       const current = useUploadJobsStore.getState().batches[0];
       const attempt = current.attempts[0];
-      expect(attempt).toMatchObject({ phase: "complete", imageId: statusId, submission: { outcome: "uncertain" } });
-      expect(uploadAttention(attempt)).toBe(!hasDescription);
-      expect(outstandingBatch(current)).toBe(!hasDescription);
+      expect(attempt).toMatchObject({ phase: "complete", imageId: statusId });
+      expect(attempt.submission?.outcome).toBe(hasReceipt ? "uncertain" : undefined);
+      expect(loadUploadBatches()[0].attempts[0].submission?.outcome).toBe(hasReceipt ? "uncertain" : undefined);
+      expect(uploadAttention(attempt)).toBe(true);
+      expect(outstandingBatch(current)).toBe(true);
       expect(loadUploadBatches()[0].attempts[0].followupNeeds).toEqual(hasDescription ? undefined : [{ kind: "description", outcome: "unconfirmed" }]);
       expect(followups).not.toHaveBeenCalled();
       expect(submitGridUpload).not.toHaveBeenCalled();
