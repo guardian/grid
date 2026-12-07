@@ -70,11 +70,12 @@ export const E2E_SEARCH_FIELD_ALIASES = [
   },
 ];
 
-export const E2E_METADATA_TEMPLATE = {
-  templateName: "E2E Agency",
+export const E2E_IMAGE_METADATA_TEMPLATE = {
+  templateName: "E2E Image metadata",
   fields: [
-    { name: "byline", value: "E2E Byline" },
-    { name: "credit", value: "E2E Agency" },
+    { name: "byline", value: "Staff" },
+    { name: "credit", value: "The Guardian" },
+    { name: "copyright", value: "GNM" },
   ],
 };
 
@@ -107,14 +108,14 @@ export const E2E_TITLE_ONLY_TEMPLATE = {
 
 /** Templates that set metadata fields (each replacing the image's value). */
 export const E2E_METADATA_FIELD_TEMPLATES = [
-  E2E_METADATA_TEMPLATE,
+  E2E_IMAGE_METADATA_TEMPLATE,
   E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
   E2E_TITLE_AND_DESCRIPTION_TEMPLATE,
   E2E_TITLE_ONLY_TEMPLATE,
 ];
 
 /**
- * A template that only sets usage rights, kept separate from `E2E_METADATA_TEMPLATE` so the
+ * A template that only sets usage rights, kept separate from `E2E_IMAGE_METADATA_TEMPLATE` so the
  * upload page's metadata template scenarios don't also open a rights preview. Pay to use has
  * no required properties, so the template's rights are complete: templates can't set the
  * `supplier` that Agency requires (only `suppliers`), and the metadata editor would reject it.
@@ -151,7 +152,7 @@ export const E2E_UPLOAD_SUPPORT_EMAIL = `mailto:grid-e2e-upload-support@${EMAIL_
 
 /** Render the e2e-only Kahuna settings as HOCON to append to the generated `kahuna.conf`. */
 function kahunaE2eConfig(): string {
-  const metadataFieldsTemplate = ({ templateName, fields }: typeof E2E_METADATA_TEMPLATE) => [
+  const metadataFieldsTemplate = ({ templateName, fields }: typeof E2E_IMAGE_METADATA_TEMPLATE) => [
     "  {",
     `    templateName = "${templateName}"`,
     "    metadataFields = [",

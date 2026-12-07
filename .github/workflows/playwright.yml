@@ -18,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shardIndex: [1, 2, 3, 4]
-        shardTotal: [4]
+        shardIndex: [1, 2, 3, 4, 5, 6, 7, 8]
+        shardTotal: [8]
     defaults:
       run:
         working-directory: e2e-tests
@@ -177,7 +177,7 @@ jobs:
     - name: Install dependencies
       run: npm ci
     - name: Download blob reports
-      uses: actions/download-artifact@v7
+      uses: actions/download-artifact@v8
       with:
         path: e2e-tests/all-blob-reports
         pattern: blob-report-*
