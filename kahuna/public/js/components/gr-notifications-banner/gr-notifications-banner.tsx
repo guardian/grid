@@ -13,8 +13,24 @@ const NOTIFICATION_COOKIE = "notification_cookie";
 const cookie_age = 31536000;
 const checkNotificationsUri = window._clientConfig.rootUri + "/notifications";
 const checkNotificationsInterval = 60000; // in ms
-// Expired or missing sessions are expected on long-lived tabs; re-auth happens on the next page load.
-const AUTH_FAILURE_STATUSES = [401, 403, 419];
+const FAILURE_REASONS: Record<number, string> = {
+  401: "not authenticated",
+  403: "not authorised",
+  419: "session expired"
+};
+// Only console.error reaches Sentry by default, so these stay visible in dev tools without raising issues.
+const WARN_ONLY_STATUSES = [401, 403];
+
+const reportFailedCheck = (status: number) => {
+  const reason = FAILURE_REASONS[status];
+  // Log a plain string so Sentry titles and groups the event by status rather than by stack trace.
+  const message = `Notifications check failed: HTTP ${status}${reason ? ` (${reason})` : ""}`;
+  if (WARN_ONLY_STATUSES.includes(status)) {
+    console.warn(message);
+  } else {
+    console.error(message);
+  }
+};
 
 const tickIcon = () =>
   <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -131,11 +147,9 @@ const NotificationsBanner: React.FC = () => {
   const checkNotifications = () => {
     fetch(checkNotificationsUri)
       .then(response => {
-        if (AUTH_FAILURE_STATUSES.includes(response.status)) {
-          return null;
-        }
         if (!response.ok) {
-          throw new Error(`Notifications check failed with status ${response.status}`);
+          reportFailedCheck(response.status);
+          return null;
         }
         return response.json();
       })
