@@ -1,6 +1,7 @@
 import { defineParameterType } from 'playwright-bdd';
 import type { DomainFieldType } from '../domain-metadata/helpers.ts';
 import { E2E_DOMAIN_METADATA_FIELD_TYPES } from '../../setup/config.js';
+import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -58,4 +59,23 @@ defineParameterType({
   name: 'domainFieldType',
   regexp: oneOf(Object.keys(E2E_DOMAIN_METADATA_FIELD_TYPES)),
   transformer: (v) => v as DomainFieldType,
+});
+
+/** Who uploaded an image a seeding step describes; `undefined` is not a test account. */
+export interface ImageOwner {
+  uploadedBy?: string;
+}
+
+/** Plain "an image" is not a test account's either, so only edit_metadata grants editing it. */
+const IMAGE_OWNERS: Record<string, string | undefined> = {
+  'an image uploaded by someone else': undefined,
+  'an image uploaded by me': TEST_ACCOUNTS.restricted,
+  'an image': undefined,
+};
+
+/** The image a seeding step describes, by who uploaded it, e.g. `{imageOwner} has …`. */
+defineParameterType({
+  name: 'imageOwner',
+  regexp: oneOf(Object.keys(IMAGE_OWNERS)),
+  transformer: (owner): ImageOwner => ({ uploadedBy: IMAGE_OWNERS[owner] }),
 });
