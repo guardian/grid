@@ -23,6 +23,12 @@ class ParserTest extends AnyFunSpec with Matchers with BeforeAndAfter with Image
     )
   }
 
+  it("preserves the order of a long list of query conditions during normalization") {
+    val conditions = List.tabulate(50000)(index => Match(labelsField, Words(s"label-$index")))
+
+    Parser.normalise(conditions) shouldBe conditions
+  }
+
   describe("default exclusions") {
     val replacedUsage = Nested(SingleField("usages"), SingleField("usages.status"), Phrase("replaced"))
 
