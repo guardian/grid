@@ -13,6 +13,8 @@ const NOTIFICATION_COOKIE = "notification_cookie";
 const cookie_age = 31536000;
 const checkNotificationsUri = window._clientConfig.rootUri + "/notifications";
 const checkNotificationsInterval = 60000; // in ms
+// Expired or missing sessions are expected on long-lived tabs; re-auth happens on the next page load.
+const AUTH_FAILURE_STATUSES = [401, 403, 419];
 
 const tickIcon = () =>
   <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -129,12 +131,18 @@ const NotificationsBanner: React.FC = () => {
   const checkNotifications = () => {
     fetch(checkNotificationsUri)
       .then(response => {
+        if (AUTH_FAILURE_STATUSES.includes(response.status)) {
+          return null;
+        }
         if (!response.ok) {
-          throw new Error(response.statusText);
+          throw new Error(`Notifications check failed with status ${response.status}`);
         }
         return response.json();
       })
       .then(data => {
+        if (!data) {
+          return;
+        }
         const announce: Notification[] = data;
         const tdy = todayStr();
         let notif_cookie = getCookie(NOTIFICATION_COOKIE);
