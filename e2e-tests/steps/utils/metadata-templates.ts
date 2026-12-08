@@ -1,5 +1,5 @@
 import type { Locator, Page, Response } from '@playwright/test';
-import { expect } from '../setup.ts';
+import { KAHUNA_APP_URL, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 import type { MetadataTemplateConfig } from './test-config.ts';
 
@@ -55,9 +55,20 @@ export async function chooseThatMetadataTemplate(page: Page, testContext: TestCo
   await chooseMetadataTemplate(page, testContext.metadataTemplate!);
 }
 
-/** The metadata templates Kahuna was configured with when the stack booted. */
+/**
+ * The metadata templates Kahuna was configured with when the stack booted. Reads them from the
+ * open Kahuna page, or from the page Kahuna serves when none is open yet.
+ */
 export async function configuredMetadataTemplates(page: Page): Promise<MetadataTemplateConfig[]> {
-  return page.evaluate(() => window._clientConfig.metadataTemplates);
+  if (new URL(page.url()).origin === KAHUNA_APP_URL) {
+    return page.evaluate(() => window._clientConfig.metadataTemplates);
+  }
+  const response = await page.request.get(KAHUNA_APP_URL);
+  expect(response.ok(), 'fetching Kahuna for its client config').toBeTruthy();
+  // Kahuna's page template writes the templates as JSON on a single line of `_clientConfig`.
+  const json = (await response.text()).match(/^\s*metadataTemplates: (.*),$/m)?.[1];
+  if (!json) throw new Error('Kahuna served no metadataTemplates in its client config');
+  return JSON.parse(json) as MetadataTemplateConfig[];
 }
 
 /**

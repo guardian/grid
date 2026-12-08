@@ -9,6 +9,7 @@ import { addCoverage } from '../setup/mcr.config.ts';
 import { Dialogs } from './utils/dialogs.ts';
 import { HeldRequests } from './utils/routes.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
+import type { DomainMetadataContext } from './domain-metadata/context.ts';
 import type { HealthcheckContext } from './healthcheck/context.ts';
 import type { ImageTitleAndDescriptionContext } from './image-title-and-description/context.ts';
 import type { ImageMetadataContext } from './image-metadata/context.ts';
@@ -20,6 +21,8 @@ import type { SpecialInstructionsContext } from './special-instructions/context.
 import type { UploadContext } from './upload/context.ts';
 
 export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
+/** media-api on its Grid domain, where requests from the page's context carry the Panda cookie. */
+export const MEDIA_API_APP_URL = `https://api.media.${DOMAIN}`;
 
 /**
  * Mutable per-scenario state shared between steps (e.g. the image seeded in a `Given` step and
@@ -36,6 +39,7 @@ export interface TestContext {
   selectedImages?: string[];
   /** The page region a `Then` found, for later steps to assert on its contents. */
   region?: Locator;
+  domainMetadata: DomainMetadataContext;
   healthcheck: HealthcheckContext;
   imageTitleAndDescription: ImageTitleAndDescriptionContext;
   imageMetadata: ImageMetadataContext;
@@ -81,6 +85,7 @@ export const test = base.extend<{
   },
   testContext: async ({ }, use) => {
     await use({
+      domainMetadata: {},
       healthcheck: {},
       imageTitleAndDescription: {},
       imageMetadata: {},

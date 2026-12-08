@@ -24,21 +24,22 @@ Feature: Search filters kept in the page address and saved preferences
     Given <circumstance>
     Then the "<checkbox>" checkbox should <visibility>
   # Evidence: kahuna/public/js/search/query.html lines 2-10, 36-52, 66-72, 76-83
-  # Evidence: kahuna/public/js/search/query.js lines 67-71, 120
+  # Evidence: kahuna/public/js/search/query.js lines 63, 67-71, 120
   # Evidence: kahuna/app/controllers/KahunaController.scala lines 84-90
   # Evidence: dev/script/generate-config/service-config.js lines 44
 
     # title-format: The "<checkbox>" checkbox should <visibility> when <circumstance>
     Examples:
-      | checkbox         | circumstance                             | visibility    |
-      | AI search        | AI search is enabled                     | be shown      |
-      | AI search        | AI search is disabled                    | not be shown  |
-      | Free to use only | the classic layout is enabled            | be shown      |
-      | Free to use only | the permissions filter layout is enabled | not be shown  |
-      | My uploads       | I am signed in with upload permission    | be shown      |
-      | My uploads       | I am signed in without upload permission | not be shown  |
-      | GNM-owned        | the GNM-owned filter is turned on        | be shown      |
-      | GNM-owned        | the GNM-owned filter is turned off       | not be shown  |
+      | checkbox            | circumstance                                                             | visibility   |
+      | AI search           | AI search is enabled                                                     | be shown     |
+      | AI search           | AI search is disabled                                                    | not be shown |
+      | Free to use only    | the classic layout is enabled                                            | be shown     |
+      | Free to use only    | the permissions filter layout is enabled                                 | not be shown |
+      | Hide payable images | the cost checkbox is labelled "Hide payable images" in the configuration | be shown     |
+      | My uploads          | I am signed in with upload permission                                    | be shown     |
+      | My uploads          | I am signed in without upload permission                                 | not be shown |
+      | GNM-owned           | the GNM-owned filter is turned on                                        | be shown     |
+      | GNM-owned           | the GNM-owned filter is turned off                                       | not be shown |
 
   Scenario Outline: The "<checkbox>" checkbox should <default state> by default
     Given all the search filter checkboxes are shown
@@ -80,11 +81,12 @@ Feature: Search filters kept in the page address and saved preferences
 
     # title-format: Opening a search link <link> changes the "<checkbox>" checkbox
     Examples:
-      | checkbox         | link                          | changed state |
-      | AI search        | that asks for AI search       | be ticked     |
-      | Free to use only | that includes payable images  | not be ticked |
-      | My uploads       | that has me as the uploader   | be ticked     |
-      | GNM-owned        | with the query "is:GNM-owned" | be ticked     |
+      | checkbox         | link                                    | changed state |
+      | AI search        | that asks for AI search                 | be ticked     |
+      | Free to use only | that includes payable images            | not be ticked |
+      | My uploads       | that has me as the uploader             | be ticked     |
+      | My uploads       | that has another person as the uploader | not be ticked |
+      | GNM-owned        | with the query "is:GNM-owned"           | be ticked     |
 
   Scenario Outline: Going back restores the "<checkbox>" checkbox
     Given all the search filter checkboxes are shown

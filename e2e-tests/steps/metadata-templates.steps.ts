@@ -32,6 +32,10 @@ When('I select that metadata template', async ({ page, testContext }) => {
   await chooseThatMetadataTemplate(page, testContext);
 });
 
+Given("a metadata template that changes the image's metadata", async ({ testContext }) => {
+  testContext.metadataTemplate = E2E_IMAGE_METADATA_TEMPLATE.templateName;
+});
+
 When('I apply the metadata template', async ({ page }) => {
   await applyMetadataTemplate(page);
 });
