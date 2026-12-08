@@ -9,10 +9,11 @@ Feature: Viewing an image's additional metadata
 
   Rule: The section appears only for a single image that has additional metadata
 
-    Scenario: The additional metadata section is shown for an image with additional metadata
+    Scenario: The additional metadata section is shown for an image with additional metadata, collapsed by default
       Given the image has the supplier's reference "ABC123"
       When I open the single image view of the image
       Then I see the additional metadata section
+      And the additional metadata section is collapsed
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 743
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 80, 86-88, 456-459, 662-668
     # Evidence: kahuna/public/js/image/view.html lines 169-172
@@ -32,16 +33,9 @@ Feature: Viewing an image's additional metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 456-459
     # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
 
-  Rule: The section is collapsed until the user shows it
-
+  Rule: The user can open and close the section, and it remembers its state
     Background:
       Given the image has the supplier's reference "ABC123"
-
-    Scenario: The additional metadata section is collapsed by default
-      When I open the single image view of the image
-      Then the additional metadata section is collapsed
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 744-752
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 363, 385-391, 433-435
 
     Scenario: Showing the additional metadata section reveals its fields
       Given I have opened the single image view of the image
@@ -66,7 +60,7 @@ Feature: Viewing an image's additional metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 744-752
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 363, 385-391, 427-435
 
-  Rule: Metadata not shown elsewhere in the panel is listed under a readable name
+  Rule: Metadata is listed under a readable name, deduplicated, and searchable where applicable
 
     Scenario Outline: A metadata field is listed under a readable name
       Given the image has the <field> "<value>"
@@ -83,7 +77,7 @@ Feature: Viewing an image's additional metadata
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 80, 439-443, 515-524
     # Evidence: kahuna/public/js/main.js lines 443-450
 
-    Scenario: Metadata shown elsewhere in the panel is not repeated
+    Scenario: Metadata shown elsewhere in the info panel is not repeated
       Given the image has the credit "Reuters"
       When I view the image's additional metadata
       Then I do not see the "Credit" additional metadata field
