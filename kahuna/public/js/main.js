@@ -190,7 +190,7 @@ kahuna.factory('httpErrorInterceptor',
                     $rootScope.$emit('events:error:server');
                     break;
                 }
-                case httpErrors.internalServerError.serviceUnavailableError: {
+                case httpErrors.serviceUnavailableError.errorCode: {
                     $rootScope.$emit('events:error:server');
                     break;
                 }
