@@ -1,5 +1,7 @@
 package lib.querysyntax
 
+import scala.annotation.tailrec
+
 object Parser {
 
   private val thingsToHideByDefault = List(
@@ -56,14 +58,19 @@ object Parser {
     value.equalsIgnoreCase("deleted")
 
   // Post-hoc normalisation that are harder to do via the PEG grammar
-  def normalise(conditions: List[Condition]): List[Condition] = conditions match {
-    // Merge consecutive terms into a single match (e.g. "cats and dogs")
-    case Match(AnyField, Words(words1)) :: Match(AnyField, Words(words2)) :: xs =>
-      normalise(Match(AnyField, Words(s"$words1 $words2")) :: xs)
-    // Else, recursively match the next list tail
-    case x :: xs => x :: normalise(xs)
-    // Until we reach the end of the list
-    case Nil => Nil
+  def normalise(conditions: List[Condition]): List[Condition] = {
+    @tailrec
+    def loop(remaining: List[Condition], reversed: List[Condition]): List[Condition] = remaining match {
+      // Merge consecutive terms into a single match (e.g. "cats and dogs")
+      case Match(AnyField, Words(first)) :: Match(AnyField, Words(second)) :: rest =>
+        loop(Match(AnyField, Words(s"$first $second")) :: rest, reversed)
+      // Else, recursively match the next list tail while reversing the list
+      case condition :: rest => loop(rest, condition :: reversed)
+      // Until we reach the end of the list, and unreverse it
+      case Nil => reversed.reverse
+    }
+
+    loop(conditions, Nil)
   }
 
 }
