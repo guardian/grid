@@ -235,7 +235,7 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
         <div className="dropdown permissions-dropdown" tabIndex={0} aria-label={CONTROL_TITLE} onKeyDown={handleKeyboard}>
           <div className="dropdown-toggle" onClick={() => setIsOpen(!isOpen)}>
             <div className="permissions-selection">
-              <div className="permissions-selection-label no-select">{(selectedOption ? selectedOption.label : SELECT_OPTION)}</div>
+              <div className="permissions-selection-label no-select" aria-label="Selected permission">{(selectedOption ? selectedOption.label : SELECT_OPTION)}</div>
               <div className="permissions-selection-label-short no-select">{PERMISSIONS}</div>
               <div className="permissions-selection-icon">{chevronIcon()}</div>
             </div>
