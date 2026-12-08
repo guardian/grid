@@ -57,6 +57,10 @@ const FIELDS: MetadataField[] = [
   { name: 'subjects', keys: ['subjects'], list: true, label: 'Subjects', searchName: 'subject' },
   { name: 'person', keys: ['peopleInImage'], list: true, searchName: 'person' },
   { name: 'people', keys: ['peopleInImage'], list: true, label: 'People', searchName: 'person' },
+  // Shown only in the single image view's "Additional metadata" section.
+  { name: "supplier's reference", keys: ['suppliersReference'] },
+  { name: 'source', keys: ['source'] },
+  { name: 'byline title', keys: ['bylineTitle'] },
 ];
 
 const FIELDS_BY_NAME = new Map(FIELDS.map((field) => [field.name, field]));
