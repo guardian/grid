@@ -47,6 +47,46 @@
           {
             "name": "uploaderSelection",
             "regexp": "two images uploaded by me|an image uploaded by me, then an image uploaded by someone else"
+          },
+          {
+            "name": "metadataField",
+            "regexp": "supplier's reference|byline title|sublocation|date taken|copyright|location|subjects|country|subject|byline|credit|person|people|source|state|city"
+          },
+          {
+            "name": "metadataFields",
+            "regexp": "(?:supplier's reference|byline title|sublocation|date taken|copyright|location|subjects|country|subject|byline|credit|person|people|source|state|city)(?:(?:, | and | or )(?:supplier's reference|byline title|sublocation|date taken|copyright|location|subjects|country|subject|byline|credit|person|people|source|state|city))*"
+          },
+          {
+            "name": "metadataSurface",
+            "regexp": "single image view|search results panel"
+          },
+          {
+            "name": "calendar",
+            "regexp": "From|To"
+          },
+          {
+            "name": "enabledOrDisabled",
+            "regexp": "enabled|disabled"
+          },
+          {
+            "name": "shownOrNot",
+            "regexp": "shown|not shown"
+          },
+          {
+            "name": "stillOrNoLonger",
+            "regexp": "still|no longer"
+          },
+          {
+            "name": "clickModifier",
+            "regexp": "shift|alt"
+          },
+          {
+            "name": "editorKind",
+            "regexp": "text box|date and time picker|number box|drop-down list"
+          },
+          {
+            "name": "domainFieldType",
+            "regexp": "text|date|number|choice"
           }
         ]
       }
