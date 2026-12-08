@@ -75,7 +75,7 @@ Given('I have turned off the {string} toggle', async ({ page }, name: string) =>
 });
 
 Then('the selected permission should be {string}', async ({ page }, option: string) => {
-  await expect(permissionsSelector(page).locator('.permissions-selection-label')).toHaveText(option);
+  await expect(permissionsSelector(page).getByLabel('Selected permission')).toHaveText(option);
 });
 
 Then(
