@@ -46,9 +46,9 @@ Media-api:
 | `images.imgproxy.key`, `images.imgproxy.salt` | unset | Hex-encoded signing key and salt; set both to sign URLs. Must match imgproxy's `IMGPROXY_KEY` and `IMGPROXY_SALT` |
 | `images.imgproxy.signedUrlTtl` | unset | Signed only: how long signed URLs are valid for, e.g. `"10 minutes"` (see [Expiry](#expiry)) |
 | `images.imgproxy.signedSizes` | `["1920x1080", "2560x1440"]` | Signed only: the `WIDTHxHEIGHT` boxes to sign a URL for |
-| `images.imgproxy.watermark.enabled` | `false` | Allow watermarking; requires signing, otherwise startup fails (see [Watermarking](#watermarking)) |
-| `images.imgproxy.watermark.alias` | unset | The `field.aliases` alias whose Boolean `true` value marks an image for watermarking |
-| `images.imgproxy.watermark.opacity` | `50` | imgproxy watermark opacity |
+| `images.imgproxy.watermark.enabled` | `false` | Enable watermarking for signed previews (see [Watermarking](#watermarking)) |
+| `images.imgproxy.watermark.restrictions` | unset | Download check IDs that can trigger watermarking; required when enabled |
+| `images.imgproxy.watermark.opacity` | `50` | Integer percentage (0–100), sent to imgproxy as a fraction |
 | `images.imgproxy.watermark.position` | `"ce"` | imgproxy watermark position |
 | `images.imgproxy.watermark.scale` | `0.25` | imgproxy watermark scale |
 
@@ -69,28 +69,23 @@ config. The `imgproxy` container in `docker-compose.yml` is configured as above,
 
 ### Watermarking
 
-Watermarking has two gates:
-
-1. `images.imgproxy.watermark.enabled` turns it on for the deployment.
-2. `images.imgproxy.watermark.alias` names an existing `field.aliases` entry. An image is watermarked only when
-   the value at that alias's `elasticsearchPath` is Boolean `true`:
+When enabled, Grid watermarks a preview if any check named in `images.imgproxy.watermark.restrictions`
+would block a standard user from downloading the image. Use IDs from `ImageExtras.downloadableMap`,
+not crop-only checks such as `missing_credit`. For example:
 
 ```hocon
-field.aliases = [
-  { elasticsearchPath = "metadata.domainMetadata.<specification>.<field>", alias = "<alias>", label = "..." }
-]
 images.imgproxy.watermark {
   enabled = true
-  alias = "<alias>"
+  restrictions = ["paid_image", "current_deny_lease"]
 }
 ```
 
-The per-image decision is `ImageResponse.shouldWatermark`, a `match` whose first case is the configured alias
-check and whose default is no watermark. Organisations with other rules can add a case there.
+Grid respects existing download-check overrides, including active allow-use leases. Preview URLs do not depend
+on the viewer's permissions or the `restrictDownload` setting. Download and crop links are unchanged.
 
-Watermarking requires `images.imgproxy.key` and `images.imgproxy.salt`; enabling it without them fails
-media-api startup, because unsigned URLs let clients remove the watermark and Kahuna's templated unsigned URLs
-don't include it. The watermark is added to signed full-size and resized
+When watermarking is enabled, media-api will not start without signing (`images.imgproxy.key` and
+`images.imgproxy.salt`), a non-empty list of known download check IDs, and opacity in the 0–100 range.
+When disabled, watermarking leaves preview URLs unchanged. The watermark is added to signed full-size and resized
 preview URLs; its opacity, position and scale are server config because signed URLs can't be templated by
 clients. The watermark image itself is imgproxy config (`IMGPROXY_WATERMARK_PATH`, `IMGPROXY_WATERMARK_URL` or
 `IMGPROXY_WATERMARK_DATA`); without one imgproxy silently skips watermarking.
@@ -106,7 +101,8 @@ clients. The watermark image itself is imgproxy config (`IMGPROXY_WATERMARK_PATH
 - `q` is left out of signed URLs, so imgproxy uses its default quality for the output format.
 - `ar:false` and `sm:true` are always present (see [Orientation](#orientation)).
 - `rot` is only present when the image needs rotating.
-- `wm` is only present when the configured domain-metadata Boolean field is `true`, and is included in the signature.
+- `wm` is present when watermarking is enabled and a configured download check fails for a standard user.
+  It is included in the signature.
 - `<source>` is the base64url-encoded `s3://<image bucket>/<key>` URL of the optimised PNG, if the image
   has one, or otherwise the original.
 

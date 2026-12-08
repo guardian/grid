@@ -83,6 +83,10 @@ class ImageExtrasTest extends AnyFunSpec with Matchers with MockitoSugar with Fi
       baseMappings should be(ImageExtras.downloadableMap(baseImage, withWritePermission = false))
     }
 
+    it("should list exactly the downloadable map's check IDs in downloadCheckIds") {
+      ImageExtras.downloadableMap(baseImage, withWritePermission = false).keySet shouldBe ImageExtras.downloadCheckIds
+    }
+
     it("should report validity") {
       val validityMap = ImageExtras.validityMap(baseImage, withWritePermission = false)
       val validity = ImageExtras.isValid(baseMappings)

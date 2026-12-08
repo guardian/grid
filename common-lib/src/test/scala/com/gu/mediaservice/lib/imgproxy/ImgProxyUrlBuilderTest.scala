@@ -74,7 +74,7 @@ class ImgProxyUrlBuilderTest extends AnyFunSuiteLike {
 
   test("watermark options are included in and covered by signed URL paths") {
     val watermark = ImgProxyWatermark(opacity = 50, position = "ce", scale = 0.25)
-    val watermarkSegment = "/wm:50:ce:0:0:0.25"
+    val watermarkSegment = "/wm:0.5:ce:0:0:0.25"
     val sharedSuffix = s"/$orientation/rot:90/exp:1700000000$watermarkSegment/$encodedSource"
     val fixedPath = s"/rs:fit:100:200/q:80$sharedSuffix"
     val fixedSignature = docsSigning.sign(fixedPath)
@@ -92,7 +92,7 @@ class ImgProxyUrlBuilderTest extends AnyFunSuiteLike {
     ) shouldBe s"$baseUri/$fixedSignature$fixedPath"
 
     assert(fixedSignature != docsSigning.sign(fixedPath.replace(watermarkSegment, "")))
-    assert(fixedSignature != docsSigning.sign(fixedPath.replace(watermarkSegment, "/wm:51:ce:0:0:0.25")))
+    assert(fixedSignature != docsSigning.sign(fixedPath.replace(watermarkSegment, "/wm:0.51:ce:0:0:0.25")))
 
     val sizes = Seq((1920, 1080), (2560, 1440))
     val urls = ImgProxyUrlBuilder.signedUrlsForSizes(

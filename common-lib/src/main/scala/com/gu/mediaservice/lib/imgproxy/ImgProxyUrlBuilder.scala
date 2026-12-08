@@ -104,7 +104,7 @@ object ImgProxyUrlBuilder {
 
   /** Renders the watermark option with zero x/y offsets, or an empty string when none is configured. */
   private def watermarkSegment(watermark: Option[ImgProxyWatermark]): String =
-    watermark.fold("")(w => s"/wm:${w.opacity}:${w.position}:0:0:${w.scale}")
+    watermark.fold("")(w => s"/wm:${w.opacity / 100.0}:${w.position}:0:0:${w.scale}")
 
   /** A URL for a fixed size, signed if signing is configured. With no quality, imgproxy uses its per-format default. */
   def fixedUri(

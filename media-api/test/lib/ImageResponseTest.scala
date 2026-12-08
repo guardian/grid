@@ -1,14 +1,17 @@
 package lib
 
-import com.gu.mediaservice.lib.aws.S3
+import com.gu.mediaservice.lib.argo.model.Link
 import com.gu.mediaservice.lib.auth.Internal
-import com.gu.mediaservice.lib.imgproxy.ImgProxyWatermark
+import com.gu.mediaservice.lib.aws.S3
+import com.gu.mediaservice.lib.config.RuntimeUsageRightsConfig
 import com.gu.mediaservice.lib.logging.MarkerMap
 import com.gu.mediaservice.model._
+import com.gu.mediaservice.model.leases.{AllowUseLease, DenyUseLease, LeasesByMedia, MediaLease}
 import com.gu.mediaservice.model.usage.{PendingUsageStatus, PrintUsage, Usage}
 import lib.elasticsearch.{Fixtures, SourceWrapper}
 import org.joda.time.DateTime
 import org.joda.time.DateTime.now
+import org.mockito.Mockito.when
 import org.scalatest.funspec.AnyFunSpec
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.mockito.MockitoSugar
@@ -54,45 +57,21 @@ class ImageResponseTest extends AnyFunSpec with Matchers with Fixtures with Mock
     "images.imgproxy.salt" -> "68656c6c6f",
     "domain.root" -> "example.test"
   )
-  private def watermarkSettingsForPath(elasticsearchPath: String): Map[String, Any] = Map(
-    "field.aliases" -> List(
-      Map(
-        "elasticsearchPath" -> elasticsearchPath,
-        "alias" -> "privateImage",
-        "label" -> "Private image",
-        "displaySearchHint" -> false
-      )
-    ),
-    "images.imgproxy.watermark.enabled" -> true,
-    "images.imgproxy.watermark.alias" -> "privateImage"
-  )
-  private val watermarkSettings = watermarkSettingsForPath("metadata.domainMetadata.imagesToolkit.private")
-  private val watermarkSegment = "/wm:50:ce:0:0:0.25"
-  private val baseImgproxyImage = createImage("imgproxy-watermark-test", NoRights)
+  private val watermarkEnabled = "images.imgproxy.watermark.enabled"
+  private val watermarkRestrictions = "images.imgproxy.watermark.restrictions"
+  private val watermarkOpacity = "images.imgproxy.watermark.opacity"
 
-  private def imageWithDomainMetadataField(
-    specification: String,
-    fieldName: String,
-    value: Option[JsValue],
-    withOptimisedPng: Boolean = false
-  ): Image = {
-    val domainMetadata = value.fold(Map.empty[String, Map[String, JsValue]]) { fieldValue =>
-      Map(specification -> Map(fieldName -> fieldValue))
-    }
-    val optimisedPng = baseImgproxyImage.source.copy(
-      file = new URI("http://file/imgproxy-watermark-test-optimised.png"),
-      mimeType = Some(Png)
-    )
-    baseImgproxyImage.copy(
-      metadata = baseImgproxyImage.metadata.copy(domainMetadata = domainMetadata),
-      optimisedPng = if (withOptimisedPng) Some(optimisedPng) else None
-    )
+  private def watermarkSettings(restrictions: String*): Map[String, Any] = Map(
+    watermarkEnabled -> true,
+    watermarkRestrictions -> restrictions.toList
+  )
+
+  private def previewImage(rights: UsageRights): Image = {
+    val image = createImage("imgproxy-watermark-test", rights)
+    image.copy(metadata = image.metadata.copy(credit = Some("Credit"), description = Some("Description")))
   }
 
-  private def imageWithBooleanField(value: Option[JsValue], withOptimisedPng: Boolean = false): Image =
-    imageWithDomainMetadataField("imagesToolkit", "private", value, withOptimisedPng)
-
-  private def imageResponseFor(config: MediaApiConfig): ImageResponse = {
+  private def imageResponseFor(config: MediaApiConfig, quotas: UsageQuota = mock[UsageQuota]): ImageResponse = {
     val s3Client = new S3(config) {
       override def signUrl(
         bucket: String,
@@ -102,23 +81,33 @@ class ImageResponseTest extends AnyFunSpec with Matchers with Fixtures with Mock
         imageType: ImageFileType
       ): String = s"https://s3.example.com/$bucket${url.getPath}"
     }
-    new ImageResponse(config, s3Client, mock[UsageQuota])
+    new ImageResponse(config, s3Client, quotas)
   }
 
   private def wrapped(image: Image): SourceWrapper[Image] = SourceWrapper(Json.toJson(image), image, "test_index")
 
-  private def signedOptimisedUrls(config: MediaApiConfig, image: Image): Seq[String] = {
-    val (json, _, _) = imageResponseFor(config).create(
+  private def signedResponse(
+    response: ImageResponse,
+    image: Image,
+    withWritePermission: Boolean = false
+  ): (Seq[String], List[Link]) = {
+    val (json, links, _) = response.create(
       id = image.id,
       imageWrapper = wrapped(image),
-      withWritePermission = false,
+      withWritePermission = withWritePermission,
       withDeleteImagePermission = false,
       withDeleteCropsOrUsagePermission = false,
       tier = Internal,
       withSignedOptimisedUrls = true
     )(MarkerMap())
-    (json \ "signedOptimisedUrls").as[Seq[JsObject]].map(url => (url \ "url").as[String])
+    val urls = (json \ "signedOptimisedUrls").as[Seq[JsObject]].map(url => (url \ "url").as[String])
+    (urls, links)
   }
+
+  private def previewUrls(response: ImageResponse, image: Image): Seq[String] =
+    signedResponse(response, image)._1 ++ Seq(Source, OptimisedPng).map { assetType =>
+      response.imgproxyResizedUrl(image, assetType, 640, 480, None)
+    }
 
   private def signedPath(url: String, config: MediaApiConfig): String = {
     val urlPath = new URI(url).getPath
@@ -133,7 +122,10 @@ class ImageResponseTest extends AnyFunSpec with Matchers with Fixtures with Mock
   }
 
   private def assertWatermarkedAndSigned(url: String, config: MediaApiConfig): Unit =
-    signedPath(url, config).contains(watermarkSegment) shouldBe true
+    signedPath(url, config) should include ("/wm:0.5:ce:0:0:0.25/")
+
+  private def useLease(image: Image): MediaLease =
+    MediaLease(id = None, leasedBy = None, notes = None, mediaId = image.id)
 
   describe("updateUsageRights (legacy category mapping)") {
     it("should map a legacy category onto its composite replacement when that replacement is in config.applicableUsageRights") {
@@ -330,82 +322,184 @@ class ImageResponseTest extends AnyFunSpec with Matchers with Fixtures with Mock
   }
 
   describe("imgproxy watermarking") {
-    it("uses default appearance settings unless overridden") {
-      buildMediaApiConfig(imgproxySettings).imgproxyWatermark shouldBe ImgProxyWatermark(50, "ce", 0.25)
-      buildMediaApiConfig(imgproxySettings ++ Map(
-        "images.imgproxy.watermark.opacity" -> 30,
-        "images.imgproxy.watermark.position" -> "soea",
-        "images.imgproxy.watermark.scale" -> 0.5
-      )).imgproxyWatermark shouldBe ImgProxyWatermark(30, "soea", 0.5)
-    }
-
     it("requires signing when watermarking is enabled") {
-      intercept[IllegalArgumentException] {
-        buildMediaApiConfig(watermarkSettings + ("domain.root" -> "example.test"))
+      val error = intercept[IllegalArgumentException] {
+        buildMediaApiConfig(watermarkSettings("no_rights") + ("domain.root" -> "example.test"))
+      }
+      error.getMessage should include ("requires images.imgproxy.key and images.imgproxy.salt")
+    }
+
+    it("requires a non-empty list of download check IDs when enabled") {
+      val missing = Map(watermarkEnabled -> true)
+      val empty = watermarkSettings()
+      Seq(missing, empty).foreach { settings =>
+        val error = intercept[IllegalArgumentException](buildMediaApiConfig(imgproxySettings ++ settings))
+        error.getMessage should include (s"$watermarkRestrictions must not be empty")
+      }
+      Seq("unknown_check", "missing_credit", "missing_description").foreach { id =>
+        val error = intercept[IllegalArgumentException] {
+          buildMediaApiConfig(imgproxySettings ++ watermarkSettings("no_rights", id))
+        }
+        error.getMessage should include (s"unknown download check IDs: $id")
       }
     }
 
-    it("uses the path of the field alias named by images.imgproxy.watermark.alias") {
-      val config = buildMediaApiConfig(
-        imgproxySettings ++ watermarkSettingsForPath("metadata.domainMetadata.otherSpec.otherField")
-      )
-      val image = imageWithDomainMetadataField("otherSpec", "otherField", Some(JsBoolean(true)))
-
-      signedOptimisedUrls(config, image).foreach(assertWatermarkedAndSigned(_, config))
-    }
-
-    it("includes the watermark in signed source, optimised-PNG and resized preview URLs") {
-      val config = buildMediaApiConfig(imgproxySettings ++ watermarkSettings)
-      val imageResponse = imageResponseFor(config)
-      val sourceImage = imageWithBooleanField(Some(JsBoolean(true)))
-      val optimisedPngImage = imageWithBooleanField(Some(JsBoolean(true)), withOptimisedPng = true)
-
-      signedOptimisedUrls(config, sourceImage).foreach(assertWatermarkedAndSigned(_, config))
-      signedOptimisedUrls(config, optimisedPngImage).foreach(assertWatermarkedAndSigned(_, config))
-
-      Seq(Source, OptimisedPng).foreach { assetType =>
-        val url = imageResponse.imgproxyResizedUrl(optimisedPngImage, assetType, 640, 480, None)
-        assertWatermarkedAndSigned(url, config)
-      }
-    }
-
-    it("leaves URLs unchanged when watermarking is disabled or the alias value is not Boolean true") {
-      val configured = buildMediaApiConfig(imgproxySettings ++ watermarkSettings)
-      val unconfigured = buildMediaApiConfig(
-        imgproxySettings ++ watermarkSettings + ("images.imgproxy.watermark.enabled" -> false)
-      )
-      val configuredResponse = imageResponseFor(configured)
-      val unconfiguredResponse = imageResponseFor(unconfigured)
-      val imagesWithoutTrueFieldValue = Seq(
-        imageWithBooleanField(Some(JsBoolean(false))),
-        imageWithBooleanField(None),
-        imageWithBooleanField(Some(JsString("true")))
-      )
-
-      imagesWithoutTrueFieldValue.foreach { image =>
-        val actualUrls = signedOptimisedUrls(configured, image)
-        actualUrls shouldBe signedOptimisedUrls(unconfigured, image)
-        actualUrls.foreach(url => signedPath(url, configured).contains("/wm:") shouldBe false)
-
-        Seq(Source, OptimisedPng).foreach { assetType =>
-          configuredResponse.imgproxyResizedUrl(image, assetType, 640, 480, None) shouldBe
-            unconfiguredResponse.imgproxyResizedUrl(image, assetType, 640, 480, None)
+    it("uses fractional opacity at the 0 and 100 percent boundaries and keeps the configured style") {
+      Seq((0, "0.0"), (100, "1.0")).foreach { case (percent, fraction) =>
+        val config = buildMediaApiConfig(imgproxySettings ++ watermarkSettings("no_rights") ++ Map(
+          watermarkOpacity -> percent,
+          "images.imgproxy.watermark.position" -> "soea",
+          "images.imgproxy.watermark.scale" -> 0.5
+        ))
+        previewUrls(imageResponseFor(config), previewImage(NoRights)).foreach { url =>
+          signedPath(url, config) should include (s"/wm:$fraction:soea:0:0:0.5/")
         }
       }
+    }
+
+    it("rejects out-of-range opacity only when enabled") {
+      val image = previewImage(NoRights)
+      val baseline = previewUrls(imageResponseFor(buildMediaApiConfig(imgproxySettings)), image)
+      Seq(-1, 101).foreach { opacity =>
+        val settings = imgproxySettings ++ watermarkSettings("no_rights") + (watermarkOpacity -> opacity)
+        val error = intercept[IllegalArgumentException](buildMediaApiConfig(settings))
+        error.getMessage should include (s"$watermarkOpacity must be between 0 and 100")
+
+        val disabled = buildMediaApiConfig(settings + (watermarkEnabled -> false))
+        previewUrls(imageResponseFor(disabled), image) shouldBe baseline
+      }
+    }
+
+    it("signs a watermarked URL at every configured size and on both resized preview paths") {
+      val config = buildMediaApiConfig(imgproxySettings ++ watermarkSettings("no_rights"))
+      val response = imageResponseFor(config)
+      val sourceImage = previewImage(NoRights)
+      val pngImage = sourceImage.copy(optimisedPng = Some(sourceImage.source.copy(
+        file = new URI(s"${sourceImage.source.file}-optimised.png"),
+        mimeType = Some(Png)
+      )))
+
+      Seq(sourceImage, pngImage).foreach { image =>
+        val (urls, _) = signedResponse(response, image)
+        urls should have size (config.imgproxySignedSizes.size)
+        urls.foreach(assertWatermarkedAndSigned(_, config))
+      }
+      Seq(Source, OptimisedPng).foreach { assetType =>
+        assertWatermarkedAndSigned(response.imgproxyResizedUrl(pngImage, assetType, 640, 480, None), config)
+      }
+    }
+
+    Seq(
+      ("no rights", "no_rights", NoRights),
+      ("chargeable category", "paid_image", Chargeable()),
+      ("paid agency", "paid_image", agency),
+      ("conditional category", "conditional_paid", Handout()),
+      ("free-text restriction", "conditional_paid", staffPhotographer.copy(restrictions = Some("Limited use")))
+    ).foreach { case (description, checkId, rights) =>
+      it(s"watermarks a $description image when only $checkId is configured") {
+        val config = buildMediaApiConfig(imgproxySettings ++ watermarkSettings(checkId))
+        previewUrls(imageResponseFor(config), previewImage(rights)).foreach(assertWatermarkedAndSigned(_, config))
+      }
+    }
+
+    it("watermarks when the quota check fails for a free agency supplier") {
+      val config = buildMediaApiConfig(imgproxySettings ++ watermarkSettings("over_quota") + (
+        "usageRightsConfigProvider" -> Map(
+          "className" -> classOf[RuntimeUsageRightsConfig].getCanonicalName,
+          "config" -> Map("freeSuppliers" -> List(agency.supplier))
+        )
+      ))
+      val quotas = mock[UsageQuota]
+      when(quotas.isOverQuota(agency)).thenReturn(true)
+      val image = previewImage(agency)
+      previewUrls(imageResponseFor(config, quotas), image).foreach(assertWatermarkedAndSigned(_, config))
+      previewUrls(imageResponseFor(config), image).foreach { url =>
+        signedPath(url, config) should not include ("/wm:")
+      }
+    }
+
+    it("uses programme usage restrictions and honours an active allow-use lease") {
+      val image = previewImage(ProgrammesOrganisationOwned())
+      val leased = image.copy(leases = LeasesByMedia.build(List(useLease(image))))
+      Seq("conditional_paid", "paid_image").foreach { id =>
+        val config = buildMediaApiConfig(imgproxySettings ++ watermarkSettings(id) +
+          ("usageRestrictions" -> Map(ProgrammesOrganisationOwned.category -> "Requires a lease")))
+        val response = imageResponseFor(config)
+        previewUrls(response, image).foreach(assertWatermarkedAndSigned(_, config))
+        previewUrls(response, leased).foreach { url =>
+          signedPath(url, config) should not include ("/wm:")
+        }
+      }
+    }
+
+    it("applies active deny-use leases but ignores expired, future and syndication-only leases") {
+      val config = buildMediaApiConfig(imgproxySettings ++ watermarkSettings("paid_image", "current_deny_lease"))
+      val response = imageResponseFor(config)
+      val free = previewImage(staffPhotographer)
+      val paid = previewImage(Chargeable())
+      val allow = useLease(free)
+      val deny = allow.copy(access = DenyUseLease)
+      val ranAt = now()
+
+      def withLeases(image: Image, leases: MediaLease*): Image =
+        image.copy(leases = LeasesByMedia.build(leases.toList))
+
+      val denied = withLeases(free, deny)
+      previewUrls(response, denied).foreach(assertWatermarkedAndSigned(_, config))
+      val denyOnly = buildMediaApiConfig(imgproxySettings ++ watermarkSettings("current_deny_lease"))
+      previewUrls(imageResponseFor(denyOnly), denied).foreach(assertWatermarkedAndSigned(_, denyOnly))
+      val freeUrls = previewUrls(response, free)
+      Seq(
+        deny.copy(endDate = Some(ranAt.minusDays(1))),
+        deny.copy(startDate = Some(ranAt.plusDays(1))),
+        createSyndicationLease(allowed = false, imageId = free.id)
+      ).foreach { lease =>
+        previewUrls(response, withLeases(free, lease)) shouldBe freeUrls
+      }
+      Seq(
+        allow.copy(endDate = Some(ranAt.minusDays(1))),
+        allow.copy(startDate = Some(ranAt.plusDays(1))),
+        createSyndicationLease(allowed = true, imageId = paid.id)
+      ).foreach { lease =>
+        previewUrls(response, withLeases(paid, lease)).foreach(assertWatermarkedAndSigned(_, config))
+      }
+      previewUrls(response, withLeases(paid, allow, deny)).foreach { url =>
+        signedPath(url, config) should not include ("/wm:")
+      }
+    }
+
+    it("leaves URLs identical when watermarking is unset, disabled, or no listed check fails") {
+      val absent = buildMediaApiConfig(imgproxySettings)
+      val image = previewImage(NoRights)
+      val baseline = previewUrls(imageResponseFor(absent), image)
+      baseline.foreach { url => signedPath(url, absent) should not include ("/wm:") }
 
       Seq(
-        imageWithBooleanField(Some(JsBoolean(true))),
-        imageWithBooleanField(Some(JsBoolean(true)), withOptimisedPng = true)
-      ).foreach { image =>
-        val urls = signedOptimisedUrls(unconfigured, image)
-        val imageWithFalseField = imageWithBooleanField(Some(JsBoolean(false)), image.optimisedPng.isDefined)
-        urls shouldBe signedOptimisedUrls(unconfigured, imageWithFalseField)
-        urls.foreach(url => signedPath(url, unconfigured).contains("/wm:") shouldBe false)
-        Seq(Source, OptimisedPng).foreach { assetType =>
-          val url = unconfiguredResponse.imgproxyResizedUrl(image, assetType, 640, 480, None)
-          url shouldBe unconfiguredResponse.imgproxyResizedUrl(imageWithFalseField, assetType, 640, 480, None)
-          signedPath(url, unconfigured).contains("/wm:") shouldBe false
-        }
+        watermarkSettings("no_rights") + (watermarkEnabled -> false),
+        watermarkSettings("unknown_check", "missing_credit") + (watermarkEnabled -> false),
+        watermarkSettings("conditional_paid")
+      ).foreach { settings =>
+        val config = buildMediaApiConfig(imgproxySettings ++ settings)
+        previewUrls(imageResponseFor(config), image) shouldBe baseline
+      }
+    }
+
+    Seq(false, true).foreach { restrictDownload =>
+      it(s"watermarks every viewer's preview without changing links with restrictDownload=$restrictDownload") {
+        val settings = imgproxySettings + ("restrictDownload" -> restrictDownload)
+        val config = buildMediaApiConfig(settings ++ watermarkSettings("paid_image"))
+        val enabled = imageResponseFor(config)
+        val disabled = imageResponseFor(buildMediaApiConfig(settings))
+        val image = previewImage(Chargeable())
+        val (standardUrls, standardLinks) = signedResponse(enabled, image)
+        val (writerUrls, writerLinks) = signedResponse(enabled, image, withWritePermission = true)
+
+        writerUrls shouldBe standardUrls
+        writerUrls.foreach(assertWatermarkedAndSigned(_, config))
+        writerLinks shouldBe signedResponse(disabled, image, withWritePermission = true)._2
+        writerLinks.map(_.rel) should contain allOf ("download", "downloadOptimised", "crops")
+        standardLinks shouldBe signedResponse(disabled, image)._2
+        standardLinks.exists(_.rel == "download") shouldBe !restrictDownload
       }
     }
   }

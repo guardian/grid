@@ -68,8 +68,15 @@ class MediaApiConfig(resources: GridConfigResources) extends CommonConfigWithEla
     position = stringDefault("images.imgproxy.watermark.position", "ce"),
     scale = configuration.getOptional[Double]("images.imgproxy.watermark.scale").getOrElse(0.25)
   )
-  val imgproxyWatermarkAliasPath: Option[String] =
-    stringOpt("images.imgproxy.watermark.alias").flatMap(alias => fieldAliasConfigs.find(_.alias == alias)).map(_.elasticsearchPath)
+  val imgproxyWatermarkRestrictions: Seq[String] = if (imgproxyWatermarkEnabled) {
+    val restrictions = configuration.getOptional[Seq[String]]("images.imgproxy.watermark.restrictions").getOrElse(Seq.empty)
+    require(restrictions.nonEmpty, "images.imgproxy.watermark.restrictions must not be empty when watermarking is enabled")
+    val unknown = restrictions.filterNot(ImageExtras.downloadCheckIds)
+    require(unknown.isEmpty, s"images.imgproxy.watermark.restrictions contains unknown download check IDs: ${unknown.mkString(", ")}")
+    require(imgproxyWatermark.opacity >= 0 && imgproxyWatermark.opacity <= 100,
+      "images.imgproxy.watermark.opacity must be between 0 and 100 when watermarking is enabled")
+    restrictions
+  } else Seq.empty
 
   // Signed URLs can't be templated client-side, so we sign a URL per "WIDTHxHEIGHT" bounding box and clients
   // pick the smallest that covers what they need: common screen sizes for the full-screen and crop views.

@@ -296,15 +296,14 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3, usageQuota: UsageQuota
   private def imgproxyWatermark(image: Image): Option[ImgProxyWatermark] =
     Some(config.imgproxyWatermark).filter(_ => config.imgproxyWatermarkEnabled && shouldWatermark(image))
 
-  private def shouldWatermark(image: Image): Boolean = image match {
-    case _ if configuredWatermarkAliasIsTrue(image) => true
-    case _ => false
+  private def shouldWatermark(image: Image): Boolean = {
+    val restrictions = checkDownloadRestrictions(
+      Json.obj("usageRights" -> image.usageRights),
+      ImageExtras.downloadableMap(image, withWritePermission = false),
+      writePermissions = false
+    )
+    config.imgproxyWatermarkRestrictions.exists(id => !restrictions(id).isValid)
   }
-
-  private def configuredWatermarkAliasIsTrue(image: Image): Boolean =
-    config.imgproxyWatermarkAliasPath.exists { path =>
-      ImageResponse.lookupAliasPath(Json.toJson(image), path).toOption.contains(JsBoolean(true))
-    }
 
   private def imgproxySignedUrls(image: Image, assetType: ImageFileType): Option[Seq[SignedImgProxyUrl]] =
     config.imgproxySigning.map { signing =>
@@ -533,7 +532,7 @@ object ImageResponse {
 
   private def hasUsages(image: Image) = image.usages.nonEmpty
 
-  def lookupAliasPath(json: JsValue, elasticsearchPath: String): JsLookupResult = {
+  def extractAliasFieldValues(config: MediaApiConfig, source: SourceWrapper[Image]): Seq[(String, JsValue)] = {
     @tailrec
     def nestedLookup(jsLookup: JsLookupResult, pathComponents: List[String]): JsLookupResult = {
       pathComponents match {
@@ -542,12 +541,9 @@ object ImageResponse {
       }
     }
 
-    nestedLookup(JsDefined(json), elasticsearchPath.split('.').toList.filter(_.nonEmpty))
-  }
-
-  def extractAliasFieldValues(config: MediaApiConfig, source: SourceWrapper[Image]): Seq[(String, JsValue)] = {
     config.fieldAliasConfigs.flatMap { config =>
-      val lookupResult = lookupAliasPath(source.source, config.elasticsearchPath)
+      val parts = config.elasticsearchPath.split('.').toList.filter(_.nonEmpty)
+      val lookupResult = nestedLookup(JsDefined(source.source), parts)
       lookupResult.toOption match {
         case Some(value) => Some(config.alias -> value)
         case None if config.matchViaExistence => Some(config.alias -> JsBoolean(false))
