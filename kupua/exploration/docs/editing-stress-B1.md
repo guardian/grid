@@ -102,3 +102,48 @@ filter omitted the local proxy prefix and blocked all 40 PUTs before dispatch;
 the app recorded those outcomes as unknown. No Title was submitted in that setup.
 The filter and observer were removed after the valid trial. Both selections were
 prepared through the selection store, not a physical range-selection gesture.
+
+## Manual Batch Follow-Up: 8 December
+
+Three bounded local Search trials used two fresh 100-image synthetic cohorts,
+uploaded once without label presets to the disposable local Grid. Each cohort
+had 100 unique identities absent before submission, 100 available images and
+100 edit links. A mounted selection store prepared the selections; the actual
+Details controls submitted the edits. The overlapping follow-up controls were
+clicked programmatically after the first Description acknowledgement, not by
+physical input. A local-only fetch/XHR guard and in-memory mutation ledger
+recorded target, timing, status and request-body digest. Independent source
+and image API reads, not the UI, checked the resulting values.
+
+| Trial | Observed edit writes | Independent result |
+| --- | --- | --- |
+| 40-image Description, Title and label overlap | 40 Description PUTs, 40 Title PUTs and 40 label POSTs, each once and HTTP 200 | All three values matched at source and index for 40/40. Other effective metadata, original metadata and Rights matched baseline; three untouched controls retained their checked fields. |
+| 100-image Rights and derived metadata | 100 Rights PUTs and 100 derived POSTs, each once and HTTP 200 | Rights, Byline, Credit and Image Type matched at source and index for 100/100. The earlier 40 Descriptions, Titles and labels remained intact; other checked metadata and original metadata matched baseline for 100/100. |
+| Fresh 99-image Description and Byline overlap | 99 Description PUTs and 99 Byline PUTs, each once and HTTP 200 | Both values matched at source and index for 99/99. Other effective metadata, original metadata and Rights matched baseline; the untouched 100th image retained its checked fields. |
+
+The local metadata service logs independently recorded the same route totals
+and 200 statuses for each valid trial. The browser guard stopped no requests,
+and detected no duplicate writes. In the 40-image trial, four label writes
+started before the last Description acknowledgement. In both metadata overlap
+trials the second edit was submitted after the first Description acknowledgement,
+but its metadata writes began after the last Description acknowledgement. The
+100-image Rights trial reused the first cohort after its 40-image edits; it is
+not a reset-between-arms comparison. None of these checks proves cross-client
+ordering, physical-input behavior or a safe production batch size.
+
+Metadata-editor, Thrall and media-api logs had no ERROR or FATAL headers in
+the bounded valid-trial windows. Thrall logged six CloudWatch metrics-publishing
+warnings across those windows. The Vite tab also showed its existing HMR
+WebSocket and direct-origin CORS errors, and setup image-visibility 404s; these
+are not edit-write failures. No lease, collection, photoshoot, Stop, reload or
+cross-client edit was tested. The 99-image success does not close KUP-060 or
+refute the confirmed equal-timestamp indexing bug.
+
+An earlier 99-image Description/Byline setup in this session was invalid: the
+driver appended text to an already populated Byline, and its exact-value
+duplicate guard consequently blocked 99 Byline requests before dispatch. The
+99 Description PUTs returned 200 and matched at source and index; the Byline
+remained unchanged. Activity reported the Byline as unconfirmed. Those attempts
+were not replayed; the valid repeat above used a separate fresh cohort and
+verified the exact field values and enabled controls before submission. All
+owned wrappers, timers, logpoints and the temporary file bridges were removed.

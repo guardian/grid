@@ -220,7 +220,7 @@ position-index reads and lower-section exclusions still send the full scope;
 they can be refused for large batches. A failed upper count leaves combined
 lower-section ranks and absolute seeks unavailable; it does not hide an
 independently readable page. See the
-[evidence handoff](../../../exploration/docs/upload-activity-regression-evidence.md#repair-handoff).
+[evidence handoff](../../../exploration/docs/zz%20Archive/upload-activity-regression-evidence.md#repair-handoff).
 B2's shared backend status/pending-object identities are not repaired: local
 witnesses prove attempt retention, not concurrent server isolation. The
 [mutation architecture](../../../exploration/docs/00%20Architecture%20and%20philosophy/mutation-architecture.md)

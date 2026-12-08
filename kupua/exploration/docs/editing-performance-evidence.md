@@ -1,5 +1,71 @@
 # Editing Performance: Evidence Ledger
 
+## Hosted 500-File Kupua Repeat, 8 December
+
+One foreground hosted Kupua run on the disposable local Grid repeated the
+[1 December workload](#post-fix-500-file-upload-and-overlap-1-december) on
+commit `13bab18a8d`, bundle `index-Cwrfy0Yw.js`. The retained
+`form-retest-500-V8kTyE` cohort has 500 unique JPEG hashes, 136,029,378 bytes,
+100 files without embedded Descriptions and 400 with them. Its corresponding
+files match the retained comparison copy after removing JPEG comments; which
+folder supplied the earlier Kupua arm is not established. First, middle and
+last were absent from the local loader and image API; five positive-controlled
+image-API mgets found all 500 absent. A temporary loopback bridge preloaded the
+files, then stopped before the real input received a synthetic change event.
+The local-only request guard passed a positive control and blocked no workload
+requests. Native picker, cold file I/O and shared-service capacity were not tested.
+
+All 500 preparations, storage PUTs and queued notifications, and all 100
+filename Description PUTs, returned HTTP 200 exactly once. The last storage
+acknowledgement was at 50.93s, the last queued acknowledgement at 50.95s and
+the last Description acknowledgement at 57.46s from input change. The first
+one-second descriptor sample with all 500 complete and no metadata attention
+was at 163.00s. The app made 2,018 successful loader status GETs. Independent
+reads matched all 500 image identities and expected indexed Descriptions, and
+all 100 generated filename Descriptions in the metadata source. The browser
+recorded 447 aborted other-route fetches without attribution; abort does not
+establish upstream cancellation. No page error or guard block was recorded.
+The foreground frame sampler, which continued past settlement, saw one gap over
+50ms, maximum 61.1ms, and no gap over 100ms. These are callbacks, not physical
+input or presented-frame measurements.
+
+After verifying source values, the Description arrow and Byline arrow each
+targeted 499 peers. A scripted click submitted Byline 0.3ms after the first
+Description acknowledgement. Each peer received two metadata PUTs, all 998
+HTTP 200; the last first-field acknowledgement was at 13.24s, the first
+second-field write began at 13.59s, and the last second-field acknowledgement
+was at 24.44s from the first click. The actions overlapped in submission, not
+in same-family write dispatch. Independent source and image-API reads matched
+both intended fields on all 500; unrelated fields were not compared. No
+exclusion or error notice remained. The source-field automation appended extra
+characters to Byline and caused multiple source saves; the actual saved value
+was verified before the arrows and used for the checks. This is a driver
+limitation, not evidence of a product defect. Receipt completion times were
+not recorded.
+
+During the bounded upload window, local logs contained three loader metrics
+errors, 32 Thrall CloudWatch metrics warnings, 500 loader warnings about asking
+the PNG optimiser to handle an unsupported MIME type, and 502 media-api 404
+warnings. One Thrall sync check reported a cohort image as extra in S3 during
+ingestion; all 500 were indexed on the later independent read. The bounded
+arrow window contained four Thrall metrics warnings and no ERROR/FATAL headers
+in the four checked services. No causal link between these warnings and the
+timings is established. Unlike the earlier run's queued-status 400s, all 500
+queued notifications here returned 200. Different service state, growing index,
+instrumentation and one local run prevent attributing timing differences to
+the code change or treating this as a matched benchmark.
+
+## Manual Batch Correctness Follow-Up, 8 December
+
+Three local manual-edit stress trials checked 40-image Description/Title/label
+overlap, 100-image Rights and derived metadata, and a fresh 99-image
+Description/Byline overlap. All expected writes returned 200 once, and source
+and indexed values matched; six local Thrall metrics warnings were recorded.
+An intervening 99-image setup was invalid because the driver appended to a
+prefilled field and its guard blocked the Byline requests. See the
+[stress evidence](editing-stress-B1.md#manual-batch-follow-up-8-december) for
+the exact overlap, preserved-field checks, invalid setup and limitations.
+
 ## Matched Large-File Upload Comparison, 2 December
 
 **Question.** Does Kahuna finish a successful, comparable upload faster, and

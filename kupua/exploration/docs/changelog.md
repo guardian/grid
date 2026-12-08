@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 8 December 2026 - Keep large ordered search queries stack-safe
+
+Shared media-api normalization preserves condition order and adjacent free-text merging without growing the call stack. Ordered read body limits are unchanged; the existing large-query regression exercises the failure documented in [GRID-038](bug-backlog.md#grid-038).
+
 ### 7 December 2026 - Preserve admitted edit grants through stale readback
 
 An admitted metadata follow-up keeps an identical edit grant when a newer read has stale metadata. Stale fields remain withheld, and a current missing or changed grant still blocks the write, including when collection membership requires repair. Reprocessing or collection-filtering an internally withheld overlay no longer turns it into a server denial.

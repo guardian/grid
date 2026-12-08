@@ -17,7 +17,7 @@ synthetic direct-TEST reproduction and verification passed, but natural-workflow
 
 ## At a Glance
 
-**Latest intake: 1 December 2026.** Existing entries retain their cited verification dates.
+**Latest intake: 8 December 2026.** Existing entries retain their cited verification dates.
 The tables below list open defects,
 approval/integration/review tasks or explicit residuals; completed bounded repairs and verification are listed separately.
 A remaining task does not undo a completed sub-fix. Source-only findings still need their proposed
@@ -145,6 +145,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-023](#grid-023) | Distinguish unavailable saved crops from an empty crop list | Potential UX improvement; source-backed current behaviour | Preserve existing access policy; explanatory presentation not selected |
 | [GRID-024](#grid-024) | Signed-upload QUEUED condition compares incompatible DynamoDB types | Reproduced locally; [upstream fix #5259](https://github.com/guardian/grid/pull/5259) opened 21 November | Kupua reconciles availability independently; upstream deployment not verified |
 | [GRID-036](#grid-036) | Overlapping uploads with the same filename can lose an ingest object | Reproduced on disposable local Grid; production incidence unknown | Shared loader ingest-key integrity; no backend fix selected |
+| [GRID-037](#grid-037) | Same-millisecond metadata saves can leave the index stale | Confirmed by local uploads and a controlled Elasticsearch experiment; production incidence unknown | Shared metadata indexing correctness; independent of Kupua migration |
 | [GRID-035](#grid-035) | Local LocalStack Kinesis `PutRecord` stalls every metadata-editor write for 3.5-4.2s about every 8.6s | Reproduced without Grid (60 s script, 7 of 7 periods); local development only | Distorts every local edit timing and E2E for both Kupua and Kahuna; not a production finding |
 | [GRID-025](#grid-025) | Date overrides cannot explicitly clear an embedded Taken on value | Source-confirmed contract limitation; no live write trial | Date clearing temporarily disabled in Kupua; setting/replacement and other U5 metadata work can proceed |
 | [GRID-026](#grid-026) | SQS receive failure can terminate ingestion/consumer loops | Local terminal/runtime witness and source-confirmed mechanism; production incidence unmeasured | Deferred backend reliability work; no backend changes during Kupua tuning |
@@ -155,6 +156,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-031](#grid-031) | Leaf check and deletion can disagree about whether a collection has children | Source-only; case mismatch or concurrent child creation | Follow the full tree's advertised action; no client-side cascade |
 | [GRID-032](#grid-032) | Adding members one by one rereads rights for the growing Photoshoot | Local comparison: 16 member keys versus 4 for four writes | Backend efficiency opportunity, not a selection limit |
 | [GRID-033](#grid-033) | Photoshoot membership lookup stops after the first database page | Reproduced with a two-page SDK fixture and a single-page control | Follow the continuation key before computing rights |
+| [GRID-038](#grid-038) | Long search queries overflow the shared query normalizer | Branch fix verified locally; upstream unchanged | Production incidence unknown |
 
 <details>
 <summary>Completed bounded repairs and verification: 60 IDs</summary>
@@ -1084,7 +1086,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 
 #### KUP-065
 **Skip the transfer of an exact image already available in Grid.**
-- **Evidence:** two signed uploads of identical bytes under different names each sent a PUT, but [the disposable-local library kept one image and its original filename](upload-activity-regression-evidence.md#acknowledged-same-hash-duplicate). Kupua calculates the signed hash before preparation. The direct path does not provide that identity upfront in the client.
+- **Evidence:** two signed uploads of identical bytes under different names each sent a PUT, but [the disposable-local library kept one image and its original filename](zz%20Archive/upload-activity-regression-evidence.md#acknowledged-same-hash-duplicate). Kupua calculates the signed hash before preparation. The direct path does not provide that identity upfront in the client.
 - **Candidate:** before signed preparation, skip sending bytes on a positive, authorized exact-image check. Decide separately whether the existing image belongs in the new batch view; do not add a second library image, imply a transfer occurred, or silently apply the new submission's metadata. Missing and unavailable reads are not proof that the image already exists.
 - **Acceptance / cost:** verify a known image produces no prepare, PUT, queued notification or implicit metadata write; a fresh file still follows the normal path. Define the behavior when the lookup is unavailable, and assess additional read cost on healthy fresh batches before enabling it by default.
 - **Disposition:** parked client improvement, not a Grid defect or part of recovering an already-dispatched transfer with a lost reply. No direct-path redesign or implementation approved here.
@@ -1652,7 +1654,7 @@ or identical behavior in other clients. Investigate backend object identity and
 event ownership before selecting a fix; do not treat PUT acknowledgement as
 ingestion success or automatically replay the unresolved transfers.
 
-A [separate local signed-upload probe](upload-activity-regression-evidence.md#disposable-local-two-lane-experiment)
+A [separate local signed-upload probe](zz%20Archive/upload-activity-regression-evidence.md#disposable-local-two-lane-experiment)
 confirmed that two distinct hashes with the same filename received the same
 pending path, both PUTs returned 200, and only one image was searchable within
 the bounded observation. **Repair acceptance:** keep pending objects and their
@@ -1661,6 +1663,44 @@ the original filename. In a disposable backend test, overlap two distinct files
 with the same uploader and filename and verify both canonical images match their
 original bytes and metadata. Cover signed and direct ingestion if the repair
 changes both; the direct overlap has not been reproduced here.
+
+#### GRID-037
+**Two acknowledged metadata edits in the same millisecond can leave Description missing from the index.**
+- **User impact:** An upload can complete and its Description save can return HTTP 200, yet a later image read still shows a blank Description. The metadata-editor source has the correct value; this is not an unsent edit, a failed upload, or ordinary search visibility lag. The stale projection is shared by Grid clients; the local browser witness was Kupua, not a separate Kahuna reproduction. A client retry or delay is not a fix: neither controls other writers or event delivery.
+- **Confirmed locally:** In the [equal-timestamp indexing experiment](zz%20Archive/upload-activity-regression-evidence.md#equal-timestamp-indexing-experiment), two synthetic uploads each produced a label-only snapshot followed by one containing the label and Description, at identical edits `lastModified` values. Thrall finished the first update before starting the second and logged both requests as successful; later image API reads still lacked those Descriptions. Disposable local Elasticsearch reproduced the loss using the production script fragments. A complete snapshot one millisecond newer applied; an older label-only snapshot delivered after a newer complete one did not revert it; complete-first at an equal timestamp also preserved it under the current guard. No production incidence or historical count is established.
+- **Cause:** The [DynamoDB writer](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/DynamoDB.scala#L215) assigns a wall-clock timestamp before the write, which neither distinguishes same-millisecond commits nor guarantees their order across writers. [Thrall's metadata update](../../../thrall/app/lib/elasticsearch/ElasticSearch.scala#L305) replaces the whole override only when the incoming timestamp is strictly later. Changing the comparison to accept ties would make delivery order decide the winner and let a stale snapshot erase the Description in the reversed case. Finer timestamps or stream arrival order do not establish source commit order, and merging snapshots by field can undo intentional clears.
+- **Recommended direction, not approved:** Evaluate a per-image revision incremented atomically with each metadata write, returned with the committed snapshot and compared during the Elasticsearch update. That gives concurrent writers a common order without an extra source read on each write; re-reading the source on ties adds I/O and does not itself stop a delayed projection write from winning. Prove compatibility for existing records and queued legacy events, including mixed writer versions: an old writer can change metadata without incrementing a revision, so making the field optional is not enough to make mixed writers safe. Verify every producer and indexing path that can replace the override, and quantify added write/index cost before selecting a rollout.
+- **Repair acceptance:** Start with a failing same-millisecond regression. Verify the later committed snapshot wins in both delivery orders, duplicates do not change the result, ordinary newer and older timestamp controls still behave correctly, and the newer snapshot can intentionally clear a field. Exercise concurrent source writes and first edits on existing unversioned records; demonstrate that delayed legacy events and index update conflicts cannot regress a newer projection under the supported rollout. Assert the final indexed Description, not merely a successful update response.
+- **Disposition: OPEN, confirmed shared Grid defect.** No backend or Kupua workaround, migration, rollout, live-system work, or replay of missing Descriptions is approved by this entry.
+
+#### GRID-038
+
+**Long search queries overflow the shared query normalizer** (8 December 2026).
+[`Parser.normalise`](../../../media-api/app/lib/querysyntax/Parser.scala) used a
+non-tail-recursive call for each condition it retained. That code also exists
+on `main`. Commit `a70bf5041e` did not introduce the recursion: it exposed it by
+raising the ordered JSON read limit to 192 KiB and adding an
+[integration test](../../../media-api/test/lib/elasticsearch/ElasticSearchTest.scala)
+with 3,000 exclusions.
+
+**Evidence:** [CI attempt 1](https://github.com/guardian/grid/actions/runs/47971727856/job/147159201196)
+and [attempt 2](https://github.com/guardian/grid/actions/runs/47971727856/job/147168654024)
+both logged `StackOverflowError` in `Parser.normalise` (then line 64), followed
+by the test's 10-second future timeout. The full local Scala suite passed with
+the Mac JVM's default 2 MiB stack. The focused integration test also passed at
+`-Xss1m`, but at `-Xss512k` it reproduced the same exception and timeout against
+disposable local Elasticsearch. Both environments reported Corretto 25.0.5.1;
+local was macOS ARM64 and CI was Linux x64. The smaller stack reproduces the
+failure; it does not establish CI's effective stack size.
+
+**Scope:** Kahuna's `GET /images` parses `q` through the same code before
+calling Elasticsearch. Production ingress limits and incidence are unverified;
+the CI failure is not evidence of a production incident.
+
+**Branch fix:** Tail-recursive normalization preserves condition order and
+adjacent free-text merging without changing request limits or timeouts. The
+unchanged integration test passed at `-Xss512k` after the fix, and all 161 parser
+tests passed. CI has not run on the fix. Any upstream PR is a separate decision.
 
 #### GRID-035
 **Local LocalStack Kinesis stalls `PutRecord` for 3.5-4.2s about every 8.6s, which stalls every metadata-editor write**
