@@ -128,15 +128,10 @@ export async function startStack(
     const label = 'cleanup'.padEnd(24);
     const started = performance.now();
     diagnostics.log(`${label} STARTED`, { plainOnly: true });
-    const { containers, network } = resources.getOwnedResources();
-    const { step, run } = createCleanupTaskRunner(diagnostics);
+    const { step, run, ownedResourceSteps } = createCleanupTaskRunner(diagnostics);
     const failures = await run([
       sequence('Cleanup', [
-        {
-          ...parallel('Stop containers', containers.map(({ name, stop }) => step(`stop:${name}`, stop))),
-          enabled: containers.length > 0,
-        },
-        { ...step('remove:network', async () => network?.stop()), enabled: network !== undefined },
+        ...ownedResourceSteps(resources),
         { ...step('remove:config', async () => removeConfigDirectory?.()), enabled: removeConfigDirectory !== undefined },
       ]),
     ], {}, shutdownSignal);

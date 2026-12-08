@@ -35,7 +35,7 @@
     "@aws-sdk/client-s3": "^3.658.0",
     "@cucumber/gherkin": "^42.0.1",
     "@cucumber/messages": "^34.2.1",
-    "@guardian/end-to-end-testing": "0.0.0-canary-20261207100631",
+    "@guardian/end-to-end-testing": "0.0.0-canary-20261208131608",
     "@playwright/test": "^1.61.1",
     "@testcontainers/localstack": "^12.2.0",
     "@types/node": "^26.1.1",
