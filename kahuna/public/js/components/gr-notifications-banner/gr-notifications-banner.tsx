@@ -19,7 +19,7 @@ const FAILURE_REASONS: Record<number, string> = {
   419: "session expired"
 };
 // Only console.error reaches Sentry by default, so these stay visible in dev tools without raising issues.
-const WARN_ONLY_STATUSES = [401, 403];
+const WARN_ONLY_STATUSES = [401, 419];
 
 const reportFailedCheck = (status: number) => {
   const reason = FAILURE_REASONS[status];
