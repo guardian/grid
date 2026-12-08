@@ -39,8 +39,6 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       back, whether it's saved for the browser tab, and what clicking the logo
       does. Feature file:
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-      The "Free to use only" saved-for-the-tab example is `@fixme`: reopening
-      search in the same tab loses the saved choice.
 - [ ] **Tracking**: query tracking and change events. Probably not worth
       testing in BDD scenarios.
 
