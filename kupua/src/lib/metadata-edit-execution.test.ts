@@ -4,7 +4,7 @@ import { restoreJournalItems, type MetadataEditTarget } from "./metadata-edit-ex
 import type { LabelCommand } from "./grid-commands";
 import { metadataWriteFingerprint, type GridCommandResult } from "./grid-commands";
 import type { Image } from "@/types/image";
-import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImageRead, clearMetadataWitness, getMetadataWriteWitness, isLabelAuthorityCurrent, isMetadataWitness, recordImageAvailability, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
+import { acceptImageOverlay, acceptImageRead, admitLabelObservation, captureImageRead, clearMetadataWitness, getMetadataWriteWitness, isLabelAuthorityCurrent, isMetadataWitness, recordImageAvailability, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, retainsEditGrant, stampImageRead, watchQueuedLabelTargets } from "./image-read-freshness";
 import { attachEnrichment } from "@/stores/enrichment-store";
 import { createMetadataOperation } from "./metadata-operation";
 import { classifyReceipt, createEditingCoordination, createMetadataEditorStore, reportUploadFollowups, resumeMetadataWork } from "@/stores/metadata-editor-store";
@@ -27,6 +27,34 @@ beforeEach(() => { resetImageFreshnessForTests(); vi.stubEnv("VITE_USE_MEDIA_API
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("metadata edit execution", () => {
+  it("keeps an admitted upload grant when a later label read has older metadata", async () => {
+    vi.useFakeTimers();
+    const read = (lastModified: string) => {
+      const image = { ...observedImage(), metadata: { description: "Filename" }, userMetadata: { lastModified } };
+      const overlay = { resource: structuredClone(resource) };
+      attachEnrichment(image, overlay);
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      return { image, overlay };
+    };
+    const observation = { readImages: async () => [read("2026-12-07T00:00:02Z").image], publishImages: vi.fn() };
+    const execute = vi.fn(async (command: { imageId: string; resource: typeof resource }): Promise<GridCommandResult> => {
+      const stale = read("2026-12-07T00:00:01Z");
+      const withheld = acceptImageOverlay(command.imageId, stale.overlay);
+      expect(withheld.resource?.links).toEqual([]);
+      acceptImageOverlay(command.imageId, withheld);
+      return retainsEditGrant(command.imageId, command.resource)
+        ? { outcome: "acknowledged", expected: { description: "Filename" } }
+        : { outcome: "blocked", reason: "unavailable" };
+    });
+    const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination());
+    try {
+      const id = editor.getState().submit({ fieldId: "metadata_description", action: "if-empty", value: "Filename", targetIds: ["first"] }, false, undefined, "upload")!;
+      await vi.runAllTimersAsync();
+      expect(execute).toHaveBeenCalledOnce();
+      expect(editor.getState().saves.get(id)?.items).toMatchObject([{ state: "accepted-awaiting-visibility", result: { outcome: "acknowledged" } }]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
   it("halts every editor's unsent work as reload-required when the session expires", async () => {
     vi.useFakeTimers();
     const editing = createEditingCoordination({ permits: 2, reserved: 0 });

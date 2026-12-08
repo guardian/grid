@@ -510,6 +510,171 @@ describe("Grid command admission", () => {
     } finally { releaseTarget(); }
   });
 
+  it.each(["same", "withdrawn", "changed", "later withdrawal"] as const)("rechecks %s authority after a newer stale metadata read", async authority => {
+    const { acceptImageOverlay, acceptImageRead, captureImageRead, stampImageRead, watchQueuedLabelTargets } = await import("./image-read-freshness");
+    const { executeGridCommand } = await import("./grid-commands");
+    const releaseTarget = watchQueuedLabelTargets([command.imageId])!;
+    const read = (lastModified: string, links: typeof command.resource.links) => {
+      const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", userMetadata: { lastModified },
+        source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } } };
+      const overlay = { resource: { links } };
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      return { image, overlay };
+    };
+    const current = read("2026-12-07T00:00:02Z", command.resource.links);
+    expect(acceptImageRead(current.image)).toBe(current.image);
+    expect(acceptImageOverlay(command.imageId, current.overlay)).toBe(current.overlay);
+    const source = "/grid-metadata/metadata/fixture";
+    let releaseSource!: (response: Response) => void;
+    const transport = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api") return root();
+      if (url === "/grid-auth/session") return session();
+      if (url === "/api/images/fixture") return Response.json({ data: { id: "fixture", originalMetadata: {} }, links: current.overlay.resource.links });
+      if (url === source && !init?.method) return new Promise<Response>(resolve => { releaseSource = resolve; });
+      return Response.json({ data: { credit: "New credit" } });
+    });
+    vi.stubGlobal("fetch", transport);
+    try {
+      const pending = executeGridCommand({ operation: "edit-metadata", imageId: command.imageId, resource: current.overlay.resource,
+        fieldId: "metadata_credit", action: "overwrite", value: "New credit" });
+      await vi.waitFor(() => expect(releaseSource).toBeTypeOf("function"));
+      const links = authority === "withdrawn" ? [] : authority === "changed"
+        ? [{ rel: "edits", href: `${metadataOrigin}/metadata/replacement` }] : command.resource.links;
+      const stale = read("2026-12-07T00:00:01Z", links);
+      const withheld = acceptImageOverlay(command.imageId, stale.overlay, current.overlay);
+      expect(withheld.resource?.links).toEqual([]);
+      expect(acceptImageOverlay(command.imageId, withheld, current.overlay).resource?.links).toEqual([]);
+      if (authority === "later withdrawal") {
+        const denied = read("2026-12-07T00:00:03Z", []);
+        expect(acceptImageOverlay(command.imageId, denied.overlay)).toBe(denied.overlay);
+        expect(acceptImageOverlay(command.imageId, withheld, denied.overlay)).toBe(denied.overlay);
+      }
+      releaseSource(Response.json({ data: { metadata: { uri: `${metadataOrigin}/metadata/fixture/metadata`, data: {} } } }));
+      expect(await pending).toMatchObject(authority === "same" ? { outcome: "acknowledged" } : { outcome: "blocked", reason: "unavailable" });
+      expect(transport.mock.calls.filter(([url, init]) => url === `${source}/metadata` && init?.method === "PUT")).toHaveLength(authority === "same" ? 1 : 0);
+    } finally { releaseTarget(); }
+  });
+
+  it.each(["same", "same with stale collections", "withdrawn", "withdrawn with stale collections", "older withdrawal", "missing overlay", "deleted while reading", "unavailable while reading"] as const)("respects a newer %s preflight while an upload Description waits", async authority => {
+    const { executeGridCommand } = await import("./grid-commands");
+    const { createEditingCoordination, createMetadataEditorStore } = await import("../stores/metadata-editor-store");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const { acceptObservedImages, admitLabelObservation, captureImageRead, recordImageAvailability, releaseLabelObservation, stampImageRead, watchQueuedLabelTargets } = await import("./image-read-freshness");
+    const olderRead = captureImageRead();
+    const staleCollections = authority === "same with stale collections" || authority === "withdrawn with stale collections";
+    const releaseCollection = staleCollections ? watchQueuedLabelTargets([command.imageId]) : undefined;
+    if (releaseCollection) {
+      const operation = admitLabelObservation([command.imageId]);
+      expect(operation).toBeTypeOf("number");
+      const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", lastModified: "2026-12-07T00:00:02Z",
+        collections: [{ pathId: "current" }], userMetadata: { lastModified: "2026-12-07T00:00:02Z" },
+        source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } } };
+      stampImageRead(image, undefined, captureImageRead(), "lean");
+      expect(acceptObservedImages([image], operation as number, undefined, () => true)).toEqual([image]);
+      releaseLabelObservation(operation as number);
+    }
+    let laterPreflight = false;
+    let photoshootStarted = false;
+    let releaseSource!: (response: Response) => void;
+    const observation = { readImages: async () => {
+      const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", userMetadata: { lastModified: "2026-12-07T00:00:02Z" },
+        ...(staleCollections && { lastModified: "2026-12-07T00:00:02Z", collections: [{ pathId: laterPreflight ? "old" : "current" }] }),
+        source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } } };
+      const overlay = { resource: { links: laterPreflight && (authority === "withdrawn" || authority === "withdrawn with stale collections" || authority === "older withdrawal") ? [] : command.resource.links } };
+      const omitted = laterPreflight && authority === "missing overlay";
+      if (!omitted) attachEnrichment(image, overlay);
+      stampImageRead(image, omitted ? undefined : overlay, laterPreflight && authority === "older withdrawal" ? olderRead : captureImageRead(), "lean");
+      if (laterPreflight && (authority === "deleted while reading" || authority === "unavailable while reading")) {
+        recordImageAvailability([command.imageId], authority === "deleted while reading" ? "deleted" : "unavailable");
+      }
+      return [image];
+    }, publishImages: vi.fn() };
+    const source = "/grid-metadata/metadata/fixture";
+    const transport = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api") return root();
+      if (url === "/grid-auth/session") return session();
+      if (url === "/api/images/fixture") return Response.json({ data: { id: "fixture", originalMetadata: {} }, links: command.resource.links });
+      if (url === source && !init?.method) return new Promise<Response>(resolve => { releaseSource = resolve; });
+      return Response.json({ data: { description: "Filename" } });
+    });
+    vi.stubGlobal("fetch", transport);
+    const execute: typeof executeGridCommand = async (...args) => {
+      if ((args[0] as { operation?: string }).operation === "edit-photoshoot") {
+        photoshootStarted = true;
+        return { outcome: "blocked", reason: "stopped" };
+      }
+      return executeGridCommand(...args);
+    };
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination({ permits: 2, reserved: 0 }));
+    try {
+      const description = editor.getState().submit({ fieldId: "metadata_description", action: "if-empty", value: "Filename", targetIds: [command.imageId] }, false, undefined, "upload")!;
+      await vi.waitFor(() => expect(releaseSource).toBeTypeOf("function"));
+      laterPreflight = true;
+      const photoshoot = editor.getState().submit({ fieldId: "photoshoot", action: "overwrite", value: "New shoot", targetIds: [command.imageId] }, false, undefined, "user")!;
+      const allowed = authority === "same" || authority === "same with stale collections";
+      await vi.waitFor(() => expect(allowed ? photoshootStarted : editor.getState().saves.get(photoshoot)?.state === "finished").toBe(true));
+      if (!allowed) expect(editor.getState().saves.get(photoshoot)?.excluded).toBe(1);
+      releaseSource(Response.json({ data: { metadata: { uri: `${metadataOrigin}/metadata/fixture/metadata`, data: {} } } }));
+      await vi.waitFor(() => expect(editor.getState().saves.get(description)?.items[0]?.result?.outcome).toBeDefined());
+      expect(transport.mock.calls.filter(([url, init]) => url === `${source}/metadata` && init?.method === "PUT")).toHaveLength(
+        authority === "withdrawn" || authority === "withdrawn with stale collections" || authority === "deleted while reading" || authority === "unavailable while reading" ? 0 : 1);
+    } finally { releaseSource?.(Response.json({})); editor.getState().dispose(); releaseCollection?.(); }
+  });
+
+  it.each(["same", "withdrawn"] as const)("handles %s authority when collection filtering copies a withheld overlay", async authority => {
+    const { executeGridCommand } = await import("./grid-commands");
+    const { acceptEnrichedImage, attachEnrichment, useEnrichmentStore } = await import("../stores/enrichment-store");
+    const { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, releaseLabelObservation, stampImageRead, watchQueuedLabelTargets } = await import("./image-read-freshness");
+    const releaseTarget = watchQueuedLabelTargets([command.imageId])!;
+    const operation = admitLabelObservation([command.imageId]);
+    expect(operation).toBeTypeOf("number");
+    const read = (lastModified: string, collections?: { pathId: string }[], links = command.resource.links) => {
+      const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", lastModified, collections, userMetadata: { lastModified },
+        source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } } };
+      const overlay = { resource: { links } };
+      attachEnrichment(image, overlay);
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      return { image, overlay };
+    };
+    const current = read("2026-12-07T00:00:02Z", [{ pathId: "news" }]);
+    expect(acceptObservedImages([current.image], operation as number, undefined, () => true)).toEqual([current.image]);
+    expect(acceptImageOverlay(command.imageId, current.overlay)).toBe(current.overlay);
+    useEnrichmentStore.setState({ data: new Map([[command.imageId, current.overlay]]) });
+    const source = "/grid-metadata/metadata/fixture";
+    let releaseSource!: (response: Response) => void;
+    const transport = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api") return root();
+      if (url === "/grid-auth/session") return session();
+      if (url === "/api/images/fixture") return Response.json({ data: { id: "fixture", originalMetadata: {} }, links: current.overlay.resource.links });
+      if (url === source && !init?.method) return new Promise<Response>(resolve => { releaseSource = resolve; });
+      return Response.json({ data: { credit: "New credit" } });
+    });
+    vi.stubGlobal("fetch", transport);
+    try {
+      const pending = executeGridCommand({ operation: "edit-metadata", imageId: command.imageId, resource: current.overlay.resource,
+        fieldId: "metadata_credit", action: "overwrite", value: "New credit" });
+      await vi.waitFor(() => expect(releaseSource).toBeTypeOf("function"));
+      const older = read("2026-12-07T00:00:01Z");
+      const stale = read("2026-12-07T00:00:01Z");
+      useEnrichmentStore.getState().upsertEnrichment(new Map([[command.imageId, stale.overlay]]));
+      expect(useEnrichmentStore.getState().data.get(command.imageId)?.resource?.links).toEqual([]);
+      expect(acceptEnrichedImage(older.image)).toBeUndefined();
+      expect(useEnrichmentStore.getState().data.get(command.imageId)?.resource?.links).toEqual([]);
+      if (authority === "withdrawn") {
+        const denied = read("2026-12-07T00:00:03Z", [{ pathId: "news" }], []);
+        expect(acceptImageOverlay(command.imageId, denied.overlay)).toBe(denied.overlay);
+      }
+      releaseSource(Response.json({ data: { metadata: { uri: `${metadataOrigin}/metadata/fixture/metadata`, data: {} } } }));
+      expect(await pending).toMatchObject(authority === "same" ? { outcome: "acknowledged" } : { outcome: "blocked", reason: "unavailable" });
+      expect(transport.mock.calls.filter(([url, init]) => url === `${source}/metadata` && init?.method === "PUT")).toHaveLength(authority === "same" ? 1 : 0);
+    } finally {
+      releaseSource?.(Response.json({}));
+      releaseLabelObservation(operation as number);
+      releaseTarget();
+      useEnrichmentStore.setState({ data: new Map() });
+    }
+  });
+
   it.each(["evidence", "missing-evidence", "dispose", "overwrite"] as const)("orders metadata writes while confirmation is held (%s)", async mode => {
     const withEvidence = mode !== "missing-evidence";
     const initial = { credit: "Initial credit", domainMetadata: { desk: { reference: "Keep" } } };

@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 7 December 2026 - Preserve admitted edit grants through stale readback
+
+An admitted metadata follow-up keeps an identical edit grant when a newer read has stale metadata. Stale fields remain withheld, and a current missing or changed grant still blocks the write, including when collection membership requires repair. Reprocessing or collection-filtering an internally withheld overlay no longer turns it into a server denial.
+
 ### 7 December 2026 - Keep normal metadata after live upload recovery
 
 An image recovered from a lost signed PUT reply now receives the normal live if-empty filename Description and preset-label follow-ups under the original session. Pending metadata prevents early Activity success; only actual metadata problems require attention. Reload does not send unsent recovered follow-ups, and the original receipt is unchanged.

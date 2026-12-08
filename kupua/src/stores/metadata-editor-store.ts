@@ -13,7 +13,7 @@ import { rightsValueSchema, type MetadataCommand } from "@/lib/grid-commands";
 import { leaseChangeSchema, type LeaseChange } from "@/lib/lease-change";
 import { attachedEnrichment } from "./enrichment-store";
 import { useCollectionStore } from "./collection-store";
-import { acceptImageRead, captureImageRead, editKey, ensureImageRead, getMetadataWriteWitness, isEquivalentOvertakenRead, noteEditedSinceLoad, wasEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { acceptImageOverlay, acceptImageRead, captureImageRead, editKey, ensureImageRead, getImageReadSequence, getMetadataWriteWitness, isEquivalentOvertakenRead, isLabelAuthorityCurrent, noteEditedSinceLoad, wasEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
 import type { Image } from "@/types/image";
 import { useMetadataDrafts } from "./metadata-drafts-store";
 import { getLastGridSessionLoss, invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
@@ -1008,18 +1008,24 @@ export function createMetadataEditorStore(
         for (let retry = 0, rereadFailed = false; !disposed && !isGridSessionInvalidated(); retry++) {
           targets.clear();
           const stale = new Set<string>();
-          for (const image of images) {
+          for (let image of images) {
             if (!ids.includes(image.id) || dropped(image.id)) continue;
             let overlay = attachedEnrichment(image);
             ensureImageRead(image, issued, "lean", overlay);
-            if (acceptImageRead(image) !== image) {
-              // Use the accepted observation, never the stale body or a grant missing from either read.
-              const observed = overtakingReads.get(image.id);
-              const observedOverlay = observed && attachedEnrichment(observed);
-              const href = overlay?.resource?.links.find(link => link.rel === "edits")?.href;
-              if (!observed || !href || href !== observedOverlay?.resource?.links.find(link => link.rel === "edits")?.href
-                || !isEquivalentOvertakenRead(image, observed) || acceptImageRead(observed) !== observed) { stale.add(image.id); continue; }
-              overlay = observedOverlay;
+            const accepted = acceptImageRead(image);
+            if (accepted !== image) {
+              if (accepted && !accepted.__availability && getImageReadSequence(accepted) === getImageReadSequence(image)) {
+                image = accepted;
+                overlay = attachedEnrichment(accepted) ?? overlay;
+              } else {
+                // Use the accepted observation, never the stale body or a grant missing from either read.
+                const observed = overtakingReads.get(image.id);
+                const observedOverlay = observed && attachedEnrichment(observed);
+                const href = overlay?.resource?.links.find(link => link.rel === "edits")?.href;
+                if (!observed || !href || href !== observedOverlay?.resource?.links.find(link => link.rel === "edits")?.href
+                  || !isEquivalentOvertakenRead(image, observed) || acceptImageRead(observed) !== observed) { stale.add(image.id); continue; }
+                overlay = observedOverlay;
+              }
             }
             const intent = owners.get(image.id)!.intent;
             const held = new Set(image.collections?.map(member => member.pathId));
@@ -1027,7 +1033,11 @@ export function createMetadataEditorStore(
               intent.action === "add" ? intent.fillMissing && intent.value.every(key => held.has(key)) || !!overlay?.actions?.some(action => action.name === "add-collection" && action.method === "POST" && !!action.href)
                 : (intent.action === "overwrite" ? [...held] : intent.value).every(key => !held.has(key) || !!key && overlay?.removableCollections?.has(key))) }) };
             const counts = metadataEditTargetCounts({ targetIds: [image.id], targets: new Map([[image.id, target]]) }, intent.fieldId === "labels");
-            if (counts.eligible) targets.set(image.id, target);
+            if (intent.fieldId !== "labels" && intent.fieldId !== "archived" && intent.fieldId !== "collections" && overlay?.resource
+              && (counts.eligible || counts.ineligible && isLabelAuthorityCurrent(image.id, overlay.resource))) acceptImageOverlay(image.id, overlay);
+            if (counts.eligible) {
+              targets.set(image.id, target);
+            }
             // An observation can advance the authority cutoff without accepting a new image body.
             else if (counts.unresolved && target.resource) stale.add(image.id);
           }

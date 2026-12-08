@@ -447,10 +447,14 @@ results stay in the same operation. Details/Labels expose progress and affected-
 selection rather than a Stop control or developer receipt list. No per-group preflight
 search or automatic mutation replay is added.
 All targets must be eligible. IDs, label and command links are captured at submission;
-waiting work accepts a newer identical grant but refuses a changed, withdrawn or
-withheld grant. The check is repeated after asynchronous prerequisites, immediately
-before the write, without an additional read. A command execution includes prerequisite
-reads and its possible write, so this is not a fixed request-rate or server-capacity certificate.
+waiting work retains an already-admitted identical grant when a newer read carries the
+same link but its metadata is withheld as stale. Stale fields stay hidden; a changed,
+withdrawn or otherwise unproven grant still blocks the write. A current preflight denial
+updates authority even when that edit is excluded, including when the accepted image
+needed collection-membership repair; older or omitted reads cannot revoke a grant.
+The check is repeated after asynchronous prerequisites, immediately before the write,
+without an additional read. A command execution includes prerequisite reads and its
+possible write, so this is not a fixed request-rate or server-capacity certificate.
 Waiting targets reserve space in the 10,000-ID session freshness map so permission
 withdrawal received while waiting cannot be missed. Unchanged reservations are released
 on queue exit; newer authority/metadata evidence is retained. This issues no extra reads.

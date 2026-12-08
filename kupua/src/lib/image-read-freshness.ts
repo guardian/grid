@@ -53,6 +53,7 @@ function collectionOverlay(fact: ImageFact, overlay: EnrichmentFields, advance =
   }
   const safe = { ...overlay, actions: overlay.actions?.filter(action => action.name !== "add-collection"), removableCollections: undefined };
   copyImageRead(overlay, safe);
+  if (withheldOverlays.has(overlay)) withheldOverlays.add(safe);
   return safe;
 }
 
@@ -122,6 +123,7 @@ export const editKey = (imageId: string, fieldId: string) => JSON.stringify([ima
 export const noteEditedSinceLoad = (key: string) => { editedSinceLoad.add(key); };
 export const wasEditedSinceLoad = (key: string) => editedSinceLoad.has(key);
 const evidence = new WeakMap<object, ReadEvidence>();
+const withheldOverlays = new WeakSet<EnrichmentFields>();
 const batchReadSequences = new WeakMap<readonly Image[], number>();
 const unavailableAuthority: EnrichmentFields = { resource: { links: [] }, actions: [] };
 let sequence = 0;
@@ -521,14 +523,19 @@ export function acceptImageOverlay(id: string, overlay: EnrichmentFields, curren
     return unavailableAuthority;
   }
   if (!stamp || stamp.issued < Math.max(fact.operation, fact.authorityRead)) return current ? collectionOverlay(fact, current) : unavailableAuthority;
+  if (withheldOverlays.has(overlay)) return overlay;
+  const editsHref = overlay.resource?.links.find(link => link.rel === "edits")?.href;
+  const retainedGrant = editsHref !== undefined && editsHref === fact.editsHref;
   fact.authorityRead = stamp.issued;
   fact.editsHref = undefined;
   if (fact.hasFloor && stamp.issued !== fact.acceptedRead && (stamp.version === undefined || fact.floor === undefined || stamp.version < fact.floor)) {
+    if (retainedGrant) fact.editsHref = editsHref;
     const withheld = { ...overlay, resource: { links: [] }, actions: [], removableCollections: undefined };
+    withheldOverlays.add(withheld);
     evidence.set(withheld, stamp);
     return withheld;
   }
-  fact.editsHref = overlay.resource?.links.find(link => link.rel === "edits")?.href;
+  fact.editsHref = editsHref;
   advanceLease(fact, stamp);
   return collectionOverlay(fact, overlay, true);
 }
