@@ -87,6 +87,14 @@
           {
             "name": "domainFieldType",
             "regexp": "text|date|number|choice"
+          },
+          {
+            "name": "uploadOrdinal",
+            "regexp": "first|second"
+          },
+          {
+            "name": "photoshootImages",
+            "regexp": "the image|each image|the uploaded image|the second uploaded image|each uploaded image"
           }
         ]
       }
