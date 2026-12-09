@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { KAHUNA_APP_URL } from '../setup.ts';
 
-type ClientConfig = {
+export type ClientConfig = {
   systemName: string;
   maybeUploadLimitInBytes: number;
   shouldUploadStraightToBucket: boolean;
@@ -17,6 +17,8 @@ type ClientConfig = {
   costFilterLabel: string;
   domainMetadataSpecs: DomainMetadataSpecConfig[];
   fieldAliases: FieldAliasConfig[];
+  interimFilterOptions: InterimFilterOption[];
+  permissionsDefault: string;
 };
 
 /** A domain metadata model as Kahuna's server config gives it to the client. */
@@ -42,6 +44,16 @@ export interface FieldAliasConfig {
   displayInAdditionalMetadata: boolean;
   searchHintOptions: string[];
   matchViaExistence?: boolean;
+};
+
+/** A permissions filter preset (kahuna/public/js/components/gr-permissions-filter/gr-permissions-filter-config.ts). */
+export interface InterimFilterOption {
+  id: string;
+  label: string;
+  /** Comma-separated query chips the option adds. */
+  mapping: string;
+  /** 'true' or 'false' sets "Show payable images"; anything else leaves it alone. */
+  payable: string;
 }
 
 /** A metadata template as Kahuna's server config gives it to the client. */

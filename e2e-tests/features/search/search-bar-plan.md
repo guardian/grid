@@ -39,8 +39,6 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
       back, whether it's saved for the browser tab, and what clicking the logo
       does. Feature file:
       [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-      The "Free to use only" saved-for-the-tab example is `@fixme`: reopening
-      search in the same tab loses the saved choice.
 - [ ] **Tracking**: query tracking and change events. Probably not worth
       testing in BDD scenarios.
 
@@ -74,17 +72,20 @@ The `usePermissionsFilter` config setting decides which of the two layouts is us
 
 ## Permissions-filter layout only
 
-- [ ] **Permissions filter**: preset permission options rewrite the query
-      chips. The "Show payable images" toggle (`nonFree`) is covered in
-      [search-url-and-preferences.feature](./search-url-and-preferences.feature).
-- [ ] **My uploads toggle**: a component in the second bar rather than a
-      checkbox.
-- [ ] **No sort control in the top bar**: the classic sort control isn't in
+- [x] **Permissions filter**: preset permission options rewrite the query
+      chips, and the "Show payable images" toggle (`nonFree`) follows my show
+      paid permission on a first search, a link overrides it, it's saved for the
+      tab, going back restores it, and the logo resets it. Feature file:
+      [search-permissions-filter-layout.feature](./search-permissions-filter-layout.feature).
+- [x] **My uploads toggle**: a component in the second bar rather than a
+      checkbox. Turning it on also turns on "Show payable images".
+- [x] **No sort control in the top bar**: the classic sort control isn't in
       this layout, but an extended sort control (with the date taken tabs) sits
-      in the results toolbar (`results.html` lines 154-156). Sorting by date
-      taken reverts to the default sort when the query has no `has:dateTaken`
-      filter.
-- [ ] **No cost or org-owned checkboxes**: an `is:<org>` chip can still be
+      in the results toolbar (`results.html` lines 154-156). Feature file:
+      [search-permissions-filter-layout.feature](./search-permissions-filter-layout.feature).
+  - [ ] Sorting by date taken reverts to the default sort when the query has
+    no `has:dateTaken` filter.
+- [x] **No cost or org-owned checkboxes**: an `is:<org>` chip can still be
       typed into the search box.
 
 ## Search text input breakdown

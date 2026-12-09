@@ -9,6 +9,7 @@ import { addCoverage } from '../setup/mcr.config.ts';
 import { Dialogs } from './utils/dialogs.ts';
 import { HeldRequests } from './utils/routes.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
+import type { AdditionalMetadataContext } from './additional-metadata/context.ts';
 import type { DomainMetadataContext } from './domain-metadata/context.ts';
 import type { HealthcheckContext } from './healthcheck/context.ts';
 import type { ImageTitleAndDescriptionContext } from './image-title-and-description/context.ts';
@@ -39,6 +40,7 @@ export interface TestContext {
   selectedImages?: string[];
   /** The page region a `Then` found, for later steps to assert on its contents. */
   region?: Locator;
+  additionalMetadata: AdditionalMetadataContext;
   domainMetadata: DomainMetadataContext;
   healthcheck: HealthcheckContext;
   imageTitleAndDescription: ImageTitleAndDescriptionContext;
@@ -85,6 +87,7 @@ export const test = base.extend<{
   },
   testContext: async ({ }, use) => {
     await use({
+      additionalMetadata: {},
       domainMetadata: {},
       healthcheck: {},
       imageTitleAndDescription: {},

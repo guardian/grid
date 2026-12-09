@@ -65,7 +65,11 @@ discarding its results.
 Coverage for the Files page and the line-coverage total comes from the monocart
 reports `npm test` writes to `e2e-tests/coverage-reports/` (`npm run test:video`
 disables coverage). Without them the library still builds, just without coverage.
-The deployed site uses the coverage from the **Playwright Tests** run for the same `main` commit.
+The deployed site is built by the **Features UI** workflow, which runs
+`npm run test:video:coverage` in 8 shards. Each shard sets `GRID_DEFER_COVERAGE_REPORTS=true`
+to keep its raw monocart caches instead of generating reports. The final job merges the
+shards' blob reports into `playwright-report/`, then generates the combined, per-feature
+and per-scenario coverage with `npm run coverage:merge -- <shard coverage-reports dir>...`.
 
 To update recordings, follow the e2e setup and run `npm run test:video`, then rebuild
 the library. That command does run browser scenarios against Grid; it is not needed
