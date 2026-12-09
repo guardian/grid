@@ -13,6 +13,24 @@ const NOTIFICATION_COOKIE = "notification_cookie";
 const cookie_age = 31536000;
 const checkNotificationsUri = window._clientConfig.rootUri + "/notifications";
 const checkNotificationsInterval = 60000; // in ms
+const FAILURE_REASONS: Record<number, string> = {
+  401: "not authenticated",
+  403: "not authorised",
+  419: "session expired"
+};
+// Only console.error reaches Sentry by default, so these stay visible in dev tools without raising issues.
+const WARN_ONLY_STATUSES = [401, 419];
+
+const reportFailedCheck = (status: number) => {
+  const reason = FAILURE_REASONS[status];
+  // Log a plain string so Sentry titles and groups the event by status rather than by stack trace.
+  const message = `Notifications check failed: HTTP ${status}${reason ? ` (${reason})` : ""}`;
+  if (WARN_ONLY_STATUSES.includes(status)) {
+    console.warn(message);
+  } else {
+    console.error(message);
+  }
+};
 
 const tickIcon = () =>
   <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -130,11 +148,15 @@ const NotificationsBanner: React.FC = () => {
     fetch(checkNotificationsUri)
       .then(response => {
         if (!response.ok) {
-          throw new Error(response.statusText);
+          reportFailedCheck(response.status);
+          return null;
         }
         return response.json();
       })
       .then(data => {
+        if (!data) {
+          return;
+        }
         const announce: Notification[] = data;
         const tdy = todayStr();
         let notif_cookie = getCookie(NOTIFICATION_COOKIE);

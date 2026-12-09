@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Feature, LibraryManifest, Recording, Run, RunStatus, Scenario, ScenarioStatus, Step } from './types.ts';
+import { scenarioCount } from './count.ts';
 import { FilesPage } from './files-page.tsx';
 
 type Page = 'library' | 'files';
@@ -130,7 +131,7 @@ function PageHeader({ library, loading = false, page = 'library' }: { library?: 
     <section className="intro" aria-labelledby="page-title">
       <div><div className="eyebrow">THE GRID / BEHAVIOUR CATALOGUE</div><h1 id="page-title">Feature library</h1></div>
       <div className="totals" id="totals" aria-label="Library totals">
-        {[[library?.features.length ?? 0, 'Features'], [entries.length, 'Scenarios'], [videoCount, 'With video']].map(([count, label]) =>
+        {[[library?.features.length ?? 0, 'Features'], [scenarioCount(library?.features ?? []), 'Scenarios'], [videoCount, 'With video']].map(([count, label]) =>
           <div className="total" key={label}><strong>{String(count).padStart(2, '0')}</strong><span>{label}</span></div>)}
         {library?.coverage && <a className="total" href="#files" title={`Browser code covered by the e2e tests: ${library.coverage.lines}% of lines, ${library.coverage.functions}% of functions, ${library.coverage.branches}% of branches`}>
           <strong>{Math.round(library.coverage.lines)}%</strong><span>Line coverage</span>
@@ -368,12 +369,15 @@ function FeatureOverview({ features, onSelect }: { features: Feature[]; onSelect
     <div className="section-heading"><h2>Feature files</h2><span className="subtle">{features.length} files</span></div>
     {features.length > 0 ? <ul className="feature-list">{features.map((feature) => {
       const firstScenario = feature.scenarios[0];
+      const count = scenarioCount([feature]);
+      let countLabel = 'scenarios';
+      if (count === 1) countLabel = 'scenario';
       const content = <>
         <FileCode2 aria-hidden="true" />
         <div className="feature-file-copy"><span className="feature-file-path">{feature.file}</span><h3>{feature.name}</h3>
           {feature.description && <p>{feature.description}</p>}
         </div>
-        <span className="feature-file-count">{feature.scenarios.length} {feature.scenarios.length === 1 ? 'scenario' : 'scenarios'}</span>
+        <span className="feature-file-count">{count} {countLabel}</span>
         {firstScenario && <ArrowRight className="feature-file-arrow" aria-hidden="true" />}
       </>;
       return <li key={feature.id}>{firstScenario ? <a className="feature-file" href={`#${firstScenario.id}`} onClick={(event) => {
