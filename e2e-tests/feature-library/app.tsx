@@ -368,12 +368,15 @@ function FeatureOverview({ features, onSelect }: { features: Feature[]; onSelect
     <div className="section-heading"><h2>Feature files</h2><span className="subtle">{features.length} files</span></div>
     {features.length > 0 ? <ul className="feature-list">{features.map((feature) => {
       const firstScenario = feature.scenarios[0];
+      // Outlines count once per Examples row, matching Cucumber pickles and Playwright tests.
+      const count = feature.scenarios.reduce((sum, scenario) => sum
+        + (scenario.examples.length ? scenario.examples.reduce((rows, example) => rows + example.rows.length, 0) : 1), 0);
       const content = <>
         <FileCode2 aria-hidden="true" />
         <div className="feature-file-copy"><span className="feature-file-path">{feature.file}</span><h3>{feature.name}</h3>
           {feature.description && <p>{feature.description}</p>}
         </div>
-        <span className="feature-file-count">{feature.scenarios.length} {feature.scenarios.length === 1 ? 'scenario' : 'scenarios'}</span>
+        <span className="feature-file-count">{count} {count === 1 ? 'scenario' : 'scenarios'}</span>
         {firstScenario && <ArrowRight className="feature-file-arrow" aria-hidden="true" />}
       </>;
       return <li key={feature.id}>{firstScenario ? <a className="feature-file" href={`#${firstScenario.id}`} onClick={(event) => {
