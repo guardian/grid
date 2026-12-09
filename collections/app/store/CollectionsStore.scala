@@ -33,13 +33,14 @@ class CollectionsStore(config: CollectionsConfig) extends DynamoHelpers {
   // Avoid a full table scan on every request; add/remove invalidate it
   private val allCollectionsCache: AsyncLoadingCache[Unit, List[Collection]] = Scaffeine()
     .expireAfterWrite(60.seconds)
-    .buildAsyncFuture(_ =>
-      ScanamoAsync(client).exec(collectionsTable.scan()).map(_.sequence).flatMap(res =>
-        handleResponse(res)(records => records.map(_.collection))
-      )
-    )
+    .buildAsyncFuture(_ => getAllUncached)
 
   def getAll: Future[List[Collection]] = allCollectionsCache.get(())
+
+  def getAllUncached: Future[List[Collection]] =
+    ScanamoAsync(client).exec(collectionsTable.scan()).map(_.sequence).flatMap(res =>
+      handleResponse(res)(records => records.map(_.collection))
+    )
 
   def add(collection: Collection): Future[Collection] = {
     ScanamoAsync(client).exec(
