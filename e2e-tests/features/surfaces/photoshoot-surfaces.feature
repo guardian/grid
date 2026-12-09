@@ -150,16 +150,15 @@ Feature: Photoshoot across the search info panel and upload page
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 63-66
     # Evidence: kahuna/public/js/forms/datalist.js lines 53-57, 167-182, 210-221
     # Evidence: kahuna/public/js/forms/datalist.html lines 13-22
-
-    # Unlike the single image view, where choosing a suggestion only fills the editor.
     Scenario: Choosing a suggestion on an upload saves it straight away
-      Given another image has the photoshoot "Harbour Shoot"
+      Given another image has the photoshoot "Lighthouse Shoot"
       And I have uploaded 1 image
-      When I choose "Harbour Shoot" from the upload's photoshoot suggestions
-      Then the uploaded image's photoshoot is saved as "Harbour Shoot"
-    # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 47-50
+      When I choose "Lighthouse Shoot" from the upload's photoshoot suggestions
+      Then the uploaded image's photoshoot is saved as "Lighthouse Shoot"
+    # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 38-51
+    # Evidence: kahuna/public/js/components/gr-tooltip/gr-tooltip.js lines 17
+    # Evidence: kahuna/public/js/forms/datalist.html lines 13-22
     # Evidence: kahuna/public/js/forms/datalist.js lines 59-64, 201-208
-    # Evidence: kahuna/public/js/forms/datalist.html lines 18
 
     Scenario: Choosing a suggestion on an upload with the keyboard
       Given other images have the photoshoots "Harbour Shoot" and "Harbour Sunset"

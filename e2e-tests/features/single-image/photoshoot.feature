@@ -167,10 +167,15 @@ Feature: Viewing and editing an image's photoshoot
       Then the photoshoot editor contains "Harbour Shoot"
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 9, 13
 
-    Scenario: At most eight photoshoot suggestions are offered
+    # Note: Kahuna would show at most 8 suggestions (limitTo:8), but media-api never passes a size to
+    # Elasticsearch's completion suggester, so it returns Elasticsearch's default of 5 and Kahuna's
+    # limit is never reached.
+    Scenario: At most five photoshoot suggestions are offered
       Given ten other images have distinct photoshoots starting with "Harbour"
       And an image has no photoshoot
       And I have opened the photoshoot editor on that image
       When I type "Harbour" into the photoshoot editor
-      Then no more than 8 photoshoot suggestions are offered
+      Then no more than 5 photoshoot suggestions are offered
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 13
+    # Evidence: media-api/app/controllers/SuggestionController.scala lines 20, 55-57
+    # Evidence: media-api/app/lib/elasticsearch/ElasticSearch.scala lines 694-698
