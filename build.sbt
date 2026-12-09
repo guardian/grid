@@ -162,6 +162,9 @@ lazy val restLib = project("rest-lib").settings(
 lazy val auth = playProject("auth", 9011)
 
 lazy val collections = playProject("collections", 9010)
+  .settings(
+    libraryDependencies += "com.github.blemale" %% "scaffeine" % "5.3.0"
+  )
 
 lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages)
 
