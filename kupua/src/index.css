@@ -82,7 +82,7 @@
 @property --upload-arc-start { syntax: "<number>"; inherits: false; initial-value: 100; }
 @property --upload-arc-end { syntax: "<number>"; inherits: false; initial-value: 85; }
 @property --upload-arc-offset { syntax: "<number>"; inherits: false; initial-value: 0; }
-.upload-progress-arc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-dasharray: calc(var(--upload-arc-start) - var(--upload-arc-end)) calc(100 - var(--upload-arc-start) + var(--upload-arc-end)); stroke-dashoffset: calc(-1 * (var(--upload-arc-end) + var(--upload-arc-offset) / 3.6)); animation: upload-arc-start 1.6s linear infinite, upload-arc-end 1.6s linear infinite, upload-arc-offset 1.6s linear infinite; }
+.upload-progress-arc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-dasharray: calc((var(--upload-arc-start) - var(--upload-arc-end)) * 1px) calc((100 - var(--upload-arc-start) + var(--upload-arc-end)) * 1px); stroke-dashoffset: calc(-1px * (var(--upload-arc-end) + var(--upload-arc-offset) / 3.6)); animation: upload-arc-start 1.6s linear infinite, upload-arc-end 1.6s linear infinite, upload-arc-offset 1.6s linear infinite; }
 @keyframes upload-arc-start { 0%, 75% { --upload-arc-start: 100; animation-timing-function: cubic-bezier(.167,.167,.506,1); } 100% { --upload-arc-start: 42; } }
 @keyframes upload-arc-end { 0% { --upload-arc-end: 85; animation-timing-function: cubic-bezier(.588,.14,.833,.833); } 50% { --upload-arc-end: 10; animation-timing-function: cubic-bezier(.167,.167,.833,.833); } 75% { --upload-arc-end: 50; animation-timing-function: cubic-bezier(.167,.167,.506,1); } 100% { --upload-arc-end: 27; } }
 @keyframes upload-arc-offset { 0% { --upload-arc-offset: 0; animation-timing-function: cubic-bezier(.588,.058,.833,.833); } 50% { --upload-arc-offset: -180; animation-timing-function: cubic-bezier(.167,.167,.833,.833); } 75% { --upload-arc-offset: -360; animation-timing-function: cubic-bezier(.167,.167,.506,1); } 100% { --upload-arc-offset: -510; } }
@@ -253,9 +253,15 @@
 .result-pill-family { container: result-family / inline-size; display: flex; flex: 1 1 0; min-width: 0; gap: 2px; overflow: hidden; }
 .result-pill-family .result-value { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
 [data-grid-strip] .result-pill-family { overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - 5px), transparent); }
+[data-grid-strip]:has(> .result-pill-family + .result-pill-family) > .result-pill-family {
+  container-type: normal;
+  max-inline-size: max-content;
+  --grid-pill-fade-padding: 5px;
+  padding-inline-end: var(--grid-pill-fade-padding);
+}
 [data-grid-strip] .result-pill-family:focus-within { overflow: hidden; mask-image: none; }
 [data-grid-strip] .result-value { flex: none; text-overflow: clip; }
-[data-grid-strip] .result-value:focus-visible { max-width: 100%; text-overflow: ellipsis; }
+[data-grid-strip] .result-value:focus-visible { max-width: calc(100% + var(--grid-pill-fade-padding, 0px)); text-overflow: ellipsis; }
 @container result-family (width < 74px) { :not([data-grid-strip]) > .result-pill-family > .result-value:nth-child(n+2) { display: none; } }
 @container result-family (width < 152px) { :not([data-grid-strip]) > .result-pill-family > .result-value:nth-child(n+3) { display: none; } }
 @container result-family (width < 230px) { :not([data-grid-strip]) > .result-pill-family > .result-value:nth-child(n+4) { display: none; } }
@@ -264,6 +270,7 @@
 .result-label-plus { display: none; margin-inline-start: auto; flex: none; width: 18px; height: 20px; place-items: center; opacity: 0; cursor: pointer; }
 [data-label-editing]:not([data-selection-mode]) .result-label-plus { display: grid; }
 :is([data-grid-cell],[role="row"]):hover .result-label-plus, .result-label-plus:focus-visible { opacity: 1; }
+[data-grid-scrolling] [data-grid-cell]:hover .result-label-plus:not(:focus-visible) { opacity: 0; pointer-events: none; }
 @container result-strip (width < 56px) { [data-label-editing]:not([data-selection-mode]) .result-pill-family:has(~ .result-label-plus) { display: none; } }
 @container result-strip (width < 18px) { [data-label-editing]:not([data-selection-mode]) .result-label-plus { display: none; } }
 .result-label-entry { position: fixed; z-index: 75; width: min(300px, calc(100vw - 16px)); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; padding: 6px; background: var(--color-grid-bg); border: 1px solid var(--color-grid-border); box-shadow: 0 3px 12px #0006; }

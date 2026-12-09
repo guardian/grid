@@ -1,4 +1,5 @@
 import { ResultLibraryBadge, type InlineLibrary } from "./ResultLibraryBadge";
+import { ResultCropIndicator } from "./ResultCropIndicator";
 import { useResultLibrary } from "@/hooks/useResultLibrary";
 import { startResultImageDrag } from "@/lib/result-image-drag";
 import { useDetailsBodyClick } from "@/hooks/useDetailsBodyClick";
@@ -273,7 +274,8 @@ const GridCell = memo(function GridCell({
 }: GridCellProps) {
   // Enrichment — each cell merges its own overlay so only this cell
   // re-renders when its enrichment data changes.
-  const enriched = useEnrichedImage(imageOnlyHeight === undefined ? image : undefined);
+  const showMetadata = imageOnlyHeight === undefined;
+  const enriched = useEnrichedImage(showMetadata ? image : undefined);
   const handleTickBound = useCallback(
     (e: React.MouseEvent) => { if (image) onTickClick(image.id, e); },
     [image?.id, onTickClick],
@@ -313,14 +315,14 @@ const GridCell = memo(function GridCell({
   const isPotentiallyGraphic = isImagePotentiallyGraphic(image, blurGraphicImages);
   // Usages for print/digital icons — enrichment preferred, ES fallback via enrichedUsages
   type AnyUsage = { platform: string; dateAdded?: string };
-  const usages: AnyUsage[] | undefined = enriched?.enrichedUsages ?? image.usages;
+  const usages: AnyUsage[] | undefined = showMetadata ? enriched?.enrichedUsages ?? image.usages : undefined;
   // Persisted (archiver status) — API only
   const persisted = enriched?.persisted;
   // Syndication status — computed by deriveImage from ES data (SY-2)
   const syndicationStatus = enriched?.syndicationStatus;
 
   // Print/digital usage icons derived from usages list
-  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const sevenDaysAgo = usages?.length ? Date.now() - 7 * 24 * 60 * 60 * 1000 : 0;
   const hasPrintUsage = usages?.some((u) => u.platform === "print");
   const hasPrintRecentUsage = usages?.some(
     (u) => u.platform === "print" && u.dateAdded && new Date(u.dateAdded).getTime() > sevenDaysAgo,
@@ -423,7 +425,7 @@ const GridCell = memo(function GridCell({
         </div>
       )}
 
-      {imageOnlyHeight === undefined && <>
+      {showMetadata && <>
       {/* Labels + collection badges — accent-blue pills below image, above description (matches Kahuna).
            Fixed height (h-6) reserved even when empty so descriptions align across cells. */}
       <ResultPillStrip image={image} enriched={enriched} colours={collectionColours} onSearch={onLabelSearch} />
@@ -447,6 +449,7 @@ const GridCell = memo(function GridCell({
       {/* Bottom icon bar — pinned to cell bottom; status icons left, cost badge right */}
       <div className="mt-auto flex items-center justify-between px-1 py-0.5 select-none" style={{ minHeight: 20 }}>
         <div className="flex items-center gap-0.5">
+          {Boolean(image.exports?.length) && <ResultCropIndicator />}
           {/* Print usage icon (row 13) — local_library Material icon (filled) */}
           {hasPrintUsage && (
             <span className={hasPrintRecentUsage ? "text-[#DD0000]" : "text-grid-text-dim"} title={`Print usage${hasPrintRecentUsage ? " (recent)" : ""}`}>
@@ -1263,6 +1266,7 @@ export function ImageGrid({ handleRange, layoutFactory, onLayoutCommit, initialW
       role="region"
       {...library.events}
       data-label-editing={library.labelEditing || undefined}
+      data-grid-scrolling={!variableLayout && virtualizer.isScrolling || undefined}
       aria-label={measuredCells ? "Image results form" : variableLayout ? "Image results justified" : "Image results grid"}
       className={`${combined ? "@container/upload-results " : "pt-1 "}${measuredCells ? "form-results " : ""}flex-1 min-w-0 overflow-y-auto overflow-x-hidden hide-scrollbar overscroll-y-contain`}
       data-selection-mode={inSelectionMode ? "true" : undefined}

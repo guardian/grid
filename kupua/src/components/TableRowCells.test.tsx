@@ -55,6 +55,15 @@ describe("TableRowCells", () => {
     expect(view.getByRole("gridcell").textContent).toBe("Enriched");
   });
 
+  it("shows a crop indicator even when the image has no other badges", () => {
+    const props = { image, columns: columns(["badges"]), enriched: { ...image } as EnrichedImage, handleCellClick: vi.fn() };
+    const view = render(<TableRowCells {...props} />);
+    expect(view.queryByTitle("This image has crops")).toBeNull();
+
+    view.rerender(<TableRowCells {...props} enriched={{ ...props.enriched, exports: [{ id: "saved-crop" }] }} />);
+    expect(view.getByTitle("This image has crops")).toBeTruthy();
+  });
+
   it("formats dimensions once for both display and tooltip", () => {
     const field = FIELDS_BY_ID.get("dimensions")!;
     const expected = field.accessor(image);

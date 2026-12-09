@@ -1,4 +1,5 @@
 import { ResultLibraryBadge, type InlineLibrary } from "@/components/ResultLibraryBadge";
+import { ResultCropIndicator } from "@/components/ResultCropIndicator";
 /**
  * Field Definition Registry — single source of truth for all image fields.
  *
@@ -333,16 +334,16 @@ const HARDCODED_FIELDS: FieldDefinition[] = [
     showWhenEmpty: false,
   },
   {
-    // Badges — combined column for cost, usage (print/digital), syndication, and persisted icons.
+    // Badges — combined column for cost, crops, usage (print/digital), syndication, and persisted icons.
     // Replaces the old single-purpose "cost" column. All badge types render inline.
     id: "badges",
     label: "Badges",
     group: "rights",
     accessor: (img) => img.usageRights?.category ?? "",
-    defaultWidth: 66,
-    // All-badges-visible fit: 2 SVG icons (14px) + syndication icon (16px) + CostBadge (27px) + persisted icon (14px)
-    // + 4 × gap-0.5 (2px) + cell px-2 padding (16px) = 109
-    fitWidth: 2 * 14 + 16 + 27 + 14 + 4 * 2 + 16,
+    defaultWidth: 98,
+    // All-badges-visible fit: 3 SVG icons (14px) + syndication icon (16px) + CostBadge (27px) + persisted icon (14px)
+    // + 5 × gap-0.5 (2px) + cell px-2 padding (16px) + border (1px) = 126
+    fitWidth: 3 * 14 + 16 + 27 + 14 + 5 * 2 + 16 + 1,
     fieldType: "keyword",
     detailHidden: true,
     multiSelectBehaviour: "always-suppress" as const,
@@ -363,11 +364,13 @@ const HARDCODED_FIELDS: FieldDefinition[] = [
       const persisted = enriched.persisted;
       const showCost = enriched.cost && enriched.cost !== "free";
       const hasSyndicationBadge = syndicationStatus != null && syndicationStatus !== "unsuitable";
+        const hasCrops = Boolean(enriched.exports?.length);
 
       // Nothing to render
-      if (!showCost && !hasPrint && !hasDigital && !hasSyndicationBadge && !persisted?.value && !(inlineLibrary && persisted)) return null;
+        if (!hasCrops && !showCost && !hasPrint && !hasDigital && !hasSyndicationBadge && !persisted?.value && !(inlineLibrary && persisted)) return null;
 
       const facts = <>
+          {hasCrops && <ResultCropIndicator />}
           {hasPrint && (
             <span className={hasPrintRecent ? "text-[#DD0000]" : "text-grid-text-dim"} title={`Print usage${hasPrintRecent ? " (recent)" : ""}`}>
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width={14} height={14}>

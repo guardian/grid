@@ -24,6 +24,16 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 9 December 2026 - Refine result badges and restore Firefox progress animation
+
+Place collections before labels in Grid. Crowded groups split the available strip evenly and keep their edge fades; either group can use space the other leaves unused. Keyboard-focused pills can use the full group width when the fade is removed. Hide the hover-only label-add control while scrolling without changing its reserved width or hiding keyboard focus. Table pill layout is unchanged.
+
+Show a non-interactive crop indicator before the usage icons in metadata-rich Grid and Table when the resident image has saved exports, without additional lookups or search payload. Widen Table's default badge column for crop, usage, syndication, and Library; Auto-fit also accounts for cost and the cell border. Saved widths are preserved.
+
+Compact Grid and Justified skip usage lookups and recency scans for badges they do not render. Metadata-rich Grid derives the badges from resident data as soon as the zoom changes; date-only rows are unchanged.
+
+Firefox advances the registered animation properties but rejects unitless calculated SVG dash lengths and offsets. Resolve the calculations to explicit lengths so Activity and metadata progress glyphs animate without changing their timing, geometry, or reduced-motion behavior.
+
 ### 9 December 2026 - Simplify and align Activity feedback
 
 Upload Activity collapses each affected batch to a file count. Expanded files show their own outcome and offer a read-only upload check or an image destination where useful. Batch checks cover eligible files across pages; opening an image from the current Upload batch preserves its Detail section. Progress reads like `Uploading 2 of 3`, reserves count width, keeps the bar below the heading, and calls the single-transfer action `Stop this file`. Stop checking is no longer offered; previously paused uploads can still be checked. The crop toast offers `Check crop`.
