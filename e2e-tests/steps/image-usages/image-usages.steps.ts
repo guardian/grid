@@ -5,12 +5,12 @@ import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { updateImageCopy } from '../../setup/seed-image.ts';
 import { switchAccount } from '../utils/auth.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
+import { escapeRegExp } from '../utils/text.ts';
 import {
   childUsage,
   daysAgo,
   digitalUsage,
   downloadUsage,
-  escapeRegExp,
   frontUsage,
   groupHeading,
   openImageWithUsages,

@@ -1,11 +1,17 @@
 /** Steps for viewing and editing an image's photoshoot, and for checking what was saved. */
+import { defineParameterType } from 'playwright-bdd';
 import { Given, Then, When, expect } from '../setup.ts';
+import type { TestContext } from '../setup.ts';
+import { uploadedImageIds } from '../upload/helpers.ts';
+import type { PhotoshootSaves } from '../utils/photoshoot-saves.ts';
+import { oneOf } from '../utils/parameter-types.ts';
 import type { ImageOwner } from '../utils/parameter-types.ts';
 import { selectedImageIds } from '../utils/search-selection.ts';
 import { openSeededImage } from '../utils/single-image.ts';
 import {
   UNKNOWN_PHOTOSHOOT,
   cancelButton,
+  chooseSuggestionWithKeyboard,
   editorTextbox,
   expectEditorStartsFrom,
   expectNoPhotoshoot,
@@ -20,9 +26,30 @@ import {
   setPhotoshoot,
   suggestion,
   suggestions,
-  uploadedImageIds,
 } from './helpers.ts';
-import type { ImagesOf } from './helpers.ts';
+
+/** Which images a step about saved photoshoots means, found from what earlier steps recorded. */
+type ImagesOf = (testContext: TestContext) => string[];
+
+const theImage: ImagesOf = (testContext) => {
+  expect(testContext.imageId, 'no image was seeded by an earlier step').toBeDefined();
+  return [testContext.imageId!];
+};
+
+const PHOTOSHOOT_IMAGES: Record<string, ImagesOf> = {
+  'the image': theImage,
+  'each image': selectedImageIds,
+  'the uploaded image': (testContext) => uploadedImageIds(testContext).slice(0, 1),
+  'the second uploaded image': (testContext) => uploadedImageIds(testContext).slice(1, 2),
+  'each uploaded image': uploadedImageIds,
+};
+
+/** The images a step checks the saved photoshoot of, e.g. `{photoshootImages}'s photoshoot is saved as …`. */
+defineParameterType({
+  name: 'photoshootImages',
+  regexp: oneOf(Object.keys(PHOTOSHOOT_IMAGES)),
+  transformer: (images): ImagesOf => PHOTOSHOOT_IMAGES[images],
+});
 
 // ---------------------------------------------------------------------------
 // Seeding
@@ -109,9 +136,9 @@ When('I enter {string} in the photoshoot editor and press Escape', async ({ page
   await textbox.press('Escape');
 });
 
-// A label in another section: somewhere that isn't a control, so clicking it only moves focus.
+// The image view: outside the photoshoot section, and not a control, so clicking it only moves focus.
 When('I click elsewhere on the page', async ({ page }) => {
-  await page.getByRole('region', { name: 'Image metadata', exact: true }).getByRole('term').first().click();
+  await page.getByRole('main', { name: 'Image view', exact: true }).click();
 });
 
 Then('I can edit the photoshoot, starting from {string}', async ({ page }, title: string) => {
@@ -151,13 +178,26 @@ When('I choose {string} from the photoshoot suggestions', async ({ page }, title
   await suggestion(page, title).click();
 });
 
+// The typeahead marks the highlighted suggestion as the text box's aria-activedescendant, and
+// chooses it on Enter without submitting the editor.
+When(
+  'I choose {string} from the photoshoot suggestions using the keyboard',
+  async ({ page }, title: string) => {
+    const textbox = editorTextbox(photoshootRegion(page));
+    await chooseSuggestionWithKeyboard(page, textbox, title, async (option) => {
+      const id = await option.getAttribute('id');
+      return id !== null && (await textbox.getAttribute('aria-activedescendant')) === id;
+    });
+  },
+);
+
 Then('{string} is offered as a photoshoot suggestion', async ({ page }, title: string) => {
   await expect(suggestion(page, title)).toBeVisible();
 });
 
-// The scenario seeds more matching photoshoots than are offered, so a full list shows the most.
-Then('no more than {int} photoshoot suggestions are offered', async ({ page }, most: number) => {
-  await expect(suggestions(page)).toHaveCount(most);
+// The scenario seeds more matching photoshoots than are offered, so the list is full.
+Then('only {int} photoshoot suggestions are offered', async ({ page }, count: number) => {
+  await expect(suggestions(page)).toHaveCount(count);
 });
 
 // ---------------------------------------------------------------------------
@@ -171,24 +211,20 @@ Then(
   },
 );
 
+async function expectNoneSaved(
+  { photoshootSaves, testContext }: { photoshootSaves: PhotoshootSaves; testContext: TestContext },
+  imagesOf: ImagesOf,
+): Promise<void> {
+  await expectNoPhotoshoot(photoshootSaves, imagesOf(testContext));
+}
+
+Then('{photoshootImages} has no photoshoot', expectNoneSaved);
+Then('{photoshootImages} no longer has a photoshoot', expectNoneSaved);
+
+// "Neither image has one" is "each image has none".
 Then(
-  '{photoshootImages} has no photoshoot',
-  async ({ photoshootSaves, testContext }, imagesOf: ImagesOf) => {
-    await expectNoPhotoshoot(photoshootSaves, imagesOf(testContext));
+  /^neither (image|uploaded image) has a photoshoot$/,
+  async ({ photoshootSaves, testContext }, images: string) => {
+    await expectNoneSaved({ photoshootSaves, testContext }, PHOTOSHOOT_IMAGES[`each ${images}`]);
   },
 );
-
-Then(
-  '{photoshootImages} no longer has a photoshoot',
-  async ({ photoshootSaves, testContext }, imagesOf: ImagesOf) => {
-    await expectNoPhotoshoot(photoshootSaves, imagesOf(testContext));
-  },
-);
-
-Then('neither image has a photoshoot', async ({ photoshootSaves, testContext }) => {
-  await expectNoPhotoshoot(photoshootSaves, selectedImageIds(testContext));
-});
-
-Then('neither uploaded image has a photoshoot', async ({ photoshootSaves, testContext }) => {
-  await expectNoPhotoshoot(photoshootSaves, uploadedImageIds(testContext));
-});

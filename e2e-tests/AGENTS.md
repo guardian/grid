@@ -55,7 +55,7 @@ Playwright creates fixtures lazily, so a scenario never builds one it doesn't us
 
 `testContext` holds values one step sets and a later step reads, such as the image a
 `Given` seeded and a `When` opens.
-- **Shared across features:** only `imageId`, `selectedImages` and `region`, declared at the
+- **Shared across features:** only `imageId`, `selectedImages`, `region` and `uploadedImageIds`, declared at the
   top of `TestContext` in `setup.ts`. Add a field here only if several features genuinely use it.
 - **Feature-specific:** on a property named after the feature folder, in camelCase
   (`leases`, `imageUsages`, `rightsAndRestrictions`). Reads look like

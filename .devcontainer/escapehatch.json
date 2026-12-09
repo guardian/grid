@@ -90,7 +90,7 @@
           },
           {
             "name": "uploadOrdinal",
-            "regexp": "first|second"
+            "regexp": "first|second|other"
           },
           {
             "name": "photoshootImages",

@@ -3,18 +3,16 @@ import type { Page } from '@playwright/test';
 import { seedPhotoshoot } from '../../setup/seed-photoshoots.ts';
 import { openUploadPage } from '../common.steps.ts';
 import { Given, Then, When, expect } from '../setup.ts';
-import { uniqueImage, uploadImages } from '../upload/helpers.ts';
+import { nthUpload, uniqueImage, uploadImages, uploadedImageIds } from '../upload/helpers.ts';
 import {
   applyToAllButton,
+  chooseSuggestionWithKeyboard,
   expectPhotoshootSaved,
-  nthUpload,
   prefixOf,
   setUploadPhotoshoot,
   suggestion,
-  suggestions,
   typeIntoUploadPhotoshoot,
   uploadPhotoshootField,
-  uploadedImageIds,
 } from './helpers.ts';
 
 const firstUpload = (page: Page) => nthUpload(page, 0);
@@ -36,12 +34,12 @@ When('I upload the same image again', async ({ page, testContext }) => {
   expect(testContext.upload.uploadedImagePath, 'no image was uploaded by an earlier step').toBeDefined();
   // A fresh upload page, so the earlier upload isn't among the current uploads.
   await openUploadPage(page);
-  testContext.leases.uploadedImageIds = await uploadImages(page, [testContext.upload.uploadedImagePath!]);
+  testContext.uploadedImageIds = await uploadImages(page, [testContext.upload.uploadedImagePath!]);
 });
 
 // Set on the page, as the page keeps showing the image it loaded when the upload finished.
 Given('I have uploaded 1 image with the photoshoot {string}', async ({ page, testContext }, title: string) => {
-  testContext.leases.uploadedImageIds = await uploadImages(page, [uniqueImage().path]);
+  testContext.uploadedImageIds = await uploadImages(page, [uniqueImage().path]);
   await setUploadPhotoshoot(firstUpload(page), title);
   await expectPhotoshootSaved(uploadedImageIds(testContext), title);
 });
@@ -63,7 +61,7 @@ Given(
     await field.fill('Typed then cleared');
     await field.fill('');
     await field.blur();
-    await photoshootSaves.expectAnswered(uploadedImageIds(testContext)[index]);
+    await photoshootSaves.expectLastLeavesNone(uploadedImageIds(testContext)[index]);
   },
 );
 
@@ -114,16 +112,15 @@ When("I choose {string} from the upload's photoshoot suggestions", async ({ page
   await suggestion(page, title).click();
 });
 
-// gr-datalist highlights the option the arrow keys reach with a class, and Enter chooses it.
+// gr-datalist marks the option the arrow keys reach as selected, and Enter chooses it.
 When('I choose {string} from the suggestions using the keyboard', async ({ page }, title: string) => {
   const field = uploadPhotoshootField(firstUpload(page));
-  await expect(suggestion(page, title)).toBeVisible();
-  const offered = (await suggestions(page).allInnerTexts()).map((text) => text.trim());
-  for (let moves = offered.indexOf(title); moves > 0; moves--) {
-    await field.press('ArrowDown');
-  }
-  await expect(suggestion(page, title)).toHaveClass(/datalist__option--selected/);
-  await field.press('Enter');
+  await chooseSuggestionWithKeyboard(
+    page,
+    field,
+    title,
+    async (option) => (await option.getAttribute('aria-selected')) === 'true',
+  );
 });
 
 // ---------------------------------------------------------------------------

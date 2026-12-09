@@ -2,8 +2,7 @@ import { defineParameterType } from 'playwright-bdd';
 import type { DomainFieldType } from '../domain-metadata/helpers.ts';
 import { E2E_DOMAIN_METADATA_FIELD_TYPES } from '../../setup/config.js';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
-
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import { escapeRegExp } from './text.ts';
 
 /**
  * Matches exactly one of `values`, for a `defineParameterType` regexp. A value outside the
@@ -78,4 +77,14 @@ defineParameterType({
   name: 'imageOwner',
   regexp: oneOf(Object.keys(IMAGE_OWNERS)),
   transformer: (owner): ImageOwner => ({ uploadedBy: IMAGE_OWNERS[owner] }),
+});
+
+/** "other" is the second upload, in steps that have just mentioned the first. */
+const UPLOAD_ORDINALS: Record<string, number> = { first: 0, second: 1, other: 1 };
+
+/** A current upload, as its index in the order the upload page lists them, e.g. `the {uploadOrdinal} upload`. */
+defineParameterType({
+  name: 'uploadOrdinal',
+  regexp: oneOf(Object.keys(UPLOAD_ORDINALS)),
+  transformer: (word): number => UPLOAD_ORDINALS[word],
 });

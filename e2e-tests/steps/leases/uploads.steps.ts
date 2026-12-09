@@ -2,8 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { E2E_LEASE_TEMPLATES } from '../../setup/config.ts';
 import { Given, Then, When, expect } from '../setup.ts';
-import type { TestContext } from '../setup.ts';
-import { uniqueImage, uploadAsAnotherUser, uploadImages, uploadPage } from '../upload/helpers.ts';
+import { nthUpload, uniqueImage, uploadAsAnotherUser, uploadImages, uploadedImageIds } from '../upload/helpers.ts';
 import { pauseClock } from '../utils/clock.ts';
 import { chooseMetadataTemplate } from '../utils/metadata-templates.ts';
 import {
@@ -23,66 +22,50 @@ import {
 /** The remove all leases prompt reverts this long after it is shown (LeasesCtrl.batchApplyLeases). */
 const PROMPT_WINDOW_MS = 5_000;
 
-const ORDINALS: Record<string, number> = { first: 0, second: 1, other: 1 };
-
-const ordinal = (word: string): number => {
-  const index = ORDINALS[word];
-  if (index === undefined) throw new Error(`"${word}" is not an upload ordinal`);
-  return index;
-};
-
-/** The nth current upload's image editor, in the order the page lists them. */
-const nthUpload = (page: Page, index: number) => uploadPage(page).imageEditorJob.nth(index);
-
 /** An upload's lease widget. */
 const uploadLeases = (job: Locator) => job.getByRole('region', { name: 'Leases', exact: true });
 
-const nthUploadLeases = (page: Page, word: string) => uploadLeases(nthUpload(page, ordinal(word)));
+const nthUploadLeases = (page: Page, index: number) => uploadLeases(nthUpload(page, index));
 
 /** The "Remove ALL leases in job?" prompt, labelled "Remove all leases" for assistive tech. */
 const removeAllPrompt = (scope: Locator) => removeAllLeasesButton(scope);
 
-const uploadIds = (testContext: TestContext): string[] => {
-  expect(testContext.leases.uploadedImageIds, 'no images were uploaded by an earlier step').toBeDefined();
-  return testContext.leases.uploadedImageIds!;
-};
-
 Given('I( have) upload(ed) {int} image(s)', async ({ page, testContext }, count: number) => {
-  testContext.leases.uploadedImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
+  testContext.uploadedImageIds = await uploadImages(page, Array.from({ length: count }, () => uniqueImage().path));
 });
 
 When('I upload an image that another user has already uploaded', async ({ page, testContext }) => {
   const { path } = uniqueImage();
   await uploadAsAnotherUser(page, path);
-  testContext.leases.uploadedImageIds = await uploadImages(page, [path]);
+  testContext.uploadedImageIds = await uploadImages(page, [path]);
 });
 
 When('I add a(n) {string} lease to the upload', async ({ page, dialogs, testContext }, access: string) => {
-  await addLease(dialogs, testContext, nthUploadLeases(page, 'first'), access);
+  await addLease(dialogs, testContext, nthUploadLeases(page, 0), access);
 });
 
 Then('the upload shows a(n) {string} lease', async ({ page, testContext }, label: string) => {
-  await expect(leaseItem(nthUploadLeases(page, 'first'), label)).toBeVisible();
-  await pollLeasesOf(uploadIds(testContext)[0]).toContainEqual(
+  await expect(leaseItem(nthUploadLeases(page, 0), label)).toBeVisible();
+  await pollLeasesOf(uploadedImageIds(testContext)[0]).toContainEqual(
     expect.objectContaining({ access: accessOfLabel(label) }),
   );
 });
 
 Then("the upload's leases have a(n) {string} button", async ({ page }, name: string) => {
-  await expect(nthUploadLeases(page, 'first').getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(nthUploadLeases(page, 0).getByRole('button', { name, exact: true })).toBeVisible();
 });
 
-Given('the {word} upload has a(n) {string} lease', async ({ page, dialogs, testContext }, word: string, access: string) => {
+Given('the {uploadOrdinal} upload has a(n) {string} lease', async ({ page, dialogs, testContext }, index: number, access: string) => {
   const label = labelOfAccess(access);
-  await addLease(dialogs, testContext, nthUploadLeases(page, word), label);
-  await expect(leaseItem(nthUploadLeases(page, word), label)).toBeVisible();
-  await pollLeasesOf(uploadIds(testContext)[ordinal(word)]).toContainEqual(
+  await addLease(dialogs, testContext, nthUploadLeases(page, index), label);
+  await expect(leaseItem(nthUploadLeases(page, index), label)).toBeVisible();
+  await pollLeasesOf(uploadedImageIds(testContext)[index]).toContainEqual(
     expect.objectContaining({ access: accessOfLabel(label) }),
   );
 });
 
-Given('the {word} upload has no leases', async ({ page }, word: string) => {
-  const leases = nthUploadLeases(page, word);
+Given('the {uploadOrdinal} upload has no leases', async ({ page }, index: number) => {
+  const leases = nthUploadLeases(page, index);
   await expect(addLeaseButton(leases)).toBeVisible();
   await expect(leaseItems(leases)).toHaveCount(0);
 });
@@ -91,20 +74,20 @@ When(
   "I apply the first upload's leases to all current uploads",
   async ({ page, testContext }) => {
     // The other upload's widget is what shows the leases being replaced.
-    testContext.leases.watchDuringWrites = nthUploadLeases(page, 'other');
-    await applyLeasesToAllButton(nthUploadLeases(page, 'first')).click();
+    testContext.leases.watchDuringWrites = nthUploadLeases(page, 1);
+    await applyLeasesToAllButton(nthUploadLeases(page, 0)).click();
   },
 );
 
 Then(
   'the other upload shows {string} while its leases are replaced',
   async ({ page, testContext }, text: string) => {
-    await expectShownDuringSave(page, testContext, text, nthUploadLeases(page, 'other'));
+    await expectShownDuringSave(page, testContext, text, nthUploadLeases(page, 1));
   },
 );
 
 Then('both uploads show a(n) {string} lease', async ({ page, testContext }, label: string) => {
-  for (const [index, id] of uploadIds(testContext).entries()) {
+  for (const [index, id] of uploadedImageIds(testContext).entries()) {
     await expect(leaseItem(uploadLeases(nthUpload(page, index)), label)).toBeVisible();
     await pollLeasesOf(id).toContainEqual(expect.objectContaining({ access: accessOfLabel(label) }));
   }
@@ -113,7 +96,7 @@ Then('both uploads show a(n) {string} lease', async ({ page, testContext }, labe
 Then(
   'I see a(n) {string} button in place of the apply-to-all button',
   async ({ page }, text: string) => {
-    const leases = nthUploadLeases(page, 'first');
+    const leases = nthUploadLeases(page, 0);
     await expect(removeAllPrompt(leases)).toContainText(text);
     await expect(applyLeasesToAllButton(leases)).toBeHidden();
   },
@@ -122,7 +105,7 @@ Then(
 Given(
   'the {string} prompt is shown on the first upload',
   async ({ page }, text: string) => {
-    const leases = nthUploadLeases(page, 'first');
+    const leases = nthUploadLeases(page, 0);
     await expect(leaseItems(leases), 'the prompt is only offered with no leases').toHaveCount(0);
     await applyLeasesToAllButton(leases).click();
     await expect(removeAllPrompt(leases)).toContainText(text);
@@ -131,22 +114,22 @@ Given(
 
 When('I wait five seconds', async ({ page }) => {
   await pauseClock(page);
-  await expect(removeAllPrompt(nthUploadLeases(page, 'first'))).toBeVisible();
+  await expect(removeAllPrompt(nthUploadLeases(page, 0))).toBeVisible();
   await page.clock.runFor(PROMPT_WINDOW_MS);
 });
 
 Then('the apply-to-all button is shown again', async ({ page }) => {
-  const leases = nthUploadLeases(page, 'first');
+  const leases = nthUploadLeases(page, 0);
   await expect(applyLeasesToAllButton(leases)).toBeVisible();
   await expect(removeAllPrompt(leases)).toBeHidden();
 });
 
 When('I confirm removing all leases', async ({ page }) => {
-  await removeAllPrompt(nthUploadLeases(page, 'first')).click();
+  await removeAllPrompt(nthUploadLeases(page, 0)).click();
 });
 
 Then('neither upload has any leases', async ({ page, testContext }) => {
-  for (const [index, id] of uploadIds(testContext).entries()) {
+  for (const [index, id] of uploadedImageIds(testContext).entries()) {
     await expect(leaseItems(uploadLeases(nthUpload(page, index)))).toHaveCount(0);
     await pollLeasesOf(id).toEqual([]);
   }
@@ -163,7 +146,7 @@ When('I select a metadata template with leases for the first upload', async ({ p
 });
 
 Then('the first upload does not show the apply-to-all button', async ({ page }) => {
-  await expect(applyLeasesToAllButton(nthUploadLeases(page, 'first'))).toBeHidden();
+  await expect(applyLeasesToAllButton(nthUploadLeases(page, 0))).toBeHidden();
   // Only the previewing upload hides it.
-  await expect(applyLeasesToAllButton(nthUploadLeases(page, 'second'))).toBeVisible();
+  await expect(applyLeasesToAllButton(nthUploadLeases(page, 1))).toBeVisible();
 });

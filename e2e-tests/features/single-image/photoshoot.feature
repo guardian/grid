@@ -167,6 +167,17 @@ Feature: Viewing and editing an image's photoshoot
       Then the photoshoot editor contains "Harbour Shoot"
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 9, 13
 
+    Scenario: Choosing a photoshoot suggestion with the keyboard fills the editor
+      Given other images have the photoshoots "Harbour Shoot" and "Harbour Sunset"
+      And an image has no photoshoot
+      And I have opened the photoshoot editor on that image
+      When I type "Harbour" into the photoshoot editor
+      And I choose "Harbour Sunset" from the photoshoot suggestions using the keyboard
+      Then the photoshoot editor contains "Harbour Sunset"
+      And the photoshoot editor is still open
+    # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 9, 13
+    # Evidence: kahuna/node_modules/angular-ui-bootstrap/dist/ui-bootstrap-tpls.js lines 6919-6921, 6943, 7090-7140
+
     # Note: Kahuna would show at most 8 suggestions (limitTo:8), but media-api never passes a size to
     # Elasticsearch's completion suggester, so it returns Elasticsearch's default of 5 and Kahuna's
     # limit is never reached.
@@ -175,7 +186,7 @@ Feature: Viewing and editing an image's photoshoot
       And an image has no photoshoot
       And I have opened the photoshoot editor on that image
       When I type "Harbour" into the photoshoot editor
-      Then no more than 5 photoshoot suggestions are offered
+      Then only 5 photoshoot suggestions are offered
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 13
     # Evidence: media-api/app/controllers/SuggestionController.scala lines 20, 55-57
     # Evidence: media-api/app/lib/elasticsearch/ElasticSearch.scala lines 694-698
