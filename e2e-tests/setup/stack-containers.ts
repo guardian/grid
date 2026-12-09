@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  createCleanupTaskRunner, createStackResourceTracker, createStartupTaskRunner, formatDuration, parallel, sequence,
+  createCleanupTaskRunner, createStackResourceTracker, createStartupTaskRunner, createTrackedContainerStarter,
+  formatDuration, parallel, sequence,
   type StackDiagnostics,
 } from '@guardian/end-to-end-testing';
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
@@ -28,30 +28,11 @@ import {
 } from './stack/containers.ts';
 import type { GridEnvironment } from './state.ts';
 
-const START_ATTEMPT_LABEL = 'uk.co.guardian.grid.e2e.start-attempt';
-
 export interface StartStackOptions {
   /** Start the bundled Chekov proxy. Defaults to true unless GRID_PROXY=false. */
   proxy?: boolean;
   /** Load Elasticsearch, S3 image and collection fixtures. Defaults to true. */
   seed?: boolean;
-}
-
-async function removeFailedContainer(attempt: string): Promise<void> {
-  const { container } = await getContainerRuntimeClient();
-  // Include containers that Docker created but never started.
-  const [match] = await container.dockerode.listContainers({
-    all: true,
-    filters: { label: [`${START_ATTEMPT_LABEL}=${attempt}`] },
-  });
-  if (!match) return;
-
-  try {
-    await container.getById(match.Id).remove({ force: true, v: true });
-  } catch (error) {
-    const alreadyRemoved = error instanceof Error && 'statusCode' in error && error.statusCode === 404;
-    if (!alreadyRemoved) throw error;
-  }
 }
 
 async function waitForHealthy(
@@ -115,6 +96,7 @@ export async function startStack(
   const startup = new AbortController();
   const { signal } = startup;
   const resources = createStackResourceTracker();
+  const startContainer = createTrackedContainerStarter(resources, diagnostics, signal);
   const interrupt = () => startup.abort(shutdownSignal?.reason);
   const { step, run } = createStartupTaskRunner<StartupContext>(diagnostics, startup);
   let removeConfigDirectory: (() => Promise<void>) | undefined;
@@ -148,18 +130,6 @@ export async function startStack(
 
   function stop(): Promise<void> {
     return cleanup ??= cleanupStack();
-  }
-
-  function startContainer<T extends StartedTestContainer>(
-    name: string,
-    definition: Pick<GenericContainer, 'withLabels' | 'withLogConsumer'> & { start(): Promise<T> },
-  ): Promise<T> {
-    signal.throwIfAborted();
-    const attempt = randomUUID();
-    definition.withLabels({ [START_ATTEMPT_LABEL]: attempt });
-    definition.withLogConsumer((stream) => diagnostics.capture('containers', name, stream));
-
-    return resources.startContainer(name, () => definition.start(), () => removeFailedContainer(attempt));
   }
 
   function createBuildAndStartTask(
