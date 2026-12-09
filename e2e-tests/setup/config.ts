@@ -271,6 +271,8 @@ export function generateServiceConfig(
     path.join(configDir, "common.conf"),
     [
       `play.http.secret.key = "${PLAY_HTTP_SECRET}"`,
+      // Names the "GNM-owned" ticker and is:GNM-owned filter that scenarios refer to.
+      'branding.staffPhotographerOrganisation = "GNM"',
       "enforceUploadImagesPermission = true",
       "image.record.download = true",
       `field.aliases = ${JSON.stringify(E2E_SEARCH_FIELD_ALIASES)}`,
