@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Feature, LibraryManifest, Recording, Run, RunStatus, Scenario, ScenarioStatus, Step } from './types.ts';
+import { scenarioCount } from './count.ts';
 import { FilesPage } from './files-page.tsx';
 
 type Page = 'library' | 'files';
@@ -130,7 +131,7 @@ function PageHeader({ library, loading = false, page = 'library' }: { library?: 
     <section className="intro" aria-labelledby="page-title">
       <div><div className="eyebrow">THE GRID / BEHAVIOUR CATALOGUE</div><h1 id="page-title">Feature library</h1></div>
       <div className="totals" id="totals" aria-label="Library totals">
-        {[[library?.features.length ?? 0, 'Features'], [entries.length, 'Scenarios'], [videoCount, 'With video']].map(([count, label]) =>
+        {[[library?.features.length ?? 0, 'Features'], [scenarioCount(library?.features ?? []), 'Scenarios'], [videoCount, 'With video']].map(([count, label]) =>
           <div className="total" key={label}><strong>{String(count).padStart(2, '0')}</strong><span>{label}</span></div>)}
         {library?.coverage && <a className="total" href="#files" title={`Browser code covered by the e2e tests: ${library.coverage.lines}% of lines, ${library.coverage.functions}% of functions, ${library.coverage.branches}% of branches`}>
           <strong>{Math.round(library.coverage.lines)}%</strong><span>Line coverage</span>
@@ -359,19 +360,6 @@ function ScenarioDetail({ entry, index, count, onPrevious, onNext, onNotify }: {
   </>;
 }
 
-function scenarioCount(feature: Feature): number {
-  let count = 0;
-  for (const scenario of feature.scenarios) {
-    // A Scenario Outline runs once per Examples row, so count each row as a scenario.
-    if (scenario.examples.length > 0) {
-      for (const example of scenario.examples) count += example.rows.length;
-    } else {
-      count += 1;
-    }
-  }
-  return count;
-}
-
 /**
  * Lists feature files and descriptions, linking populated files to their first scenario.
  * Empty files remain visible without a link. onSelect opens the file's filtered catalogue.
@@ -381,7 +369,7 @@ function FeatureOverview({ features, onSelect }: { features: Feature[]; onSelect
     <div className="section-heading"><h2>Feature files</h2><span className="subtle">{features.length} files</span></div>
     {features.length > 0 ? <ul className="feature-list">{features.map((feature) => {
       const firstScenario = feature.scenarios[0];
-      const count = scenarioCount(feature);
+      const count = scenarioCount([feature]);
       let countLabel = 'scenarios';
       if (count === 1) countLabel = 'scenario';
       const content = <>

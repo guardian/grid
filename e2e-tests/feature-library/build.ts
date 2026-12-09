@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
+import { scenarioCount } from './count.ts';
 import { loadCoverage, loadCoverageSummary } from './coverage.ts';
 import { createLibrary } from './library.ts';
 
@@ -64,8 +65,7 @@ export async function buildLibrary(
     }
   }
   for (const warning of warnings) console.warn(warning);
-  const scenarios = manifest.features.flatMap((feature) => feature.scenarios);
-  console.log(`Feature library: ${manifest.features.length} features, ${scenarios.length} scenarios, ${media.size} videos.`);
+  console.log(`Feature library: ${manifest.features.length} features, ${scenarioCount(manifest.features)} scenarios, ${media.size} videos.`);
   console.log(coverage ? `Coverage: ${coverage.features.length} features, ${coverage.scenarios.length} scenarios, ${coverage.functions.length} covered functions.` : 'Coverage: no coverage-reports found.');
   console.log(`Built ${outputDir}`);
   return outputDir;
