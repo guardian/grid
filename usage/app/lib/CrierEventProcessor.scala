@@ -15,6 +15,10 @@ import software.amazon.kinesis.leases.exceptions.InvalidStateException
 import software.amazon.kinesis.lifecycle.events._
 import software.amazon.kinesis.processor.ShardRecordProcessor
 
+import scalaz.std.list._
+import scalaz.std.scalaFuture._
+import scalaz.syntax.foldable._
+
 import java.util.UUID
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration.Duration
@@ -84,16 +88,14 @@ abstract class CrierEventProcessor(
   override def processRecords(processRecordsInput: ProcessRecordsInput): Unit = {
     val records = processRecordsInput.records.asScala
     if (records.nonEmpty) {
-      val processing = records.foldLeft(Future.unit) { (previous, record) =>
-        previous.flatMap { _ =>
-          ThriftDeserializer.deserialize(record.data).fold(
-            { error =>
-              logger.error("Failed to deserialize crier event", error)
-              Future.unit
-            },
-            processEvent
-          )
-        }
+      val processing = records.toList.foldLeftM(()) { (_, record) =>
+        ThriftDeserializer.deserialize(record.data).fold(
+          { error =>
+            logger.error("Failed to deserialize crier event", error)
+            Future.unit
+          },
+          processEvent
+        )
       }
 
       Await.result(processing, Duration.Inf)

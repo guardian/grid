@@ -17,6 +17,11 @@ import play.api.libs.json.{JsArray, JsError, JsValue, Json}
 import play.api.mvc._
 import play.utils.UriEncoding
 
+import scalaz.std.list._
+import scalaz.std.scalaFuture._
+import scalaz.syntax.foldable._
+import scalaz.syntax.functor._
+
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.Try
 import scala.util.control.NonFatal
@@ -100,16 +105,17 @@ class UsageApi(
   }
 
   private def recordUsageGroups(groups: Seq[WithLogMarker[UsageGroup]])(implicit logMarker: LogMarker): Future[Result] =
-    groups.foldLeft(Future.unit) { (previous, group) =>
-      previous.flatMap(_ => usageRecorder.record(group))
-    }.map(_ => Accepted).recover { case NonFatal(error) =>
-      logger.error(logMarker, "Failed to record usage group", error)
-      respondError(
-        InternalServerError,
-        "usage-group-record-failed",
-        Option(error.getMessage).getOrElse("Failed to record usage group")
-      )
-    }
+    groups.toList
+      .foldLeftM(())((_, group) => usageRecorder.record(group))
+      .as(Accepted)
+      .recover { case NonFatal(error) =>
+        logger.error(logMarker, "Failed to record usage group", error)
+        respondError(
+          InternalServerError,
+          "usage-group-record-failed",
+          Option(error.getMessage).getOrElse("Failed to record usage group")
+        )
+      }
 
   def reindexForContent(contentId: String) = auth.async { req =>
     implicit val logMarker: LogMarker = MarkerMap(
