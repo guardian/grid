@@ -359,6 +359,19 @@ function ScenarioDetail({ entry, index, count, onPrevious, onNext, onNotify }: {
   </>;
 }
 
+function scenarioCount(feature: Feature): number {
+  let count = 0;
+  for (const scenario of feature.scenarios) {
+    // A Scenario Outline runs once per Examples row, so count each row as a scenario.
+    if (scenario.examples.length > 0) {
+      for (const example of scenario.examples) count += example.rows.length;
+    } else {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 /**
  * Lists feature files and descriptions, linking populated files to their first scenario.
  * Empty files remain visible without a link. onSelect opens the file's filtered catalogue.
@@ -368,15 +381,15 @@ function FeatureOverview({ features, onSelect }: { features: Feature[]; onSelect
     <div className="section-heading"><h2>Feature files</h2><span className="subtle">{features.length} files</span></div>
     {features.length > 0 ? <ul className="feature-list">{features.map((feature) => {
       const firstScenario = feature.scenarios[0];
-      // Outlines count once per Examples row, matching Cucumber pickles and Playwright tests.
-      const count = feature.scenarios.reduce((sum, scenario) => sum
-        + (scenario.examples.length ? scenario.examples.reduce((rows, example) => rows + example.rows.length, 0) : 1), 0);
+      const count = scenarioCount(feature);
+      let countLabel = 'scenarios';
+      if (count === 1) countLabel = 'scenario';
       const content = <>
         <FileCode2 aria-hidden="true" />
         <div className="feature-file-copy"><span className="feature-file-path">{feature.file}</span><h3>{feature.name}</h3>
           {feature.description && <p>{feature.description}</p>}
         </div>
-        <span className="feature-file-count">{count} {count === 1 ? 'scenario' : 'scenarios'}</span>
+        <span className="feature-file-count">{count} {countLabel}</span>
         {firstScenario && <ArrowRight className="feature-file-arrow" aria-hidden="true" />}
       </>;
       return <li key={feature.id}>{firstScenario ? <a className="feature-file" href={`#${firstScenario.id}`} onClick={(event) => {
