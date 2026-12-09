@@ -329,7 +329,7 @@ export function createMetadataEditorStore(
     retry: (saveId: number, imageId: string) => number | undefined;
     dismissRetry: (saveId: number, imageId: string) => void;
     /** Reopens retry needs recorded before a reload, under synthetic ids that cannot collide with this page's saves. */
-    restoreRetries: (entries: readonly ActivityEntry[]) => void;
+    restoreActivity: (entries: readonly ActivityEntry[]) => void;
     derivedOwners: ReadonlyMap<string, number>;
     formRightsSaves: ReadonlyMap<string, { id: number; revision: number; superseded?: boolean }>;
     formLeaseSaves: ReadonlyMap<string, { id: number; revision: number }>;
@@ -363,9 +363,10 @@ export function createMetadataEditorStore(
       return id;
     },
     dismissRetry(saveId, imageId) { closeRetries(need => need.saveId === saveId && need.imageId === imageId); },
-    restoreRetries(entries) {
+    restoreActivity(entries) {
       const added = new Map<string, RetryNeed>();
       for (const entry of entries) {
+        if (entry.kind === "batch-issue") { restoreBatchIssue(entry); continue; }
         const payload = entry.kind === "retry" && entry.restorable !== false ? retryPayload.safeParse(entry.payload) : undefined;
         if (!payload?.success || entry.imageIds.length !== 1) continue;
         // An earlier build recorded index lag as a problem; Grid had acknowledged the write, so it never was one.
@@ -825,9 +826,33 @@ export function createMetadataEditorStore(
       if (open.length) issue.open.set(imageId, new Set(open)); else dropFromIssue(issue, imageId);
     }
     if (!issue.rejected.size && !issue.unsent.size && !issue.uncertain.size && !issue.excluded) return;
+    indexBatchIssue(id, issue, scopes);
+    writeBatchIssue(id);
+  }
+
+  function indexBatchIssue(id: string, issue: BatchIssue, scopes: readonly string[]) {
     batchIssues.set(id, issue);
     for (const scope of scopes) (batchIssuesByScope.get(scope) ?? batchIssuesByScope.set(scope, new Set()).get(scope)!).add(id);
-    writeBatchIssue(id);
+  }
+
+  function restoreBatchIssue(entry: ActivityEntry) {
+    if (entry.plane !== "metadata" || entry.restorable === false || batchIssues.has(entry.id) || !activity.getState().entries.has(entry.id)) return;
+    const payload = entry.payload as Partial<Pick<BatchIssue, "fieldId" | "action" | "total" | "excluded"> & { derived: number; rejected: number; notSent: number; uncertain: number }> | undefined;
+    if (typeof payload?.fieldId !== "string" || !payload.fieldId.startsWith("metadata_") || payload.action !== "overwrite" ||
+        payload.derived !== 0 || payload.excluded !== 0 || typeof payload.total !== "number" || !Number.isSafeInteger(payload.total) || payload.total < entry.count) return;
+    const ids = new Set(entry.imageIds);
+    if (!ids.size || ids.size !== entry.count || ids.size !== entry.imageIds.length) return;
+    const { rejected, notSent, uncertain } = payload;
+    if (!((rejected === ids.size && notSent === 0 && uncertain === 0) ||
+        (notSent === ids.size && rejected === 0 && uncertain === 0) || (uncertain === ids.size && rejected === 0 && notSent === 0))) return;
+    const scope = JSON.stringify([payload.fieldId]);
+    const open = new Map<string, Set<string>>();
+    for (const imageId of ids) if (!confirmedAt.has(`${scope}\0${imageId}`)) open.set(imageId, new Set([scope]));
+    const remaining = () => new Set(open.keys());
+    indexBatchIssue(entry.id, { fieldId: payload.fieldId, action: payload.action, total: payload.total, excluded: 0, derived: new Set(),
+      rejected: rejected ? remaining() : new Set(), unsent: notSent ? remaining() : new Set(), uncertain: uncertain ? remaining() : new Set(),
+      open, sequence: 0, createdAt: entry.createdAt, ...(entry.cause === "session-lost" && { cause: entry.cause, lostAt: entry.lostAt }) }, [scope]);
+    if (open.size !== ids.size) writeBatchIssue(entry.id);
   }
 
   function dropFromIssue(issue: BatchIssue, imageId: string) {

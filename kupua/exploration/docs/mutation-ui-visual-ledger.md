@@ -1,171 +1,208 @@
-# Mutation UI: visual comparison ledger
+# Mutation UI: current visual ledger and inventory
 
-Local browser pass, 3 December 2026. Start with the paired comparisons below; click an image to open the full-size capture. The [source inventory](mutation-ui-inventory.md) describes the complete intended scope, and the [architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md) maps the underlying owners. This is **not exhaustive**: the coverage map names states not captured.
+Current-source and local-browser pass, 8 December 2026. This document combines the mutation UI inventory with a fresh visual ledger; it replaces the separate 3 December inventory/capture set. The [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md) owns execution, persistence and recovery boundaries. The [Activity workplan](editing-activity-ui-and-journal.md) records historical decisions; its section 18 executor prompt and pre-6-December UI descriptions are not current implementation instructions.
 
-**Provenance.** DevTools Chrome, foreground hosted Kupua on a disposable local index; loaded bundle `index-Ctq6qdcq.js`. Wide captures use a 1258 x 966 CSS-pixel viewport; compact captures use 412 x 915 with coarse pointer and the compact shell verified. The earlier inventory was checked against `dc8654051`; exact equivalence of that source and the running bundle was not established. Uploader emails are hidden in captures, and the synthetic upload's media ID is redacted in its expanded server response. Synthetic images are marked as such; other images were already in the local index. Screenshots are lossless WebP.
+## Evidence and Limits
 
-**Controlled states.** `422` metadata, collection and crop refusals were intercepted before dispatch; the single-image uncertain state used an eight-second hold followed by a synthetic `503`, also before dispatch. One fresh upload's real completed status was temporarily presented as prepared until **Stop checking** was clicked. The truncated images produced real local processing errors. ZIP progress held two download requests; a separate partial ZIP substituted one `503`. Crop and Full frame saving captures held real successful responses; confirmation timeouts and selected toasts were extended for capture. Storage writes for one batch were deliberately refused; its expired warning toast was reconstructed using the actual toast store. A separate tab simulated a `401` on one edit and its session checks; it was closed without sign-in or replay. These show UI under the stated intervention, not natural incidence, a real uncertain write, actual session expiry, or backend performance. Interceptors were removed; no uncertain work was replayed.
+The operator confirmed the foreground Kupua page uses local media-api backed by a disposable local index and authorized local mutations. The running Vite module had `VITE_USE_MEDIA_API` enabled; the initial Search view held 6,822 results. A color-bar Grid test fixture upload later appeared as one **Just uploaded** Activity item. The screenshots contain no credentials, cookies, signed URLs or email addresses; uploader email is masked in full-page captures. Synthetic fixture text and the visible test image are retained as context.
 
-## Compare: editing and outcomes
+Desktop captures use the local Search/Details UI. Compact mode was verified at 412 x 915 CSS pixels, DPR 2, coarse pointer, and `data-shell="compact"`. Screenshots are in [mutation-ui-screenshots-current](mutation-ui-screenshots-current/). A tight draft crop trims the far edge of its controls; all other listed captures show their intended panel or viewport.
 
-### Draft, saving, and uncertainty
+The Description refusal was a one-shot synthetic `422` intercepted before the local API received a write. The `Not confirmed` state used a one-shot fetch rejection before dispatch, so it demonstrates the app's unknown-outcome presentation, not a real lost response or a write that may have reached Grid. Subsequent explicit overwrites used the real local API. The upload fixture completed; the initial batch page briefly showed 0/1 confirmed before Search showed **1 just uploaded**. A read-only sessionStorage summary found one attempt descriptor without a phase, submission receipt or status ID, so descriptor state did not agree with the eventual Activity success. The browser also logged Vite WebSocket and local metadata CORS errors; the available Grid log predates this action, and no causal link to the successful upload is established. No real session expiry, crop, Full frame, collection, download, Share or Delete write was induced.
 
-| Details: unsent draft | Details: saving, deliberately delayed |
+## How Activity Reads
+
+The current shared Activity surface projects three separate kinds of information:
+
+| Section | What it answers | Examples and actions |
+|---|---|---|
+| Needs you | Which unresolved work has a safe next action? | Grouped operation/outcome rows. Upload batches show the number of affected files; `Show files` reveals their reasons and eligible `Check upload` or `Open image` actions. |
+| In progress | Which owned work is still running? | Live metadata and Full frame counts, upload stage/progress and `Stop transfer`. A legacy paused upload can still be checked; there is no `Stop checking` control. |
+| Just uploaded | Where did a clean upload result go? | A brief uploaded count with `Open batch` and Dismiss; it is not a permanent success history. |
+
+The badge counts problem groups/batches, not failed images or successful work. Its label can combine `N needs you`, `N of M uploads confirmed`, `saving`, `checks stopped`, or `N just uploaded`; the desktop trigger is absent while idle. In compact mode Settings carries the badge and opens Activity as a bottom sheet. The selection bar keeps selection count and Deselect; progress/issues moved to Activity. Grid acknowledgement means saved: index visibility delay is not a separate metadata issue. These boundaries are owned by [ActivityMenu](../../src/components/ActivityMenu.tsx), [ActivitySurface](../../src/components/ActivitySurface.tsx), [activity summary](../../src/lib/activity-summary.ts), [activity projection](../../src/lib/activity-view.ts), and [terminal issue storage](../../src/lib/activity-issues.ts).
+
+`Retry` is a new explicit edit through current authority and eligibility, not replay of a saved request. It is offered only for safe live needs; never for append/prepend, lease addition or Delete, and the Activity group button is limited to 10 retry needs. It is disabled until `availableAt` (`Available shortly`). `Check again` is read-only and never resends file bytes. `Select it/them` requires known affected IDs; a stored count can exceed the bounded 500-ID list, and the selection cap can refuse selection. `Show files` pages at 25; each file can be dismissed independently. `Dismiss all` is scoped to the visible Needs you group, not progress or just-uploaded history. Dismissal removes a record from Activity; it is not proof the underlying work was repaired.
+
+The single `kupua:activity:v1` record is tab-scoped, restored only after a real reload, and expires after 24 hours. It is bounded to 200 entries, 256 KiB, 500 image IDs per entry and a 2 KiB payload; oversized payloads can be omitted while the receipt remains. Upload attempts/follow-ups remain Upload-owned rather than copied into a second issue record. The separate upload descriptor is bounded to 2 MiB; local persistence warnings below do not imply a transfer failed.
+
+## Complete Activity/Error Catalogue
+
+### Terminal Activity Records
+
+The current production producers emit seven Activity record families: metadata retry and batch issue, manual crop, Full frame, collection-node commands, recovery, and download. Upload attempts are projected separately. No production `selection` entry kind exists; Select is an action on an existing issue row. `kind`/`plane` are open strings in the record schema. `outcomeClass` is one of `not-sent`, `rejected`, `uncertain`, `not-visible`, `partial`, `failed`, or `discarded`; not every owner emits every class.
+
+| Record family | When it is recorded | Activity row wording | Row actions / visibility |
+|---|---|---|---|
+| Metadata `retry` | A sent edit has an eligible explicit retry need; entries group by field and outcome. | Field label plus `Not confirmed on N`; the field-local signal can add `It may have saved.` | `Retry` only while a matching safe retry need exists, at most 10 in the group, and its availability time has passed. `Select it/them` when IDs are available and complete; Dismiss. Legacy `not-visible` entries are hidden/resolved, not presented as an index-lag problem. |
+| Metadata `batch-issue` | A finished batch has rejected, unsent, uncertain or excluded images; step-based operations retain per-step counts. | Field label plus `Not saved on N`, `Not confirmed on N`, or both. Step rows say `N saved, N not saved, N not confirmed`. Rights-derived failures can say `Rights saved · fields set by Rights not saved on N`. | `Select it/them` only when affected IDs are known; Dismiss. This row does not itself offer Retry; separate retry records may exist for eligible uncertain writes. |
+| Manual `crop` | A crop POST is rejected, not sent, has an unknown outcome, or is acknowledged but remains unseen at the observation deadline. | `Crop` plus `Not saved`, or `Not confirmed. It may have saved.` | `Select it` and `Open` when the image ID is known, plus Dismiss. No automatic retry. A `not-visible` receipt is recorded but filtered out of Activity; the owner toast `Crop saved, but Grid isn't showing it yet` has read-only Check again. |
+| `full-frame` | A finished batch has rejected, unsent or uncertain crops. | `Full frame` plus not-saved/not-confirmed counts; mixed receipts show both. | `Select it/them` for known affected IDs and Dismiss. Saved, unchanged and skipped receipts are not issues; an older all-acknowledged-but-unseen receipt is hidden. No generic retry. |
+| `collection` | A dispatched create/delete is rejected or uncertain. Preflight refusals and acknowledged changes are not issues. | `Collection create` or `Collection delete`, optionally followed by its safe path, plus `Not saved` or `Not confirmed. It may have saved.` | Dismiss. It has no image IDs, so no Select action, generic Retry or Check again. |
+| `recovery` | The work journal could not be written, a recorded operation may have landed but cannot be recovered, or a record was unreadable. | `Earlier edits` plus `Recovery record couldn't be saved` or `Unfinished edits couldn't be recovered after reload`. | Select only validated known IDs; Dismiss. No request body or replayable intent is stored. Unknown/unreadable counts may have no IDs to select. |
+| Download `zip-failed` / `left-out` | A ZIP failed, saved nothing, or omitted/skipped images. A clean download leaves no Activity record. | `Download` plus `Not downloaded: N` or `Not downloaded: N of M`. | Select known omitted/failed images and Dismiss. The same case can also show a sticky toast with a Select action; no retry. |
+
+`not-visible` is a legacy outcome, suppressed because Grid acknowledgement now means saved. `entryHidden` also suppresses a Full frame record containing only saved/unchanged work. An Activity `batch-issue` can retain image IDs and a true count larger than the stored ID list; rows must not imply that every affected image is selectable.
+
+The badge's `N needs you` counts grouped Activity rows plus upload batches with attention; it is not an image count. Metadata retry entries group by field/outcome, upload problems group by batch, and other terminal entries keep their operation identity. A row may therefore say `Not saved on 1` while the badge says `1 needs you`.
+
+### Upload Attempt Projection
+
+Upload is not an `ActivityEntry`: Activity projects the upload-job descriptor and live store. These are the current states that can affect its trigger, `Needs you`, `In progress`, file disclosure and history destination. Progress is aggregated per batch: a Stop action can be present because a different attempt in that batch qualifies.
+
+| Attempt phase / fact | Activity wording and detail | Available UI |
+|---|---|---|
+| `waiting` | In progress: `Uploading`; meter says `N of M uploads confirmed`. | No Stop transfer until transfer dispatch. |
+| `waiting` | In progress: `Uploading`; meter says `N of M uploads confirmed`. | This phase itself has no Stop transfer or Stop checking action. |
+| `preparing` | In progress: `Processing uploads`; the meter still counts confirmed file transfers. | This phase itself has no Stop transfer or Stop checking action. |
+| `transferring` | In progress: `Uploading`; meter says `N of M uploads confirmed`. | `Stop transfer`. Stopping does not prove whether the storage write landed and does not trigger an automatic retry. |
+| `processing` | In progress: `Processing uploads`; the meter still counts confirmed file transfers. | `Stop checking` when a status ID/submission exists; this pauses observation, not Grid processing. |
+| `visibility` | In progress: `Processing uploads`; the image has completed processing and is being checked for canonical visibility. | `Stop checking` when eligible. |
+| `complete`, clean | Just uploaded: `N uploaded`; the trigger may say `N just uploaded`. | `Open batch` or Dismiss. In-memory only for 10 minutes, and hidden while that batch is already open; not permanent success history. |
+| `complete`, clean | Just uploaded: `N uploaded`; the trigger may say `N just uploaded`. | `Open batch` or Dismiss. In-memory only for 10 minutes, and hidden while that batch is already open; not permanent success history. |
+| `complete`, pending metadata follow-up | In progress: `Saving metadata`; the meter still counts confirmed transfers. | No Stop transfer/checking action for this phase. |
+| `complete`, metadata follow-up needs attention | Needs you: `Description/Labels not saved/not confirmed` or `Metadata not saved/not confirmed`. | `Open` the batch; Select only when all affected image IDs are known; Dismiss. No generic Retry. |
+| `complete`, visible image but transfer still unconfirmed | Needs you: `N image(s) available; transfer not confirmed`. | `Open` the batch; Select only when all affected image IDs are known; Dismiss. No Check again or file replay for this completed attempt. |
+| `failed` | Needs you: `Not uploaded`; recognized image-processing exceptions become `Not uploaded: file damaged`. | `Show files`; expandable Server response/Copy error when a server error exists; per-file and row Dismiss. |
+| `blocked` | Needs you: `Not uploaded`, often normalized from permission, service or configuration admission reasons. | `Show files` and Dismiss; no transfer retry from the row. |
+| `uncertain` | Needs you: `Not confirmed` plus a stage reason such as `Preparation not confirmed`, `Transfer not confirmed` or `Queue notification not confirmed`. | `Check again` only with an eligible known status ID; this reads status and never resends bytes. Select only when affected image IDs are known. |
+| `interrupted` | Needs you: `Not confirmed`; without a status ID the detail says `Not confirmed; can't be checked`. Reloaded work says it was not resumed/resubmitted. | `Check again` only with an eligible known status ID; otherwise the file cannot be checked automatically. Never replay a transfer. |
+| `paused` | In progress: `Checks stopped`. Supporting text: `Grid may still finish. After a reload, checking will not start automatic metadata.` | `Check again`; this resumes observation only. |
+
+Automatic metadata follow-ups are attached to Upload attempts, not duplicated as standalone Activity records:
+
+| Follow-up state | Visible Activity text | Reload/action behavior |
+|---|---|---|
+| Pending Description/Labels write | In progress: `Saving metadata`; upload progress still counts only confirmed transfers. | Same metadata editor runs the follow-up under the owning live batch. |
+| Not sent or rejected | `Description/Labels not saved` or `Metadata not saved`. | Open the batch/image and review; no automatic resend after reload. Editing-disabled follow-ups are deliberately quiet. |
+| Sent but unconfirmed | `Description/Labels not confirmed` or `Metadata not confirmed`. | Open the batch/image and review. Activity does not offer a generic replay. |
+| Restored descriptor need | `Not saved. Open it to check.` or `Not confirmed. Open it to check.` | Descriptor stores Description/Labels, outcome (`not-sent`, `unconfirmed`, `interrupted`), count and optional historical cause. It is a reminder, not a serialized request. |
+| Restored descriptor need | The projected row says `Description/Labels not saved` or `Description/Labels not confirmed`; it does not repeat the descriptor sentence. | Descriptor stores Description/Labels, outcome (`not-sent`, `unconfirmed`, `interrupted`), count and optional historical cause. It is a reminder, not a serialized request. |
+
+Restored follow-up summaries can internally contain `Not saved. Open it to check.` or `Not confirmed. Open it to check.`; Activity derives its shorter row and file wording from the follow-up kind/outcome, not those strings verbatim.
+
+The upload error labeler has exact fallbacks: `Not uploaded`; `Not uploaded: file damaged`; `Not uploaded: session expired`; `Not uploaded: file too large`; and a formatted max-size variant. An uncertain transfer with a status ID can have no terminal failure label until its status is checked. File details show filename, `Media ID` or `Not available`, a `Server response` disclosure, and a structured FAILED response with `Copy error`/`Copied`; `redactUploadError` removes URLs, auth/cookie headers, AWS query credentials, JWT-shaped tokens, passwords and email addresses before diagnostics are copied or logged.
+
+The attempt owner stores additional message strings: `Transfer stopped; its outcome is not confirmed. No automatic retry.`, `This page was interrupted. Check status before taking further action.`, `Upload was interrupted. No automatic retry was made.`, `The loader reports processing failed.`, `Upload status is missing or expired. This does not prove the upload failed.`, `Status could not be checked. No upload was replayed.`, and `Processing or search visibility is still unconfirmed. Check status again later.` Reload restoration can store `This page was interrupted. No upload will be replayed.` or `This page was interrupted. Nothing was resumed or resubmitted. Check status explicitly when an identity is known.` These are descriptor messages, not all literal Activity copy: `ActivityFile` derives its reason from submission stage and `uploadFailureLabel`, and does not render arbitrary `attempt.message` text. Submission reasons are also normalized to short failure labels.
+
+Preparation/admission can store `Uploads are disabled. Apply the upload preference and reload before submitting again.`, `Session expired. Reload and explicitly submit again.`, `Upload permission is unavailable.`, `Upload configuration is unavailable.`, `File exceeds the configured upload size limit.`, `Loader service is unavailable.`, `Direct loading is unavailable.`, `Signed upload preparation is unavailable.`, or `Preparation returned an invalid storage target. No bytes sent.` `uploadFailureLabel` reduces these to the short row vocabulary above; these full reasons are not all rendered verbatim.
+
+The visible file list pages at 25 attempts. Its stage reasons can differ from the summary row; each attempt has its own Dismiss. `Check again` and Stop actions are not equivalent to file transfer or metadata replay. A stored `followupNeeds` entry may describe a need that did not begin or was interrupted even when no live follow-up row remains.
+
+### Adjacent Error Channels
+
+These messages are user-visible mutation feedback, but are not all Activity rows. Keeping the owner/channel distinction avoids implying that a toast is durable or that a terminal issue has a safe retry.
+
+| Owner | User-visible wording / control | Activity relationship |
+|---|---|---|
+| Scalar field and derived field | `Saving...`, `Not saved`, `Not confirmed`, `Not fully saved`; blocked reasons include `Not saved: no permission`, `Not saved: session expired`, `Not saved: too many images selected`, and `Not saved: too many edits in this tab. Reload to continue.` The field popover can add `It may have saved.`, Retry, Dismiss or Close. | Field-local signal; corresponding terminal entries may also appear in Needs you. Rights-derived Byline/Credit/Image type feedback is owned by the Rights save. |
+| Metadata batch arrow | Saving/applying a label to N other images; source/peer summaries include `<field> not saved on N other images`, `<field> not confirmed on N other images`, `Not saved: no permission on N other images`, `Not saved: session expired on N other images`, `not fully saved on N other images`, and `Fields set by Rights not saved/not confirmed on N`. A differing source can offer `Apply newer value`; source retry is intent-gated; Dismiss/Close remain separate. | Local editor disclosure and Activity row are separate views of related receipts; not every arrow outcome has the same retry action. |
+| Manual Upload metadata | `MetadataSaveFeedback` says `Label changes: ...`, `Collection changes: ...`, or `Fields set by Rights: not saved/not confirmed`. | Same metadata editor as Details, not the file-transfer row; the form feedback itself has no Retry button. |
+| Manual crop | Toasts include `Crop not saved`, `Crop not confirmed. It may have saved.`, and `Crop saved, but Grid isn't showing it yet`; the last offers read-only Check again. | Crop failure/uncertainty may also create a terminal Activity row. Toast is not its persistence owner. |
+| Collection node command | `Collection editing is unavailable.`, `Not saved`, `Not saved: no permission`, `Not saved: session expired`, or `Not confirmed. Check Browse before trying again.` A verified success says `Created <path>.` or `Deleted <path>.` | Only dispatched rejection/uncertainty becomes an Activity entry. Acknowledged-but-not-yet-observed writes are treated as saved and Browse refresh continues quietly. |
+| Full frame and disconnected image Delete | Full frame admission can toast `Full frame not saved. Another Full frame batch is still saving.` Prepared but unsent image actions say `Not sent - <action>` with skipped counts/reason. Delete confirmation remains disconnected. | Finished Full frame failures can be Activity rows. Image Delete is not dispatched and must not be presented as a saved/failed Activity operation. |
+| ZIP download and Share | `Downloading N images as a ZIP...`; `Download failed and no ZIP was saved: <error>`; `None of the N images could be downloaded.` Partial omission says `1 image wasn't downloaded` or `N images weren't downloaded`, optionally `(K unavailable, F failed)`, and offers Select it/them. A single-download unsupported URL says `This image's download address is not supported.` Share says `Share link copied to clipboard.` or `Share with URL`. | ZIP failures/omissions may also become Activity rows. Toasts are in memory only: transient entries auto-dismiss, sticky entries remain until dismissed/used, five ordinary slots are retained, and Share has its own slot. Reload clears them. |
+| Session notice | With a login URL: `Your session has expired. Sign in again to keep editing.` or, for held work, `Your session has expired. Sign in and your change/changes will be sent.` Popup failure adds `Allow pop-ups for this site, then try again.` Without a login URL: `Your session has expired and could not be renewed here. Reload the page to sign in.` Signing in says `Finish signing in in the other window.` and may add `Your change/changes will be sent afterwards.` A different/unconfirmed account says `Your session was renewed, but the account could not be confirmed as the same one. Reload to continue.` | Shell-level live blocker, not Activity history. Only the signing-in state is dismissible; historical session cause on an entry is not a current Reload instruction. |
+| Upload access and history | Access state is internally `loading`, `available`, `denied`, `disabled` or `unavailable`; the Upload entry/drop target may be absent when access is not available. The batch selector can show `Choose a batch`, `No retained batches`, or an unavailable batch. Other-upload UI says `Loading my other uploads...`, `Your uploads are unavailable. Reload after signing in.`, or `Section unavailable. Try again.` A missing current descriptor can say `This local batch is unavailable in this tab.` | These are access/history status, not transfer failures or Activity entries. `My recent uploads`, `View all your uploads` and the batch chooser remain destinations. |
+| Upload descriptor/storage | `Requested upload list unavailable` and `Upload list couldn't be saved; it may not survive reload` are warning toasts. Descriptor details can say `Some retained local batches are unavailable because their records could not be read.`, `Local batch storage is unavailable. New work remains in this page but may not survive reload.`, or `This batch has changes that could not be retained. Keep this page open; reload may lose those changes.` | The descriptor error is retained/logged but the toast is generic; older-batch eviction detail is not shown in Activity. Restored-attempt wording is in the upload table above. |
+| Browsing-history storage | `Some browsing positions could not be retained for reload. In-page navigation remains available; older saved targets were not cleared.` | This is not a mutation issue. `UploadNotices` logs it under `[Upload storage]` but does not emit a history-specific toast. |
+| Activity-record storage | Expired, unreadable or over-budget entries increment `dropped`; storage failure sets `unsaved`. | Neither value is rendered by ActivityMenu/ActivitySummary. A user can lose an Activity receipt without a visible dropped-count/storage warning. |
+
+## Visual Comparisons
+
+### Editing: Draft, Refusal and Recovery
+
+| Unsent Description draft | Rejected Description in Details |
 |---|---|
-| [![Title draft](mutation-ui-screenshots/02-details-title-draft.webp)](mutation-ui-screenshots/02-details-title-draft.webp) | [![Title saving](mutation-ui-screenshots/27-details-saving.webp)](mutation-ui-screenshots/27-details-saving.webp) |
+| [![Description draft](mutation-ui-screenshots-current/02-description-draft.png)](mutation-ui-screenshots-current/02-description-draft.png) | [![Description not saved in Details](mutation-ui-screenshots-current/03-description-rejected-field.png)](mutation-ui-screenshots-current/03-description-rejected-field.png) |
 
-The draft has explicit cancel/commit controls; saving adds a small spinner by the field. The [post-save view](mutation-ui-screenshots/03-details-title-after-save.webp) returns to an ordinary value, without a retained success receipt. The metadata editor owns both execution and observation; a draft alone is not a submitted write.
+The draft shows a changed value and cancel/commit controls without a submitted write. The crop is intentionally field-focused and clips the far edge. The rejection capture shows the field-local **Description not saved** disclosure and the app's local unavailable-rights context; the synthetic rejection happened before dispatch.
 
-| One image: uncertain, with Retry | Batch: field says uncertain |
+| Shared Activity: rejected | Shared Activity: uncertain |
 |---|---|
-| [![Single uncertain Title](mutation-ui-screenshots/28-details-uncertain.webp)](mutation-ui-screenshots/28-details-uncertain.webp) | [![Batch Title signal](mutation-ui-screenshots/06-selection-partial-disclosures.webp)](mutation-ui-screenshots/06-selection-partial-disclosures.webp) |
+| [![Not saved Activity row](mutation-ui-screenshots-current/04-activity-not-saved.png)](mutation-ui-screenshots-current/04-activity-not-saved.png) | [![Not confirmed Activity row](mutation-ui-screenshots-current/07-activity-not-confirmed.png)](mutation-ui-screenshots-current/07-activity-not-confirmed.png) |
 
-The single-image synthetic `503` offers Retry and Dismiss. The batch screenshot is **not** the same outcome: one of three writes received a synthetic `422`, yet its field disclosure says it may have saved. Its [selection disclosure](mutation-ui-screenshots/14-selection-issue-disclosure.webp) calls that same peer **not saved** and offers selection of the affected image. Compare the meaning and available actions, not just the triangle. The [collapsed batch state](mutation-ui-screenshots/05-selection-title-partial.webp) and [selection context](mutation-ui-screenshots/04-selection-overview.webp) show where the two notices live.
+The rejected row says **Not saved on 1** and offers Select it/Dismiss plus group Dismiss all. The unknown-outcome control says **Not confirmed on 1** and offers Retry, Select it and Dismiss. These are different delivery states, not two styles for the same failure.
 
-### Same editor, different place
-
-| Selection: one peer not saved | Upload Form: one manual Title not saved |
+| Field-local uncertainty | Confirmed edit, no success receipt |
 |---|---|
-| [![Selection issue](mutation-ui-screenshots/14-selection-issue-disclosure.webp)](mutation-ui-screenshots/14-selection-issue-disclosure.webp) | [![Upload form rejection](mutation-ui-screenshots/09-upload-form-rejection-expanded.webp)](mutation-ui-screenshots/09-upload-form-rejection-expanded.webp) |
+| [![Not confirmed field signal](mutation-ui-screenshots-current/06-description-not-confirmed-field.png)](mutation-ui-screenshots-current/06-description-not-confirmed-field.png) | [![Description saved](mutation-ui-screenshots-current/05-description-saved.png)](mutation-ui-screenshots-current/05-description-saved.png) |
 
-Both refusals were synthetic `422`s. Selection exposes a count and image-selection action; the Upload Form's field disclosure says **Title not saved** and offers Dismiss. It does not expose Retry there. The [unexpanded form signal](mutation-ui-screenshots/08-upload-form-title-rejected.webp) and [normal form](mutation-ui-screenshots/07-upload-form-overview.webp) show the surrounding controls. Manual form edits still use the metadata editor; the Upload transfer list is a different owner.
+The field popover says **It may have saved** and offers Retry/Dismiss. This was a synthetic client-side fetch rejection before the request reached Grid; no write was uncertain on the server. A subsequent explicit overwrite succeeded and showed the changed value without retaining a success receipt. [Retry through Activity](mutation-ui-screenshots-current/08-activity-retry-succeeded.png) also wrote the value and removed its issue.
 
-| Upload: batch arrow failure | Upload: automatic filename follow-up failure |
+| Stale issue after later success |
+|---|
+| [![Saved value with old not-saved Activity row](mutation-ui-screenshots-current/12-activity-stale-after-save.png)](mutation-ui-screenshots-current/12-activity-stale-after-save.png) |
+
+**Observed discrepancy for UX follow-up:** the Details field shows the later saved value and the editor is closed, while Activity still says **Description - Not saved on 1** for the earlier synthetic rejection. The stored entry was a metadata `batch-issue` (`rejected`, count 1); the metadata store calls `resolveBatchIssues` after finished saves, and the current architecture says a later confirmed same-field/action edit clears live issues. The visible value and remaining row disagree with that contract. The screenshot is a controlled local witness, not evidence of a natural failure rate. Keep this distinct from a dismissed issue, a retry need, or an actually unconfirmed new write.
+
+### Upload: Destination and Compact Activity
+
+| Uploaded result | Compact Activity after returning from Detail |
 |---|---|
-| [![Batch arrow failure](mutation-ui-screenshots/13-upload-batch-arrow-disclosure.webp)](mutation-ui-screenshots/13-upload-batch-arrow-disclosure.webp) | [![Automatic follow-up failure](mutation-ui-screenshots/35-upload-followup-expanded.webp)](mutation-ui-screenshots/35-upload-followup-expanded.webp) |
+| [![One uploaded result with Open batch](mutation-ui-screenshots-current/09-activity-just-uploaded.png)](mutation-ui-screenshots-current/09-activity-just-uploaded.png) | [![Compact Activity bottom sheet](mutation-ui-screenshots-current/11-compact-activity-not-saved.png)](mutation-ui-screenshots-current/11-compact-activity-not-saved.png) |
 
-The arrow copies a manually chosen Description to another image; its simulated refusal says **not saved on 1 other image** and offers Dismiss. The other capture is an automatic filename Description whose simulated refusal appears as **Uploaded; metadata needs attention**, with a summary, while the form also shows a Description warning. Upload owns the attempt and follow-up notice; metadata owns the save. This is a concrete place to decide whether two signals should refer to one visible issue, without removing the useful image context. See also the [arrow collapsed](mutation-ui-screenshots/12-upload-batch-arrow-error.webp) and [follow-up collapsed](mutation-ui-screenshots/34-upload-followup-warning.webp) states.
+The upload success row offers **Open batch** and Dismiss. The compact capture shows Activity opened from Settings with the same Needs you row as desktop. Search shows 6,823 matches after the fixture upload; the `nonFree=true` query excludes the newly uploaded test image, so the filtered result count is not an upload-failure signal.
 
-## Compare: Upload and adjacent actions
+| Compact Detail while Activity is requested |
+|---|
+| [![Detail sheet obscures Activity sheet](mutation-ui-screenshots-current/10-compact-detail-covers-activity.png)](mutation-ui-screenshots-current/10-compact-detail-covers-activity.png) |
 
-| Mixed Upload activity | Processing error expanded |
+**Observed compact overlap:** while the image Detail sheet was mounted, selecting Activity from Settings created an Activity sheet in the DOM, but the visible screen remained on the image's Actions sheet. The two bottom sheets had the same z-index. Returning to Search removed the competing Detail sheet and made Activity visible (capture above). This is a user-visible layering/focus issue to review; the screenshot is not presented as a successful Activity open over Detail.
+
+**Upload lifecycle note:** the Activity success was visible after returning to Search, but the session descriptor still had one attempt with no phase, submission or status ID. That mismatch needs source-level follow-up before treating the descriptor as a reliable history of this success. The console's Vite WebSocket and local metadata CORS errors were observed during the same broad period but were not tied to the accepted upload; no backend log current to the action was available.
+
+### Compact Browser and Installed PWA
+
+| Compact browser tab | Installed-PWA code-path simulation |
 |---|---|
-| [![Upload activity with success and error](mutation-ui-screenshots/10-upload-activity-mixed.webp)](mutation-ui-screenshots/10-upload-activity-mixed.webp) | [![Upload processing error detail](mutation-ui-screenshots/11-upload-processing-detail.webp)](mutation-ui-screenshots/11-upload-processing-detail.webp) |
+| [![Compact browser Activity and Settings](mutation-ui-screenshots-current/11-compact-activity-not-saved.png)](mutation-ui-screenshots-current/11-compact-activity-not-saved.png) | [![Compact installed toolbar shortcuts](mutation-ui-screenshots-current/13-compact-pwa-toolbar.png)](mutation-ui-screenshots-current/13-compact-pwa-toolbar.png) |
 
-The truncated file genuinely failed processing; two synthetic siblings completed and have filename links. Activity sorts the problem first, offers dismissal and exposes a structured server error with Copy. This is an attempt list, not the [batch/history destination](mutation-ui-screenshots/07-upload-form-overview.webp). Compare it with the compact field disclosures above: one is a file-processing error, not an editable metadata value.
+The non-installed compact Search toolbar hides `My recent uploads` and `Upload` shortcuts; they are available under Settings when access is available. Installed compact mode shows both as icon-only toolbar controls. Both variants use the same Settings Activity badge and `ActivitySheet`; there is no separate PWA error vocabulary or issue list. The right capture is a local code-path simulation using `navigator.standalone=true` with touch/compact viewport; `display-mode: standalone` remained false, so it is not a physical installation, service-worker or iOS safe-area test. Source also shows that installed mode can reserve the safe-area cutout and that compact SPA Detail requests native fullscreen only in a browser tab, not an installed PWA. Those OS-dependent effects were not certified by the screenshot.
 
-| Upload processing | User stopped checking |
-|---|---|
-| [![Upload processing](mutation-ui-screenshots/29-upload-processing.webp)](mutation-ui-screenshots/29-upload-processing.webp) | [![Upload checks stopped](mutation-ui-screenshots/30-upload-checks-stopped.webp)](mutation-ui-screenshots/30-upload-checks-stopped.webp) |
+## Integrated Current Inventory
 
-The processing state was held by substituting `PREPARED` for real completed status responses for one ID. Stop checking is an actual UI action, not proof that processing stopped or that the file was absent. The paused row says Grid may finish and offers Check again. Compare this ongoing work and explicit recheck with the error dismissal above.
+The following is the integrated current-source inventory. `Captured` refers only to the named current-pass states; it does not claim every owner state or permutation.
 
-### Upload notices across reload and storage deletion
+| Owner and surface | Current user-visible states and safe actions | Current-pass coverage / open visual gap |
+|---|---|---|
+| [Metadata editor](../../src/stores/metadata-editor-store.ts), [field feedback](../../src/components/MetadataEditing.tsx), [Details commit](../../src/components/MetadataTextEditor.tsx) | Scalar text/date, Location, Usage Rights and Lease use field-local Saving/Not saved/Not confirmed feedback. Details overwrite has draft, Cancel and Commit. Safe single-image retry appears for eligible uncertainty; field signal can be dismissed. | Captured Description draft, pre-dispatch rejection, synthetic unknown-outcome wording, explicit save, Activity retry and stale issue after later success. Rights/derived fields, Location, Lease lock/discard, date validation and unload warnings not captured this pass. |
+| Pills, labels, Library, Photoshoot and batch arrow | Keywords/people/subjects and labels have pending and step outcomes; Library/Photoshoot have their own command feedback. Batch arrow applies a source value to peers and distinguishes source from peer outcomes. | No new captures for pill step outcomes, label add/remove, Library, Photoshoot, arrow source failure/supersession or partial peer success. Do not infer these are absent from UI. |
+| Selection and availability | Selection bar is count plus Deselect. Activity owns live save/Full frame progress and issue disclosure; Select it/them targets affected images. Hydration, missing bodies, rights restrictions and unavailable/deleted images remain separate from edit outcomes. | Captured one-image Activity selection action in wide and compact views. No multi-field partial batch, hydration recovery, unavailable image or over-cap restore capture. |
+| [Activity surface](../../src/components/ActivityMenu.tsx), [summary](../../src/lib/activity-summary.ts), [projection](../../src/lib/activity-view.ts) | Needs you, In progress, and Just uploaded; problem-only badge; live progress rows; per-row and group actions. Desktop shows the trigger only when non-idle. Compact uses Settings then a bottom sheet. Detail and crop toolbars can host the same Activity surface. | Captured rejected and uncertain rows wide, one uploaded success, compact Needs you, and the compact Detail overlap. PWA keeps the same Settings Activity sheet. No live progress capture, thousands-row paging, batch Retry cap, Dismiss all persistence, crop/detail host parity or screen-reader pass. |
+| Compact browser versus installed PWA | In browser compact, Search hides Recent uploads/Upload shortcuts in the main toolbar and provides them from Settings. Installed compact shows icon-only toolbar shortcuts. Installed mode can reserve the safe-area cutout; compact SPA Detail only requests native fullscreen in a browser tab. | Compared non-PWA compact with a `navigator.standalone` code-path simulation in [screenshot 13](mutation-ui-screenshots-current/13-compact-pwa-toolbar.png). No real installed app, service-worker, OS cutout or physical-device test. |
+| [Upload entry and transfer](../../src/components/UploadActivity.tsx), [upload owner](../../src/stores/upload-jobs-store.ts) | Access distinguishes loading/available/denied/disabled/unavailable. Transfer stages can show Uploading/Processing, confirmed count, Stop transfer, Stop checking and read-only Check again. Failures show per-file reason; Show files expands details and Dismiss applies per attempt. | Captured one color-bar fixture upload's Just uploaded destination. The initial 0/1 progress was observed but not captured. No transfer refusal, interrupted transfer, uncertain transfer, stopped check, server error details or multi-file batch capture. |
+| Upload metadata follow-ups and history | Upload owns automatic filename Description/preset-label follow-ups and their attention/dismissal. The same metadata editor handles manual Upload-form edits. Batch/history is a destination, not the Needs you list; local descriptor and recent-image history can disagree. | No new follow-up, preset, unavailable-history, empty-batch or restored-batch capture. The one successful fixture's descriptor lacked phase/submission/status ID while Activity showed success; do not treat this as proof the transfer failed. Related open upload concerns are tracked separately in [KUP-063](bug-backlog.md#kup-063) and [KUP-064](bug-backlog.md#kup-064); this pass does not reclassify them. |
+| Upload storage | Descriptor/history failures are distinct from transfer outcomes; warning lifetime follows local persistence state. | Not captured. No storage write was refused in this pass. |
+| [Manual Crop](../../src/components/crop/CropEditor.tsx), [crop save](../../src/stores/crop-save-store.ts) | Crop editor draft is separate from save. Saving/locks remain owner-local; rejected, not-sent and uncertain crop outcomes can become Activity issues. Check again is read-only; leaving the editor does not cancel an owned save. | Not captured in this pass. No crop POST or lock was attempted. |
+| [Full frame](../../src/stores/image-action-store.ts), [image actions](../../src/components/ImageActions.tsx) | Separate per-image batch execution, confirmation, progress and terminal receipts; Activity issues can offer Select affected images. Skip/unchanged is not failure. | Not captured. Do not merge its execution/retry semantics with manual crop or metadata. |
+| [Collection membership](../../src/components/CollectionTree.tsx) and [tree commands](../../src/lib/collection-tree-command.ts) | Membership is a metadata edit. Create/delete collection-node commands are separate, permission checked and Browse-verified; dispatched refusal/uncertainty has its own feedback and Activity issue. | Not captured. No collection was created/deleted during this pass. |
+| [Session notice](../../src/components/SessionNotice.tsx), [renewal](00%20Architecture%20and%20philosophy/reauth.md) | Current auth blocker and held-request recovery belong to the shell; historical session cause does not imply current Reload or reauthentication. | Not captured; no session expiry/sign-in simulation. |
+| Download, Share and [toasts](../../src/stores/toast-store.ts) | Download/ZIP has progress and failure actions; Share offers a destination link or copy fallback. These are not metadata mutations. Toasts are in-memory; Share has its own slot. | Not captured in this pass. No ZIP, Share or toast fault injection. |
+| Image Delete | Confirmation currently prepares a **Not sent - Delete** action; image deletion is disconnected. Never present that as successful deletion or offer Retry. | Not captured in this pass; no image Delete was dispatched. |
+| Draft persistence and startup recovery | Supported Details text drafts restore unsent after a real reload. Work journal resumes only eligible unfinished work under its reload/ownership rules; Activity terminal issues have separate bounded storage. | No reload/copy-tab/draft restoration capture. This pass used no reload to produce an outcome. |
 
-| Before reload: two failed uploads | After reload: the same notices |
-|---|---|
-| [![Two upload errors before reload](mutation-ui-screenshots/50-upload-errors-before-reload.webp)](mutation-ui-screenshots/50-upload-errors-before-reload.webp) | [![Two upload errors restored](mutation-ui-screenshots/51-upload-errors-after-reload.webp)](mutation-ui-screenshots/51-upload-errors-after-reload.webp) |
+## Appendix: Findings and Gaps
 
-In a new tab, two fresh deliberately corrupt files produced real local processing failures. Their batch contained **0 images**, but both undismissed notices and the batch descriptor survived reload. Other images remained in the local index: this did **not** reproduce a globally empty index or establish what happened in the operator's earlier incident. The source [restores Activity from stored attempts](../../src/stores/upload-jobs-store.ts#L470), not from the current search result count.
+Upload Activity follow-up (9 December): the collapsed batch row shows an affected-file count, `Show files`, and Dismiss. The expanded list puts `Check upload` beside eligible unresolved uploads and `Open image` beside known completed images; if more than one upload is checkable, the disclosure offers one `Check N uploads` action across its pages. The old eligibility footer and generic batch `Open` are gone. `Open batch` remains in Just uploaded. Desktop and compact Activity share this change. `Stop checking` was removed from their shared progress row; stored paused work remains checkable. Crop's read-only toast action is now `Check crop`. The earlier phase catalogue and screenshots capture the pre-change upload controls where they differ.
 
-| Descriptor removed, notices still in memory | One remaining after dismissal and another reload |
-|---|---|
-| [![Notices remain after storage deletion](mutation-ui-screenshots/52-deleted-storage-live-notices.webp)](mutation-ui-screenshots/52-deleted-storage-live-notices.webp) | [![One notice restored again](mutation-ui-screenshots/54-undismissed-after-second-reload.webp)](mutation-ui-screenshots/54-undismissed-after-second-reload.webp) |
+Follow-up polish verified on an Android phone: the compact Settings badge uses the cyan accent with centered white digits, Activity remains the first item and has a down chevron, and the compact Crop control is centered between its dividers. The Crop alignment applies whether or not the button is disabled; the disabled case was measured on the phone.
 
-In that isolated tab only, removing its single batch descriptor left both notices visible. Dismissing one caused the live store to recreate the descriptor with one dismissed and one undismissed attempt; the remaining notice survived the next reload. See the [immediate post-dismissal view](mutation-ui-screenshots/53-one-notice-after-dismissal.webp). The [dismissal](../../src/stores/upload-jobs-store.ts#L164) changes the in-memory batch, and its [subscription](../../src/stores/upload-jobs-store.ts#L471) persists changed batches. Deleting browser storage is therefore not equivalent to dismissing the live notices.
+Mobile issue explanations use smaller type and sit closer to their labels. Upload progress shows the count beside the stage, such as `Uploading 2 of 3`, reserves space for the batch total, and keeps the bar on its own line. Assistive technology still gets the full progress wording. The right-aligned `Stop this file` action affects only the active transfer, not the batch.
 
-Control: after the second reload, removing that descriptor and immediately reloading **without an intervening batch update** left no descriptor or Activity notice; the [batch became unavailable](mutation-ui-screenshots/55-removed-descriptor-reloaded.webp). This does not prove every deletion/reload ordering behaves that way, especially with active work.
+Upload progress has a gap below its heading, and the progress and Just uploaded actions align on the right. Text and dismiss actions share the cyan hover and keyboard-focus highlight. Cold review corrected `Open image` to stay in the current batch's Detail section when that batch contains the image. The compact upload-history browser journey now returns through `My recent uploads`, not the removed generic Activity `Open` action.
 
-**Design consequence:** thousands of terminal notices need a scoped bulk-dismiss/acknowledge action, not thousands of row clicks or a new tab. Dismissal must be coordinated with the live owner and persistence, and must say what it affects. Do not silently discard or retry active, paused, uncertain or recoverable work merely because the index is empty; absence from the current result set does not prove an upload was never delivered.
+1. **Partly fixed: stale metadata issue.** The original local sequence was: pre-dispatch 422 -> Activity `Not saved on 1` -> real same-field overwrite displays the new value -> the old rejected `batch-issue` remains in Activity. The same-page one-image regression passed before the fix, so the original browser failure remains unverified. A separate reload case failed and is fixed: later confirmed metadata overwrites clear their images from complete, single-outcome overwrite receipts restored from storage. Truncated, mixed, and other receipts without enough detail stay visible. The regression also checks that a partial success preserves unresolved peers.
+2. **Parked: compact Activity layering not reproduced.** In the original capture, Detail covered the mounted Activity sheet, which became visible after returning to Search. In the physical-phone follow-up, Activity opened above Detail and closed back to the previous Detail position. No layering change was made. Reopen with a reproducible sequence or device configuration.
+3. **Decide when field-local and shared issue signals coexist.** The same rejected Description appears in Details and in Activity, each with a Dismiss action, while Activity also has group Dismiss all. The local signal is useful at the value; clarify whether both dismissals have the intended shared lifecycle.
+4. **Reconcile upload receipt and Activity state.** A fixture appeared as `1 just uploaded`, but its stored attempt lacked a phase/submission/status ID. Confirm the writer/reader lifecycle without inferring transfer failure from the filtered Search result count.
+5. **Check queued-status rejection visibility.** `submitGridUpload` can be accepted while the separate QUEUED notification is rejected/uncertain. `reportProblem` logs e.g. `Queued status update rejected.`; `uploadAttention` does not count `submission.queued` by itself. If the later phase completes and follow-ups are quiet, no Needs you row may remain. This is source-derived; no current browser witness. Related backend protocol context is [GRID-024](bug-backlog.md#grid-024).
+6. **Deferred: Activity-record persistence loss.** Activity tracks lost records and failed writes, but does not show a separate warning. Do not add a row, badge, or standing warning without evidence that users lose actionable information on reload. Revisit a short note beside still-visible issues if the user can act before reloading.
+7. **Separate history persistence from upload storage wording.** `historyIssue` is raised by browsing-position snapshot storage. `UploadNotices` logs it under `[Upload storage]` but emits no history-specific toast; descriptor and per-batch failures have different visible warnings. Confirm whether the browser-history failure should remain console-only or get its own owner-labelled notice.
+8. **Deferred: physical PWA verification.** The installed branch was forced through `navigator.standalone`; OS safe-area values, actual install lifecycle and real device fullscreen behavior remain unverified. Current source uses the same Settings badge, Activity menu row, and sheet in both compact modes.
+9. **Inventory internal versus rendered messages.** Upload attempts persist interruption/status messages that Activity does not render verbatim; History storage shares the Upload logger; Activity entry loss flags are not presented. Keep these distinct when designing user-facing copy instead of treating a recorded string as a visible message.
+10. **Keep acknowledged-but-unseen crop feedback reachable.** The crop owner records a `not-visible` Activity receipt, but the shared projector hides every `not-visible` entry. After the toast expires or its `Check crop` action is unavailable, no Activity row remains even though the crop still has a read-only observation path. Decide whether the owner-local warning is sufficient or whether this crop-specific receipt needs an exception; do not reintroduce generic index-lag issues for acknowledged metadata writes.
+11. **Open: Activity selection can stay hidden behind Detail.** From an unrelated image's Detail, `Select it/them` selects and seeks the affected images but leaves the [results inert](../../src/routes/search.tsx#L417). The action can look like it did nothing. Verify on desktop and compact, then use the normal Detail departure guard before revealing results and focusing Deselect.
+12. **Open: partial label repair can leave obsolete step counts.** [Receipt reconciliation](../../src/stores/metadata-editor-store.ts#L858) can clear one image from a failed label batch without updating the original step counts. The remaining issue is legitimate but can overstate what still failed. Verify a two-image partial repair and either update the remaining step counts or fall back to image counts.
 
-| Upload: successful results remain in Activity | Share: success with a destination |
-|---|---|
-| [![Upload results](mutation-ui-screenshots/10-upload-activity-mixed.webp)](mutation-ui-screenshots/10-upload-activity-mixed.webp) | [![Share success toast](mutation-ui-screenshots/33-share-result-toast.webp)](mutation-ui-screenshots/33-share-result-toast.webp) |
-
-Upload's completed filenames remain in the current Activity round; Share presents a short-lived success with **Open link**. Share is not a Grid mutation. This is a useful comparison for the proposed distinction between progress, unresolved work and destinations, not a recommendation to make all successes persistent.
-
-| ZIP download: progress | ZIP download: partial failure |
-|---|---|
-| [![Download progress](mutation-ui-screenshots/38-download-zip-progress.webp)](mutation-ui-screenshots/38-download-zip-progress.webp) | [![Partial download](mutation-ui-screenshots/39-download-partial.webp)](mutation-ui-screenshots/39-download-partial.webp) |
-
-Two requests were held for the progress capture, then released. In the separate partial case one response was simulated as `503`; the warning names the failed count and offers **Select the 1**. Compare that action with the [selection edit issue](mutation-ui-screenshots/14-selection-issue-disclosure.webp). Download has its own execution and terminal issue, not a metadata write.
-
-| Delete confirmation | Delete: not sent |
-|---|---|
-| [![Delete confirmation](mutation-ui-screenshots/36-delete-confirm.webp)](mutation-ui-screenshots/36-delete-confirm.webp) | [![Delete not sent](mutation-ui-screenshots/37-delete-not-sent.webp)](mutation-ui-screenshots/37-delete-not-sent.webp) |
-
-The confirmation timer and the resulting toast were temporarily extended for the captures. The action is disconnected: confirmation prepares an intent but does not dispatch image deletion. The information toast is therefore not a successful delete or a retryable delete failure.
-
-| Upload storage warning, reconstructed | Session interruption, simulated |
-|---|---|
-| [![Reconstructed storage warning](mutation-ui-screenshots/40-upload-storage-warning-reconstructed.webp)](mutation-ui-screenshots/40-upload-storage-warning-reconstructed.webp) | [![Simulated session notice](mutation-ui-screenshots/41-session-sign-in.webp)](mutation-ui-screenshots/41-session-sign-in.webp) |
-
-The storage capture reconstructs the exact warning in the real toast host after observing repeated simulated descriptor-write failures; it is **not** a screenshot of the original short-lived toast. No quota eviction was simulated. The session capture comes from a separate tab with a simulated refused edit and refused session checks: the banner says the held change will be sent after sign-in. The tab was closed without reauthentication, so no real credentials were changed and the held edit was not resent. Compare a local durability problem with a current authentication blocker; neither means a successful write.
-
-## Compare: collection and field tools
-
-| Collection create form | Collection create rejected |
-|---|---|
-| [![Subcollection form](mutation-ui-screenshots/25-collection-subcollection-form.webp)](mutation-ui-screenshots/25-collection-subcollection-form.webp) | [![Subcollection refusal](mutation-ui-screenshots/26-collection-rejected.webp)](mutation-ui-screenshots/26-collection-rejected.webp) |
-
-The error is inline text in the collection popup, from a simulated `422`; this operation creates a collection node, unlike an image's collection-membership metadata edit. [Collection actions](mutation-ui-screenshots/24-collection-actions.webp), [empty Browse](mutation-ui-screenshots/19-browse-empty-collections.webp), and [compact root creation](mutation-ui-screenshots/23-compact-collection-create.webp) show entry points. A real disposable root was created before the subcollection refusal.
-
-### Crop and Full frame
-
-| Manual crop editor | Manual crop saving |
-|---|---|
-| [![Crop editor](mutation-ui-screenshots/42-crop-editor.webp)](mutation-ui-screenshots/42-crop-editor.webp) | [![Crop saving](mutation-ui-screenshots/45-crop-saving.webp)](mutation-ui-screenshots/45-crop-saving.webp) |
-
-After Credit made the local image valid, the editor offered a [square draft](mutation-ui-screenshots/43-crop-square-draft.webp). A synthetic pre-dispatch `422` produced [Grid rejected the crop](mutation-ui-screenshots/44-crop-rejected.webp), with its toast lifetime extended. A separate explicit save returned `200`; its response was held for the saving capture, then released, and the [crop appeared in Detail](mutation-ui-screenshots/46-crop-complete.webp). The underlying owners differ from metadata saves even though both show progress and issues.
-
-| Full frame: confirm one | Full frame: mixed batch issue |
-|---|---|
-| [![Full frame confirmation](mutation-ui-screenshots/47-full-frame-confirm.webp)](mutation-ui-screenshots/47-full-frame-confirm.webp) | [![Full frame batch partial issue](mutation-ui-screenshots/57-full-frame-batch-partial.webp)](mutation-ui-screenshots/57-full-frame-batch-partial.webp) |
-
-The single-image Full frame response was held for [saving](mutation-ui-screenshots/48-full-frame-saving.webp), then released after `200`; the [Full frame appeared](mutation-ui-screenshots/49-full-frame-complete.webp). In a separate two-image batch, one crop POST was synthetically refused and the other was sent. A local read found one Full frame among the two; the selection disclosure says **Full frame: 1 not saved**, alongside the earlier Title issues. Its displayed synthetic image ID is redacted. The [batch confirmation](mutation-ui-screenshots/56-full-frame-batch-confirm.webp) used an extended timeout. Compare this shared selection disclosure with the standalone crop toast; do not merge their execution or recovery rules solely because they look related.
-
-| Location editor | Lease editor |
-|---|---|
-| [![Location editor](mutation-ui-screenshots/16-details-location-editor.webp)](mutation-ui-screenshots/16-details-location-editor.webp) | [![New lease editor](mutation-ui-screenshots/17-details-new-lease.webp)](mutation-ui-screenshots/17-details-new-lease.webp) |
-
-Both are inline forms, but their operations and retry safety differ. The [multi-image label editor](mutation-ui-screenshots/32-selection-label-editor.webp) uses another input-and-commit pattern; the [single-image label capture](mutation-ui-screenshots/18-details-label-editor.webp) clips its bottom controls. The [Details overview](mutation-ui-screenshots/01-details-overview.webp) also shows the red usability warning, which is a rights/availability state, not a failed edit.
-
-## Compare: wide and compact
-
-| Wide selection issue | Compact issue disclosure |
-|---|---|
-| [![Wide selection issue](mutation-ui-screenshots/14-selection-issue-disclosure.webp)](mutation-ui-screenshots/14-selection-issue-disclosure.webp) | [![Compact selection issue](mutation-ui-screenshots/21-compact-issue-disclosure.webp)](mutation-ui-screenshots/21-compact-issue-disclosure.webp) |
-
-The compact capture is a bottom sheet, with the same affected-image action; it was taken after deselection, while the live issue still existed. Compare reach and context, not just the popup styling. The [compact Browse overlay](mutation-ui-screenshots/20-compact-details-issue.webp) covers the sheet; its filename predates this classification.
-
-| Wide Upload Activity | Compact Upload Activity |
-|---|---|
-| [![Wide upload activity](mutation-ui-screenshots/10-upload-activity-mixed.webp)](mutation-ui-screenshots/10-upload-activity-mixed.webp) | [![Compact upload activity](mutation-ui-screenshots/22-compact-upload-activity.webp)](mutation-ui-screenshots/22-compact-upload-activity.webp) |
-
-The compact trigger is inside Settings and adds **Go to recent uploads**; the wide trigger sits beside Upload. The captures show the same mixed batch, not a test of screen-reader behavior or every responsive size.
-
-## Coverage against the inventory
-
-`Captured` means the named examples above, not every state or permutation. `Not captured` is a concrete gap, not a claim that the feature is absent.
-
-| Inventory surface | Coverage and outstanding states |
-|---|---|
-| Scalar field tools and forms | Captured draft, delayed saving, post-save, rejected batch and simulated single uncertainty. Missing standalone single rejection, partial-success variants and all retry/dismiss outcomes. |
-| Location, Rights, Lease | Captured Location and new Lease forms. Rights editor, derived Rights feedback, Lease save/lock/discard and their outcomes not captured; Rights edit was not available on the sampled images. |
-| Pill, label, Library, photoshoot | Captured label entry, including multi-selection. Pending/failed pill steps, Library operations, photoshoot edits and membership outcomes not captured. |
-| Batch arrow | Captured a simulated peer refusal and its disclosure on Upload Form. Details arrow, source failure, supersession and successful peer outcome not captured. |
-| Selection status | Captured wide and compact partial-rejection disclosures. Running batch count, eligible Retry and mixed multi-field outcomes not captured. |
-| Manual Upload Form | Captured ordinary form and a simulated Title refusal; other field families, pending and uncertain outcomes not comprehensively captured. |
-| Drafts and unload | Captured an unsent Title draft. Leave confirmation, reload restoration, changed baseline and crop draft not captured. |
-| Manual Crop | Captured editor, square draft, held-response saving, simulated rejection and real saved crop after the operator supplied Credit. Uncertain lock, not-visible and recovery after reload remain uncaptured. |
-| Full frame | Captured single and batch confirmation, held-response saving, real single result and a simulated partial batch rejection. Other outcomes and reload recovery remain uncaptured. |
-| Collection administration | Captured empty tree, real root creation form, subcollection form and simulated rejection. Success toast, delete, uncertainty and accepted-but-not-visible not captured. |
-| Upload entry, toolbar and drop | Captured wide entry and compact menu; drop overlay and access loading/disabled/denied/unavailable not captured. |
-| Upload Activity trigger and list | Captured wide/compact list, mixed success/error, controlled running/paused and a two-error reload/storage-deletion sequence. Thousands of rows, globally empty index and all-complete-only trigger not captured. |
-| Upload attempt row | Captured completed link, real processing error, controlled Stop checking/Check again and dismissal controls. Transfer, stopped transfer, uncertain transfer, recheck result and dismissal outcome not captured. |
-| Upload metadata follow-ups | Captured a simulated filename-Description refusal, collapsed and expanded. Preset labels, uncertain/restored follow-ups, explicit repair and dismissal outcomes not captured. |
-| Upload batch/history | Captured empty retained-batch chooser, current batch and other uploads. Unavailable, empty-image and older/restored batch variations not captured. |
-| Upload storage notices | Captured a reconstructed batch-saving warning after simulated storage refusals. Original ephemeral warning, requested-history unavailable and history-key failure not captured. |
-| Session notice | Captured a simulated sign-in blocker and held edit in an isolated tab. Other-window, reload, multiple held edits and restored-session states not captured; no real session expiry or sign-in was attempted. |
-| Download, Share and toasts | Captured Share success, held ZIP progress and simulated partial ZIP failure with selection action. Other download outcomes and fallback Share not captured. |
-| Image Delete | Captured confirmation and **Not sent** with extended visual lifetimes. No image deletion was dispatched. |
-| Selection and availability | Captured multi-selection, rights warning and disabled crop. Hydration, deleted/unavailable image and over-cap restoration not captured. |
-| Shared terminal Activity | No shared list or badge was mounted in the source inventory. There is no screenshot of an absent surface; restored issues and expired/dropped counts remain a design and validation gap. |
-
-## Design questions to carry forward
-
-1. Which signals need a shared visual vocabulary for **saving**, **not sent**, **rejected**, **not confirmed** and **not yet visible**, while preserving their genuinely different safe actions?
-2. Should a shared issue entry link back to a field, affected selection, upload attempt or collection popup, rather than duplicate each owner's underlying record and Dismiss action?
-3. Which successes deserve a brief destination link, and which belong only in Upload history? Do not treat Share, rights eligibility, drafts or a disconnected Delete as mutation failures.
-4. How should the same question work in a wide toolbar, compact sheet and Upload menu, including large batches and individually inspectable affected images?
-5. Before showing persisted issues globally, how will later repair, partial success and supersession resolve the correct records? The screenshots alone cannot answer lifecycle or durability.
+These are observed UI/source inconsistencies and design prompts, not authorization to change execution, persistence, backend policy or retry behavior. The 3 December screenshots are not carried forward as current visual evidence; older lifecycle experiments remain historical in their owning documents.

@@ -134,7 +134,7 @@ if (reloaded) {
 if (reloaded) (window.requestIdleCallback ?? ((callback: () => void) => setTimeout(callback, 200)))(() => {
   const entries = activityIssues.getState().restore();
   detailsDrafts.getState().restore();
-  if (gridLabelEditingEnabled()) metadataEditor.getState().restoreRetries(entries);
+  if (gridLabelEditingEnabled()) metadataEditor.getState().restoreActivity(entries);
 });
 
 createRoot(document.getElementById("root")!).render(

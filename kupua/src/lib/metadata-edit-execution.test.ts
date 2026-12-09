@@ -292,10 +292,9 @@ describe("metadata edit execution", () => {
   });
 
   describe("batch-issue receipts and upload edits", () => {
-    const rig = (origin: "user" | "upload" = "user") => {
+    const rig = (origin: "user" | "upload" = "user", activity = createActivityStore({ storage: () => undefined })) => {
       const failing = new Set<string>();
       const uncertain = new Set<string>();
-      const activity = createActivityStore({ storage: () => undefined });
       const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); image.userMetadata = { ...image.userMetadata, metadata: { description: "x" } }; attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
       const execute = async (command: { imageId: string }, ...rest: unknown[]): Promise<GridCommandResult> => {
         (rest[3] as (() => boolean) | undefined)?.();
@@ -310,11 +309,12 @@ describe("metadata edit execution", () => {
       return { failing, uncertain, activity, editor, entries, submit };
     };
 
-    it("records a lone image's failure only for a selection-panel save, and exposes every image it names while this page holds it", async () => {
+    it.each(["same page", "after reload"])("clears a rejected one-image selection-panel receipt on later success (%s)", async (scenario) => {
       vi.useFakeTimers();
-      const { failing, editor, entries, submit } = rig();
+      const { failing, activity, editor, entries, submit } = rig();
+      const next = scenario === "after reload" ? rig("user", activity) : undefined;
       try {
-        failing.add("a"); failing.add("b");
+        failing.add("a");
         await submit(["a"]);
         expect(entries()).toEqual([]);
         const id = editor.getState().submit({ fieldId: "metadata_description", action: "overwrite", value: "x", targetIds: ["a"] }, true, undefined, "user")!;
@@ -323,7 +323,11 @@ describe("metadata edit execution", () => {
         expect(entries()).toMatchObject([{ imageIds: ["a"], count: 1, outcomeClass: "rejected" }]);
         expect(editor.getState().issueImageIds(entries()[0].id)).toEqual(["a"]);
         expect(editor.getState().issueImageIds("batch:unknown")).toBeUndefined();
-      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+        failing.delete("a");
+        next?.editor.getState().restoreActivity(entries());
+        await (next?.submit ?? submit)(["a"]);
+        expect(entries()).toEqual([]);
+      } finally { next?.editor.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
     });
 
     it("gives a large unconfirmed save one receipt rather than an entry per image, and keeps every retry need in memory", async () => {
@@ -393,20 +397,22 @@ describe("metadata edit execution", () => {
       expect(classifyReceipt(labels, false)).toMatchObject({ rejected: ["a"], steps: { saved: 1, notSaved: 1, uncertain: 2 } });
     });
 
-    it("removes images from an earlier receipt as a later save of the field confirms them, and resolves it when none remain", async () => {
+    it.each(["same page", "after reload"])("removes only the confirmed images from an earlier batch receipt (%s)", async (scenario) => {
       vi.useFakeTimers();
-      const { failing, editor, entries, submit } = rig();
+      const { failing, activity, editor, entries, submit } = rig();
+      const next = scenario === "after reload" ? rig("user", activity) : undefined;
       try {
         failing.add("b"); failing.add("c");
         await submit(["a", "b", "c"]);
         expect(entries()).toMatchObject([{ imageIds: ["b", "c"], count: 2, outcomeClass: "rejected", payload: { rejected: 2 } }]);
+        next?.editor.getState().restoreActivity(entries());
         failing.delete("b");
-        await submit(["b"]);
+        await (next?.submit ?? submit)(["b"]);
         expect(entries()).toMatchObject([{ imageIds: ["c"], count: 1, payload: { rejected: 1 } }]);
         failing.delete("c");
-        await submit(["c"]);
+        await (next?.submit ?? submit)(["c"]);
         expect(entries()).toEqual([]);
-      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+      } finally { next?.editor.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
     });
 
     it("leaves unresolved images when the later save fails again", async () => {
@@ -507,12 +513,12 @@ describe("metadata edit execution", () => {
         expect(entry).toMatchObject({ kind: "retry", plane: "metadata", outcomeClass: "uncertain", imageIds: ["a"] });
         resetImageFreshnessForTests();
         const other = retryRig("keywords");
-        other.editor.getState().restoreRetries([entry]);
+        other.editor.getState().restoreActivity([entry]);
         const [restored] = other.editor.getState().retryNeeds();
         expect(restored).toMatchObject({ imageId: "a", fieldId: "metadata_keywords", safe: true });
         expect(restored.saveId).toBeLessThan(0);
         expect(restored.safe).toBe(true);
-        other.editor.getState().restoreRetries([entry]);
+        other.editor.getState().restoreActivity([entry]);
         expect(other.editor.getState().retryNeeds()).toHaveLength(1);
         editor.getState().submit({ fieldId: "metadata_keywords", action: "overwrite", value: "Newer", targetIds: ["a"] }, false, undefined, "user");
         // Only the journal warnings of this rig's missing sessionStorage remain.
@@ -590,7 +596,7 @@ describe("metadata edit execution", () => {
         activity.getState().recordIssue({ id: "retry:a:metadata_description", kind: "retry", plane: "metadata", outcomeClass: "not-visible", imageIds: ["a"], count: 1,
           payload: { fieldId: "metadata_description", intent: { fieldId: "metadata_description", action: "overwrite", value: "x", targetIds: ["a"] }, reason: "not-visible", safe: true, availableAt: 0 } });
         const [entry] = retryEntries(activity);
-        editor.getState().restoreRetries([entry]);
+        editor.getState().restoreActivity([entry]);
         expect(editor.getState().retryNeeds()).toEqual([]);
         expect(retryEntries(activity)).toEqual([]);
       } finally { editor.getState().dispose(); }

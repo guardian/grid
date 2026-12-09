@@ -1331,7 +1331,7 @@ test.describe("U3 isolated uploads", () => {
       const attempts = (await import(jobsPath)).useUploadJobsStore.getState().batches.at(-1).attempts;
       return attempts.filter((attempt: any) => ["m-duplicate.jpg", "z-original.jpg"].includes(attempt.name)).map((attempt: any) => attempt.imageId);
     })).toEqual([secondId, secondId]);
-    await expect(panel.getByText(/1 not uploaded: file too large \(max 20 B\)/)).toBeVisible();
+    await expect(panel.getByText("Not uploaded: file too large (max 20 B)", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Collapse Activity", exact: true }).click();
     await page.getByRole("button", { name: "Sort by: Filename", exact: true }).click();
     for (const name of ["Last used", "Added to collection", "Uploader"]) {
@@ -1382,9 +1382,9 @@ test.describe("U3 isolated uploads", () => {
       .getByRole("button", { name: "Settings", exact: true }).click();
     expect(await settingsUploads.evaluate(element => Math.abs(element.getBoundingClientRect().right
       - parseFloat(getComputedStyle(element).paddingRight) - element.querySelector(".upload-primary")!.getBoundingClientRect().right))).toBeLessThan(1);
-    await page.getByRole("menuitem", { name: /^Activity/ }).click();
-    await page.getByRole("region", { name: "Activity", exact: true }).getByRole("button", { name: "Open", exact: true }).first().click();
-    await expect(table).toBeVisible();
+    await recentUploads.click();
+    const reopenedForm = page.getByRole("region", { name: "Image results form", exact: true });
+    await expect(reopenedForm.locator(`[data-image-id="${firstId}"]`)).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/upload");
     expect(new URL(page.url()).searchParams.get("batch")).toBe(batch);
   });
@@ -1529,7 +1529,7 @@ test.describe("U3 isolated uploads", () => {
     } finally { await restore.evaluate(restoreStorage => restoreStorage()); await restore.dispose(); }
   });
 
-  test("KUP-062 stopping upload checks survives reload and recheck is read-only", async ({ page }) => {
+  test("KUP-062 legacy paused uploads can be checked after reload without resending", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
       localStorage.setItem("kupua-allow-uploads", "true");
@@ -1542,7 +1542,7 @@ test.describe("U3 isolated uploads", () => {
     const panel = await openActivity(page);
     const bar = panel.getByRole("progressbar", { name: "Uploads confirmed" });
     const stopChecking = panel.getByRole("button", { name: "Stop checking", exact: true });
-    await expect(stopChecking).toBeVisible();
+    await expect(stopChecking).toHaveCount(0);
     const originalBar = (await bar.boundingBox())!;
     const geometryAttempt = "geometry-only-transfer";
     const toggleTransfer = (show: boolean) => page.evaluate(async ({ show, geometryAttempt }) => {
@@ -1556,11 +1556,15 @@ test.describe("U3 isolated uploads", () => {
     await toggleTransfer(true);
     let widthDelta: number;
     try {
-      await expect(panel.getByRole("button", { name: "Stop transfer", exact: true })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Stop this file", exact: true })).toBeVisible();
       widthDelta = Math.abs((await bar.boundingBox())!.width - originalBar.width);
     } finally { await toggleTransfer(false); }
     expect(widthDelta).toBeLessThan(1);
-    await page.getByRole("button", { name: "Stop checking", exact: true }).click();
+    await page.evaluate(async () => {
+      const jobsPath = "/src/stores/upload-jobs-store.ts";
+      const { stopUploadChecksFor, useUploadJobsStore } = await import(jobsPath) as typeof import("../../src/stores/upload-jobs-store");
+      stopUploadChecksFor(useUploadJobsStore.getState().batches.flatMap(batch => batch.attempts.map(attempt => attempt.id)));
+    });
     await expect(page.getByText("Checks stopped", { exact: true })).toBeVisible();
 
     const control = async () => (await (await page.request.get(`${origin}/__upload-control`)).json());
@@ -1568,9 +1572,9 @@ test.describe("U3 isolated uploads", () => {
     await page.request.post(`${origin}/__upload-control`, { data: { status: "COMPLETED", visible: true, searchable: true } });
     await page.reload();
     await page.getByRole("button", { name: "Activity: checks stopped", exact: true }).click();
-    await expect(page.getByText(/After a reload, checking will not start automatic metadata/)).toBeVisible();
+    await expect(page.getByText("Checks stopped", { exact: true })).toBeVisible();
     expect((await control()).statusReads).toBe(stoppedReads);
-    await page.getByRole("button", { name: "Check again", exact: true }).click();
+    await page.getByRole("button", { name: "Check upload", exact: true }).click();
     await expect(page.getByText("Checks stopped", { exact: true })).toHaveCount(0);
     await expect.poll(async () => (await control()).statusReads).toBeGreaterThan(stoppedReads);
     const result = await control();

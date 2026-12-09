@@ -105,8 +105,7 @@ Activity distinguishes confirmed progress from files that need attention, and a
 visible image does not confirm its transfer receipt. The file disclosure pages
 through the affected attempts, supports individual dismissal, and offers read-only
 checks only where an eligible status ID exists. Recent successes are in memory;
-batches remain independently available. See the [UI inventory](../mutation-ui-inventory.md)
-for visible actions and the [mutation architecture](mutation-architecture.md) for ownership.
+batches remain independently available. See the [mutation UI visual ledger](../mutation-ui-visual-ledger.md) for current visible actions and the [mutation architecture](mutation-architecture.md) for ownership.
 The
 [upload contract](../../../src/dal/grid-api/README.md#upload-transport-and-jobs)
 owns target validation, interruption and no-replay semantics. Representative local

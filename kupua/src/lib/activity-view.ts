@@ -4,7 +4,7 @@ import type { FullFrameBatch } from "@/stores/image-action-store";
 import { FIELDS_BY_ID } from "./field-registry";
 import { pillDisplayField } from "./metadata-pill-fields";
 import { formatRecentGridDate } from "./format-grid-date";
-import { MAY_HAVE_SAVED, NOT_CONFIRMED, NOT_SAVED, activityState, countedLabel, downloadState } from "./outcome-wording";
+import { MAY_HAVE_SAVED, NOT_CONFIRMED, NOT_SAVED, activityState, downloadState } from "./outcome-wording";
 import { justUploaded, type UploadedRow } from "./just-uploaded";
 import { uploadFailureLabel } from "./upload-error";
 import { attentionUploadPhases, availableWithUnconfirmedTransfer, uploadAttention, uploadPending, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
@@ -43,7 +43,6 @@ export interface ProgressRow {
   paused: boolean;
   checkIds: readonly string[];
   transferId?: string;
-  stopCheckIds: readonly string[];
 }
 
 export interface ActivityView { needs: NeedsRow[]; progress: ProgressRow[]; uploaded: UploadedRow[] }
@@ -52,23 +51,23 @@ const followupKinds = { description: "Description", labels: "Labels" } as const;
 const visibleUnconfirmed = "Image available; transfer not confirmed";
 
 /** What an upload attempt needs, as short phrases; dismissed attempts need nothing. */
-interface Need { key: string; text: string; failure: boolean; followup: boolean }
+interface Need { text: string; followup: boolean }
 
 function needsOf(attempt: UploadAttempt): Need[] {
   if (attempt.notificationDismissed || !uploadAttention(attempt)) return [];
   if (attentionUploadPhases.has(attempt.phase)) {
     const text = uploadFailureLabel(attempt) ?? NOT_CONFIRMED;
-    return [{ key: text, text, failure: true, followup: false }];
+    return [{ text, followup: false }];
   }
   const found = new Map<string, Need>();
   if (availableWithUnconfirmedTransfer(attempt)) {
-    found.set(visibleUnconfirmed, { key: visibleUnconfirmed, text: visibleUnconfirmed, failure: true, followup: false });
+    found.set(visibleUnconfirmed, { text: visibleUnconfirmed, followup: false });
   }
   for (const result of attempt.followups ?? []) {
     if (!result.attention) continue;
     const saved = result.notSent === true || result.summary.startsWith(NOT_SAVED);
     const text = `${result.kind ? followupKinds[result.kind] : "Metadata"} ${saved ? "not saved" : "not confirmed"}`;
-    if (!found.has(text)) found.set(text, { key: text, text, failure: false, followup: true });
+    if (!found.has(text)) found.set(text, { text, followup: true });
   }
   return [...found.values()];
 }
@@ -78,7 +77,8 @@ function fileReason(attempt: UploadAttempt, reasons: Need[]) {
   if (stage === "preparation") return "Preparation not confirmed";
   if (stage === "transfer") return "Transfer not confirmed";
   if (stage === "queued") return "Queue notification not confirmed";
-  return reasons.map(need => need.text).join(", ");
+  const text = reasons.map(need => need.text).join(", ");
+  return attempt.phase === "complete" && reasons.length && reasons.every(need => need.followup) ? `Uploaded; ${text}` : text;
 }
 
 export function activityFile(attempt: UploadAttempt): ActivityFile {
@@ -248,43 +248,32 @@ export function projectActivity(batches: readonly UploadBatch[], entries: Readon
     const paused: string[] = [];
     let confirmed = 0;
     let transferId: string | undefined;
-    const stopCheckIds: string[] = [];
     const row: NeedsRow = { id: `upload:${batch.id}`, what: batchLabel(batch), state: "", count: 0, at: batch.createdAt, files: [], attemptIds: [], entryIds: [],
       batchId: batch.id, imageIds: [], selectable: false, checkIds: [] };
-    const tally = new Map<string, { count: number; failure: boolean }>();
     for (const attempt of batch.attempts) {
       if (uploadConfirmed(attempt)) confirmed++;
       if (uploadPending(attempt)) {
         pending.push(attempt);
         if (attempt.phase === "transferring") transferId ??= attempt.id;
-        if (attempt.statusId && attempt.submission && (attempt.phase === "processing" || attempt.phase === "visibility")) stopCheckIds.push(attempt.id);
       }
       if (attempt.phase === "paused") paused.push(attempt.id);
-      const reasons = needsOf(attempt);
-      if (!reasons.length) continue;
+      if (attempt.notificationDismissed || !uploadAttention(attempt)) continue;
       row.count++;
       (row.attemptIds as string[]).push(attempt.id);
       if (checkable(attempt)) (row.checkIds as string[]).push(attempt.id);
-      for (const need of reasons) tally.set(need.key, { count: (tally.get(need.key)?.count ?? 0) + 1, failure: need.failure });
-      if (attempt.imageId) (row.imageIds as string[]).push(attempt.imageId);
       (row.files as UploadAttempt[]).push(attempt);
     }
     if (row.count) {
-      const phrase = ([text, { count, failure }]: [string, { count: number; failure: boolean }]) => text === visibleUnconfirmed
-        ? `${count.toLocaleString()} ${count === 1 ? "image" : "images"} available; transfer not confirmed`
-        : failure ? countedLabel(count, text) : `${count.toLocaleString()} ${text}`;
-      const entries = [...tally];
-      row.state = [...entries.filter(([, value]) => value.failure), ...entries.filter(([, value]) => !value.failure)].map(phrase).join(" · ");
-      row.selectable = row.imageIds.length === row.count;
+        row.state = `${row.count.toLocaleString()} ${row.count === 1 ? "file needs" : "files need"} attention`;
       needs.push(row);
     }
     if (pending.length) {
       const what = pending.some(attempt => attempt.phase === "waiting" || attempt.phase === "transferring") ? "Uploading"
         : pending.some(attempt => attempt.phase !== "complete") ? "Processing uploads" : "Saving metadata";
       progress.push({ id: `uploading:${batch.id}`, what, batchId: batch.id, done: confirmed, total: batch.attempts.length,
-        paused: false, checkIds: [], transferId, stopCheckIds });
+        paused: false, checkIds: [], transferId });
     }
-    if (paused.length) progress.push({ id: `paused:${batch.id}`, what: "Checks stopped", batchId: batch.id, done: 0, total: paused.length, paused: true, checkIds: paused, stopCheckIds: [] });
+    if (paused.length) progress.push({ id: `paused:${batch.id}`, what: "Checks stopped", batchId: batch.id, done: 0, total: paused.length, paused: true, checkIds: paused });
   }
   const grouped = new Map<string, NeedsRow>();
   for (const entry of entries.values()) {

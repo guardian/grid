@@ -972,7 +972,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
                 aria-label={canCrop ? "Crop image" : "Cannot crop"}
                 aria-busy={cropSaving || undefined}
                 title={canCrop ? cropSaving ? "Saving crop" : "Crop image [c]" : "Cannot crop"}
-                className={`detail-crop shrink-0 min-w-11 h-11 inline-flex items-center justify-center gap-1.5 pl-3 ${suppressFullFrame ? "pr-3" : "pr-1"} text-sm text-grid-text-muted enabled:hover:bg-grid-hover enabled:hover:text-grid-text disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer`}
+                className={`detail-crop shrink-0 min-w-11 h-11 inline-flex items-center justify-center gap-1.5 pl-3 ${isCompact || suppressFullFrame ? "pr-3" : "pr-1"} text-sm text-grid-text-muted enabled:hover:bg-grid-hover enabled:hover:text-grid-text disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer`}
               >
                 {cropSaving ? <span aria-hidden="true" className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent" />
                   : <CropIcon />}

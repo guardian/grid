@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { projectActivity, summariseUploads, countEntryGroups, liveProgressRows, summariseLive, confirmedOf } from "./activity-view";
+import { activityFile, projectActivity, summariseUploads, countEntryGroups, liveProgressRows, summariseLive, confirmedOf } from "./activity-view";
 import { noteUploadBatches, justUploaded, nextJustUploadedExpiry, resetJustUploaded, setShownUploadBatch, JUST_UPLOADED_MS } from "./just-uploaded";
 import { createActivityStore } from "./activity-issues";
 import type { UploadAttempt, UploadBatch } from "@/stores/upload-jobs-store";
@@ -17,7 +17,7 @@ it("collapses thousands of failed attempts into one row without losing any files
   const view = projectActivity([batch("b1", attempts)], new Map());
   expect(view.needs).toHaveLength(1);
   const [row] = view.needs;
-  expect(row.state).toBe("3,000 not uploaded: file damaged · 1 not uploaded: file too large");
+  expect(row.state).toBe("3,001 files need attention");
   expect(row.count).toBe(3_001);
   expect(row.files.map(file => file.id)).toEqual(attempts.map(attempt => attempt.id));
   expect(row.attemptIds).toHaveLength(3_001);
@@ -91,7 +91,9 @@ it("withdraws a success row once a follow-up needs the user", () => {
   expect(justUploaded([done], 2)).toHaveLength(1);
   const late = batch("b1", [{ ...done.attempts[0], followups: [{ label: "Labels", summary: "Not saved", pending: false, attention: true, kind: "labels" }] }]);
   expect(justUploaded([late], 3)).toEqual([]);
-  expect(projectActivity([late], new Map(), 3).needs[0].state).toBe("1 Labels not saved");
+  const [issue] = projectActivity([late], new Map(), 3).needs;
+  expect(issue.state).toBe("1 file needs attention");
+  expect(activityFile(issue.files[0]).reason).toBe("Uploaded; Labels not saved");
   const pending = batch("b1", [{ ...done.attempts[0], followups: [{ label: "Labels", summary: "Saving", pending: true, attention: false }] }]);
   noteUploadBatches([pending], 4);
   expect(justUploaded([pending], 5)).toEqual([]);

@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 9 December 2026 - Simplify and align Activity feedback
+
+Upload Activity collapses each affected batch to a file count. Expanded files show their own outcome and offer a read-only upload check or an image destination where useful. Batch checks cover eligible files across pages; opening an image from the current Upload batch preserves its Detail section. Progress reads like `Uploading 2 of 3`, reserves count width, keeps the bar below the heading, and calls the single-transfer action `Stop this file`. Stop checking is no longer offered; previously paused uploads can still be checked. The crop toast offers `Check crop`.
+
+Activity aligns actions and dismiss controls on the right, with a shared cyan hover and keyboard-focus highlight. Compact issue explanations sit closer to their labels, Settings uses a cyan badge with centered white digits and an Activity chevron, and the compact Crop button is centered between its dividers.
+
+After reload, a confirmed metadata overwrite clears the matching images from a restored receipt when it names every affected image and has one known outcome. Unresolved peers and receipts without enough detail stay visible.
+
 ### 8 December 2026 - Keep large ordered search queries stack-safe
 
 Shared media-api normalization preserves condition order and adjacent free-text merging without growing the call stack. Ordered read body limits are unchanged; the existing large-query regression exercises the failure documented in [GRID-038](bug-backlog.md#grid-038).

@@ -10,7 +10,7 @@ import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
 import { scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { UploadActivity, UploadDropzone, UploadEntry } from "./UploadActivity";
-import { checkUploadAttempts, stopUploadChecksFor, stopUploadTransfer, useUploadJobsStore, type UploadAttempt } from "@/stores/upload-jobs-store";
+import { checkUploadAttempts, stopUploadTransfer, useUploadJobsStore, type UploadAttempt } from "@/stores/upload-jobs-store";
 import { activityIssues } from "@/lib/activity-issues";
 import { resetJustUploaded } from "@/lib/just-uploaded";
 import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
@@ -39,7 +39,7 @@ vi.mock("@/lib/site-settings", async original => ({
 }));
 vi.mock("@/lib/orchestration/search", async original => ({ ...await original<typeof import("@/lib/orchestration/search")>(), scrollFocusedIntoView: vi.fn() }));
 vi.mock("@/stores/upload-jobs-store", async original => ({
-  ...await original<typeof import("@/stores/upload-jobs-store")>(), checkUploadAttempts: vi.fn(), stopUploadChecksFor: vi.fn(), stopUploadTransfer: vi.fn(),
+  ...await original<typeof import("@/stores/upload-jobs-store")>(), checkUploadAttempts: vi.fn(), stopUploadTransfer: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -117,8 +117,9 @@ it("is hidden when idle and can stop an active transfer when new uploads are no 
   expect(screen.queryByRole("button", { name: "Upload files" })).toBeNull();
   expect(trigger().getAttribute("aria-label")).toBe("Activity: 0 of 2 uploads confirmed");
   const panel = openActivity();
-  expect(within(panel).getByText("0 of 2 uploads confirmed")).toBeTruthy();
-  fireEvent.click(within(panel).getByRole("button", { name: "Stop transfer" }));
+  expect(within(panel).getByText("0 of 2").closest(".activity-upload-heading")?.textContent).toBe("Uploading0 of 2");
+  expect(within(panel).getByRole("progressbar", { name: "Uploads confirmed" }).getAttribute("aria-valuetext")).toBe("0 of 2 uploads confirmed");
+  fireEvent.click(within(panel).getByRole("button", { name: "Stop this file" }));
   expect(stopUploadTransfer).toHaveBeenCalledExactlyOnceWith("active");
 });
 
@@ -133,12 +134,13 @@ it("shows one row per batch with a combined state, checks what can be checked, a
   expect(within(panel).getByText("Processing uploads")).toBeTruthy();
   expect(within(panel).getByRole("progressbar", { name: "Uploads confirmed" }).getAttribute("aria-valuenow")).toBe("0");
   const row = rowOf(panel, "upload:local-fixture");
-  expect(within(row).getByText("2 not uploaded: file damaged · 1 not confirmed")).toBeTruthy();
+  expect(within(row).getByText("3 files need attention")).toBeTruthy();
+  expect(within(row).getAllByRole("button").map(button => button.textContent)).toEqual(["Show files", ""]);
   expect(within(panel).queryByText("one.jpg")).toBeNull();
   fireEvent.click(within(row).getByRole("button", { name: "Show files" }));
   expect(within(row).getByText("two.jpg")).toBeTruthy();
   expect(within(row).getByText("unknown.jpg").parentElement!.textContent).toContain("Not confirmed");
-  fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+  fireEvent.click(within(within(row).getByText("unknown.jpg").closest("li")!).getByRole("button", { name: "Check upload" }));
   expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["unknown"]);
   fireEvent.click(within(rowOf(panel, "upload:local-older")).getByRole("button", { name: /^Dismiss/ }));
   expect(useUploadJobsStore.getState().batches[1].attempts[0].notificationDismissed).toBe(true);
@@ -150,32 +152,31 @@ it("shows one row per batch with a combined state, checks what can be checked, a
   expect(stopUploadTransfer).not.toHaveBeenCalled();
 });
 
-it("offers Stop checking while observed and Check again for paused work without calling it a problem", () => {
+it("does not offer to stop checking but can still check a previously paused upload", () => {
   const attempt: UploadAttempt = { id: "late", name: "late.jpg", size: 2, phase: "processing", statusId: "a".repeat(40), submission: { outcome: "accepted", stage: "transfer" } };
   load([attempt]);
   render(<UploadActivity toolbar />);
-  fireEvent.click(within(openActivity()).getByRole("button", { name: "Stop checking" }));
-  expect(stopUploadChecksFor).toHaveBeenCalledWith(["late"]);
+  expect(within(openActivity()).queryByRole("button", { name: "Stop checking" })).toBeNull();
 
   act(() => load([{ ...attempt, phase: "paused" }]));
   expect(trigger().getAttribute("aria-label")).toBe("Activity: checks stopped");
   const panel = screen.getByRole("region", { name: "Activity" });
   expect(within(panel).queryByText(/^Needs you/)).toBeNull();
-  expect(within(panel).getByText(/After a reload, checking will not start automatic metadata/)).toBeTruthy();
-  fireEvent.click(within(panel).getByRole("button", { name: "Check again" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Check upload" }));
   expect(checkUploadAttempts).toHaveBeenCalledWith(["late"]);
 });
 
 it("reviews and dismisses individual files beyond the first page of an interrupted batch", () => {
   const attempts = Array.from({ length: 3_000 }, (_, index): UploadAttempt => ({ id: `attempt-${index}`, name: `file-${index}.jpg`, size: 1,
-    phase: "interrupted", ...(index === 0 && { statusId: "a".repeat(40) }) }));
+    phase: "interrupted", ...((index === 0 || index === 2_999) && { statusId: "a".repeat(40) }) }));
   load(attempts);
   render(<UploadActivity toolbar />);
   const panel = openActivity();
-  expect(within(panel).getByText("1 of 3,000 files can be checked")).toBeTruthy();
-  fireEvent.click(within(panel).getByRole("button", { name: "Check again" }));
-  expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["attempt-0"]);
+  expect(within(panel).getByText("3,000 files need attention")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: "Check 2 uploads" })).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Check 2 uploads" }));
+  expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["attempt-0", "attempt-2999"]);
   const pages = within(panel).getByRole("combobox", { name: "File page" }) as HTMLSelectElement;
   fireEvent.change(pages, { target: { value: pages.options[pages.options.length - 1].value } });
   expect(within(panel).queryByText("file-0.jpg")).toBeNull();
@@ -194,8 +195,9 @@ it("keeps a visible image with an unconfirmed transfer out of recent successes",
   act(() => load([{ ...attempt, phase: "complete", imageId, submission: { outcome: "uncertain", stage: "transfer" } }]));
   expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you");
   const panel = screen.getByRole("region", { name: "Activity" });
-  expect(within(panel).getByText("1 image available; transfer not confirmed")).toBeTruthy();
-  expect(within(panel).queryByRole("button", { name: "Check again" })).toBeNull();
+  fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
+  expect(within(panel).getByText("Image available; transfer not confirmed")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: "Check upload" })).toBeNull();
   expect(within(panel).queryByText("Just uploaded")).toBeNull();
 });
 
@@ -207,11 +209,13 @@ it("explains preparation uncertainty in the file details without offering a retr
   fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
   expect(within(panel).getByText("Preparation not confirmed")).toBeTruthy();
   expect(within(panel).queryByRole("button", { name: "Retry" })).toBeNull();
-  fireEvent.click(within(panel).getByRole("button", { name: "Check again" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Check upload" }));
   expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["prep"]);
 });
 
-it("combines follow-up problems into the batch row and keeps routine follow-ups quiet", () => {
+it("offers to open an uploaded image with unsaved metadata and keeps routine follow-ups quiet", () => {
+  router.location.pathname = "/upload";
+  router.location.search = { batch: "local-fixture" };
   const preserved = { label: "Filename description", summary: "Existing description preserved", pending: false, attention: false };
   load([
     { id: "done", name: "done.jpg", size: 1, phase: "complete", followups: [preserved] },
@@ -223,10 +227,16 @@ it("combines follow-up problems into the batch row and keeps routine follow-ups 
   render(<UploadActivity toolbar />);
   const panel = openActivity();
   expect(within(panel).getByText("Needs you · 1")).toBeTruthy();
-  expect(within(rowOf(panel, "upload:local-fixture")).getByText("1 Labels not saved · 1 Labels not confirmed")).toBeTruthy();
-  expect(within(panel).getAllByRole("button", { name: "Select it" })).toHaveLength(1);
+  expect(within(rowOf(panel, "upload:local-fixture")).getByText("1 file needs attention")).toBeTruthy();
+  fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
+  expect(within(panel).getByText("Uploaded; Labels not saved, Labels not confirmed")).toBeTruthy();
   expect(within(panel).getByText("Saving metadata")).toBeTruthy();
   expect(within(panel).queryByText(/Existing description preserved|done\.jpg/)).toBeNull();
+  fireEvent.click(within(panel).getByRole("button", { name: "Open image" }));
+  const destination = router.navigate.mock.lastCall?.[0];
+  expect(destination?.to).toBe("/upload");
+  expect(destination?.search(router.location.search)).toMatchObject({ batch: "local-fixture", section: "batch", image: "p".repeat(40) });
+  expect(destination?.search({ batch: "another" })).toMatchObject({ section: "other" });
 });
 
 it("expands names and redacted server details without letting the page react to keys", () => {
@@ -236,9 +246,11 @@ it("expands names and redacted server details without letting the page react to 
     { id: "no-id", name: "unknown.jpg", size: 1, phase: "interrupted" }]);
   render(<UploadActivity toolbar />);
   const panel = openActivity();
-  expect(within(panel).getByText("1 not uploaded: file damaged · 1 not uploaded: file too large (max 666 MB) · 1 not confirmed; can't be checked")).toBeTruthy();
-  expect(within(panel).queryByRole("button", { name: "Check again" })).toBeNull();
+  expect(within(panel).getByText("3 files need attention")).toBeTruthy();
   fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
+  expect(within(panel).getByText("Not uploaded: file too large (max 666 MB)")).toBeTruthy();
+  expect(within(panel).getByText("Not confirmed; can't be checked")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: "Check upload" })).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: "Server response" }));
   const detail = screen.getByRole("region", { name: "Upload error for broken.jpg" });
   expect(detail.textContent).toContain("ImageProcessingException");
@@ -314,11 +326,13 @@ it("moves focus to the next row after a dismissal and to the Upload button when 
 });
 
 it("refuses Select them above the selection cap and leaves the selection alone", () => {
-  const attempts: UploadAttempt[] = Array.from({ length: 5_001 }, (_, index) => ({ id: `a${index}`, name: `f${index}.jpg`, size: 1, phase: "complete", imageId: String(index).padStart(40, "0"),
-    followups: [{ label: "Labels", summary: "Not saved", pending: false, attention: true, kind: "labels" }] }));
-  load(attempts);
+  const imageIds = Array.from({ length: 5_001 }, (_, index) => String(index).padStart(40, "0"));
+  const editor = createMetadataEditorStore();
+  const id = "batch:selection-cap";
+  editor.setState({ issueImageIds: entryId => entryId === id ? imageIds : undefined });
+  activityIssues.getState().recordIssue({ id, kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds, payload: { fieldId: "metadata_credit" } });
   useSelectionStore.setState({ selectedIds: new Set(["keep"]) });
-  render(<UploadActivity toolbar />);
+  render(<MetadataEditorContext value={editor}><UploadActivity toolbar /></MetadataEditorContext>);
   fireEvent.click(within(openActivity()).getByRole("button", { name: "Select them" }));
   expect([...useSelectionStore.getState().selectedIds]).toEqual(["keep"]);
   expect(useToastStore.getState().queue.map(toast => toast.message)).toEqual(["Select at most 5,000 images. Selection unchanged."]);

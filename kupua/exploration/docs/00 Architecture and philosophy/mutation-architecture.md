@@ -1,6 +1,6 @@
 # Mutation architecture
 
-Current implementation reference, updated 7 December 2026 for the single Activity surface. Read this for ownership, delivery, and recovery; see the [UI inventory and roadmap](../mutation-ui-inventory.md) for what people see and what might change. The [original Activity plan](../editing-activity-ui-and-journal.md) retains decisions, implementation history and controlled observations; its earlier tables and executor prompt are not current implementation instructions.
+Current implementation reference, updated 7 December 2026 for the single Activity surface. Read this for ownership, delivery, and recovery; see the [combined UI inventory and visual ledger](../mutation-ui-visual-ledger.md) for what people see, current captures and uncovered states. The [original Activity plan](../editing-activity-ui-and-journal.md) retains decisions, implementation history and controlled observations; its earlier tables and executor prompt are not current implementation instructions.
 
 ## 1. The picture
 

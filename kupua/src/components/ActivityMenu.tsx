@@ -6,12 +6,13 @@ import { activityIssues } from "@/lib/activity-issues";
 import { activityFile, confirmedOf, fullFrameCounts, liveProgressRows, projectActivity, uploadProgressText, type ActivityFile, type LiveRow, type NeedsRow, type ProgressRow } from "@/lib/activity-view";
 import { useActivity, useUploadedKey, type ActivitySummary } from "@/lib/activity-summary";
 import { dismissJustUploaded, type UploadedRow } from "@/lib/just-uploaded";
+import { uploadBatchMembership } from "@/lib/browsing-context";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { redactUploadError } from "@/lib/upload-error";
 import { pushNavigate, scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { useSearchStore } from "@/stores/search-store";
 import { retryEntryId } from "@/stores/metadata-editor-store";
-import { checkUploadAttempts, dismissUploadAttempts, stopUploadChecksFor, stopUploadTransfer, useUploadJobsStore } from "@/stores/upload-jobs-store";
+import { checkUploadAttempts, dismissUploadAttempts, stopUploadTransfer, useUploadJobsStore } from "@/stores/upload-jobs-store";
 import { refuseSelectionOverflow, useSelectionStore } from "@/stores/selection-store";
 import { useImageActionStore } from "@/stores/image-action-store";
 import { useIsCompact } from "@/hooks/useShell";
@@ -61,7 +62,11 @@ function useRowActions() {
   return {
     openBatch: (batchId: string) => pushNavigate(navigate, { to: "/upload", search: { batch: batchId }, state: { _uploadAddressed: true } }),
     openImage: (imageId: string) => pushNavigate(navigate, { to: pathname === "/upload" ? "/upload" : "/search",
-      search: ((previous: Record<string, unknown>) => ({ ...previous, image: imageId, crop: undefined, cropping: undefined, ...(pathname === "/upload" ? { section: "other" } : {}) })) as never,
+      search: ((previous: Record<string, unknown>) => {
+        const batch = typeof previous.batch === "string" ? uploadBatchMembership.getState().batches.get(previous.batch) : undefined;
+        return { ...previous, image: imageId, crop: undefined, cropping: undefined,
+          ...(pathname === "/upload" && { section: batch?.ids.includes(imageId) ? "batch" : "other" }) };
+      }) as never,
       state: { _detailEntryImageId: imageId } }),
   };
 }
@@ -92,7 +97,7 @@ function selectAffected(ids: readonly string[], compact: boolean): boolean {
 function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; onDismiss: (rows: readonly NeedsRow[]) => void; onDismissed: () => void; onOpened: () => void }) {
   const editor = useContext(MetadataEditorContext);
   const retries = useStore(editor, state => state.retries);
-  const { openBatch, openImage } = useRowActions();
+  const { openImage } = useRowActions();
   const compact = useIsCompact();
   const [files, setFiles] = useState(false);
   const [filePage, setFilePage] = useState(0);
@@ -114,7 +119,8 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
   // While this page holds the save, every image it still names; after a reload only the stored ids, and only when they are all of them.
   const heldIds = useMemo(() => row.entryIds.length === 1 && row.retryField === undefined ? editor.getState().issueImageIds(row.entryIds[0]) : undefined, [editor, row]);
   const selectIds = useMemo(() => [...new Set(heldIds ?? row.imageIds)], [heldIds, row]);
-  const canSelect = heldIds ? heldIds.length > 0 : row.selectable;
+  const canSelect = !row.batchId && (heldIds ? heldIds.length > 0 : row.selectable);
+  const checkIds = files ? new Set(row.checkIds) : undefined;
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line">
       <span className="activity-glyph"><OutlineWarningGlyph size={16} /></span>
@@ -122,20 +128,15 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
       <span className="activity-state">{row.state}</span>
       {canRetry && <button type="button" className="upload-link" disabled={!ready.length} title={ready.length ? undefined : "Available shortly"}
         onClick={() => { for (const need of ready) editor.getState().retry(need.saveId, need.imageId); }}>Retry</button>}
-      {row.checkIds.length > 0 && <button type="button" className="upload-link" title="Read Grid status and look for an image. Does not resend files."
-        onClick={() => checkUploadAttempts(row.checkIds)}>Check again</button>}
       {canSelect && <button type="button" className="upload-link" onClick={() => {
         if (selectAffected(selectIds, compact)) onOpened();
       }}>{selectIds.length === 1 ? "Select it" : "Select them"}</button>}
-      {row.files.length > 0 && <button ref={disclosure} type="button" className="upload-link" aria-expanded={files} onClick={() => setFiles(value => !value)}>Show files</button>}
-      {row.batchId && <button type="button" className="upload-link" onClick={() => { openBatch(row.batchId!); onOpened(); }}>Open</button>}
+      {row.files.length > 0 && <button ref={disclosure} type="button" className="upload-link" aria-expanded={files} onClick={() => setFiles(value => !value)}>{files ? "Hide files" : "Show files"}</button>}
       {row.openImage && <button type="button" className="upload-link" onClick={() => { openImage(row.openImage!); onOpened(); }}>Open</button>}
       <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss ${row.what}`} onClick={() => onDismiss([row])}><CloseGlyph /></button>
     </div>
-    {row.checkIds.length > 0 && row.checkIds.length < row.count && <p className="text-xs text-grid-text-muted">
-      {row.checkIds.length.toLocaleString()} of {row.count.toLocaleString()} files can be checked
-    </p>}
     {files && <div className="activity-files">
+      {row.checkIds.length > 1 && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>Check {row.checkIds.length.toLocaleString()} uploads</button>}
       {pageCount > 1 && <label className="flex items-center gap-2">File page
         <select ref={pagePicker} value={page} onChange={event => setFilePage(Number(event.target.value))}>
           {Array.from({ length: pageCount }, (_, index) => <option key={index} value={index}>
@@ -146,12 +147,22 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
       <ul>
         {row.files.slice(page * FILES_PER_PAGE, (page + 1) * FILES_PER_PAGE).map(attempt => {
           const file = activityFile(attempt);
-          return <li key={file.id}><span className="upload-filename" title={file.name}>{file.name}</span>{file.reason && <span>{file.reason}</span>}{file.error && <FileError file={file} />}
-            <button type="button" className="upload-dismiss" title="Dismiss notice" aria-label={`Dismiss notice for ${file.name}`} onClick={() => {
-              dismissUploadAttempts([file.id]);
-              if (row.files.length === 1) onDismissed();
-              else queueMicrotask(() => (pagePicker.current ?? disclosure.current)?.focus());
-            }}><CloseGlyph /></button>
+          const imageId = attempt.phase === "complete" ? attempt.imageId : undefined;
+          return <li key={file.id}>
+            <div className="activity-file-summary">
+              <span className="upload-filename" title={file.name}>{file.name}</span>
+              {file.reason && <div>{file.reason}</div>}
+              {file.error && <FileError file={file} />}
+            </div>
+            <div className="activity-file-actions">
+              {checkIds?.has(file.id) && <button type="button" className="upload-link" onClick={() => checkUploadAttempts([file.id])}>Check upload</button>}
+              {imageId && <button type="button" className="upload-link" onClick={() => { openImage(imageId); onOpened(); }}>Open image</button>}
+              <button type="button" className="upload-dismiss" title="Dismiss notice" aria-label={`Dismiss notice for ${file.name}`} onClick={() => {
+                dismissUploadAttempts([file.id]);
+                if (row.files.length === 1) onDismissed();
+                else queueMicrotask(() => (pagePicker.current ?? disclosure.current)?.focus());
+              }}><CloseGlyph /></button>
+            </div>
           </li>;
         })}
       </ul>
@@ -161,20 +172,20 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
 
 function ProgressItem({ row }: { row: ProgressRow }) {
   const progress = uploadProgressText(row.done, row.total);
+  const total = row.total.toLocaleString();
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line flex-wrap">
       {row.paused ? <StatusIcon status="paused" /> : <ProgressGlyph className="upload-status-icon" />}
-      <span className="activity-what">{row.what}</span>
-      {row.transferId && <button type="button" className="upload-link" onClick={() => stopUploadTransfer(row.transferId!)}>Stop transfer</button>}
-      {row.stopCheckIds.length > 0 && <button type="button" className="upload-link" title="Grid may still finish. Automatic metadata won’t start while checks are stopped."
-        onClick={() => stopUploadChecksFor(row.stopCheckIds)}>Stop checking</button>}
-      {row.paused && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>Check again</button>}
+      <span className="activity-what activity-upload-heading">
+        <span className="activity-upload-label">{row.what}</span>
+        {!row.paused && <span className="activity-upload-count" data-max={`${total} of ${total}`} aria-hidden="true"><span>{row.done.toLocaleString()} of {total}</span></span>}
+      </span>
+      {row.transferId && <button type="button" className="upload-link" onClick={() => stopUploadTransfer(row.transferId!)}>Stop this file</button>}
+      {row.paused && row.checkIds.length > 0 && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>{row.checkIds.length === 1 ? "Check upload" : `Check ${row.checkIds.length.toLocaleString()} uploads`}</button>}
     </div>
     {!row.paused && <div className="activity-upload-meter">
       <span className="activity-bar" role="progressbar" aria-label="Uploads confirmed" aria-valuemin={0} aria-valuemax={row.total} aria-valuenow={row.done} aria-valuetext={progress}><i style={{ width: `${row.total ? row.done / row.total * 100 : 0}%` }} /></span>
-      <span>{progress}</span>
     </div>}
-    {row.paused && <p className="text-xs text-grid-text-muted">Grid may still finish. After a reload, checking will not start automatic metadata.</p>}
   </li>;
 }
 

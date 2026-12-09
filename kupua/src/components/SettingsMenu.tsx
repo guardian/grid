@@ -189,6 +189,9 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
           {isCompact && activity.visible && <button type="button" role="menuitem" onClick={() => { setOpen(false); setActivityOpen(true); }}
             className="w-full text-left px-3 py-2 text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/15 border-b border-grid-separator">
             <span>Activity</span>
+            <svg className="size-3 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="m4 6 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
             {activity.problems > 0 && <span className="ml-auto text-xs text-grid-text-muted">{activity.problems} {activity.problems === 1 ? "needs" : "need"} you</span>}
             {activity.problems === 0 && activity.running && <span className="ml-auto text-xs text-grid-text-muted">Working</span>}
           </button>}

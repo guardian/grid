@@ -103,7 +103,7 @@ function land(imageId: string, result: ImageByIdResult, cropId: string, notifyEd
 
 /** The end of the observation budget: Grid acknowledged the crop but it is not showing. Check again is one read-only look and never touches an editor. */
 function reportNotShown(imageId: string, receipt: CropReceipt, attempt: number) {
-  addToast({ category: "warning", message: NOT_SHOWN_TOAST, action: { label: "Check again", run: () => {
+  addToast({ category: "warning", message: NOT_SHOWN_TOAST, action: { label: "Check crop", run: () => {
     if (attempts.get(imageId) !== attempt || rechecks.has(imageId)) return;
     const controller = new AbortController();
     rechecks.set(imageId, controller);
