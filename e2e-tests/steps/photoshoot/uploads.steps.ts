@@ -54,11 +54,15 @@ Given(
   },
 );
 
-// Clearing an empty field still sends a removal: the field goes from never set to blank.
+// A field cleared after typing holds a blank title, unlike one never typed in, whose title is
+// undefined. Clearing it saves the removal when the field loses focus.
 Given(
   "I have cleared the {uploadOrdinal} upload's photoshoot",
   async ({ page, photoshootSaves, testContext }, index: number) => {
-    await setUploadPhotoshoot(nthUpload(page, index), '');
+    const field = uploadPhotoshootField(nthUpload(page, index));
+    await field.fill('Typed then cleared');
+    await field.fill('');
+    await field.blur();
     await photoshootSaves.expectAnswered(uploadedImageIds(testContext)[index]);
   },
 );

@@ -2,7 +2,7 @@
  * Photoshoots on images, set through the metadata editor as Kahuna does. The metadata editor
  * stores them in its edits table and notifies thrall, which copies them into the image's
  * Elasticsearch document (with the completion input photoshoot suggestions come from) for
- * media-api to serve, so seeding waits for media-api.
+ * media-api to serve, so seeding waits until media-api's searches find it.
  *
  * Works on disposable image copies (seed-image.ts) and on uploaded images alike, as the
  * request only needs the image's id. Cleanup of a copy's edits is deleteImageCopies' job.
@@ -36,7 +36,23 @@ export async function indexedPhotoshoot(mediaId: string): Promise<string | undef
   return data.userMetadata?.data?.photoshoot?.data?.title;
 }
 
-/** Give `mediaId` the photoshoot `title`, and wait for media-api to serve it. */
+/**
+ * The photoshoot title media-api's search finds `mediaId` with. Searches and photoshoot
+ * suggestions only see a change once Elasticsearch refreshes the index, about a second after
+ * thrall writes it, whereas fetching the image by id sees it straight away.
+ */
+async function searchedPhotoshoot(mediaId: string): Promise<string | undefined> {
+  const response = await fetch(`${MEDIA_API_URL}/images?ids=${mediaId}&nonFree=true`, { headers: HEADERS });
+  if (!response.ok) {
+    throw new Error(`Searching for image ${mediaId} failed: HTTP ${response.status} ${await response.text()}`);
+  }
+  const { data } = (await response.json()) as {
+    data: { data: { userMetadata?: { data?: { photoshoot?: { data?: { title: string } } } } } }[];
+  };
+  return data[0]?.data.userMetadata?.data?.photoshoot?.data?.title;
+}
+
+/** Give `mediaId` the photoshoot `title`, and wait for media-api to find it by it in searches. */
 export async function seedPhotoshoot(mediaId: string, title: string): Promise<void> {
   const response = await fetch(`${METADATA_EDITOR_URL}/metadata/${mediaId}/photoshoot`, {
     method: 'PUT',
@@ -46,9 +62,10 @@ export async function seedPhotoshoot(mediaId: string, title: string): Promise<vo
   if (!response.ok) {
     throw new Error(`Setting the photoshoot of ${mediaId} failed: HTTP ${response.status} ${await response.text()}`);
   }
-  await pollUntil(() => indexedPhotoshoot(mediaId), (indexed) => indexed === title, {
+  await pollUntil(() => searchedPhotoshoot(mediaId), (searched) => searched === title, {
     timeoutMs: 10_000,
     intervalMs: 100,
-    failure: (indexed) => `Image ${mediaId} has the photoshoot ${JSON.stringify(indexed)} after 10s, expected "${title}"`,
+    failure: (searched) =>
+      `Searches find image ${mediaId} with the photoshoot ${JSON.stringify(searched)} after 10s, expected "${title}"`,
   });
 }

@@ -58,10 +58,12 @@ export async function expectOfferedToEdit(region: Locator): Promise<void> {
   await expect(editButton(region)).toBeVisible();
 }
 
+/** Open the editor, and wait for it to focus its text box, as it does just after it opens. */
 export async function openEditor(region: Locator): Promise<void> {
   await region.hover();
   await editButton(region).click();
-  await expect(editorTextbox(region)).toBeVisible();
+  // Typing before then can be lost: focusing it moves the cursor, mid-way through `fill`.
+  await expect(editorTextbox(region)).toBeFocused();
 }
 
 /** Open the editor, enter `title` (blank to remove the photoshoot) and save it. */

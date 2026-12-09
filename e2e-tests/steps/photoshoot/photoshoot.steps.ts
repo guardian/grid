@@ -45,8 +45,10 @@ Given('other images have the photoshoots {string} and {string}', async ({ seedIm
   await Promise.all([first, second].map((title) => seedPhotoshootImage(seedImage, { title })));
 });
 
+// Media-api offers the first few matches in alphabetical order, so these sort after the
+// "Harbour Shoot" and "Harbour Sunset" that scenarios running alongside expect to be offered.
 Given('ten other images have distinct photoshoots starting with {string}', async ({ seedImage }, prefix: string) => {
-  const titles = Array.from({ length: 10 }, (_, index) => `${prefix} ${String(index + 1).padStart(2, '0')}`);
+  const titles = Array.from({ length: 10 }, (_, index) => `${prefix} View ${String(index + 1).padStart(2, '0')}`);
   await Promise.all(titles.map((title) => seedPhotoshootImage(seedImage, { title })));
 });
 
@@ -153,7 +155,7 @@ Then('{string} is offered as a photoshoot suggestion', async ({ page }, title: s
   await expect(suggestion(page, title)).toBeVisible();
 });
 
-// The scenario seeds more matching photoshoots than the limit, so a full list shows the limit.
+// The scenario seeds more matching photoshoots than are offered, so a full list shows the most.
 Then('no more than {int} photoshoot suggestions are offered', async ({ page }, most: number) => {
   await expect(suggestions(page)).toHaveCount(most);
 });
