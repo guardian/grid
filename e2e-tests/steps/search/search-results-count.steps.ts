@@ -48,17 +48,25 @@ function searchTermFor(testContext: TestContext, label: string): string {
   return (terms[label] ??= `e2e${randomBytes(6).toString('hex')}`);
 }
 
+interface SeedOptions {
+  usageRights?: ImageSource['usageRights'];
+  /** Extra words for the description, e.g. an agency pick phrase. */
+  phrase?: string;
+}
+
+// Seed `count` images, uploaded now, whose description holds the scenario's term for `label` (plus any agency pick phrase).
 async function seedDescribed(
-  { seedImage, testContext }: { seedImage: SeedImage; testContext: TestContext },
+  seedImage: SeedImage,
+  testContext: TestContext,
   count: number,
   label: string,
-  { usageRights, phrase }: { usageRights?: ImageSource['usageRights']; phrase?: string } = {},
+  options: SeedOptions = {},
 ): Promise<void> {
-  const description = [`E2E ${searchTermFor(testContext, label)}`, phrase].filter(Boolean).join(' ');
+  const description = [`E2E ${searchTermFor(testContext, label)}`, options.phrase].filter(Boolean).join(' ');
   for (let i = 0; i < count; i++) {
     await seedImage(PLAIN_IMAGE._source, {
       uploadTime: new Date().toISOString(),
-      ...(usageRights && { usageRights }),
+      ...(options.usageRights && { usageRights: options.usageRights }),
       metadata: { description },
     });
   }
@@ -147,28 +155,28 @@ const ownText = (locator: Locator): Promise<string> =>
 Given(
   '{int} image(s) described as {string} has/have been uploaded',
   async ({ seedImage, testContext }, count: number, label: string) => {
-    await seedDescribed({ seedImage, testContext }, count, label);
+    await seedDescribed(seedImage, testContext, count, label);
   },
 );
 
 Given(
   '{int} image(s) described as {string} has/have been uploaded since the search',
   async ({ seedImage, testContext }, count: number, label: string) => {
-    await seedDescribed({ seedImage, testContext }, count, label);
+    await seedDescribed(seedImage, testContext, count, label);
   },
 );
 
 Given(
   '{int} {resultsImageKind} image(s) described as {string} has/have been uploaded',
   async ({ seedImage, testContext }, count: number, kind: ImageKind, label: string) => {
-    await seedDescribed({ seedImage, testContext }, count, label, { usageRights: IMAGE_KINDS[kind] });
+    await seedDescribed(seedImage, testContext, count, label, { usageRights: IMAGE_KINDS[kind] });
   },
 );
 
 Given(
   '{int} {resultsImageKind} image(s) described as {string} has/have been uploaded since the search',
   async ({ seedImage, testContext }, count: number, kind: ImageKind, label: string) => {
-    await seedDescribed({ seedImage, testContext }, count, label, { usageRights: IMAGE_KINDS[kind] });
+    await seedDescribed(seedImage, testContext, count, label, { usageRights: IMAGE_KINDS[kind] });
   },
 );
 
@@ -177,7 +185,7 @@ Given(
   async ({ seedImage, testContext }, count: number, supplier: string, label: string) => {
     const phrase = AGENCY_PICK_PHRASES[supplier];
     if (!phrase) throw new Error(`No agency pick phrase is known for "${supplier}"`);
-    await seedDescribed({ seedImage, testContext }, count, label, {
+    await seedDescribed(seedImage, testContext, count, label, {
       usageRights: { category: 'agency', supplier },
       phrase,
     });
