@@ -1,9 +1,8 @@
 /** Steps for the "Additional metadata" section of a single image. */
-import type { Page } from '@playwright/test';
 import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
-import type { SeedImage, TestContext } from '../setup.ts';
 import { expectSectionShown, metadataWith, seedTheImage } from '../image-metadata/helpers.ts';
 import type { MetadataField } from '../image-metadata/helpers.ts';
+import { openSearchLink } from '../search/helpers.ts';
 import { infoPanel, resultCard, seedForSelection, selectImages, selectedImageIds } from '../utils/search-selection.ts';
 import { PLAIN_IMAGE, imageInformation, openSeededImage } from '../utils/single-image.ts';
 import {
@@ -16,18 +15,6 @@ import {
   withNoAdditionalMetadata,
 } from './helpers.ts';
 
-type Fixtures = { seedImage: SeedImage; testContext: TestContext };
-
-/** Seed "the image" with `identifiers`, the identifiers Grid keeps for an image. */
-async function seedWithIdentifiers(fixtures: Fixtures, identifiers: Record<string, string>): Promise<void> {
-  await seedTheImage(fixtures, { identifiers });
-}
-
-async function openAndShowSection(page: Page, testContext: TestContext): Promise<void> {
-  await openSeededImage(page, testContext);
-  await showSection(page);
-}
-
 // ---------------------------------------------------------------------------
 // The image and its configuration
 // ---------------------------------------------------------------------------
@@ -37,20 +24,20 @@ Given('the image has no additional metadata', async ({ seedImage, testContext })
 });
 
 Given('the image has the Picdar URN {string}', async ({ seedImage, testContext }, urn: string) => {
-  await seedWithIdentifiers({ seedImage, testContext }, { picdarurn: urn });
+  await seedTheImage({ seedImage, testContext }, { identifiers: { picdarurn: urn } });
 });
 
 // Real images, so following their links leads somewhere.
 Given('the image was derived from two other images', async ({ seedImage, testContext }) => {
   const ids = [await seedImage(PLAIN_IMAGE._source), await seedImage(PLAIN_IMAGE._source)];
   testContext.additionalMetadata.derivedFrom = ids;
-  await seedWithIdentifiers({ seedImage, testContext }, { 'derivative-of-media-ids': ids.join(',') });
+  await seedTheImage({ seedImage, testContext }, { identifiers: { 'derivative-of-media-ids': ids.join(',') } });
 });
 
 Given('the image replaces another image', async ({ seedImage, testContext }) => {
   const id = await seedImage(PLAIN_IMAGE._source);
   testContext.additionalMetadata.replaces = id;
-  await seedWithIdentifiers({ seedImage, testContext }, { 'replaces-media-id': id });
+  await seedTheImage({ seedImage, testContext }, { identifiers: { 'replaces-media-id': id } });
 });
 
 Given(
@@ -77,7 +64,7 @@ Given(
       metadata: { ...metadataWith(field, value), title: query },
     });
     testContext.selectedImages = [id];
-    await page.goto(`${KAHUNA_APP_URL}/search?${new URLSearchParams({ query, nonFree: 'true' })}`);
+    await openSearchLink(page, { query, nonFree: 'true' });
     await expect(resultCard(page, id)).toBeVisible();
   },
 );
@@ -87,7 +74,8 @@ Given(
 // ---------------------------------------------------------------------------
 
 Given(/^I (?:view|am viewing) the image's additional metadata$/, async ({ page, testContext }) => {
-  await openAndShowSection(page, testContext);
+  await openSeededImage(page, testContext);
+  await showSection(page);
 });
 
 Given('I am viewing the additional metadata of that image in the search results', async ({ page, testContext }) => {
@@ -124,8 +112,7 @@ Then('the additional metadata section is collapsed', async ({ page }) => {
 
 Then(
   'the {string} additional metadata field shows {string}',
-  async ({ page, testContext }, label: string, value: string) => {
-    testContext.additionalMetadata.lastField = label;
+  async ({ page }, label: string, value: string) => {
     await expect(fieldValue(page, label)).toHaveText(value);
   },
 );
@@ -136,11 +123,13 @@ Then('I do not see the {string} additional metadata field', async ({ page }, lab
   await expect(fieldHeading(page, label)).toHaveCount(0);
 });
 
-Then('it does not lead to another image', async ({ page, testContext }) => {
-  const { lastField } = testContext.additionalMetadata;
-  expect(lastField, 'no field was checked by an earlier step').toBeDefined();
-  await expect(fieldValue(page, lastField!).getByRole('link')).toHaveCount(0);
-});
+Then(
+  'the {string} additional metadata field does not lead to another image',
+  async ({ page }, label: string) => {
+    await expect(fieldValue(page, label)).toBeVisible();
+    await expect(fieldValue(page, label).getByRole('link')).toHaveCount(0);
+  },
+);
 
 Then(
   'the {string} additional metadata field lists each of them separately',
@@ -176,6 +165,7 @@ When('I search for the second image it was derived from', async ({ page, testCon
 
 Then("I see search results for that image's id", async ({ page, testContext }) => {
   const { searchedId } = testContext.additionalMetadata;
+  expect(searchedId, 'no image was searched for by an earlier step').toBeDefined();
   await expect(page).toHaveURL((url) => url.pathname === '/search' && url.searchParams.get('query') === searchedId);
   await expect(resultCard(page, searchedId!)).toBeVisible();
 });
@@ -189,7 +179,8 @@ When('I go to the image it replaces', async ({ page, testContext }) => {
 });
 
 Then('I see the single image view of the replaced image', async ({ page, testContext }) => {
-  const id = testContext.additionalMetadata.replaces!;
+  const id = testContext.additionalMetadata.replaces;
+  expect(id, 'no replaced image was seeded by an earlier step').toBeDefined();
   await expect(page).toHaveURL(`${KAHUNA_APP_URL}/images/${id}`);
   await expect(imageInformation(page)).toBeVisible();
 });

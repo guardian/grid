@@ -9,6 +9,7 @@ import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
 import { imageMetadata as mediaApiMetadata } from '../utils/api/media-api.ts';
+import { fieldHeadingIn, fieldValueIn } from '../utils/fields.ts';
 import { oneOf } from '../utils/parameter-types.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
 
@@ -125,24 +126,15 @@ export async function seedTheImage(
   testContext.imageId = await seedImage(PLAIN_IMAGE._source, overrides);
 }
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /** The "Image metadata" section within `scope`: the single image view, or the info panel. */
 export const imageMetadata = (scope: Page | Locator) =>
   scope.getByRole('region', { name: 'Image metadata', exact: true });
 
 /** The heading of the field labelled `label`, e.g. "Taken on", when it is shown. */
-export const fieldHeading = (scope: Page | Locator, label: string) =>
-  imageMetadata(scope)
-    .getByRole('term')
-    .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(label)}\\s*$`) });
+export const fieldHeading = (scope: Page | Locator, label: string) => fieldHeadingIn(imageMetadata(scope), label);
 
-/**
- * The value of the field labelled `label`. Kahuna doesn't associate a <dd> with its <dt>, so
- * this is the <dd> that follows the heading.
- */
-export const fieldValue = (scope: Page | Locator, label: string) =>
-  fieldHeading(scope, label).locator('xpath=following-sibling::dd[1]');
+/** The value of the field labelled `label`. */
+export const fieldValue = (scope: Page | Locator, label: string) => fieldValueIn(imageMetadata(scope), label);
 
 /** Wait for the section to render, so a field missing from it is not one still loading. */
 export async function expectSectionShown(scope: Page | Locator): Promise<void> {

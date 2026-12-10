@@ -6,7 +6,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { KAHUNA_PORT, TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
-import type { TestImage } from '../setup.ts';
+import type { TestContext, TestImage } from '../setup.ts';
 import { failRequests, holdRequests } from '../utils/routes.ts';
 import { metadataTemplateSelect } from '../utils/metadata-templates.ts';
 import type { HeldRequests, RequestMatch } from '../utils/routes.ts';
@@ -101,6 +101,15 @@ export const holdPastUploads = (heldRequests: HeldRequests) =>
 /** The collections/labels/keywords/photoshoot section of an image-editor. */
 export const grouping = (job: Locator) =>
   job.getByRole('region', { name: 'Organisation and grouping' });
+
+/** The nth current upload's image editor, in the order the page lists them. */
+export const nthUpload = (page: Page, index: number) => uploadPage(page).imageEditorJob.nth(index);
+
+/** The ids of the images the scenario's uploads became, in page order, from the upload steps. */
+export function uploadedImageIds(testContext: TestContext): string[] {
+  expect(testContext.uploadedImageIds, 'no images were uploaded by an earlier step').toBeDefined();
+  return testContext.uploadedImageIds!;
+}
 
 /** Fields of the required-metadata editor within `scope`. */
 export const metadataFields = (scope: Locator) => ({

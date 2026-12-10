@@ -12,6 +12,7 @@ import { defineParameterType } from 'playwright-bdd';
 import type { SeedImage } from '../setup.ts';
 import { quotedOneOf } from '../utils/parameter-types.ts';
 import { PLAIN_IMAGE, openImage } from '../utils/single-image.ts';
+import { escapeRegExp } from '../utils/text.ts';
 
 const USAGE_PLATFORMS = ['print', 'digital', 'syndication', 'download', 'derivative', 'replaced'] as const;
 const USAGE_STATUSES = [
@@ -157,8 +158,6 @@ export const usageGroup = (page: Page, status: UsageStatus): Locator =>
   usagesPanel(page).locator('gr-image-usage-list').filter({ hasText: groupHeading(statusHeading(status)) });
 
 export const photoSalesPanel = (page: Page): Locator => usagesPanel(page).locator('image-usage-photo-sales');
-
-export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Matches a group toggle's text, e.g. "expand_more Published (2)". */
 export const groupHeading = (heading: string, count: number | string = '\\d+'): RegExp =>

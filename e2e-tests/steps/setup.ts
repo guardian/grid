@@ -9,6 +9,7 @@ import { addCoverage } from '../setup/mcr.config.ts';
 import { Dialogs } from './utils/dialogs.ts';
 import { HeldRequests } from './utils/routes.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
+import { PhotoshootSaves } from './utils/photoshoot-saves.ts';
 import type { AdditionalMetadataContext } from './additional-metadata/context.ts';
 import type { DomainMetadataContext } from './domain-metadata/context.ts';
 import type { HealthcheckContext } from './healthcheck/context.ts';
@@ -40,6 +41,11 @@ export interface TestContext {
   selectedImages?: string[];
   /** The page region a `Then` found, for later steps to assert on its contents. */
   region?: Locator;
+  /**
+   * Ids of the images a scenario uploaded on the upload page, in page order. Set by the lease
+   * and photoshoot upload steps; read with uploadedImageIds.
+   */
+  uploadedImageIds?: string[];
   additionalMetadata: AdditionalMetadataContext;
   domainMetadata: DomainMetadataContext;
   healthcheck: HealthcheckContext;
@@ -77,6 +83,8 @@ export const test = base.extend<{
   heldRequests: HeldRequests;
   /** Records the metadata saves Kahuna makes, for steps to check. */
   metadataSaves: MetadataSaves;
+  /** Records the photoshoot changes Kahuna makes, for steps to wait on. */
+  photoshootSaves: PhotoshootSaves;
   coverage: void;
 }>({
   page: async ({ page }, use) => {
@@ -124,6 +132,9 @@ export const test = base.extend<{
   },
   metadataSaves: async ({ page }, use) => {
     await use(new MetadataSaves(page));
+  },
+  photoshootSaves: async ({ page }, use) => {
+    await use(new PhotoshootSaves(page));
   },
   coverage: [async ({ page, browserName }, use, testInfo) => {
     if (process.env.GRID_ENABLE_COVERAGE !== 'true') {
