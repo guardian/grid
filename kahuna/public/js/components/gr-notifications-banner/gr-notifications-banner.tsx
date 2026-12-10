@@ -2,6 +2,7 @@ import * as React from "react";
 import * as angular from "angular";
 import {react2angular} from "react2angular";
 import {useEffect, useState} from "react";
+import {removeExpiredConfigAnnouncements, removeStaleConfigAnnouncements} from "./reconcile-config-announcements";
 
 import "./gr-notifications-banner.css";
 
@@ -127,6 +128,7 @@ const NotificationsBanner: React.FC = () => {
   };
 
   const checkNotifications = () => {
+    setNotifications(previous => removeExpiredConfigAnnouncements(previous, todayStr()));
     fetch(checkNotificationsUri)
       .then(response => {
         if (!response.ok) {
@@ -144,7 +146,9 @@ const NotificationsBanner: React.FC = () => {
         const current_notifs = announce.filter(ann => ann.endDate > tdy)
           .filter(ann => !notif_cookie.includes(ann.announceId));
 
-        setNotifications(prev_notifs => mergeArraysByKey(prev_notifs, current_notifs, 'announceId'));
+        setNotifications(prev_notifs => mergeArraysByKey(
+          removeStaleConfigAnnouncements(prev_notifs, current_notifs), current_notifs, 'announceId'
+        ));
       })
       .catch(error => {
         console.error('There was a problem checking for Notifications:', error);

@@ -3,7 +3,7 @@ package controllers
 import com.gu.mediaservice.lib.argo.ArgoHelpers
 import com.gu.mediaservice.lib.auth.Authentication.Principal
 import com.gu.mediaservice.lib.auth.{Authentication, Authorisation, BaseControllerWithLoginRedirects}
-import lib.{ExampleSwitch, FeatureSwitches, KahunaConfig, UseCqlChips}
+import lib.{Announcement, ExampleSwitch, FeatureSwitches, KahunaConfig, UseCqlChips}
 import play.api.mvc.ControllerComponents
 import play.api.libs.json._
 
@@ -53,7 +53,7 @@ class KahunaController(
     val domainMetadataSpecs: String = Json.toJson(config.domainMetadataSpecs).toString()
     val fieldAliases: String = Json.toJson(config.fieldAliasConfigs).toString()
     val metadataTemplates: String = Json.toJson(config.metadataTemplates).toString()
-    val announcements: String = Json.toJson(config.announcements).toString()
+    val announcements: String = Announcement.inlineJson(config.announcements)
     val interimFilterOptions: String = Json.toJson(config.interimFilterOptions).toString()
     val returnUri = config.rootUri + okPath
     val costFilterLabel = config.costFilterLabel.getOrElse("Free to use only")
