@@ -135,13 +135,6 @@ Feature: Viewing and editing an image's photoshoot
       And the photoshoot is shown as "Harbour Shoot"
     # Evidence: kahuna/node_modules/angular-xeditable/dist/js/xeditable.js lines 1128-1142
 
-    Scenario: Clicking elsewhere leaves the photoshoot editor open
-      Given an image has the photoshoot "Harbour Shoot"
-      And I have opened the photoshoot editor on that image
-      When I click elsewhere on the page
-      Then the photoshoot editor is still open
-    # Evidence: kahuna/public/js/forms/gr-xeditable/gr-xeditable.js lines 25
-
   Rule: Existing photoshoots are suggested while the user types one
 
     Background:

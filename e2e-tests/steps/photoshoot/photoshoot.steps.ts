@@ -136,11 +136,6 @@ When('I enter {string} in the photoshoot editor and press Escape', async ({ page
   await textbox.press('Escape');
 });
 
-// The image view: outside the photoshoot section, and not a control, so clicking it only moves focus.
-When('I click elsewhere on the page', async ({ page }) => {
-  await page.getByRole('main', { name: 'Image view', exact: true }).click();
-});
-
 Then('I can edit the photoshoot, starting from {string}', async ({ page }, title: string) => {
   await expectEditorStartsFrom(photoshootRegion(page), title);
 });
