@@ -1,5 +1,5 @@
 import angular from 'angular';
-import Immutable from 'immutable';
+import {fromJS} from 'immutable';
 import moment from 'moment';
 
 import Rx from 'rx';
@@ -63,7 +63,7 @@ imageUsagesService.factory('imageUsagesService', [function() {
         .flatMap(Rx.Observable.fromPromise)
         .toArray()
         .map((usages) =>
-          Immutable.fromJS(usages).map(usage =>
+          fromJS(usages).map(usage =>
             usage.set('title', usageTitle(usage))));
 
       const filterByPlatform = (platform) => usages$.map((usagesList) =>
