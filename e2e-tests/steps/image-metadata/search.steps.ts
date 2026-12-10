@@ -20,7 +20,7 @@ When('I search for other images uploaded by {string}', async ({ page }, shown: s
     .click();
 });
 
-Then('I see search results for the query {string}', async ({ page }, query: string) => {
+Then('I see search results for( the query) {string}', async ({ page }, query: string) => {
   await expect(page).toHaveURL((url) => url.pathname === '/search' && url.searchParams.get('query') === query);
 });
 

@@ -1,5 +1,6 @@
 package store
 
+import com.github.blemale.scaffeine.{AsyncLoadingCache, Scaffeine}
 import com.gu.mediaservice.lib.collections.CollectionsManager
 import com.gu.mediaservice.model.{ActionData, Collection}
 import lib.CollectionsConfig
@@ -11,6 +12,7 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbAsyncClient
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.Future
+import scala.concurrent.duration._
 import cats.implicits._
 import org.scanamo.generic.semiauto.FieldName
 
@@ -28,11 +30,17 @@ class CollectionsStore(config: CollectionsConfig) extends DynamoHelpers {
 
   private lazy val collectionsTable = Table[Record](tableName)
 
-  def getAll: Future[List[Collection]] = {
+  // Avoid a full table scan on every request; add/remove invalidate it
+  private val allCollectionsCache: AsyncLoadingCache[Unit, List[Collection]] = Scaffeine()
+    .expireAfterWrite(60.seconds)
+    .buildAsyncFuture(_ => getAllUncached)
+
+  def getAll: Future[List[Collection]] = allCollectionsCache.get(())
+
+  def getAllUncached: Future[List[Collection]] =
     ScanamoAsync(client).exec(collectionsTable.scan()).map(_.sequence).flatMap(res =>
       handleResponse(res)(records => records.map(_.collection))
     )
-  }
 
   def add(collection: Collection): Future[Collection] = {
     ScanamoAsync(client).exec(
@@ -40,7 +48,8 @@ class CollectionsStore(config: CollectionsConfig) extends DynamoHelpers {
         "id" === collection.pathId,
         set("collection", collection)
       )
-    ).flatMap(res => handleResponse(res)(record => record.collection))
+    ).andThen { case _ => allCollectionsCache.synchronous().invalidateAll() }
+      .flatMap(res => handleResponse(res)(record => record.collection))
   }
 
   def get(collectionPath: List[String]): Future[Option[Collection]] = {
@@ -57,6 +66,7 @@ class CollectionsStore(config: CollectionsConfig) extends DynamoHelpers {
   def remove(collectionPath: List[String]): Future[Unit] = {
     val path = CollectionsManager.pathToPathId(collectionPath)
     ScanamoAsync(client).exec(collectionsTable.delete("id" === path))
+      .andThen { case _ => allCollectionsCache.synchronous().invalidateAll() }
   }
 }
 

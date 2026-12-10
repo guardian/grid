@@ -7,12 +7,15 @@ import org.scalatest.BeforeAndAfterEach
 import org.scalatest.concurrent.ScalaFutures
 import org.scalatest.funspec.AnyFunSpec
 import org.scalatest.matchers.should.Matchers
+import org.scalatest.time.{Seconds, Span}
 import play.api.mvc.{RequestHeader, WrappedRequest}
 import play.api.routing.{HandlerDef, Router}
 import play.api.test.FakeRequest
 import play.api.{Configuration, Environment, Mode, UnexpectedException}
 
 class GridSentryErrorHandlerTest extends AnyFunSpec with Matchers with ScalaFutures with BeforeAndAfterEach {
+
+  implicit override val patienceConfig: PatienceConfig = PatienceConfig(timeout = Span(1, Seconds))
 
   @volatile private var captured: Option[SentryEvent] = None
 

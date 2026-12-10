@@ -5,7 +5,6 @@ import {
   E2E_SPECIAL_INSTRUCTIONS_TEMPLATE,
   E2E_USAGE_INSTRUCTIONS,
 } from '../../setup/config.ts';
-import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { updateImageCopy } from '../../setup/seed-image.ts';
 import type { Page, Response } from '@playwright/test';
 import { Given, Then, When, expect } from '../setup.ts';
@@ -25,19 +24,6 @@ import {
   specialInstructionsRegion,
 } from './helpers.ts';
 import type { SpecialInstructionsImage } from './helpers.ts';
-
-/** Who uploaded the image a seeding step describes. Plain "an image" is not a test account's either. */
-const IMAGE_OWNERS: Record<string, string | undefined> = {
-  'an image uploaded by someone else': undefined,
-  'an image uploaded by me': TEST_ACCOUNTS.restricted,
-  'an image': undefined,
-};
-
-defineParameterType({
-  name: 'imageOwner',
-  regexp: oneOf(Object.keys(IMAGE_OWNERS)),
-  transformer: (owner) => ({ uploadedBy: IMAGE_OWNERS[owner] }),
-});
 
 async function seedImages(
   { seedImage, testContext }: { seedImage: SeedImage; testContext: TestContext },

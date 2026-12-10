@@ -5,6 +5,4 @@ export interface AdditionalMetadataContext {
   replaces?: string;
   /** The id a step searched for, for a `Then` to check the search results are for it. */
   searchedId?: string;
-  /** The heading of the field a `Then` last checked, for "it" in a later `Then`. */
-  lastField?: string;
 }
