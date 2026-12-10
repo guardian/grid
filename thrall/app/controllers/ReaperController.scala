@@ -2,7 +2,7 @@ package controllers
 
 import org.apache.pekko.actor.Scheduler
 import com.gu.mediaservice.lib.{DateTimeUtils, ImageIngestOperations}
-import com.gu.mediaservice.lib.auth.Permissions.DeleteImage
+import com.gu.mediaservice.lib.auth.Permissions.{DeleteImage, DeveloperAdmin}
 import com.gu.mediaservice.lib.auth.{Authentication, Authorisation, BaseControllerWithLoginRedirects}
 import com.gu.mediaservice.lib.aws.S3Vectors
 import com.gu.mediaservice.lib.config.Services
@@ -15,6 +15,9 @@ import lib.elasticsearch.ElasticSearch
 import org.joda.time.{DateTime, DateTimeZone}
 import play.api.libs.json.{JsValue, Json}
 import play.api.mvc.{Action, AnyContent, ControllerComponents}
+import scalaz.NonEmptyList
+import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.services.s3.model.{ListObjectsV2Request, PutObjectRequest, DeleteObjectRequest}
 
 import scala.concurrent.duration.DurationInt
 import scala.concurrent.{ExecutionContext, Future}
@@ -47,7 +50,7 @@ class ReaperController(
   private val isReapable = maybeCustomReapableEligibility getOrElse {
     new ReapableEligibility {
       override val maybePersistOnlyTheseCollections: Option[Set[String]] = config.maybePersistOnlyTheseCollections
-      override val persistenceIdentifier: String = config.persistenceIdentifier
+      override val persistenceIdentifiers: NonEmptyList[String] = config.persistenceIdentifiers
     }
   }
 
@@ -65,7 +68,7 @@ class ReaperController(
         interval = INTERVAL,
       ){ () =>
         try {
-          if (store.client.doesObjectExist(reaperBucket, CONTROL_FILE_NAME)) {
+          if (store.doesObjectExist(reaperBucket, CONTROL_FILE_NAME)) {
             logger.info("Reaper is paused")
             es.countTotalSoftReapable(isReapable).map(metrics.softReapable.increment(Nil, _))
             es.countTotalHardReapable(isReapable, config.hardReapImagesAge).map(metrics.hardReapable.increment(Nil, _))
@@ -108,7 +111,7 @@ class ReaperController(
     case Some(reaperBucket) => doBatchDelete.map { json =>
       val now = DateTime.now(DateTimeZone.UTC)
       val key = s"$deleteType/${s3DirNameFromDate(now)}/$deleteType-${now.toString()}.json"
-      store.client.putObject(reaperBucket, key, json.toString())
+      store.putString(reaperBucket, key, json.toString())
       json
     }
   }
@@ -185,42 +188,61 @@ class ReaperController(
     case (None, _) => NotImplemented("'s3.reaper.bucket' not configured in thrall.conf")
     case (_, None) => NotImplemented("'reaper.countPerRun' not configured in thrall.conf")
     case (Some(reaperBucket), Some(countOfImagesToReap)) =>
-      val isPaused = store.client.doesObjectExist(reaperBucket, CONTROL_FILE_NAME)
+      val isPaused = store.doesObjectExist(reaperBucket, CONTROL_FILE_NAME)
       val recentRecords = List(now, now.minusDays(1), now.minusDays(2)).flatMap { day =>
         val s3DirName = s3DirNameFromDate(day)
-        store.client.listObjects(reaperBucket, s"soft/$s3DirName/").getObjectSummaries.asScala.toList ++
-          store.client.listObjects(reaperBucket, s"hard/$s3DirName/").getObjectSummaries.asScala.toList
-      }
+        val softDeletes = store.client.listObjectsV2(
+            ListObjectsV2Request.builder().bucket(reaperBucket).prefix(s"soft/$s3DirName/").build()
+        ).contents().asScala.toList
 
+        val hardDeletes = store.client.listObjectsV2(
+          ListObjectsV2Request.builder().bucket(reaperBucket).prefix(s"hard/$s3DirName/").build()
+        ).contents().asScala.toList
+
+        softDeletes ++ hardDeletes
+      }
       val recentRecordKeys = recentRecords
-        .filter(_.getLastModified after now.minusHours(48).toDate)
-        .sortBy(_.getLastModified)
+        .filter(_.lastModified() isAfter now.minusHours(48).toDate.toInstant)
+        .sortBy(_.lastModified())
         .reverse
-        .map(_.getKey)
+        .map(_.key())
 
       Ok(views.html.reaper(isPaused, INTERVAL.toString(), countOfImagesToReap, recentRecordKeys))
   }}
 
-  def reaperRecord(key: String) = auth { config.maybeReaperBucket match {
-    case None => NotImplemented("Reaper bucket not configured")
-    case Some(reaperBucket) =>
-      Ok(
-        store.client.getObjectAsString(reaperBucket, key)
-      ).as(JSON)
-  }}
+  def reaperRecord(key: String) = auth { request =>
+    if (!authorisation.hasPermissionTo(DeveloperAdmin)(request.user)) {
+      authorisation.forbidden(DeveloperAdmin)
+    } else config.maybeReaperBucket match {
+      case None => NotImplemented("Reaper bucket not configured")
+      case Some(reaperBucket) =>
+        store.getObjectAsString(reaperBucket, key) match {
+          case Some(res) => Ok(res).as(JSON)
+          case None => NotFound
+        }
+    }
+  }
 
-  def pauseReaper = auth { config.maybeReaperBucket match {
-    case None => NotImplemented("Reaper bucket not configured")
-    case Some(reaperBucket) =>
-      store.client.putObject(reaperBucket, CONTROL_FILE_NAME, "")
-      Redirect(routes.ReaperController.index)
-  }}
+  def pauseReaper = auth { request =>
+      if (!authorisation.hasPermissionTo(DeveloperAdmin)(request.user)) {
+        authorisation.forbidden(DeveloperAdmin)
+      } else config.maybeReaperBucket match {
+      case None => NotImplemented("Reaper bucket not configured")
+      case Some(reaperBucket) =>
+        store.putString(reaperBucket, CONTROL_FILE_NAME, "")
+        Redirect(routes.ReaperController.index)
+    }
+  }
 
-  def resumeReaper = auth { config.maybeReaperBucket match {
-    case None => NotImplemented("Reaper bucket not configured")
-    case Some(reaperBucket) =>
-      store.client.deleteObject(reaperBucket, CONTROL_FILE_NAME)
-      Redirect(routes.ReaperController.index)
-  }}
+  def resumeReaper = auth { request =>
+    if (!authorisation.hasPermissionTo(DeveloperAdmin)(request.user)) {
+      authorisation.forbidden(DeveloperAdmin)
+    } else config.maybeReaperBucket match {
+      case None => NotImplemented("Reaper bucket not configured")
+      case Some(reaperBucket) =>
+        store.client.deleteObject(DeleteObjectRequest.builder().bucket(reaperBucket).key(CONTROL_FILE_NAME).build())
+        Redirect(routes.ReaperController.index)
+    }
+  }
 
 }

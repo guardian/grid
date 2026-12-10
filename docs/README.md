@@ -10,11 +10,13 @@
 - [AWS dependencies](01-setup/02-aws-dependencies.md)
 - [Configuring `setup.sh`](01-setup/03-configuring-setup.md)
 - [Running setup](01-setup/03-running-setup.md)
+- [Running Grid as containers](01-setup/05-running-containers.md)
 
 ## [Running](02-running/)
 - [Running locally](02-running/01-running-locally.md)
 - [Kahuna](02-running/02-kahuna.md)
 - [Accessing logs](02-running/03-logging.md)
+- [Search filter checkboxes and URL parameters](02-running/04-search-filter-checkboxes.md)
 
 ## [Apis](03-apis/)
 - [Authentication](03-apis/01-authentication.md)
@@ -31,8 +33,9 @@
 - [How to run a migration](05-migration/02-how-to.md)
 
 ## [Objects of interest](06-objects-of-interest/)
+- [TIFF files](06-objects-of-interest/01-tiffs.md)
 - [Config](06-objects-of-interest/02-config.md)
-- [TIFF files](06-objects-of-interest/06.01-tiffs.md)
+- [imgproxy](06-objects-of-interest/03-imgproxy.md)
 
 ## [Extending](07-extending/)
 - [Extending the Grid using providers](07-extending/01-provider-interfaces.md)

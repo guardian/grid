@@ -1,0 +1,162 @@
+import { expect } from '@playwright/test';
+import type { Locator } from '@playwright/test';
+import { test as base, createBdd } from 'playwright-bdd';
+import { DOMAIN } from '../setup/constants.ts';
+import type { ImageSource } from '../setup/image-fixtures.ts';
+import { deleteImageCopies, indexImageCopy } from '../setup/seed-image.ts';
+import type { ImageOverrides } from '../setup/seed-image.ts';
+import { addCoverage } from '../setup/mcr.config.ts';
+import { Dialogs } from './utils/dialogs.ts';
+import { HeldRequests } from './utils/routes.ts';
+import { MetadataSaves } from './utils/metadata-saves.ts';
+import type { AdditionalMetadataContext } from './additional-metadata/context.ts';
+import type { DomainMetadataContext } from './domain-metadata/context.ts';
+import type { HealthcheckContext } from './healthcheck/context.ts';
+import type { ImageTitleAndDescriptionContext } from './image-title-and-description/context.ts';
+import type { ImageMetadataContext } from './image-metadata/context.ts';
+import type { ImageUsagesContext } from './image-usages/context.ts';
+import type { LeasesContext } from './leases/context.ts';
+import type { RightsAndRestrictionsContext } from './rights-and-restrictions/context.ts';
+import type { SearchContext } from './search/context.ts';
+import type { SpecialInstructionsContext } from './special-instructions/context.ts';
+import type { UploadContext } from './upload/context.ts';
+
+export const KAHUNA_APP_URL = `https://media.${DOMAIN}`;
+/** media-api on its Grid domain, where requests from the page's context carry the Panda cookie. */
+export const MEDIA_API_APP_URL = `https://api.media.${DOMAIN}`;
+
+/**
+ * Mutable per-scenario state shared between steps (e.g. the image seeded in a `Given` step and
+ * opened in a `When` step). State only one feature uses lives on a property named after the
+ * feature, typed in that feature's `context.ts`.
+ */
+export interface TestContext {
+  /** The disposable image copy that "the image" steps refer to. */
+  imageId?: string;
+  /**
+   * Ids of the images a `Given` showed in search results, in order, for the selection steps
+   * to select and later steps to act on. Set by showForSelection; read with selectedImageIds.
+   */
+  selectedImages?: string[];
+  /** The page region a `Then` found, for later steps to assert on its contents. */
+  region?: Locator;
+  additionalMetadata: AdditionalMetadataContext;
+  domainMetadata: DomainMetadataContext;
+  healthcheck: HealthcheckContext;
+  imageTitleAndDescription: ImageTitleAndDescriptionContext;
+  imageMetadata: ImageMetadataContext;
+  imageUsages: ImageUsagesContext;
+  leases: LeasesContext;
+  rightsAndRestrictions: RightsAndRestrictionsContext;
+  search: SearchContext;
+  specialInstructions: SpecialInstructionsContext;
+  upload: UploadContext;
+  /** The metadata template a `Given` chose, for a later step to select or apply. */
+  metadataTemplate?: string;
+}
+
+/** Index a disposable copy of `source`, with `overrides` applied, and return its id. */
+export type SeedImage = (source: ImageSource, overrides?: ImageOverrides) => Promise<string>;
+
+export interface TestImage {
+  fileName: string;
+  path: string;
+  bytes: number;
+}
+
+/**
+ * Browser steps should navigate to `KAHUNA_APP_URL` so the page origin is a real Grid
+ * domain (required for the services' CORS origins to match). API-level `request` tests
+ * use `baseURL` from the Playwright config, which points at Kahuna's fixed host port.
+ */
+export const test = base.extend<{
+  testContext: TestContext;
+  /** Indexes disposable image copies, deleted once the scenario ends, even if it failed. */
+  seedImage: SeedImage;
+  dialogs: Dialogs;
+  heldRequests: HeldRequests;
+  /** Records the metadata saves Kahuna makes, for steps to check. */
+  metadataSaves: MetadataSaves;
+  coverage: void;
+}>({
+  page: async ({ page }, use) => {
+    await use(page);
+    if (page.video() && !page.isClosed()) {
+      await page.waitForTimeout(1_500);
+    }
+  },
+  testContext: async ({ }, use) => {
+    await use({
+      additionalMetadata: {},
+      domainMetadata: {},
+      healthcheck: {},
+      imageTitleAndDescription: {},
+      imageMetadata: {},
+      imageUsages: {},
+      leases: {},
+      rightsAndRestrictions: {},
+      search: {},
+      specialInstructions: {},
+      upload: {},
+    });
+  },
+  seedImage: async ({ }, use) => {
+    const ids: string[] = [];
+    try {
+      await use(async (source, overrides) => {
+        const id = await indexImageCopy(source, overrides);
+        ids.push(id);
+        return id;
+      });
+    } finally {
+      await deleteImageCopies(ids);
+    }
+  },
+  dialogs: async ({ page }, use) => {
+    const dialogs = new Dialogs(page);
+    await use(dialogs);
+    await dialogs.release();
+  },
+  heldRequests: async ({ page }, use) => {
+    const held = new HeldRequests(page);
+    await use(held);
+    held.releaseAll();
+  },
+  metadataSaves: async ({ page }, use) => {
+    await use(new MetadataSaves(page));
+  },
+  coverage: [async ({ page, browserName }, use, testInfo) => {
+    if (process.env.GRID_ENABLE_COVERAGE !== 'true') {
+      await use();
+      return;
+    }
+    if (browserName !== 'chromium') {
+      throw new Error('Native JS/CSS coverage requires Chromium');
+    }
+
+    // Start before beforeEach/test navigation executes application code.
+    await Promise.all([
+      page.coverage.startJSCoverage({
+        resetOnNavigation: false
+      }),
+      page.coverage.startCSSCoverage({
+        resetOnNavigation: false
+      })
+    ]);
+    try {
+      await use();
+    } finally {
+      // Persist data before Playwright closes the page, even if an assertion fails.
+      const [js, css] = await Promise.all([
+        page.coverage.stopJSCoverage(),
+        page.coverage.stopCSSCoverage()
+      ]);
+      await addCoverage(testInfo.titlePath, [...js, ...css]);
+    }
+  }, {
+    auto: true
+  }]
+});
+
+export const { Given, When, Then, Before, After } = createBdd(test);
+export { expect };

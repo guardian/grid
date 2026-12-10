@@ -1,23 +1,91 @@
 package lib.elasticsearch
 
+import com.gu.mediaservice.lib.argo.model.ExtraCounts
 import com.gu.mediaservice.lib.auth.{Authentication, Tier}
 import com.gu.mediaservice.lib.formatting.{parseDateFromQuery, printDateTime}
 import com.gu.mediaservice.model.usage.UsageStatus
 import com.gu.mediaservice.model.{Image, PrintUsageFilters, SyndicationStatus}
-import lib.querysyntax.{Condition, Parser}
+import lib.querysyntax.{AnyField, Condition, Match, Parser, Phrase, SimilarField, SimilarValue, Words}
 import org.joda.time.DateTime
 import play.api.libs.json.{Json, OWrites}
 import play.api.mvc.{AnyContent, Request}
-import scalaz.syntax.applicative._
 import scalaz.syntax.std.list._
-import scalaz.syntax.validation._
-import scalaz.{Validation, ValidationNel}
 
 import scala.util.Try
 
-case class SearchResults(hits: Seq[(String, SourceWrapper[Image])], total: Long, maybeOrgOwnedCount: Option[Long])
+case class SearchResults(hits: Seq[(String, SourceWrapper[Image])], total: Long, extraCounts: Option[ExtraCounts])
 
 case class AggregateSearchResults(results: Seq[BucketResult], total: Long)
+
+// The reasons an AI search can't be run as a ranked query. These are distinct from
+// each other so the caller can decide how to respond: an expected "no ranking signal"
+// case is handled by reporting filter-pool counts, whereas a genuine error is surfaced
+// to the user.
+sealed trait AiQueryError
+object AiQueryError {
+  // The query has no KNN ranking signal (no text and no similar image), so there's
+  // nothing to rank by. We still carry the parsed filter conditions so the caller can
+  // report how big the filtered pool is and prompt the user to add a query.
+  final case class NoRankingSignal(filterConditions: List[Condition]) extends AiQueryError
+
+  // The query combines a similar image with a text query. The two rankings can't be
+  // merged, so this is a genuine error.
+  case object ConflictingRankingSignals extends AiQueryError {
+    val message: String =
+      "AI search can't combine a similar image search with a text query because the two rankings can't be merged. " +
+        "Please use either a text query or a similar image, not both."
+  }
+}
+
+case class AiQueryParts(
+  semanticQuery: Option[String],
+  filterConditions: List[Condition],
+  similarImageId: Option[String]
+)
+
+object AiQueryParts {
+  // Parse the structured query into AI search parts. Returns Right with parts ready to
+  // rank by, or Left explaining why the search can't be run as a ranked query.
+  def from(conditions: List[Condition]): Either[AiQueryError, AiQueryParts] = {
+    val initial = AiQueryParts(
+      semanticQuery = None,
+      filterConditions = List.empty,
+      similarImageId = None,
+    )
+
+    val parts = conditions.foldLeft(initial) {
+      case (parts, Match(AnyField, Words(value))) =>
+        appendSemanticText(parts, value)
+      case (parts, Match(AnyField, Phrase(value))) =>
+        appendSemanticText(parts, value)
+      case (parts, Match(SimilarField, SimilarValue(imageId))) if imageId.trim.nonEmpty =>
+        parts.copy(similarImageId = Some(imageId.trim))
+      case (parts, Match(SimilarField, _)) =>
+        parts
+      case (parts, condition) =>
+        parts.copy(filterConditions = parts.filterConditions :+ condition)
+    }
+
+    val hasText = parts.semanticQuery.nonEmpty
+    val hasSimilarImage = parts.similarImageId.nonEmpty
+
+    // A KNN bit is the only thing AI search can rank by, so a query must contain exactly
+    // one of a text query (text KNN) or a similar image (image KNN) to be valid.
+    if (hasText && hasSimilarImage) Left(AiQueryError.ConflictingRankingSignals)
+    else if (!hasText && !hasSimilarImage) Left(AiQueryError.NoRankingSignal(parts.filterConditions))
+    else Right(parts)
+  }
+
+  private def appendSemanticText(parts: AiQueryParts, value: String): AiQueryParts = {
+    val trimmedValue = value.trim
+
+    if (trimmedValue.isEmpty) parts
+    else {
+      val semanticQuery = parts.semanticQuery.fold(trimmedValue)(existing => s"$existing $trimmedValue")
+      parts.copy(semanticQuery = Some(semanticQuery))
+    }
+  }
+}
 
 case class CompletionSuggestionResult(key: String, score: Float)
 
@@ -39,20 +107,34 @@ object BucketResult {
 
 case class AggregateSearchParams(field: String,
                                  q: Option[String],
-                                 structuredQuery: List[Condition])
+                                 structuredQuery: List[Condition],
+                                 queryParseError: Option[String] = None)
 
 object AggregateSearchParams {
   def parseIntFromQuery(s: String): Option[Int] = Try(s.toInt).toOption
 
   def apply(field: String, request: Request[AnyContent]): AggregateSearchParams = {
     val query = request.getQueryString("q")
-    val structuredQuery = query.map(Parser.run) getOrElse List[Condition]()
+    val (structuredQuery, queryParseError) = query match {
+      case Some(value) => Parser.runResult(value) match {
+        case Right(conditions) => (conditions, None)
+        case Left(error) => (List.empty[Condition], Some(error))
+      }
+      case None => (List.empty[Condition], None)
+    }
     new AggregateSearchParams(
       field,
       query,
-      structuredQuery
+      structuredQuery,
+      queryParseError
     )
   }
+
+  def validate(params: AggregateSearchParams): Either[InvalidUriParams, AggregateSearchParams] =
+    params.queryParseError match {
+      case Some(error) => Left(InvalidUriParams(error))
+      case None => Right(params)
+    }
 }
 
 case class SearchParams(
@@ -88,7 +170,11 @@ case class SearchParams(
   printUsageFilters: Option[PrintUsageFilters] = None,
   shouldFlagGraphicImages: Boolean = false,
   useAISearch: Option[Boolean] = None,
-)
+  vecWeight: Option[Double] = None,
+  queryParseError: Option[String] = None
+) {
+  lazy val aiQueryParts: Either[AiQueryError, AiQueryParts] = AiQueryParts.from(structuredQuery)
+}
 
 case class InvalidUriParams(message: String) extends Throwable
 object InvalidUriParams {
@@ -117,12 +203,15 @@ object SearchParams {
 
   // TODO: return descriptive 400 error if invalid
   def parseIntFromQuery(s: String): Option[Int] = Try(s.toInt).toOption
+  def parseBoundedDoubleFromQuery(s: String): Option[Double] =
+    Try(s.toDouble).toOption.filter(d => !d.isNaN && !d.isInfinity && d >= 0.0 && d <= 1.0)
   def parsePayTypeFromQuery(s: String): Option[PayType.Value] = PayType.create(s)
   def parseBooleanFromQuery(s: String): Option[Boolean] = Try(s.toBoolean).toOption
   def parseSyndicationStatus(s: String): Option[SyndicationStatus] = Some(SyndicationStatus(s))
 
   private def readOrderBy(orderByRaw: String): String = {
     if (orderByRaw == "oldest") "uploadTime"
+    else if (orderByRaw == "newest") "-uploadTime"
     else orderByRaw
   }
 
@@ -131,7 +220,13 @@ object SearchParams {
     def commaSep(key: String): List[String] = request.getQueryString(key).toList.flatMap(commasToList)
 
     val query = request.getQueryString("q")
-    val structuredQuery = query.map(Parser.run) getOrElse List()
+    val (structuredQuery, queryParseError) = query match {
+      case Some(value) => Parser.runResult(value) match {
+        case Right(conditions) => (conditions, None)
+        case Left(error) => (List.empty[Condition], Some(error))
+      }
+      case None => (List.empty[Condition], None)
+    }
 
     val printUsageFilters = request.getQueryString("printUsageIssueDate").flatMap(parseDateFromQuery).map { issueDate =>
       PrintUsageFilters(
@@ -176,6 +271,8 @@ object SearchParams {
       printUsageFilters,
       shouldFlagGraphicImages = false,
       request.getQueryString("useAISearch") flatMap parseBooleanFromQuery,
+      request.getQueryString("vecWeight") flatMap parseBoundedDoubleFromQuery,
+      queryParseError = queryParseError
     )
   }
 
@@ -214,14 +311,20 @@ object SearchParams {
   val maxSize = 200
 
   def validate(searchParams: SearchParams): Either[List[InvalidUriParams], SearchParams] = {
-    // we just need to return the first `searchParams` as we don't need to manipulate them
-    (validateLength(searchParams), validateOffset(searchParams)) match {
-      case (Right(_), Right(_)) => Right(searchParams)
-      case (Left(invalidLength), Left(invalidOffset)) => Left(List(invalidLength, invalidOffset))
-      case (Left(invalidLength), _) => Left(List(invalidLength))
-      case (_, Left(invalidOffset)) => Left(List(invalidOffset))
+    val queryErrors = searchParams.queryParseError.map(InvalidUriParams.apply).toList
+    val parameterErrors = List(validateLength(searchParams), validateOffset(searchParams)).flatMap {
+      case Left(error) => List(error)
+      case Right(_) => Nil
     }
+    val errors = queryErrors ++ parameterErrors
+    if (errors.isEmpty) Right(searchParams) else Left(errors)
   }
+
+  def validateQuerySyntax(searchParams: SearchParams): Either[List[InvalidUriParams], SearchParams] =
+    searchParams.queryParseError match {
+      case Some(error) => Left(List(InvalidUriParams(error)))
+      case None => Right(searchParams)
+    }
 
   def validateOffset(searchParams: SearchParams): Either[InvalidUriParams, SearchParams] = {
     if (searchParams.offset < 0) Left(InvalidUriParams("offset cannot be less than 0")) else Right(searchParams)

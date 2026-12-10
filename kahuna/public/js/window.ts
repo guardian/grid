@@ -7,7 +7,10 @@ declare global {
   interface Window {
     _clientConfig: {
       rootUri: string;
+      contentWebBaseUrl: string;
       telemetryUri: string;
+      aiSearchEnabled: boolean;
+      aiSearchResultLimit: number;
       featureSwitches: Array<FeatureSwitchData>;
       interimFilterOptions: Array<PermissionOption>;
       maybeOrgOwnedValue: string | undefined;
@@ -43,6 +46,9 @@ declare global {
       maybeUploadLimitInBytes: number;
       imageTypes: string[];
       staffPhotographerOrganisation: string;
+      agencyPicksIngredients: {
+        [field: string]: string[];
+      };
     };
   }
 }

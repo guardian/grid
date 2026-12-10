@@ -3,10 +3,16 @@ package lib.elasticsearch
 import java.net.URI
 import java.util.UUID
 
+import com.gu.mediaservice.lib.config.GridConfigResources
 import com.gu.mediaservice.model.leases.{AllowSyndicationLease, DenySyndicationLease, LeasesByMedia, MediaLease}
 import com.gu.mediaservice.model.usage.{UsageStatus => Status, _}
 import com.gu.mediaservice.model.{StaffPhotographer, _}
+import lib.MediaApiConfig
 import org.joda.time.DateTime
+import play.api.Configuration
+import play.api.inject.ApplicationLifecycle
+
+import scala.concurrent.Future
 
 trait Fixtures {
 
@@ -21,6 +27,7 @@ trait Fixtures {
     "usageRights" -> Map(
       "applicable" -> List()
     ),
+    "aws.region" -> "eu-west-1",
     "usageRightsConfigProvider" -> "com.gu.mediaservice.lib.config.RuntimeUsageRightsConfig"
   )
   val NOT_USED_IN_TEST = "not used in test"
@@ -30,6 +37,7 @@ trait Fixtures {
     "thrall.kinesis.stream.name",
     "thrall.kinesis.lowPriorityStream.name",
     "domain.root",
+    "content.web.baseUrl",
     "s3.config.bucket",
     "s3.usagemail.bucket",
     "quota.store.key",
@@ -39,22 +47,47 @@ trait Fixtures {
     "s3.image.bucket",
     "s3.thumb.bucket",
     "grid.stage",
-    "grid.appName"
+    "grid.appName",
+    "capi.live.url",
+    "capi.apiKey",
+    "capi.preview.role",
+    "capi.preview.url",
+    "composer.domain"
+  )
+
+  def buildMediaApiConfig(configOverrides: Map[String, Any] = Map.empty): MediaApiConfig = new MediaApiConfig(GridConfigResources(
+    Configuration.from(USED_CONFIGS_IN_TEST ++ configOverrides ++ MOCK_CONFIG_KEYS.map(_ -> NOT_USED_IN_TEST).toMap),
+    null,
+    new ApplicationLifecycle {
+      override def addStopHook(hook: () => Future[_]): Unit = {}
+      override def stop(): Future[_] = Future.successful(())
+    }
+  ))
+
+  def mediaApiConfigWithApplicableUsageRights(applicable: List[String]): MediaApiConfig =
+    buildMediaApiConfig(Map("usageRights" -> Map("applicable" -> applicable)))
+
+  def deletionData(deletedBy: String): SoftDeletedMetadata = SoftDeletedMetadata(
+    deleteTime = DateTime.parse("2021-12-21T11:22:33Z"),
+    deletedBy = deletedBy,
   )
 
   def createImage(
     id: String,
     usageRights: UsageRights,
+    uploadedBy: String = testUser,
     syndicationRights: Option[SyndicationRights] = None,
     leases: Option[LeasesByMedia] = None,
     usages: List[Usage] = Nil,
-    fileMetadata: Option[FileMetadata] = None
+    fileMetadata: Option[FileMetadata] = None,
+    softDeletedMetadata: Option[SoftDeletedMetadata] = None,
+    vector: Option[List[Double]] = None,
   ): Image = {
     Image(
       id = id,
       uploadTime = DateTime.now(),
-      uploadedBy = testUser,
-      softDeletedMetadata = None,
+      uploadedBy = uploadedBy,
+      softDeletedMetadata = softDeletedMetadata,
       lastModified = None,
       identifiers = Map.empty,
       uploadInfo = UploadInfo(filename = Some(s"test_$id.jpeg")),
@@ -80,7 +113,8 @@ trait Fixtures {
       exports = Nil,
       syndicationRights = syndicationRights,
       leases = leases.getOrElse(LeasesByMedia.build(Nil)),
-      usages = usages
+      usages = usages,
+      embedding = vector.map(v => Embedding(cohereEmbedV4 = Some(CohereV4Embedding(image = v)))),
     )
   }
 
@@ -105,7 +139,13 @@ trait Fixtures {
 
     val leaseByMedia = lease.map(l => LeasesByMedia.build(List(l)))
 
-    createImage(id, usageRights, Some(syndicationRights), leaseByMedia, usages, fileMetadata)
+    createImage(
+      id = id,
+      usageRights = usageRights,
+      syndicationRights = Some(syndicationRights),
+      leases = leaseByMedia,
+      usages = usages,
+      fileMetadata = fileMetadata)
   }
 
   def createSyndicationLease(allowed: Boolean, imageId: String, startDate: Option[DateTime] = None, endDate: Option[DateTime] = None): MediaLease = {
@@ -138,7 +178,7 @@ trait Fixtures {
     out
   }
 
-  private def createUsage(t: UsageReferenceType, usageType: UsageType, status: Status, date: DateTime): Usage = {
+  def createUsage(t: UsageReferenceType, usageType: UsageType, status: Status, date: DateTime): Usage = {
     Usage(
       UUID.randomUUID().toString,
       List(UsageReference(t)),

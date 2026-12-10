@@ -7,7 +7,7 @@ on:
       - main
 jobs:
   CI:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04-arm
     permissions:
       # required by aws-actions/configure-aws-credentials
       id-token: write
@@ -15,10 +15,16 @@ jobs:
       pull-requests: write
     services:
       elasticsearch:
-        image: docker.elastic.co/elasticsearch/elasticsearch:7.17.29
-        # Wait for elasticsearch to report healthy before continuing.
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.18.3
+        # These options should mimic those set in ElasticSearchDockerBase.scala, because this is
+        # the CI version of the TestContainers approach we use for running tests locally.
+        # `xpack.security.enabled=false` is needed since v8 for tests to use plain
+        # unauthenticated HTTP, because in v7 => v8 they changed the default to `true`:
+        # https://www.elastic.co/guide/en/elasticsearch/reference/8.18/release-notes-8.0.0.html#:~:text=Set%20xpack.security.enabled%20to%20true%20for%20all%20licenses
+        #
+        # `--health-` settings make it wait for es to report healthy before continuing.
         # see https://github.com/actions/example-services/blob/master/.github/workflows/postgres-service.yml#L28
-        options: -e "discovery.type=single-node" --expose 9200 --health-cmd "curl localhost:9200/_cluster/health" --health-interval 10s --health-timeout 5s --health-retries 10
+        options: -e "discovery.type=single-node" -e "xpack.security.enabled=false" --expose 9200 --health-cmd "curl localhost:9200/_cluster/health" --health-interval 10s --health-timeout 5s --health-retries 10
         ports:
           - 9200:9200
       localstack:
@@ -36,13 +42,23 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v6.0.1
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.0
       - name: Setup Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: ".nvmrc"
+          cache: npm
+          cache-dependency-path: "cdk/package-lock.json"
       - name: Kahuna (client-side)
         working-directory: ./kahuna
+        env:
+          # Unset for forked pull requests, which cannot read secrets; source-map upload is
+          # skipped in that case. See kahuna/webpack.config.prod.js.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+          # Shared with the SBT step below so the browser and server report the same release.
+          BUILD_VCS_NUMBER: ${{ github.sha }}
         run: |
           npm install-clean
           npm run undist
@@ -52,27 +68,30 @@ jobs:
         run: |
           sudo apt-get -y update
           sudo apt-get -y install graphicsmagick
-          sudo apt-get -y install graphicsmagick-imagemagick-compat
           sudo apt-get -y install exiftool
       - name: Setup Java
-        uses: guardian/setup-scala@v1
+        uses: guardian/setup-scala@v2
       - name: SBT
         env:
           USE_DOCKER_FOR_TESTS: false # i.e. don't initialise the DockerContainer within tests, instead rely on the ones defined in the 'services' section of this file
-        run: sbt clean compile scripts/compile Test/compile test Debian/packageBin
+          BUILD_VCS_NUMBER: ${{ github.sha }} # release identifier, must match the kahuna build above
+        run: sbt clean compile scripts/compile Test/compile test Debian/packageBin  "project image-cache-purger" assembly
       - name: Image Counter Lambda
         working-directory: ./image-counter-lambda
         run: |
           npm install-clean
           npm test
           npm run compile
-      - name: S3Watcher
-        working-directory: ./s3watcher/lambda
+      - name: Image Embedder CDK
+        run: ./scripts/embedder-deploy/cdk.sh
+      - name: Image Embedder tests
+        working-directory: ./image-embedder-lambda
         run: |
           npm install-clean
           npm test
-          npm run build
-      - uses: guardian/actions-riff-raff@v4.2.3
+      - name: Image Embedder bundling
+        run: ./scripts/embedder-deploy/build.sh
+      - uses: guardian/actions-riff-raff@v4.3.7
         if: "! github.event.pull_request.head.repo.fork"
         with:
           githubToken: ${{ secrets.GITHUB_TOKEN }}
@@ -107,5 +126,12 @@ jobs:
 
             image-counter-lambda:
               - image-counter-lambda/dist/image-counter-lambda.zip
+            image-cache-purger-lambda:
+              - image-cache-purger/target/scala-2.13/image-cache-purger.jar
 
-
+            cdk.out:
+              - cdk/cdk.out
+            image-embedder-lambda:
+              - image-embedder.zip
+            image-embedder-backfill-lambda:
+              - image-embedder.zip

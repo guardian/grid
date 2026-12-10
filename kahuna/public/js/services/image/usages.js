@@ -41,6 +41,8 @@ imageUsagesService.factory('imageUsagesService', [function() {
           return frontsUsageTitle(usage);
         } else if (usage.has('downloadUsageMetadata')) {
           return downloadUsageTitle(usage);
+        } else if (usage.has('childUsageMetadata')) {
+          return "";
         }
         const referenceType =
           usage.get('platform') === 'print' ? 'indesign' : 'frontend';
@@ -84,7 +86,6 @@ imageUsagesService.factory('imageUsagesService', [function() {
           return moment(timestamp).isAfter(recentIfAfter);
         });
       });
-
 
       const groupedByState$ = usages$
         .map((usagesList) => usagesList.groupBy(usage => usage.get('status')));

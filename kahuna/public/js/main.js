@@ -16,6 +16,7 @@ import {image}  from './image/index';
 import {upload} from './upload/index';
 import {search} from './search/index';
 import {edits}  from './edits/index';
+import {takedown} from './takedown/index';
 
 import {async}  from './util/async';
 import {digest} from './util/digest';
@@ -35,12 +36,10 @@ import {tooltip} from './components/gr-tooltip/gr-tooltip';
 // TODO: move to an async config to remove deps on play
 var apiLink = document.querySelector('link[rel="media-api-uri"]');
 var reauthLink = document.querySelector('link[rel="reauth-uri"]');
-var sentryDsnLink = document.querySelector('link[rel="sentry-dsn"]');
 var assetsRootLink = document.querySelector('link[rel="assets"]');
 
 var config = {
     mediaApiUri: apiLink.getAttribute('href'),
-    sentryDsn: sentryDsnLink && sentryDsnLink.getAttribute('href'),
     assetsRoot: assetsRootLink && assetsRootLink.getAttribute('href'),
 
     // Static config
@@ -79,6 +78,7 @@ var kahuna = angular.module('kahuna', [
     upload.name,
     search.name,
     edits.name,
+    takedown.name,
     userActions.name,
     httpErrors.name,
     globalErrors.name,
@@ -190,7 +190,7 @@ kahuna.factory('httpErrorInterceptor',
                     $rootScope.$emit('events:error:server');
                     break;
                 }
-                case httpErrors.internalServerError.serviceUnavailableError: {
+                case httpErrors.serviceUnavailableError.errorCode: {
                     $rootScope.$emit('events:error:server');
                     break;
                 }
@@ -440,9 +440,14 @@ kahuna.filter('getInitials', function() {
         .join('');
 });
 
-kahuna.filter('spaceWords', function() {
-    return str => str.charAt(0).toUpperCase() + str.replace( /([A-Z]+)/g, " $1").slice(1)
-});
+kahuna.filter('spaceWords', () => str => {
+    switch (str) {
+      case 'picdarurn': return 'Picdar URN';
+      case 'derivative-of-media-ids': return 'Derivative of Media ID(s)';
+      case 'replaces-media-id': return 'Replaces Media ID';
+      default: return str.charAt(0).toUpperCase() + str.replace( /([A-Z]+)/g, " $1").slice(1)
+    }
+  });
 
 kahuna.directive('uiDragData', function() {
     return {

@@ -44,7 +44,7 @@ presetLabels.controller('GrPresetLabelsCtrl', [
             ctrl.presetLabels = presetLabelService.getLabels();
         };
 
-        ctrl.suggestedLabelsSearch = q => mediaApi.labelsSuggest({q}).then(labels => labels.data);
+        ctrl.suggestedLabelsSearch = q => mediaApi.labelSearch({q}).then(labels => labels.data.map(label => label.key));
 
         function save(labels) {
             ctrl.adding = true;
@@ -62,7 +62,7 @@ presetLabels.controller('GrPresetLabelsCtrl', [
             ctrl.newLabel = '';
         }
 
-        ctrl.srefNonfree = () => storage.getJs("isNonFree", true) ? true : undefined;
+        ctrl.srefNonfree = () => storage.getJs("isNonFree", true) === 'true' ? 'true' : 'false';
 
     }
 ]);

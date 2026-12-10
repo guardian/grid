@@ -10,20 +10,45 @@ function getCorsAllowedOriginString(config) {
 }
 
 function getCommonConfig(config) {
-  const isNoAuth = process.env.NO_AUTH === "true";
+  // AI search depends on Bedrock/vector-ES infrastructure that isn't wired up for every org,
+  // so it defaults to false (see CommonConfig.scala) and is only turned on here for Guardian's
+  // own local dev environment. Shared by media-api and kahuna via the common config key.
+  const aiSearchEnabled = process.env.BUILD_ORG ? false : true;
+
+  // `NO_AUTH` is shorthand that disables both authentication and authorisation.
+  // The two can also be controlled independently via `NO_AUTHENTICATION` and
+  // `NO_AUTHORISATION`.
+  //
+  // Each flag can be supplied on the `config` object or via the equivalent
+  // environment variable (used by the dev `setup.sh` flow).
+  const flag = (name) => config[name] === true || process.env[name] === "true";
+  const isNoAuth = flag("NO_AUTH");
+  const isNoAuthentication = isNoAuth || flag("NO_AUTHENTICATION");
+  const isNoAuthorisation = isNoAuth || flag("NO_AUTHORISATION");
+
+  // When the real authorisation provider is in use and a permissions bucket has been
+  // provisioned locally (localstack), point the provider at it and enable the local-auth
+  // code path so it reads `permissions.json` from that bucket instead of Guardian infra.
+  const useLocalPermissions = !isNoAuthorisation && Boolean(config.coreStackProps.PermissionsBucket);
+
   return `domain.root="${config.DOMAIN}"
+        |content.web.baseUrl="https://notused.example.com"
         |authentication.providers.machine.config.authKeyStoreBucket="${config.coreStackProps.KeyBucket}"
         |aws.local.endpoint="https://localstack.media.${config.DOMAIN}"
+        |aws.local.presigningEndpoint="https://localstack.media.${config.DOMAIN}"
         |thrall.kinesis.stream.name="${config.coreStackProps.ThrallMessageStream}"
         |thrall.kinesis.lowPriorityStream.name="${config.coreStackProps.ThrallLowPriorityMessageStream}"
         |es.index.aliases.current="Images_Current"
         |es.index.aliases.migration="Images_Migration"
-        |image.record.download=false
+        |image.record.download=true
         |defaultShouldBlurGraphicImages=true
         |filters.shouldDisplayOrgOwnedCountAndFilterCheckbox=true
+        |ai.search.enabled=${aiSearchEnabled}
         |dynamo.table.softDelete.metadata="SoftDeletedMetadataTable"
-        ${isNoAuth ? '|authentication.providers.user="com.gu.mediaservice.lib.auth.provider.LocalAuthenticationProvider"' : ''}
-        ${isNoAuth ? '|authorisation.provider="com.gu.mediaservice.lib.auth.provider.LocalAuthorisationProvider"' : ''}
+        ${isNoAuthentication ? '|authentication.providers.user="com.gu.mediaservice.lib.auth.provider.LocalAuthenticationProvider"' : ''}
+        ${isNoAuthorisation ? '|authorisation.provider="com.gu.mediaservice.lib.auth.provider.LocalAuthorisationProvider"' : ''}
+        ${useLocalPermissions ? '|auth.useLocal=true' : ''}
+        ${useLocalPermissions ? `|permissions.bucket="${config.coreStackProps.PermissionsBucket}"` : ''}
         |sqs.ingest.queue.url="${config.coreStackProps.IngestSqsQueue.replace("http://localhost:4576", `https://localstack.media.${config.DOMAIN}`)}"
         |s3.ingest.bucket="${config.coreStackProps.IngestQueueBucket}"
         |s3.fail.bucket="${config.coreStackProps.IngestQueueFailBucket}"
@@ -57,6 +82,26 @@ function getCommonConfig(config) {
         |  photographers=["Example Contracted Illustrator"]
         |}]
         |usageRightsConfigProvider.config.staffIllustrators=["Example Staff Illustrator"]
+        |agencyPicks.ingredients={
+        |    "metadata.description": [
+        |      "topshot", // Getty
+        |      "topshots", // Getty
+        |      "bestpix", // Getty
+        |      "PABest", // PA
+        |      "TPX IMAGES OF THE DAY", // Reuters
+        |      "epaselect", // EPA
+        |      "APTOPIX", // AP
+        |    ],
+        |    "metadata.keywords": [
+        |      "epaselect", // EPA
+        |      "aptopix", // AP
+        |      "APTOPIX", // AP
+        |      "SPOTLIGHT", // Rex/Shutterstock
+        |      "spotlight", // Rex/Shutterstock
+        |      "Spotlight" // Rex/Shutterstock
+        |    ]
+        |}
+        |telemetry.enabled=false
         |`;
 }
 
@@ -105,6 +150,7 @@ function getImageLoaderConfig(config) {
         |metrics.request.enabled=false
         |transcoded.mime.types="image/tiff"
         |s3.vectors.shouldEmbed=false
+        |sqs.image.embedder.queue.url="${config.coreStackProps.ImageEmbedderQueue}"
         |`;
 }
 
@@ -126,7 +172,7 @@ function getKahunaConfig(config){
         |]`;
 
     const permissionsConfig = stripMargin`
-      |usePermissionsFilter=true
+      |usePermissionsFilter=false
       |permissionsDefault="allPermissions"
       `;
 
@@ -171,6 +217,7 @@ function getMediaApiConfig(config) {
         |es6.url="${config.es6.url}"
         |es6.shards=${config.es6.shards}
         |es6.replicas=${config.es6.replicas}
+        |es.includeDenseVectorMappings=true
         |quota.store.key="rcs-quota.json"
         |security.cors.allowedOrigins="${getCorsAllowedOriginString(config)}"
         |search.fuzziness={
@@ -178,6 +225,12 @@ function getMediaApiConfig(config) {
         |}
         |metrics.request.enabled=false
         |syndication.review.useRuntimeFieldsFix=true
+        |images.imgproxy.enabled=true
+        |capi.preview.url="previewurl"
+        |capi.preview.role="previewrole"
+        |capi.maxRetries=3
+        |capi.apiKey="apikey"
+        |composer.domain="composerdomain"
         |`;
 }
 
@@ -194,16 +247,6 @@ function getMetadataEditorConfig(config) {
         |`;
 }
 
-function getS3WatcherConfig(config) {
-    return stripMargin`${getCommonConfig(config)}
-        |aws.region="${config.AWS_DEFAULT_REGION}"
-        |loader.uri="https://loader.media.${config.DOMAIN}"
-        |auth.key.s3watcher="${config.s3Watcher.key}"
-        |s3.ingest.bucket="${config.coreStackProps.S3WatcherIngestBucket}"
-        |s3.fail.bucket="${config.coreStackProps.S3WatcherFailBucket}"
-        |`;
-}
-
 function getThrallConfig(config) {
     return stripMargin`${getCommonConfig(config)}
         |aws.region="${config.AWS_DEFAULT_REGION}"
@@ -215,6 +258,7 @@ function getThrallConfig(config) {
         |es6.url="${config.es6.url}"
         |es6.shards=${config.es6.shards}
         |es6.replicas=${config.es6.replicas}
+        |es.includeDenseVectorMappings=true
         |metrics.request.enabled=false
         |`;
 }
@@ -257,7 +301,6 @@ module.exports = {
             leases: getLeasesConfig(config),
             'media-api': getMediaApiConfig(config),
             'metadata-editor': getMetadataEditorConfig(config),
-            s3Watcher: getS3WatcherConfig(config),
             thrall: getThrallConfig(config),
             usage: getUsageConfig(config)
         };

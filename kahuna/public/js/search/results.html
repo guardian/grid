@@ -22,7 +22,11 @@
 
             <div class="results-toolbar-item results-toolbar-item--static
                     image-results-count">
-                {{ctrl.totalResults | toLocaleString}} matches
+                <span ng-if="ctrl.isAiSearch">
+                    <span ng-if="!ctrl.filtersOnlyAiSearch">Best {{ctrl.aiResultsShown | toLocaleString}} of {{ctrl.totalResults | toLocaleString}} matches</span>
+                    <span ng-if="ctrl.filtersOnlyAiSearch">{{ctrl.filterPoolCounts.filteredPool | toLocaleString}} matches</span>
+                </span>
+                <span ng-if="! ctrl.isAiSearch">{{ctrl.totalResults | toLocaleString}} matches</span>
                 <button ng-if="ctrl.newImagesCount > 0"
                         ng-click="ctrl.revealNewImages()"
                         class="image-results-count__new"
@@ -31,13 +35,29 @@
                         gr-tooltip-updates>
                     {{ctrl.newImagesCount | toLocaleString}} new
                 </button>
-                <button ng-if="ctrl.orgOwnedCount !== undefined && ctrl.orgOwnedCount !== ctrl.totalResults && (ctrl.orgOwnedCount + (ctrl.newOrgOwnedCount || 0))"
-                        ng-click="ctrl.applyOrgOwnedFilter()"
-                        class="image-results-count__org-owned"
+                <button ng-repeat="(name, tickerCount) in ctrl.tickerCounts"
+                        ng-if="tickerCount.value !== ctrl.totalResults && tickerCount.value > 0"
+                        ng-click="ctrl.applyFilter(tickerCount.searchClause)"
+                        class="image-results-ticker"
+                        ng-style="{'background-color': tickerCount.backgroundColour}"
                         gr-tooltip="last updated {{ctrl.newImagesLastCheckedMoment.from(moment())}}"
+                        gr-tooltip-html
                         gr-tooltip-position="bottom"
                         gr-tooltip-updates>
-                    {{(ctrl.orgOwnedCount + (ctrl.newOrgOwnedCount || 0)) | toLocaleString}} {{ctrl.maybeOrgOwnedValue}}
+                    {{tickerCount.value | toLocaleString}} {{name}}
+                    <div class="titip-content"
+                         style="z-index: 99999; white-space: initial; text-align: center; width: max-content;">
+                        <span>last updated {{ctrl.newImagesLastCheckedMoment.from(moment())}}</span>
+                        <hr ng-if="tickerCount.subCounts"/>
+                        <table ng-if="tickerCount.subCounts" style="border: none; width: max-content;">
+                            <caption style="display: none">Breakdown of ticker: {{name}}</caption>
+                            <tr ng-repeat="(subCountName, count) in tickerCount.subCounts"
+                                ng-if="count > 0">
+                                <td style="text-align: right; border: none">{{count.toLocaleString()}}</td>
+                                <td style="text-align: left; border: none">{{subCountName}}</td>
+                            </tr>
+                        </table>
+                    </div>
                 </button>
             </div>
 
@@ -196,16 +216,59 @@
             </li>
         </ul>
 
-        <div ng-if="ctrl.totalResults > ctrl.maxResults && !ctrl.previewView"
+        <div ng-if="ctrl.totalResults > ctrl.maxResults && !ctrl.previewView && !ctrl.isAiSearch"
              class="image-results-more">
             <div class="image-results-more__heading">Too many results to display</div>
             <div class="image-results-more__instructions">Please refine your search to limit the number of results</div>
         </div>
 
-        <div ng-if="ctrl.totalResults == 0"
+        <div ng-if="ctrl.filtersOnlyAiSearch"
              class="image-no-results">
-            <span ng-if="!ctrl.needsQuery">No matches, sorry! Try altering your search.</span>
-            <span ng-if="ctrl.needsQuery">Please enter a query</span>
+            <span>
+                {{ctrl.filterPoolCounts.filteredPool | toLocaleString}} images match your filters. Add a query to see the best 200.
+            </span>
+        </div>
+
+        <div ng-if="! ctrl.filtersOnlyAiSearch && ctrl.totalResults == 0"
+             class="image-no-results">
+            <span ng-if="! ctrl.canOfferAiSearch">No matches, sorry! Try altering your search.</span>
+
+            <div ng-if="ctrl.canOfferAiSearch" class="ai-search-prompt">
+                <span>No results from text search</span>
+
+                <a ng-if="ctrl.aiSearchPreviewUnavailable"
+                   ui-sref="search.results(ctrl.aiSearchStateParams)"
+                   ng-click="ctrl.onAiSearchPreviewClick('fallbackLink')">
+                    <gr-icon-label gr-icon="search">Try AI search</gr-icon-label>
+                </a>
+
+                <!-- Preview of what AI search would return; the whole box links to it -->
+                <a class="ai-search-preview"
+                   ng-if="! ctrl.aiSearchPreviewUnavailable"
+                   ng-class="{'ai-search-preview--loading': ctrl.aiSearchPreviewLoading}"
+                   ui-sref="search.results(ctrl.aiSearchStateParams)"
+                   ng-click="ctrl.onAiSearchPreviewClick('preview')"
+                   aria-label="Click to see all AI search results">
+                    <span class="ai-search-preview__loading" ng-if="ctrl.aiSearchPreviewLoading">
+                        Looking for AI search results<span class="ai-search-preview__dots"><span>.</span><span>.</span><span>.</span></span>
+                    </span>
+                    <span class="ai-search-preview__heading" ng-if-start="! ctrl.aiSearchPreviewLoading">
+                        Here are the top results from AI search
+                    </span>
+                    <span class="ai-search-preview__row">
+                        <img class="ai-search-preview__thumb"
+                             ng-repeat="image in ctrl.aiSearchPreviewImages track by $index"
+                             ng-src="{{::image.data.thumbnail | assetFile}}"
+                             alt="{{::image.data.metadata.description}}" />
+                    </span>
+                    <!-- Gradient scrim over the thumbnails, as per .preview__fade -->
+                    <span class="ai-search-preview__footer" ng-if-end>
+                        <span class="ai-search-preview__cta">
+                            <gr-icon-label gr-icon="search">Click to see all AI search results</gr-icon-label>
+                        </span>
+                    </span>
+                </a>
+            </div>
         </div>
     </div>
 </div>

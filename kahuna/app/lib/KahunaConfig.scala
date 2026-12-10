@@ -18,7 +18,9 @@ class KahunaConfig(resources: GridConfigResources) extends CommonConfig(resource
   val mediaApiUri: String = services.apiBaseUri
   val authUri: String = services.authBaseUri
 
-  val sentryDsn: Option[String] = stringOpt("sentry.dsn").filterNot(_.isEmpty)
+  // the `webpack-livereload-plugin` server (started by `npm run watch`), proxied by dev-nginx so it
+  // can be reached over https from the `hmr.media.*` hostname alongside the app itself (see `dev/nginx-mappings.yml.template`)
+  val liveReloadUri: Option[String] = if (isDev) Some(rootUri.replaceFirst("://media\\.", "://hmr.media.")) else None
 
   val thumbOrigin: String = string("origin.thumb")
   val fullOrigin: String = string("origin.full")
@@ -32,6 +34,7 @@ class KahunaConfig(resources: GridConfigResources) extends CommonConfig(resource
   val usageRightsHelpLink: Option[String]= stringOpt("links.usageRightsHelp").filterNot(_.isEmpty)
   val invalidSessionHelpLink: Option[String]= stringOpt("links.invalidSessionHelp").filterNot(_.isEmpty)
   val supportEmail: Option[String]= stringOpt("links.supportEmail").filterNot(_.isEmpty)
+  val uploadImagesPermissionSupportEmail: Option[String] = stringOpt("links.uploadImagesPermissionSupportEmail").filterNot(_.isEmpty)
   val telemetryUri: Option[String] = stringOpt("links.telemetryUri").filterNot(_.isEmpty)
 
   val homeLinkHtml: Option[String] = stringOpt("branding.homeLinkHtml").filterNot(_.isEmpty)
@@ -48,13 +51,17 @@ class KahunaConfig(resources: GridConfigResources) extends CommonConfig(resource
 
   val showDenySyndicationWarning: Option[Boolean] = booleanOpt("showDenySyndicationWarning")
   val showSendToPhotoSales: Option[Boolean] = booleanOpt("showSendToPhotoSales")
+  val aiSearchResultLimit: Int = intOpt("ai.search.resultLimit").getOrElse(200)
 
   val frameAncestors: Set[String] = getStringSet("security.frameAncestors")
+  // The Sentry ingest origin is derived from the DSN so the policy stays correct without
+  // committing the org identifier to this public repository.
   val connectSources: Set[String] = getStringSet("security.connectSources") ++ maybeBucketForUIUploads.map { bucket =>
     if (isDev) "https://localstack.media.local.dev-gutools.co.uk"
     else s"https://$bucket.s3.$awsRegion.amazonaws.com"
-  } ++ telemetryUri
+  } ++ telemetryUri ++ sentryConfig.ingestOrigin
   val fontSources: Set[String] = getStringSet("security.fontSources")
+  val styleSources: Set[String] = getStringSet("security.styleSources")
   val imageSources: Set[String] = getStringSet("security.imageSources")
 
   val scriptsToLoad: List[ScriptToLoad] = getConfigList("scriptsToLoad").map(entry => ScriptToLoad(

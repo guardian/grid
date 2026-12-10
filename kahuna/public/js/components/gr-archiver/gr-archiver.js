@@ -7,13 +7,15 @@ import template from './gr-archiver.html';
 import '../../services/archive';
 import '../../services/image-accessor';
 import '../../util/string';
+import {getDeletedState} from "../../util/get-deleted-state";
 
 
 export const module = angular.module('gr.archiver', [
     'kahuna.services.archive',
     'kahuna.services.image-accessor',
     'kahuna.services.image-logic',
-    'util.string'
+    'util.string',
+    getDeletedState.name
 ]);
 
 module.controller('grArchiverCtrl', [
@@ -24,13 +26,17 @@ module.controller('grArchiverCtrl', [
     'imageLogic',
     'humanJoin',
     'mediaApi',
+    'getDeletedState',
+    'apiPoll',
     function ($scope,
               $window,
               archiveService,
               imageAccessor,
               imageLogic,
               humanJoin,
-              mediaApi) {
+              mediaApi,
+              getDeletedState,
+              apiPoll) {
 
         const ctrl = this;
 
@@ -44,10 +50,9 @@ module.controller('grArchiverCtrl', [
 
         ctrl.undelete = undelete;
 
-        mediaApi.getSession().then(session => {
-            if (ctrl.image && ctrl.image.data.softDeletedMetadata !== undefined && (session.user.permissions.canDelete || session.user.email === ctrl.image.data.uploadedBy)) { ctrl.canUndelete = true; }
-            if (ctrl.image && ctrl.image.data.softDeletedMetadata !== undefined) { ctrl.isDeleted = true; }
-        });
+        ctrl.$onInit = () => {
+          getDeletedState(ctrl);
+        };
 
         mediaApi.canUserArchive().then(canArchive => {
             ctrl.canArchive = canArchive;
@@ -112,14 +117,31 @@ module.controller('grArchiverCtrl', [
                 reduce((all, items) => all.union(items)).
                 toArray();
         }
+
+        function pollUndeleted(imageId) {
+          const findImage = () => mediaApi.find(imageId).then(
+            (i) => i.data?.softDeletedMetadata === undefined && i.data.userMetadata?.data?.archived
+              ? Promise.resolve()
+              : Promise.reject()
+          );
+          return apiPoll(findImage);
+        }
         function undelete() {
             ctrl.undeleting = true;
             const imageId = ctrl.image.data.id;
             mediaApi.undelete(imageId)
-                .then(
-                  ctrl.canUndelete = ctrl.isDeleted = false
-                ).catch(() => {
+                .then(() => pollUndeleted(imageId))
+                .then(() => {
+                    ctrl.canUndelete = false;
+                    ctrl.isDeleted = false;
+                    ctrl.image.softDeletedMetadata = undefined;
+                    if (ctrl.image.userMetadata?.data !== undefined) {
+                        ctrl.image.userMetadata.data.archived = true;
+                    }
+                    $scope.$emit('images-updated', [ctrl.image]);
+                }).catch((e) => {
                      $window.alert('Failed to undelete image!, please try again.');
+                     console.error('Image undeletion failed', e);
                 }).finally(() => {
                      ctrl.undeleting = false;
                 });

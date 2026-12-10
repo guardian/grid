@@ -1,14 +1,25 @@
 <div class="image-info__group">
-    <span class="flex-container gr-image-usage__field_title">
+    <button
+        class="flex-container gr-image-usage__field_title"
+        ng-click="ctrl.toggle()"
+        aria-label="{{ctrl.isCollapsed ? 'Show' : 'Hide'}} {{ctrl.type.toLowerCase()}} usages">
+        <gr-icon>{{ctrl.isCollapsed ? 'chevron_right' : 'expand_more'}}</gr-icon>
         {{ctrl.type}} ({{ctrl.usages.length}})
-    </span>
+    </button>
 
-    <ul>
+    <ul ng-hide="ctrl.isCollapsed">
         <li class="gr-image-usage__record" ng-repeat="usage in ctrl.usages">
             <gr-icon ng-if="usage.platform === 'print'" class="usage-list__icon" ng-class="{'icon-warning': ctrl.isRecent(usage.dateAdded)}">local_library</gr-icon>
             <gr-icon ng-if="usage.platform === 'digital'" class="usage-list__icon" ng-class="{'icon-warning': ctrl.isRecent(usage.dateAdded)}">phonelink</gr-icon>
 
             {{usage.title}}
+
+            <span ng-if="usage.childUsageMetadata" ng-switch="usage.status">
+                <span ng-switch-when="derivative">Used to create</span>
+                <span ng-switch-when="replaced">Replaced with</span>
+                <a href="{{usage.childUsageMetadata.childMediaId}}">{{usage.childUsageMetadata.childMediaId}}</a>
+                (added by {{usage.childUsageMetadata.addedBy}}).
+            </span>
 
             <div class="more-info">
                 <span title="{{usage.dateAdded | date:'d MMM yyyy, HH:mm'}}" class="date-added">{{::ctrl.formatTimestamp(usage.dateAdded)}}</span>

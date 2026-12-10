@@ -20,7 +20,7 @@ abcdef0123456789abcdef0123456789abcdef01
 ### GRIDKEY
 
 Environment variable containing [Grid API key](/docs/03-apis/01-authentication.md#api-keys)
-to use for the request (should be Internal tier)
+to use for the request (must be the Administrator tier)
 
 ### GRIDDOMAIN
 

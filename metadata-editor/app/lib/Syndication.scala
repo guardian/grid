@@ -7,7 +7,12 @@ import com.gu.mediaservice.syntax.MessageSubjects
 import org.joda.time.DateTime
 import play.api.libs.json.{JsNull, JsString, Reads}
 
-import scala.concurrent.{ExecutionContext, Future}
+import scala.concurrent.{ExecutionContext, Future, blocking}
+
+private[lib] sealed trait DirectRightsUpdate
+private[lib] case object NoDirectRightsUpdate extends DirectRightsUpdate
+private[lib] case object ClearDirectRights extends DirectRightsUpdate
+private[lib] case class SetDirectRights(rights: SyndicationRights) extends DirectRightsUpdate
 
 trait Syndication extends Edit with MessageSubjects with GridLogging {
 
@@ -25,8 +30,12 @@ trait Syndication extends Edit with MessageSubjects with GridLogging {
     result
   }
 
-  private[lib] def publishChangedSyndicationRightsForPhotoshoot[T](id: String, unchangedPhotoshoot: Boolean = false, photoshoot: Option[Photoshoot] = None)(f: () => Future[T])
-                                                                  (implicit ec: ExecutionContext): Future[T] =
+  private[lib] def publishChangedSyndicationRightsForPhotoshoot[T](
+    id: String,
+    unchangedPhotoshoot: Boolean = false,
+    photoshoot: Option[Photoshoot] = None,
+    directRightsUpdate: DirectRightsUpdate = NoDirectRightsUpdate
+  )(f: () => Future[T])(implicit ec: ExecutionContext): Future[T] =
     for {
       oldPhotoshootMaybe <- getPhotoshootForImage(id)
       newPhotoshootMaybe = if (unchangedPhotoshoot) None else photoshoot  // if None, the get rights calls (below) will return none.
@@ -37,7 +46,12 @@ trait Syndication extends Edit with MessageSubjects with GridLogging {
       allImageRightsInNewPhotoshootAfter <- timedFuture("Get new photoshoot rights after", getAllImageRightsInPhotoshoot(newPhotoshootMaybe))
       oldChangedRights = getChangedRights(allImageRightsInOldPhotoshootBefore, allImageRightsInOldPhotoshootAfter)
       newChangedRights = getChangedRights(allImageRightsInNewPhotoshootBefore, allImageRightsInNewPhotoshootAfter)
-      _ <- timedFuture("Publish the photoshoot rights updates", publish(oldChangedRights ++ newChangedRights, UpdateImageSyndicationMetadata))
+      directRights = directRightsUpdate match {
+        case NoDirectRightsUpdate    => Map.empty[String, Option[SyndicationRights]]
+        case ClearDirectRights       => Map(id -> allImageRightsInOldPhotoshootAfter.get(id))
+        case SetDirectRights(rights) => Map(id -> allImageRightsInOldPhotoshootAfter.get(id).orElse(Some(rights)))
+      }
+      _ <- timedFuture("Publish the photoshoot rights updates", publish(directRights ++ oldChangedRights ++ newChangedRights, UpdateImageSyndicationMetadata))
     } yield {
       logger.info(s"Changed rights on old photoshoot ($oldPhotoshootMaybe): ${oldChangedRights.size}")
       logger.info(s"Changed rights on new photoshoot ($newPhotoshootMaybe): ${newChangedRights.size}")
@@ -59,33 +73,33 @@ trait Syndication extends Edit with MessageSubjects with GridLogging {
     publishChangedSyndicationRightsForPhotoshoot[Photoshoot](id, photoshoot = Some(newPhotoshoot)) { () =>
       for {
         editsAsJsonResponse <- editsStore.jsonAdd(id, Edits.Photoshoot, DynamoDB.caseClassToMap(newPhotoshoot))
-        _ <- editsStore.stringSet(id, Edits.PhotoshootTitle, JsString(newPhotoshoot.title)) // store - don't care about return
+        _ <- editsStore.stringSet(id, Edits.PhotoshootTitle, newPhotoshoot.title) // store - don't care about return
         _ = publish(id, UpdateImagePhotoshootMetadata)(editsAsJsonResponse)
       } yield newPhotoshoot
     }
   }
 
   def deleteSyndicationAndPublish(id: String)
-                                 (implicit ec: ExecutionContext): Future[Unit] = {
-    publishChangedSyndicationRightsForPhotoshoot[Unit](id, unchangedPhotoshoot = true) { () =>
+                                 (implicit ec: ExecutionContext): Future[Unit] =
+    publishChangedSyndicationRightsForPhotoshoot[Unit](id, unchangedPhotoshoot = true, directRightsUpdate = ClearDirectRights) { () =>
       syndicationStore.deleteItem(id)
-      // Always publish, in case there is no photoshoot
-      publish(Map(id -> None), UpdateImageSyndicationMetadata)
     }
-  }
 
   def setSyndicationAndPublish(id: String, syndicationRight: SyndicationRights)
                               (implicit ec: ExecutionContext): Future[SyndicationRights] =
-    publishChangedSyndicationRightsForPhotoshoot[SyndicationRights](id, unchangedPhotoshoot = true) { () =>
-      val result = syndicationStore.jsonAdd (id, syndicationRightsFieldName, DynamoDB.caseClassToMap (syndicationRight)).map(_=>syndicationRight)
-      // Always publish, in case there is no photoshoot
-      publish(Map(id -> Some(syndicationRight)), UpdateImageSyndicationMetadata)
-      result
+    publishChangedSyndicationRightsForPhotoshoot[SyndicationRights](
+      id,
+      unchangedPhotoshoot = true,
+      directRightsUpdate = SetDirectRights(syndicationRight)
+    ) { () =>
+      syndicationStore
+        .jsonAdd(id, syndicationRightsFieldName, DynamoDB.caseClassToMap(syndicationRight))
+        .map(_ => syndicationRight)
     }
 
   def getSyndicationForImage(id: String)
                             (implicit ec: ExecutionContext): Future[Option[SyndicationRights]] = {
-    syndicationStore.getV2(id)
+    syndicationStore.get(id)
       // It's OK for the image to _not_ exist in the syndication store, so this needs to be recovered
       .recover { case NoItemFound => JsNull }
       .flatMap(dynamoEntry => (dynamoEntry \ syndicationRightsFieldName).toOption match {
@@ -156,19 +170,20 @@ trait Syndication extends Edit with MessageSubjects with GridLogging {
 
   def getPhotoshootForImage(id: String)
                            (implicit ec: ExecutionContext): Future[Option[Photoshoot]] =
-    editsStore.getV2(id)
+    editsStore.get(id)
       .map(dynamoEntry => (dynamoEntry \ Edits.Photoshoot).toOption map {
         photoshootJson => photoshootJson.as[Photoshoot]
       })
       .recover { case NoItemFound => None }
 
   def publish(imagesInPhotoshoot: Map[String, Option[SyndicationRights]], subject: String)
-             (implicit ec: ExecutionContext): Future[Unit] = Future {
-    for (kv <- imagesInPhotoshoot) {
-      val (k, v) = kv
-      val updateMessage = UpdateMessage(subject = subject, id = Some(k), syndicationRights = v)
-      notifications.publish(updateMessage)
-    }
-  }
+             (implicit ec: ExecutionContext): Future[Unit] =
+    if (imagesInPhotoshoot.isEmpty) Future.successful(())
+    else Future(blocking {
+      for ((k, v) <- imagesInPhotoshoot) {
+        val updateMessage = UpdateMessage(subject = subject, id = Some(k), syndicationRights = v)
+        notifications.publish(updateMessage)
+      }
+    })
 
 }

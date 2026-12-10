@@ -16,13 +16,6 @@ export type FieldAlias = {
   searchHintOptions: string[];
 };
 
-export type Chip = {
-  filterType: "inclusion" | "exclusion";
-  type: "filter-chooser" | "filter";
-  key: string | undefined;
-  value: string;
-};
-
 const subjects = [
   "arts",
   "crime",
@@ -62,6 +55,27 @@ if (window._clientConfig.useReaper === true) {
   isSearch.push("reapable");
 }
 
+const persistedSearch = window._clientConfig.useReaper === true
+  ? [
+    "persistence-identifier",
+    "exports",
+    "usages",
+    "archived",
+    "photographer-category",
+    "illustrator-category",
+    "commissioned-agency",
+    "leases",
+    "persisted-collection",
+    "photoshoot",
+    "labeled",
+    "edited"
+  ]
+  : undefined;
+
+if (window._clientConfig.agencyPicksIngredients) {
+  isSearch.push("agency-pick");
+}
+
 type TypeaheadField = {
   fieldName: string;
   resolver?: ((value: string) => string[]) | string[];
@@ -69,7 +83,6 @@ type TypeaheadField = {
 };
 
 export type QuerySuggestionsService = {
-  getChipSuggestions: (chip: Chip) => string[];
   typeaheadFields: TypeaheadField[];
 };
 
@@ -141,15 +154,21 @@ querySuggestions.factory("querySuggestions", [
       { fieldName: "uploader" },
       { fieldName: "usages@<added" },
       { fieldName: "usages@>added" },
+      { fieldName: "usages@orderedBy" },
       { fieldName: "usages@platform", resolver: listUsagePlatforms },
+      { fieldName: "usages@publication" },
       {
         fieldName: "usages@status",
-        resolver: ["published", "pending", "removed"]
+        resolver: ["published", "pending", "removed", "replaced"]
       },
       { fieldName: "usages@reference" },
+      { fieldName: "usages@section" },
       { fieldName: "has" },
       { fieldName: "croppedBy" },
       { fieldName: "filename" },
+      ...(persistedSearch
+        ? [{ fieldName: "persisted", resolver: persistedSearch }]
+        : []),
       {
         fieldName: "photoshoot",
         resolver: (value: string) => suggestPhotoshoot(value)
@@ -165,7 +184,7 @@ querySuggestions.factory("querySuggestions", [
           fieldName,
           resolver: staticAliasOptions
             ? (value: string) =>
-                prefixFilter(value)(suggestFieldAliasOptions(fieldName))
+              prefixFilter(value)(suggestFieldAliasOptions(fieldName))
             : undefined
         };
       })
@@ -177,8 +196,6 @@ querySuggestions.factory("querySuggestions", [
       }
       return -1;
     }) as TypeaheadField[];
-
-    const fieldNames = typeaheadFields.map((field) => field.fieldName);
 
     function prefixFilter(prefix: string) {
       const lowerPrefix = prefix.toLowerCase();
@@ -200,7 +217,9 @@ querySuggestions.factory("querySuggestions", [
       // TODO: would be nice to use user friendly labels and map
       // them to the key internally
       return editsApi.getUsageRightsCategories().then((results) => {
-        return results.map((res) => res.value).filter((key) => key !== ""); // no empty category
+        return results
+          .map((res) => res.searchAlias || res.value)
+          .filter((key) => key !== "");
       });
     }
 
@@ -246,8 +265,8 @@ querySuggestions.factory("querySuggestions", [
 
     function suggestLabels(prefix: string) {
       return mediaApi
-        .labelsSuggest({ q: prefix })
-        .then((labels) => labels.data);
+        .labelSearch({ q: prefix })
+        .then((labels) => labels.data.map((label) => label.key));
     }
 
     function suggestPhotoshoot(prefix: string) {
@@ -276,30 +295,8 @@ querySuggestions.factory("querySuggestions", [
         : undefined;
     }
 
-    function getChipSuggestions(chip: Chip): string[] {
-      if (chip.type === "filter-chooser") {
-        return fieldNames.filter((f) => f.startsWith(chip.value));
-      } else if (chip.type === "filter") {
-        const field = typeaheadFields.find(
-          (field) => field.fieldName === chip.key,
-        );
-        if (!field?.resolver) {
-          return [];
-        }
-
-        if (Array.isArray(field.resolver)) {
-          return field.resolver;
-        }
-
-        return field.resolver(chip.value);
-      } else {
-        return [];
-      }
-    }
-
     return {
-      typeaheadFields,
-      getChipSuggestions
+      typeaheadFields
     };
   }
 ]);

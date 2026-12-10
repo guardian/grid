@@ -68,6 +68,18 @@ class SupplierProcessorsTest extends AnyFunSpec with Matchers with MetadataHelpe
       processedImage.usageRights should be(ContractPhotographer("Murdo MacLeod", Option("The Guardian")))
       processedImage.metadata.byline should be(Some("Murdo MacLeod"))
     }
+
+    it("should only assign Photographer rights if agency rights not already assigned") {
+      val image = createImageFromMetadata(
+        "byline" -> "Murdo MacLeod",
+        "credit" -> "PA Wire/PA Images"
+      )
+      val processedImage = applyProcessors(image)
+      // UsageRights assigned to PA agency rather than ContractPhotographer("Murdo MacLeod") as PA
+      // runs first, and Staff/ContractPhotographer only assign rights if nothing else has first.
+      processedImage.usageRights should be(Agency("PA"))
+      processedImage.metadata.byline should be(Some("Murdo MacLeod"))
+    }
   }
 
   describe("AAP") {
@@ -294,11 +306,46 @@ class SupplierProcessorsTest extends AnyFunSpec with Matchers with MetadataHelpe
       processedImage.metadata.credit should be(Some("Invision for Quaker"))
     }
 
-    it("should match __/Invision/AP credit") {
-      val image = createImageFromMetadata("credit" -> "Andy Kropa /Invision/AP")
+    it("should match intermediary/AP credit") {
+      val image = createImageFromMetadata("credit" -> "Lehtikuva/AP")
       val processedImage = applyProcessors(image)
-      processedImage.usageRights should be(Agency("AP", Some("Invision")))
-      processedImage.metadata.credit should be(Some("Andy Kropa /Invision/AP"))
+      processedImage.usageRights should be(Agency("AP", Some("Lehtikuva")))
+      processedImage.metadata.credit should be(Some("Lehtikuva/AP"))
+    }
+
+    it("should match intermediary/ap credit, capitalising AP") {
+      val image = createImageFromMetadata("credit" -> "Lehtikuva/ap")
+      val processedImage = applyProcessors(image)
+      processedImage.usageRights should be(Agency("AP", Some("Lehtikuva")))
+      processedImage.metadata.credit should be(Some("Lehtikuva/AP"))
+    }
+
+    it("should match ABC/NYT/AP credit") {
+      val image = createImageFromMetadata("credit" -> "ABC/NYT/AP")
+      val processedImage = applyProcessors(image)
+      processedImage.usageRights should be(Agency("AP", Some("ABC/NYT")))
+      processedImage.metadata.credit should be(Some("ABC/NYT/AP"))
+    }
+
+    it("should not match 'ABC/NYT/AP AP' credit") {
+      val image = createImageFromMetadata("credit" -> "ABC/NYT/AP AP")
+      val processedImage = applyProcessors(image)
+      processedImage.usageRights should be(NoRights)
+      processedImage.metadata.credit should be(Some("ABC/NYT/AP AP"))
+    }
+
+    it("should not match 'ABC/Associated Press', because we don't think we get those") {
+      val image = createImageFromMetadata("credit" -> "ABC/Associated Press")
+      val processedImage = applyProcessors(image)
+      processedImage.usageRights should be(NoRights)
+      processedImage.metadata.credit should be(Some("ABC/Associated Press"))
+    }
+
+    it("should still cover the case of 'Photographer /Invision/AP', which had its own special case before") {
+      val image = createImageFromMetadata("credit" -> "Photographer /Invision/AP")
+      val processedImage = applyProcessors(image)
+      processedImage.usageRights should be(Agency("AP", Some("Photographer /Invision")))
+      processedImage.metadata.credit should be(Some("Photographer /Invision/AP"))
     }
   }
 
@@ -373,6 +420,363 @@ class SupplierProcessorsTest extends AnyFunSpec with Matchers with MetadataHelpe
       processedImage.metadata.suppliersReference should be(Some("123"))
       processedImage.metadata.credit should be(Some("Getty Images"))
       processedImage.metadata.source should be(None)
+    }
+
+    it("should strip '(Photo by Byline/Credit)' from description when byline and credit match") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "David Cannon",
+        "description" -> "PONTE VEDRA BEACH, FLORIDA - MARCH 13: Chris Gotterup plays his tee shot. (Photo by David Cannon/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("PONTE VEDRA BEACH, FLORIDA - MARCH 13: Chris Gotterup plays his tee shot."))
+    }
+
+    it("should strip '(Photo by Byline / Credit)' when credit uses 'via' separator") {
+      val image = createImageFromMetadata(
+        "credit" -> "AFP/Getty Images",
+        "byline" -> "Dimitar Dilkoff",
+        "description" -> "A dress displayed during the exhibition. (Photo by Dimitar DILKOFF / AFP via Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("A dress displayed during the exhibition."))
+    }
+
+    it("should strip '(Photo by Byline/Credit)' with punctuation differences in byline") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "Jared C Tilton",
+        "description" -> "Pierceson Coody plays a shot. (Photo by Jared C. Tilton/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Pierceson Coody plays a shot."))
+    }
+
+    it("should not strip '(Photo by ...)' when byline does not match") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "Someone Else",
+        "description" -> "A photo. (Photo by David Cannon/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("A photo. (Photo by David Cannon/Getty Images)"))
+    }
+
+    it("should not strip '(Photo by ...)' when credit does not match") {
+      val image = createImageFromMetadata(
+        "credit" -> "Reuters",
+        "byline" -> "David Cannon",
+        "description" -> "A photo. (Photo by David Cannon/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("A photo. (Photo by David Cannon/Getty Images)"))
+    }
+
+    it("should strip '(Photo by ...)' but preserve trailing content like ***BESTPIX***") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "Johnnie Izquierdo",
+        "description" -> "Alex Condon fouled by Collin Chandler during the second half. (Photo by Johnnie Izquierdo/Getty Images) ***BESTPIX***"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Alex Condon fouled by Collin Chandler during the second half. ***BESTPIX***"))
+    }
+
+    it("should strip location-date prefix when city and country match and date matches") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "Belgrade",
+        "country" -> "Serbia",
+        "dateTaken" -> "2026-03-13T00:00:00.000Z",
+        "description" -> "Belgrade, Serbia - MARCH 13: Saras Jasikevicius, head coach of Fenerbahce Beko follows the Euroleague match."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Saras Jasikevicius, head coach of Fenerbahce Beko follows the Euroleague match."))
+    }
+
+    it("should strip location-date prefix when city and date matches") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "Belgrade",
+        "country" -> "Blah",
+        "dateTaken" -> "2026-03-13T00:00:00.000Z",
+        "description" -> "Belgrade, Serbia - MARCH 13: Saras Jasikevicius, head coach of Fenerbahce Beko follows the Euroleague match."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Saras Jasikevicius, head coach of Fenerbahce Beko follows the Euroleague match."))
+    }
+
+    it("should strip location-date prefix when country and date matches") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "Blah",
+        "country" -> "Serbia",
+        "dateTaken" -> "2026-03-13T00:00:00.000Z",
+        "description" -> "BELGRADE, Serbia - MARCH 13: Saras Jasikevicius, head coach of Fenerbahce Beko follows the Euroleague match."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Saras Jasikevicius, head coach of Fenerbahce Beko follows the Euroleague match."))
+    }
+
+    it("should strip location-date prefix but preserve leading content like ***BESTPIX***") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "London",
+        "country" -> "UK",
+        "dateTaken" -> "2026-03-12T14:40:58.070Z",
+        "description" -> "***BESTPIX*** London, UNITED KINGDOM - MARCH 12, 2026: Catherine, Princess of Wales leaves after a visit."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("***BESTPIX*** Catherine, Princess of Wales leaves after a visit."))
+    }
+
+    it("should strip location-date prefix with case-insensitive location matching") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "Alkmaar",
+        "country" -> "Netherlands",
+        "dateTaken" -> "2026-03-12T20:26:43.000Z",
+        "description" -> "alkmaar, netherlands - March 12: Troy Parrott of AZ Alkmaar celebrates the late second goal."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Troy Parrott of AZ Alkmaar celebrates the late second goal."))
+    }
+
+    it("should strip location-date prefix with ±1 day timezone tolerance within same month") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "Austin",
+        "state" -> "Texas",
+        "country" -> "United States",
+        "dateTaken" -> "2026-03-12T20:26:43.000Z",
+        "description" -> "Austin, TX - MARCH 13: (L-R) Pete Ohs, Will Madden and Jeremy O. Harris pose for a portrait."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("(L-R) Pete Ohs, Will Madden and Jeremy O. Harris pose for a portrait."))
+    }
+
+    // Rare variations: some descriptions include year and/or use abbreviated months or dash terminators
+
+    it("should strip location-date prefix with 'MONTH DAY, YEAR:' format") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "London",
+        "country" -> "United Kingdom",
+        "dateTaken" -> "2026-03-12T14:40:58.070Z",
+        "description" -> "London, United Kingdom - MARCH 12, 2026: Catherine, Princess of Wales leaves after a visit."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Catherine, Princess of Wales leaves after a visit."))
+    }
+
+    it("should strip location-date prefix with abbreviated month and 'MON DAY, YEAR - ' dash terminator") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "London",
+        "country" -> "United Kingdom",
+        "dateTaken" -> "2024-12-19T12:38:22.000Z",
+        "description" -> "London, United Kingdom - DEC 19, 2024 - Fears that Soho Parish Primary School may close."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Fears that Soho Parish Primary School may close."))
+    }
+
+    it("should not strip location-date prefix when year in description does not match dateTaken") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "London",
+        "country" -> "United Kingdom",
+        "dateTaken" -> "2026-03-12T14:40:58.070Z",
+        "description" -> "London, United Kingdom - MARCH 12, 2025: An event from last year."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("London, United Kingdom - MARCH 12, 2025: An event from last year."))
+    }
+
+    it("should not strip location-date prefix when no location fields match") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "London",
+        "country" -> "United Kingdom",
+        "dateTaken" -> "2026-03-13T00:00:00.000Z",
+        "description" -> "BELGRADE, SERBIA - MARCH 13: A match at Belgrade Arena."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("BELGRADE, SERBIA - MARCH 13: A match at Belgrade Arena."))
+    }
+
+    it("should not strip location-date prefix when dateTaken does not match") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "city" -> "Belgrade",
+        "country" -> "Serbia",
+        "dateTaken" -> "2026-01-01T00:00:00.000Z",
+        "description" -> "Belgrade, Serbia - MARCH 13: A match at Belgrade Arena."
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Belgrade, Serbia - MARCH 13: A match at Belgrade Arena."))
+    }
+
+    it("should apply both Photo by and location-date prefix cleanup together") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "David Cannon",
+        "city" -> "Ponte Vedra Beach",
+        "state" -> "Florida",
+        "country" -> "United States",
+        "dateTaken" -> "2026-03-13T00:00:00.000Z",
+        "description" -> "Ponte Vedra Beach, Florida - MARCH 13: Chris Gotterup plays his tee shot on the 15th hole. (Photo by David Cannon/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.description should be(Some("Chris Gotterup plays his tee shot on the 15th hole."))
+    }
+
+    it("should fix misplaced byline and clean description when byline is actually a credit component (Anadolu)") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "Anadolu",
+        "description" -> "Some event. (Photo by Filip Stevanovic/Anadolu via Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("Filip Stevanovic"))
+      processedImage.metadata.credit should be(Some("Anadolu/Getty Images"))
+      processedImage.metadata.description should be(Some("Some event."))
+    }
+
+    it("should fix misplaced byline and clean description when byline is actually a credit component (VCG)") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "VCG",
+        "description" -> "A scene. (Photo by Ye Huan/VCG via Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("Ye Huan"))
+      processedImage.metadata.credit should be(Some("VCG/Getty Images"))
+      processedImage.metadata.description should be(Some("A scene."))
+    }
+
+    it("should not fix byline when it already matches the description byline") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "David Cannon",
+        "description" -> "A shot. (Photo by David Cannon/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("David Cannon"))
+      processedImage.metadata.credit should be(Some("Getty Images"))
+      processedImage.metadata.description should be(Some("A shot."))
+    }
+
+    it("should not fix byline when prepending it to credit does not match description credits") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "Someone Else",
+        "description" -> "A photo. (Photo by David Cannon/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("Someone Else"))
+      processedImage.metadata.credit should be(Some("Getty Images"))
+      processedImage.metadata.description should be(Some("A photo. (Photo by David Cannon/Getty Images)"))
+    }
+
+    it("should clean extracted byline with InitialJoiner (C.P. Scott → CP Scott)") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "SomeAgency",
+        "description" -> "A photo. (Photo by C.P. Scott/SomeAgency via Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("CP Scott"))
+      processedImage.metadata.credit should be(Some("SomeAgency/Getty Images"))
+      processedImage.metadata.description should be(Some("A photo."))
+    }
+
+    it("should clean extracted byline with CapitaliseByline (MIKE VAN DIEM → Mike van Diem)") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "SomeAgency",
+        "description" -> "A photo. (Photo by MIKE VAN DIEM/SomeAgency via Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("Mike van Diem"))
+      processedImage.metadata.credit should be(Some("SomeAgency/Getty Images"))
+      processedImage.metadata.description should be(Some("A photo."))
+    }
+
+    it("should clean extracted byline with PhotographerRenamer and match despite diacritics (Behcet → Behçet)") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "Behçet Alkan",
+        "description" -> "A photo. (Photo by Behcet Alkan/Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("Behçet Alkan"))
+      processedImage.metadata.credit should be(Some("Getty Images"))
+      processedImage.metadata.description should be(Some("A photo."))
+    }
+
+    it("should handle '(Photo credit should read ...)' variant and apply all cleanup logic") {
+      val image = createImageFromMetadata(
+        "credit" -> "Getty Images",
+        "byline" -> "Future Publishing",
+        "description" -> "An event. (Photo credit should read Matthew Chattle/Future Publishing via Getty Images)"
+      )
+      val gettyImage = image.copy(fileMetadata = FileMetadata(getty = Map("Asset ID" -> "123")))
+      val processedImage = applyProcessors(gettyImage)
+
+      processedImage.metadata.byline should be(Some("Matthew Chattle"))
+      processedImage.metadata.credit should be(Some("Future Publishing/Getty Images"))
+      processedImage.metadata.description should be(Some("An event."))
     }
 
   }
@@ -483,6 +887,175 @@ class SupplierProcessorsTest extends AnyFunSpec with Matchers with MetadataHelpe
       val processedImage = applyProcessors(image)
 
       processedImage.usageRights should be (Agency("Rex Features"))
+    }
+
+    case class ImageDescriptionSpec(specDescription: String, image: Image, expectedDescription: String)
+
+    val rexFixtures = List(
+      ImageDescriptionSpec("should remove instructions and credit when they match the metadata, 1", createImageFromMetadata(
+        "source" -> "Shutterstock Editorial",
+        "credit" -> "NurPhoto/Shutterstock",
+        "specialInstructions" -> "RESTRICTED TO EDITORIAL USE",
+        "byline" -> "Jose Breton",
+        "suppliersReference" -> "16507315bs",
+        "description" ->
+          """
+            |RESTRICTED TO EDITORIAL USE
+            |Mandatory Credit: Photo by Jose Breton/NurPhoto/Shutterstock (16507315bs)
+            |Marcus Rashford left winger of Barcelona and England during the Copa del Rey quarter-final match between Albacete Balompie and FC Barcelona at Estadio Carlos Belmonte on February 3, 2026 in Albacete, Spain.
+            |Albacete Balompie v FC Barcelona - Copa Del Rey, Spain - 03 Feb 2026
+            |""".stripMargin
+      ),
+        """
+          |Marcus Rashford left winger of Barcelona and England during the Copa del Rey quarter-final match between Albacete Balompie and FC Barcelona at Estadio Carlos Belmonte on February 3, 2026 in Albacete, Spain.
+          |Albacete Balompie v FC Barcelona - Copa Del Rey, Spain - 03 Feb 2026
+          |""".stripMargin),
+      ImageDescriptionSpec("should remove instructions and credit when they match the metadata, 2", createImageFromMetadata(
+        "source" -> "Shutterstock Editorial",
+        "credit" -> "ITV/Shutterstock",
+        "specialInstructions" -> "Editorial use only",
+        "byline" -> "Ken McKay",
+        "suppliersReference" -> "16513246a",
+        "description" ->
+          """
+            |Editorial use only
+            |Mandatory Credit: Photo by Ken McKay/ITV/Shutterstock (16513246a)
+            |Katie Piper
+            |'Loose Women' TV show, London, UK - 04 Feb 2026
+            |""".stripMargin
+      ),
+        """
+          |Katie Piper
+          |'Loose Women' TV show, London, UK - 04 Feb 2026
+          |""".stripMargin),
+      ImageDescriptionSpec("should remove credit when it matches the metadata, 1", createImageFromMetadata(
+        "source" -> "Shutterstock Editorial",
+        "credit" -> "ITV/Shutterstock",
+        "byline" -> "Action Press",
+        "suppliersReference" -> "16512200n",
+        "description" ->
+          """
+            |Mandatory Credit: Photo by Action Press/Shutterstock (16512200n)
+            |Mark Tallman
+            |Apple TV+ Press Day, Santa Monica, USA - 03 Feb 2026
+            |""".stripMargin
+      ),
+        """
+          |Mark Tallman
+          |Apple TV+ Press Day, Santa Monica, USA - 03 Feb 2026
+          |""".stripMargin),
+      ImageDescriptionSpec("should remove credit when it matches the metadata, 2", createImageFromMetadata(
+        "source" -> "Shutterstock Editorial",
+        "credit" -> "ITV/Shutterstock",
+        "byline" -> "Anthony Harvey",
+        "suppliersReference" -> "16501549o",
+        "description" ->
+          """
+            |Mandatory Credit: Photo by Anthony Harvey/Shutterstock (16501549o)
+            |Alison Oliver
+            |'Wuthering Heights' film photocall, London, UK - 04 Feb 2026
+            |""".stripMargin
+      ),
+        """
+          |Alison Oliver
+          |'Wuthering Heights' film photocall, London, UK - 04 Feb 2026
+          |""".stripMargin),
+      ImageDescriptionSpec("should not blow up when regex reserved chars are in relevant metadata", createImageFromMetadata(
+        "source" -> "Shutterstock Editorial",
+        "credit" -> "NurPhoto/Shutterstock",
+        "specialInstructions" -> "(RESTRICTED TO EDITORIAL USE",
+        "byline" -> "Jose Breton",
+        "suppliersReference" -> "(16507315bs",
+        "description" ->
+          """
+            |(RESTRICTED TO EDITORIAL USE
+            |Mandatory Credit: Photo by Jose Breton/NurPhoto/Shutterstock ((16507315bs)
+            |Marcus Rashford left winger of Barcelona and England during the Copa del Rey quarter-final match between Albacete Balompie and FC Barcelona at Estadio Carlos Belmonte on February 3, 2026 in Albacete, Spain.
+            |Albacete Balompie v FC Barcelona - Copa Del Rey, Spain - 03 Feb 2026
+            |""".stripMargin
+      ),
+        """
+          |Marcus Rashford left winger of Barcelona and England during the Copa del Rey quarter-final match between Albacete Balompie and FC Barcelona at Estadio Carlos Belmonte on February 3, 2026 in Albacete, Spain.
+          |Albacete Balompie v FC Barcelona - Copa Del Rey, Spain - 03 Feb 2026
+          |""".stripMargin),
+      ImageDescriptionSpec("should not remove credit when the credit includes a byline that is not in the metadata - 1", createImageFromMetadata(
+        "source" -> "Rex Features",
+        "credit" -> "REX/Shutterstock",
+        "byline" -> "ZUMA Wire",
+        "suppliersReference" -> "9011672i",
+        "description" ->
+          """
+            |Mandatory Credit: Photo by Sachelle Babbar/ZUMA Wire/REX/Shutterstock (9011672i)
+            |New Yorkers demonstrate at 780 3rd avenue in Manhattan, the location of the Bank of Korea and the offices of Senator Chuck Schumer and Kirstin Gillibrand, against the sabre-rattling by both the Trump Administration and the government of the DPRK, also known as North Korea.
+            |Anti-nuclear war demonstration, New York, USA - 21 Aug 2017
+            |""".stripMargin
+      ),
+        """
+          |Mandatory Credit: Photo by Sachelle Babbar/ZUMA Wire/REX/Shutterstock (9011672i)
+          |New Yorkers demonstrate at 780 3rd avenue in Manhattan, the location of the Bank of Korea and the offices of Senator Chuck Schumer and Kirstin Gillibrand, against the sabre-rattling by both the Trump Administration and the government of the DPRK, also known as North Korea.
+          |Anti-nuclear war demonstration, New York, USA - 21 Aug 2017
+          |""".stripMargin),
+      ImageDescriptionSpec("should not remove credit when the credit includes a byline that is not in the metadata - 2", createImageFromMetadata(
+        "source" -> "Rex Features",
+        "credit" -> "REX/Shutterstock",
+        "byline" -> "ZUMA Wire",
+        "suppliersReference" -> "9011672i",
+        "description" ->
+          """
+            |Mandatory Credit: Photo by ZUMA Wire/Sachelle Babbar/REX/Shutterstock (9011672i)
+            |New Yorkers demonstrate at 780 3rd avenue in Manhattan, the location of the Bank of Korea and the offices of Senator Chuck Schumer and Kirstin Gillibrand, against the sabre-rattling by both the Trump Administration and the government of the DPRK, also known as North Korea.
+            |Anti-nuclear war demonstration, New York, USA - 21 Aug 2017
+            |""".stripMargin
+      ),
+        """
+          |Mandatory Credit: Photo by ZUMA Wire/Sachelle Babbar/REX/Shutterstock (9011672i)
+          |New Yorkers demonstrate at 780 3rd avenue in Manhattan, the location of the Bank of Korea and the offices of Senator Chuck Schumer and Kirstin Gillibrand, against the sabre-rattling by both the Trump Administration and the government of the DPRK, also known as North Korea.
+          |Anti-nuclear war demonstration, New York, USA - 21 Aug 2017
+          |""".stripMargin),
+      ImageDescriptionSpec("should not remove credit when the credit includes a byline that is not in the metadata - 3", createImageFromMetadata(
+        "source" -> "Shutterstock Editorial",
+        "credit" -> "Pool/Yuri Gripas - Pool/CNP/Shutterstock",
+        "byline" -> "Yuri Gripas",
+        "suppliersReference" -> "16452941i",
+        "description" ->
+          """
+            |Mandatory Credit: Photo by Yuri Gripas - Pool via CNP/Shutterstock (16452941i)
+            |White House Press Secretary Karoline Leavitt holds a press briefing in the James S Brady Press Briefing Room of the White House in Washington, DC, USA,.
+            |Karoline Leavitt press briefing - Washington, Washington, District of Columbia, USA - 26 Jan 2026
+            |""".stripMargin
+      ),
+        """
+          |Mandatory Credit: Photo by Yuri Gripas - Pool via CNP/Shutterstock (16452941i)
+          |White House Press Secretary Karoline Leavitt holds a press briefing in the James S Brady Press Briefing Room of the White House in Washington, DC, USA,.
+          |Karoline Leavitt press briefing - Washington, Washington, District of Columbia, USA - 26 Jan 2026
+          |""".stripMargin),
+      ImageDescriptionSpec("should not remove credit when the credit includes a byline that is not in the metadata - 4", createImageFromMetadata(
+        "source" -> "Shutterstock Editorial",
+        "credit" -> "Nexpher/ZUMA Press Wire/Shutterstock",
+        "byline" -> "Kobe Li",
+        "suppliersReference" -> "16520092w",
+        "description" ->
+          """
+            |Mandatory Credit: Photo by Kobe Li/Nexpher via ZUMA Press Wire/Shutterstock (16520092w)
+            |English snooker player, Mark Selby during a game at the 2026 World Snooker Grand Prix on February 5, 2026 in Hong Kong.
+            |2026 World Snooker Grand Prix - Day 3, Hong Kong, China - 05 Feb 2026
+            |""".stripMargin
+      ),
+        """
+          |Mandatory Credit: Photo by Kobe Li/Nexpher via ZUMA Press Wire/Shutterstock (16520092w)
+          |English snooker player, Mark Selby during a game at the 2026 World Snooker Grand Prix on February 5, 2026 in Hong Kong.
+          |2026 World Snooker Grand Prix - Day 3, Hong Kong, China - 05 Feb 2026
+          |""".stripMargin),
+    )
+
+    rexFixtures.foreach {
+      case ImageDescriptionSpec(spec, image, expectedDescription) =>
+        it(spec) {
+          val processedImage = applyProcessors(image)
+
+          processedImage.usageRights should be(Agency("Rex Features"))
+          processedImage.metadata.description should be(Some(expectedDescription))
+        }
     }
   }
 

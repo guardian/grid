@@ -2,14 +2,19 @@ package lib.elasticsearch
 
 import org.apache.pekko.actor.Scheduler
 import com.gu.mediaservice.lib.ImageFields
+import com.gu.mediaservice.lib.formatting.printDateTime
+import com.gu.mediaservice.lib.argo.model.{ExtraCount, ExtraCountConfig, ExtraCounts}
 import com.gu.mediaservice.lib.elasticsearch.filters
 import com.gu.mediaservice.lib.auth.Authentication.Principal
 import com.gu.mediaservice.lib.elasticsearch.{CompletionPreview, ElasticSearchClient, ElasticSearchConfig, MigrationStatusProvider, Running}
-import com.gu.mediaservice.lib.logging.{GridLogging, LogMarker, MarkerMap}
+import com.gu.mediaservice.lib.logging.{GridLogging, LogMarker, MarkerMap, Stopwatch, combineMarkers}
 import com.gu.mediaservice.lib.metrics.FutureSyntax
 import com.gu.mediaservice.model.{Agencies, Agency, AwaitingReviewForSyndication, Image}
-import com.sksamuel.elastic4s.ElasticDsl
+import com.gu.mediaservice.model.usage.{ComposerUsageReference, DigitalUsage, FrontUsageReference, InDesignUsageReference, PrintUsage, PublishedUsageStatus, RemovedUsageStatus, Usage, UnknownUsageStatus, UsageStatus, UsageType}
+import com.sksamuel.elastic4s.{ElasticDsl, Hit}
 import com.sksamuel.elastic4s.ElasticDsl._
+import com.sksamuel.elastic4s.requests.common.Operator
+import com.sksamuel.elastic4s.requests.common.Operator.Or
 import com.sksamuel.elastic4s.requests.get.{GetRequest, GetResponse}
 import com.sksamuel.elastic4s.requests.script.{Script, ScriptField}
 import com.sksamuel.elastic4s.requests.searches._
@@ -17,8 +22,12 @@ import com.sksamuel.elastic4s.requests.searches.aggs.Aggregation
 import com.sksamuel.elastic4s.requests.searches.aggs.responses.Aggregations
 import com.sksamuel.elastic4s.requests.searches.aggs.responses.bucket.{DateHistogram, Terms}
 import com.sksamuel.elastic4s.requests.searches.queries.Query
-import lib.querysyntax.{HierarchyField, Match, Parser, Phrase}
-import lib.{MediaApiConfig, MediaApiMetrics, SupplierUsageSummary}
+import com.sksamuel.elastic4s.requests.searches.knn.Knn
+import com.sksamuel.elastic4s.requests.searches.queries.matches.MultiMatchQueryBuilderType.BEST_FIELDS
+import com.sksamuel.elastic4s.requests.searches.queries.matches.{FieldWithOptionalBoost, MultiMatchQuery}
+import lib.elasticsearch.ResultSource.{Both, Lexical, Semantic}
+import lib.querysyntax.{Condition, DateRange, HierarchyField, Match, Nested, Parser, Phrase, SingleField}
+import lib.{MediaApiConfig, MediaApiMetrics, SupplierQuotaCount, ImageUsagesBySupplier, ImageUsagesBySupplierResult, UsageStore}
 import play.api.libs.json.{JsError, JsObject, JsSuccess, Json}
 import play.api.mvc.AnyContent
 import play.api.mvc.Security.AuthenticatedRequest
@@ -27,6 +36,7 @@ import scalaz.NonEmptyList
 import scalaz.syntax.std.list._
 
 import java.util.concurrent.TimeUnit
+import scala.collection.immutable.ListMap
 import scala.concurrent.duration.FiniteDuration
 import scala.concurrent.{ExecutionContext, Future}
 
@@ -38,13 +48,37 @@ class ElasticSearch(
   val scheduler: Scheduler
 ) extends ElasticSearchClient with ImageFields with MatchFields with FutureSyntax with GridLogging with MigrationStatusProvider {
 
-  private val orgOwnedAggName = "org-owned"
+  private val maybeOrgOwnedExtraCount: Option[(String, ExtraCountConfig)] =
+    if (config.shouldDisplayOrgOwnedCountAndFilterCheckbox)
+      Some(s"${config.staffPhotographerOrganisation}-owned" -> ExtraCountConfig(
+        searchClause = s"is:${config.staffPhotographerOrganisation}-owned",
+        backgroundColour = "#005689"
+      ))
+    else
+      None
+
+  private val maybeAgencyPicksExtraCount: Option[(String, ExtraCountConfig)] =
+    config.maybeAgencyPickQuery.map(_ =>
+      "agency picks" -> ExtraCountConfig(
+        searchClause = "is:agency-pick",
+        backgroundColour = config.agencyPicksColour,
+        maybeSubAggregation = Some(
+          termsAgg(name = "byAgency", field = "usageRights.supplier").size(9)
+        )
+      )
+    )
+
+  private val aggregationsNameToSearchClauseMap: Map[String, ExtraCountConfig] = List(
+    maybeOrgOwnedExtraCount,
+    maybeAgencyPicksExtraCount
+  ).flatten.toMap
 
   lazy val imagesCurrentAlias = elasticConfig.aliases.current
   lazy val imagesMigrationAlias = elasticConfig.aliases.migration
   lazy val url = elasticConfig.url
   lazy val shards = elasticConfig.shards
   lazy val replicas = elasticConfig.replicas
+  lazy val includeDenseVectorMappings = elasticConfig.includeDenseVectorMappings
 
   private val SearchQueryTimeout = FiniteDuration(10, TimeUnit.SECONDS)
   // there is 15 seconds timeout set on cluster level as well
@@ -120,7 +154,6 @@ class ElasticSearch(
 
   private val isPotentiallyGraphicFieldName = "isPotentiallyGraphic"
 
-
   private def resolveHit(hit: SearchHit) = mapImageFrom(
     hit.sourceAsString,
     hit.id,
@@ -145,95 +178,208 @@ class ElasticSearch(
     executeAndLog(searchRequest, "ids lookup")
       .map { r =>
         val imageHits = r.result.hits.hits.map(resolveHit).toSeq.flatten.map(i => (i.instance.id, i))
-        SearchResults(hits = imageHits, total = r.result.totalHits, maybeOrgOwnedCount = None)
+        SearchResults(hits = imageHits, total = r.result.totalHits, extraCounts = None)
       }
+  }
+
+  private def createMultiMatchQuery(query: String, boost: Option[Double] = None, operator: Operator): MultiMatchQuery =
+    MultiMatchQuery(
+      text = query,
+      fields = matchFields.map(field => FieldWithOptionalBoost(field, None)),
+      `type` = Some(BEST_FIELDS),
+      fuzziness = Some("AUTO"),
+      maxExpansions = Some(50),
+      operator = Some(operator),
+      prefixLength = Some(1),
+      boost = boost
+    )
+
+  private def maybeWithFilter(query: Query, filterOpt: Option[Query]): Query = {
+    filterOpt.map { f =>
+      boolQuery() must (query) filter f
+    }.getOrElse(query)
+  }
+
+  private def lexicalRequest(
+    lexicalQuery: MultiMatchQuery,
+    k: Int,
+    filterOpt: Option[Query]
+  ): SearchRequest =
+    ElasticDsl
+      .search(imagesCurrentAlias)
+      .query(maybeWithFilter(lexicalQuery, filterOpt))
+      .size(k)
+
+  private def lexicalSearch(
+    query: String,
+    k: Int,
+    filterOpt: Option[Query]
+  )(implicit ex: ExecutionContext, logMarker: LogMarker): Future[SearchResults] = {
+    val searchRequest = lexicalRequest(createMultiMatchQuery(query, operator = Or), k, filterOpt)
+
+    executeAndLog(withSearchQueryTimeout(searchRequest), "lexical search").map { r =>
+      val imageHits = r.result.hits.hits.map(resolveHit).toSeq.flatten.map(i => (i.instance.id, i))
+      SearchResults(hits = imageHits, total = imageHits.length, extraCounts = None)
+    }
+  }
+
+  private def semanticRequest(
+    queryEmbedding: List[Double],
+    k: Int, numCandidates: Int,
+    filterOpt: Option[Query]
+  ): SearchRequest =
+    ElasticDsl
+      .search(imagesCurrentAlias)
+      .knn(Knn("embedding.cohereEmbedV4.image", filter = filterOpt)
+        .queryVector(queryEmbedding)
+        .k(k)
+        .numCandidates(numCandidates)
+      )
+      .size(k)
+
+  def semanticSearch(
+    queryEmbedding: List[Double],
+    k: Int,
+    numCandidates: Int,
+    filterOpt: Option[Query]
+  )(implicit ex: ExecutionContext, logMarker: LogMarker): Future[SearchResults] = {
+    if (!includeDenseVectorMappings) {
+      // TODO: could we factor out this check into semanticRequest or elsewhere?
+      logger.warn(logMarker, "semanticSearch called but includeDenseVectorMappings=false, returning empty results")
+      Future.successful(SearchResults(Nil, total = 0, extraCounts = None))
+    } else {
+      val searchRequest = semanticRequest(queryEmbedding, k, numCandidates, filterOpt)
+
+      executeAndLog(withSearchQueryTimeout(searchRequest), "semantic search").map { r =>
+        val imageHits = r.result.hits.hits.map(resolveHit).toSeq.flatten.map(i => (i.instance.id, i))
+        SearchResults(hits = imageHits, total = imageHits.length, extraCounts = None)
+      }
+    }
+  }
+
+  // Runs lexical and semantic searches in parallel, fills in the missing scores
+  // for each result clientside, then combines and re-ranks them.
+  // This approach was inspired by
+  // "An Analysis of Fusion Functions for Hybrid Retrieval"
+  // https://arxiv.org/pdf/2210.11934
+  private def fusedLexicalAndSemanticSearch(
+    query: String,
+    queryEmbedding: List[Double],
+    k: Int,
+    numCandidates: Int,
+    vecWeight: Double,
+    filterOpt: Option[Query]
+  )(implicit ex: ExecutionContext, logMarker: LogMarker): Future[SearchResults] = {
+    import HybridResult.{resolveHitAndFillInSemanticScore, fuseAndRank, renderRankedTable}
+
+    val lexicalQuery = createMultiMatchQuery(query, operator = Or)
+    val lexicalSearchRequest = lexicalRequest(lexicalQuery, k, filterOpt)
+
+    val semanticSearchRequest = semanticRequest(queryEmbedding, k, numCandidates, filterOpt)
+      .rescore(Rescore(lexicalQuery)
+        .window(k)
+        // We want to replace the knn score with the BM25 score,
+        // because we can calculate cosine similarity clientside,
+        // but can't do that for BM25.
+        .originalQueryWeight(0)
+        .rescoreQueryWeight(1)
+      )
+
+    // Assigning to vals here eagerly starts both requests, so they run in
+    // parallel. The for-comprehension below only sequences the *combination*
+    // of their results, not their execution.
+    val lexicalSearchResponse = executeAndLog(withSearchQueryTimeout(lexicalSearchRequest), "lexical side of hybrid AI search")
+    val semanticSearchResponse = executeAndLog(withSearchQueryTimeout(semanticSearchRequest), "semantic side of hybrid AI search")
+
+    for {
+      lexical <- lexicalSearchResponse
+      semantic <- semanticSearchResponse
+    } yield {
+      val lexicalHits = lexical.result.hits.hits.toList
+      val semanticHits = semantic.result.hits.hits.toList
+      logger.info(logMarker, s"Hybrid AI search returned ${lexicalHits.length + semanticHits.length} initial hits: ${lexicalHits.length} lexical, ${semanticHits.length} semantic")
+
+      // Resolve each side to images and fill in the client-side semantic score.
+      // We keep the two sides separate so that fuseAndRank can tag each result
+      // with where it originally came from (lexical, semantic, or both).
+      val lexicalResults = lexicalHits.flatMap(resolveHitAndFillInSemanticScore(_, queryEmbedding, resolveHit))
+      val semanticResults = semanticHits.flatMap(resolveHitAndFillInSemanticScore(_, queryEmbedding, resolveHit))
+
+      val ranked = fuseAndRank(lexicalResults, semanticResults, vecWeight, k)
+      val counts = ranked.groupBy(_.source).view.mapValues(_.size).toMap.withDefaultValue(0)
+      logger.info(logMarker, s"Hybrid AI search returned ${ranked.length} hits (k=$k) after fusing and ranking, ${counts(Lexical)} from lexical, ${counts(Semantic)} from semantic, ${counts(Both)} from both")
+      // This log will be noisy and we can get rid of it at a later stage if we want,
+      // but I think it could be indispensable if we see weird results and we
+      // want to understand why they're there. An alternative would be putting it
+      // into the search response so we could see it in the network tab and even surface
+      // in the UI if we wanted, but that would be a bigger change.
+      logger.info(logMarker, s"Hybrid AI search ranked results:\n${renderRankedTable(ranked)}")
+      SearchResults(hits = ranked.map(r => (r.result.id, r.result.image)), total = ranked.length, extraCounts = None)
+    }
+  }
+
+  def hybridSearch(
+    query: String,
+    queryEmbedding: List[Double],
+    k: Int,
+    numCandidates: Int,
+    vecWeight: Double,
+    filterOpt: Option[Query]
+  )(
+    implicit ex: ExecutionContext,
+    logMarker: LogMarker
+  ): Future[SearchResults] = {
+    if (!includeDenseVectorMappings) {
+      logger.warn(logMarker, "hybridSearch called but includeDenseVectorMappings=false, returning empty results")
+      Future.successful(SearchResults(Nil, total = 0, extraCounts = None))
+    } else {
+      val stopwatch = Stopwatch.start
+
+      // When the weighting is entirely on one side, short-circuit to that side
+      // alone rather than running both queries and fusing.
+      val searchResults = vecWeight match {
+        case 0.0 => lexicalSearch(query, k, filterOpt)
+        case 1.0 => semanticSearch(queryEmbedding, k, numCandidates, filterOpt)
+        case _ => fusedLexicalAndSemanticSearch(query, queryEmbedding, k, numCandidates, vecWeight, filterOpt)
+      }
+
+      // Run in parallel: how many images match the filters in total (so we can
+      // show "Best k of N matches") along with the ticker count badges, both
+      // computed over the whole filtered set.
+      val filterTotalAndCounts = countMatchingFilterWithExtraCounts(filterOpt)
+
+      (for {
+        results <- searchResults
+        (total, extraCounts) <- filterTotalAndCounts
+      } yield results.copy(total = total, extraCounts = Some(extraCounts))).andThen { case _ =>
+        val elapsed = stopwatch.elapsed
+        logger.info(
+          combineMarkers(logMarker, elapsed),
+          s"Hybrid AI search completed in ${elapsed.toMillis} ms"
+        )
+      }
+    }
+  }
+
+  // How many images match the active filters in total (so we can show
+  // "Best k of N matches") along with the ticker count badges, both computed
+  // over the whole filtered set in a single request.
+  def countMatchingFilterWithExtraCounts(filterOpt: Option[Query])(implicit ex: ExecutionContext, logMarker: LogMarker): Future[(Long, ExtraCounts)] = {
+    val searchRequest = ElasticDsl.search(imagesCurrentAlias)
+      .query(filterOpt.getOrElse(matchAllQuery()))
+      .trackTotalHits(true)
+      .size(0)
+      .aggregations(extraCountAggregations)
+
+    executeAndLog(withSearchQueryTimeout(searchRequest), "hybrid AI search filter count and ticker counts").map { r =>
+      (r.result.totalHits, extraCountsFrom(r.result.aggregations))
+    }
   }
 
   def search(params: SearchParams)(implicit ex: ExecutionContext, request: AuthenticatedRequest[AnyContent, Principal], logMarker: LogMarker = MarkerMap()): Future[SearchResults] = {
     val query: Query = queryBuilder.makeQuery(params.structuredQuery)
 
-    val uploadTimeFilter = filters.date("uploadTime", params.since, params.until)
-    val lastModTimeFilter = filters.date("lastModified", params.modifiedSince, params.modifiedUntil)
-    val takenTimeFilter = filters.date("metadata.dateTaken", params.takenSince, params.takenUntil)
-    // we only inject filters if there are actual date parameters
-    val dateFilterList = List(uploadTimeFilter, lastModTimeFilter, takenTimeFilter).flatten.toNel
-    val dateFilter = dateFilterList.map(dateFilters => filters.and(dateFilters.list.toList: _*))
-
-    val idsFilter = params.ids.map(filters.ids)
-    val labelFilter = params.labels.toNel.map(filters.terms("labels", _))
-    val metadataFilter = params.hasMetadata.map(metadataField).toNel.map(filters.exists)
-    val archivedFilter = params.archived.map(filters.existsOrMissing(editsField("archived"), _))
-    val hasExports = params.hasExports.map(filters.existsOrMissing("exports", _))
-    val hasIdentifier = params.hasIdentifier.map(idName => filters.exists(NonEmptyList(identifierField(idName))))
-    val missingIdentifier = params.missingIdentifier.map(idName => filters.missing(NonEmptyList(identifierField(idName))))
-    val uploadedByFilter = params.uploadedBy.map(uploadedBy => filters.terms("uploadedBy", NonEmptyList(uploadedBy)))
-    val simpleCostFilter = params.free.flatMap(free => if (free) searchFilters.freeFilter else searchFilters.nonFreeFilter)
-    val costFilter = params.payType match {
-      case Some(PayType.Free) => searchFilters.freeFilter
-      case Some(PayType.MaybeFree) => searchFilters.maybeFreeFilter
-      case Some(PayType.Pay) => searchFilters.nonFreeFilter
-      case _ => None
-    }
-
-    val printUsageFilter = params.printUsageFilters.map(searchFilters.printUsageFilters)
-
-    val hasRightsCategory = params.hasRightsCategory.filter(_ == true).map(_ => searchFilters.hasRightsCategoryFilter)
-
-    val validityFilter = params.valid.map(valid => if (valid) searchFilters.validFilter else searchFilters.invalidFilter)
-
-    val persistFilter = params.persisted map {
-      case true => searchFilters.persistedFilter
-      case false => searchFilters.nonPersistedFilter
-    }
-
-    val usageFilter: Iterable[Query] =
-      params.usageStatus.toNel.map(status => filters.terms("usagesStatus", status.map(_.toString))).toOption ++
-        params.usagePlatform.toNel.map(filters.terms("usagesPlatform", _)).toOption
-
-    val syndicationStatusFilter = params.syndicationStatus.map(status => syndicationFilter.statusFilter(status))
-
-    // Port of special case code in elastic1 sorts. Using the dateAddedToCollection sort implies an additional filter for reasons unknown
-    val dateAddedToCollectionFilter = {
-      params.orderBy match {
-        case Some("dateAddedToCollection") => {
-          val pathHierarchyOpt = params.structuredQuery.flatMap {
-            case Match(HierarchyField, Phrase(value)) => Some(value)
-            case _ => None
-          }.headOption
-
-          pathHierarchyOpt.map { pathHierarchy =>
-            termQuery("collections.pathHierarchy", pathHierarchy)
-          }
-        }
-        case _ => None
-      }
-    }
-
-    val filterOpt = (
-      metadataFilter.toOption.toList
-        ++ persistFilter
-        ++ labelFilter.toOption
-        ++ archivedFilter
-        ++ uploadedByFilter
-        ++ idsFilter
-        ++ validityFilter
-        ++ simpleCostFilter
-        ++ costFilter
-        ++ hasExports
-        ++ hasIdentifier
-        ++ missingIdentifier
-        ++ dateFilter.toOption
-        ++ usageFilter
-        ++ hasRightsCategory
-        ++ searchFilters.tierFilter(params.tier)
-        ++ syndicationStatusFilter
-        ++ dateAddedToCollectionFilter
-        ++ printUsageFilter
-      ).toNel.map(filter => filter.list.toList.reduceLeft(filters.and(_, _))).toOption
-
-    val withFilter = filterOpt.map { f =>
-      boolQuery() must (query) filter f
-    }.getOrElse(query)
+    val filterOpt: Option[Query] = queryBuilder.buildFilterOpt(params, searchFilters, syndicationFilter)
 
     val sort = params.orderBy match {
       case Some("dateAddedToCollection") => sorts.dateAddedToCollectionDescending
@@ -265,15 +411,12 @@ class ElasticSearch(
         Seq.empty
       }
 
-    val searchRequest = prepareSearch(withFilter)
+    val searchRequest = prepareSearch(maybeWithFilter(query, filterOpt))
       .trackTotalHits(trackTotalHits)
       .runtimeMappings(runtimeMappings)
       .storedFields("_source") // this needs to be explicit when using script fields
       .scriptfields(graphicImagesScriptFields)
-      .aggregations(if (config.shouldDisplayOrgOwnedCountAndFilterCheckbox) List(filterAgg(
-        orgOwnedAggName,
-        queryBuilder.makeQuery(Parser.run(s"is:${config.staffPhotographerOrganisation}-owned"))
-      )) else Nil)
+      .aggregations(extraCountAggregations)
       .from(params.offset)
       .size(params.length)
       .sortBy(sort)
@@ -287,16 +430,37 @@ class ElasticSearch(
       SearchResults(
         hits = imageHits,
         total = if (trackTotalHits) r.result.totalHits else 0,
-        maybeOrgOwnedCount =
-          if (config.shouldDisplayOrgOwnedCountAndFilterCheckbox)
-            Some(r.result.aggregations.filter(orgOwnedAggName).docCount)
-          else
-            None
+        extraCounts = Some(extraCountsFrom(r.result.aggregations))
       )
     }
   }
 
-  def usageForSupplier(id: String, numDays: Int)(implicit ex: ExecutionContext, logMarker: LogMarker): Future[SupplierUsageSummary] = {
+  // The aggregations used to compute the ticker count badges ("GNM-owned",
+  // "agency picks" etc) shown above search results.
+  private def extraCountAggregations = aggregationsNameToSearchClauseMap.map {
+    case (name, ExtraCountConfig(searchClause, _, maybeSubAggregation)) =>
+      filterAgg(name, queryBuilder.makeQuery(Parser.run(searchClause))).subAggregations(maybeSubAggregation)
+  }
+
+  private def extraCountsFrom(aggregations: Aggregations): ExtraCounts = ExtraCounts(
+    tickerCounts = aggregationsNameToSearchClauseMap.map {
+      case (name, ExtraCountConfig(searchClause, backgroundColour, maybeSubAggregation)) =>
+        val aggResult = aggregations.filter(name)
+        val maybeSubAggResult = maybeSubAggregation.map(_.name).map(aggResult.result[Terms])
+        name -> ExtraCount(
+          value = aggResult.docCount,
+          searchClause,
+          backgroundColour,
+          subCounts = maybeSubAggResult.map { termsAgg =>
+            ListMap(termsAgg.buckets.sortBy(_.docCount).reverse.map { bucket =>
+              (bucket.key, bucket.docCount)
+            }: _*) + ("other" -> termsAgg.otherDocCount)
+          }.filter(_.exists { case (_, count) => count > 0 })
+        )
+    }
+  )
+
+  def usageForSupplier(id: String, numDays: Int)(implicit ex: ExecutionContext, logMarker: LogMarker): Future[SupplierQuotaCount] = {
     val supplier = Agencies.get(id)
     val supplierName = supplier.supplier
 
@@ -317,7 +481,166 @@ class ElasticSearch(
     executeAndLog(search, s"$id usage search").map { r =>
       import r.result
       logSearchQueryIfTimedOut(search, result)
-      SupplierUsageSummary(supplier, result.hits.total.value)
+      SupplierQuotaCount(supplier, result.hits.total.value)
+    }
+  }
+
+  def quotaCountBySupplier(
+      id: String,
+      structuredQuery: List[Condition] = List.empty,
+    )(implicit ex: ExecutionContext, logMarker: LogMarker): Future[SupplierQuotaCount] = {
+    val supplier = Agencies.get(id)
+    val supplierName = supplier.supplier
+
+    val haveQualifyingStatus   = termsQuery("usages.status", UsageStore.countQualifyingStatuses.map(_.toString))
+
+    // e.g. usages@<added:2026-07-31 usages@>added:2026-07-01 - each date bound is inclusive,
+    // and since they all apply within the same nested "usages" entry, multiple bounds combine into a range.
+    val dateAddedRanges = structuredQuery.collect {
+      case Nested(SingleField("usages"), SingleField("dateAdded"), DateRange(start, end)) => (start, end)
+    }
+
+    val dateAddedQuery = dateAddedRanges match {
+      // when no range in query, use default
+      // lt("now+1d/d") instead of lte("now") so the query is day-rounded and fully request-cacheable
+      case Nil => rangeQuery("usages.dateAdded").gt(s"now-${UsageStore.countPeriodInDays}d/d").lt("now+1d/d")
+      case ranges =>
+        val from = ranges.map(_._1).maxBy(_.getMillis)
+        // `<date` is parsed as midnight of that day; extend to end of day to make the bound inclusive
+        val to = ranges.map(_._2).minBy(_.getMillis).withTime(23, 59, 59, 999)
+        rangeQuery("usages.dateAdded").gte(printDateTime(from)).lte(printDateTime(to))
+    }
+    val haveQualifyingPlatform = termsQuery("usages.platform", UsageStore.countQualifyingPlatforms.map(_.toString))
+    val haveQualifyingUsage    = nestedQuery("usages", boolQuery().must(haveQualifyingStatus, haveQualifyingPlatform, dateAddedQuery))
+
+    val beSupplier = boolQuery().should(
+      termQuery("usageRights.supplier", supplierName),
+      matchQuery("usageRights.suppliers", supplierName)
+    ).minimumShouldMatch(1)
+
+    val query = boolQuery().must(matchAllQuery()).filter(boolQuery().must(beSupplier, haveQualifyingUsage))
+
+
+    // Usage-level filters for counting inside the nested aggregation context
+    val composerUsageFilter = boolQuery().must(
+      haveQualifyingStatus, dateAddedQuery,
+      termQuery("usages.platform", DigitalUsage.toString),
+      termQuery("usages.references.type", ComposerUsageReference.toString)
+    )
+    val frontsUsageFilter = boolQuery().must(
+      haveQualifyingStatus, dateAddedQuery,
+      termQuery("usages.platform", DigitalUsage.toString),
+      termQuery("usages.references.type", FrontUsageReference.toString)
+    )
+    val printUsageFilter = boolQuery().must(
+      haveQualifyingStatus, dateAddedQuery,
+      termQuery("usages.platform", PrintUsage.toString)
+    )
+    // Document-level filters: classify images by which quota bucket they fall into.
+    val hasQualifyingComposer = nestedQuery("usages", composerUsageFilter)
+    val hasQualifyingFronts = nestedQuery("usages", frontsUsageFilter)
+    val hasQualifyingPrint = nestedQuery("usages", printUsageFilter)
+
+    val imagesWithComposer = hasQualifyingComposer
+    val imagesWithFrontsButNoComposer = boolQuery().must(hasQualifyingFronts).withNot(hasQualifyingComposer)
+    val imagesWithPrintButNoComposer  = boolQuery().must(hasQualifyingPrint).withNot(hasQualifyingComposer)
+
+    // Quota counting logic per image:
+    // - Each Composer usage counts as 1; if any exist, Fronts and Print on the same image are not counted additionally.
+    // - Multiple Fronts count as 1 in total.
+    // - Multiple Print usages each count separately.
+    // Three mutually exclusive aggregations:
+    //  1. Images with composer: sum of composer usage counts
+    //  2. Images with fronts, no composer: count of images (each image contributes 1)
+    //  3. Images with print, no composer:  sum of print usage counts
+    val composerQuotaAgg = filterAgg("has_composer", imagesWithComposer)
+      .subAggregations(
+        nestedAggregation("usages_agg", "usages")
+          .subAggregations(
+            filterAgg("qualifying", composerUsageFilter)
+          )
+      )
+    val frontsQuotaAgg = filterAgg("fronts_no_composer", imagesWithFrontsButNoComposer)
+    val printQuotaAgg  = filterAgg("print_no_composer", imagesWithPrintButNoComposer)
+      .subAggregations(
+        nestedAggregation("usages_agg", "usages")
+          .subAggregations(
+            filterAgg("qualifying", printUsageFilter)
+          )
+      )
+
+    val search = prepareSearch(query).size(0).aggs(composerQuotaAgg, frontsQuotaAgg, printQuotaAgg)
+
+    executeAndLog(search, s"$id quota count by supplier search").map { r =>
+      import r.result
+      logSearchQueryIfTimedOut(search, result)
+      val aggs          = result.aggregations
+      val composerQuota = aggs.filter("has_composer").nested("usages_agg").filter("qualifying").docCount.toInt
+      val frontsQuota   = aggs.filter("fronts_no_composer").docCount.toInt
+      val printQuota    = aggs.filter("print_no_composer").nested("usages_agg").filter("qualifying").docCount.toInt
+      logger.info(s"Quota count for supplier $supplierName with date filter $dateAddedQuery: composer=$composerQuota, fronts=$frontsQuota, print=$printQuota")
+      SupplierQuotaCount(supplier, composerQuota + frontsQuota + printQuota)
+    }
+  }
+
+  def imageUsagesBySupplier(
+    id: String,
+    structuredQuery: List[Condition] = List.empty,
+    offset: Int = 0,
+    length: Int = 10
+  )(implicit ex: ExecutionContext, logMarker: LogMarker): Future[ImageUsagesBySupplierResult] = {
+    if (offset + length > 10000)
+      return Future.failed(new IllegalArgumentException(s"offset + length cannot exceed 10000 (Elasticsearch result window limit)"))
+
+    val supplier = Agencies.get(id)
+    val supplierName = supplier.supplier
+
+    val haveQualifyingStatus = termsQuery("usages.status", UsageStore.countQualifyingStatuses.map(_.toString))
+    val haveQualifyingPlatform = termsQuery("usages.platform", UsageStore.countQualifyingPlatforms.map(_.toString))
+
+    // e.g. usages@<added:2026-07-31 usages@>added:2026-07-01 - each date bound is inclusive,
+    // and since they all apply within the same nested "usages" entry, multiple bounds combine into a range.
+    val dateAddedRanges = structuredQuery.collect {
+      case Nested(SingleField("usages"), SingleField("dateAdded"), DateRange(start, end)) => (start, end)
+    }
+    val maybeDateAddedRange = dateAddedRanges match {
+      case Nil => None
+      case ranges =>
+        val from = ranges.map(_._1).maxBy(_.getMillis)
+        // `<date` is parsed as midnight of that day; extend to end of day to make the bound inclusive
+        val to = ranges.map(_._2).minBy(_.getMillis).withTime(23, 59, 59, 999)
+        Some((from, to))
+    }
+
+    val qualifyingUsageClauses = List(haveQualifyingStatus, haveQualifyingPlatform) ++
+      maybeDateAddedRange.map { case (from, to) => rangeQuery("usages.dateAdded").gte(printDateTime(from)).lte(printDateTime(to)) }
+    val haveQualifyingUsage = nestedQuery("usages", boolQuery().must(qualifyingUsageClauses))
+
+    val beSupplier = boolQuery().should(
+      termQuery("usageRights.supplier", supplierName),
+      matchQuery("usageRights.suppliers", supplierName)
+    ).minimumShouldMatch(1)
+
+    val query = boolQuery().must(matchAllQuery()).filter(boolQuery().must(beSupplier, haveQualifyingUsage))
+
+    val search = prepareSearch(query).trackTotalHits(true).from(offset).size(length)
+
+    def isQualifyingUsage(usage: Usage): Boolean =
+      UsageStore.countQualifyingStatuses.contains(usage.status) &&
+        UsageStore.countQualifyingPlatforms.contains(usage.platform) &&
+        maybeDateAddedRange.forall { case (from, to) =>
+          usage.dateAdded.exists(dateAdded => !dateAdded.isBefore(from) && !dateAdded.isAfter(to))
+        }
+
+    executeAndLog(search, s"$id image usages by supplier search").map { r =>
+      import r.result
+      logSearchQueryIfTimedOut(search, result)
+      val images = result.hits.hits.toList
+        .flatMap(resolveHit)
+        .map(sourceWrapperImage => sourceWrapperImage.instance)
+        .map(image => ImageUsagesBySupplier(image, image.usages.filter(isQualifyingUsage)))
+        .distinctBy(_.id)
+      ImageUsagesBySupplierResult(images, result.totalHits)
     }
   }
 

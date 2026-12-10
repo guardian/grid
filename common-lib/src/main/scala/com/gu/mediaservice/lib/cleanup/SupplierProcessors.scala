@@ -1,8 +1,13 @@
 package com.gu.mediaservice.lib.cleanup
 
-import com.gu.mediaservice.lib.config.{RuntimeUsageRightsConfig, UsageRightsConfigProvider}
+import com.gu.mediaservice.lib.PartialDate
+import com.gu.mediaservice.lib.config.UsageRightsConfigProvider
 import com.gu.mediaservice.lib.metadata.UsageRightsMetadataMapper
 import com.gu.mediaservice.model._
+import org.joda.time.DateTime
+
+import java.text.Normalizer
+import scala.util.matching.Regex
 
 /**
   * This is largely generic or close to generic processing aside from the Guardian Photographer parser.
@@ -20,9 +25,9 @@ class SupplierProcessors(resources: ImageProcessorResources)
     ReutersParser,
     RexParser,
     RonaldGrantParser,
-    new PhotographerParser(resources.commonConfiguration.usageRightsConfig),
     AllstarSportsphotoParser,
     AllStarParser,
+    new PhotographerParser(resources.commonConfiguration.usageRightsConfig),
     UsageRightsToMetadataParser(resources) //This should come after processors that assign usage rights
   )
 
@@ -50,21 +55,24 @@ case class UsageRightsToMetadataParser(resources: ImageProcessorResources) exten
   * Guardian specific logic to correctly identify Guardian and Observer photographers and their contracts
   */
 class PhotographerParser(photographersConfig: UsageRightsConfigProvider) extends ImageProcessor {
-  def apply(image: Image): Image = {
-    image.metadata.byline.flatMap { byline =>
-      photographersConfig.getPhotographer(byline, image.metadata.dateTaken.getOrElse(image.uploadTime)).map{
-        case p: StaffPhotographer => image.copy(
-          usageRights = p,
-          metadata    = image.metadata.copy(credit = Some(p.publication), byline = Some(p.photographer))
-        )
-        case p: ContractPhotographer => image.copy(
-          usageRights = p,
-          metadata    = image.metadata.copy(credit = p.publication, byline = Some(p.photographer))
-        )
-        case _ => image
-      }
-    }
-  }.getOrElse(image)
+  def apply(image: Image): Image = image.usageRights match {
+    // only attempt to set Photographer Usagerights if no other processor has already set usage rights
+    case NoRights =>
+      image.metadata.byline.flatMap { byline =>
+        photographersConfig.getPhotographer(byline, image.metadata.dateTaken.getOrElse(image.uploadTime)).map{
+          case p: StaffPhotographer => image.copy(
+            usageRights = p,
+            metadata    = image.metadata.copy(credit = Some(p.publication), byline = Some(p.photographer))
+          )
+          case p: ContractPhotographer => image.copy(
+            usageRights = p,
+            metadata    = image.metadata.copy(credit = p.publication, byline = Some(p.photographer))
+          )
+          case _ => image
+        }
+      }.getOrElse(image)
+    case _ => image
+  }
 }
 
 object AapParser extends ImageProcessor {
@@ -263,7 +271,7 @@ trait CanonicalisingImageProcessor extends ImageProcessor {
 
 object ApParser extends ImageProcessor {
   val InvisionFor = "^invision for (.+)".r
-  val PersonInvisionAp = "(.+)\\s*/invision/ap$".r
+  val IntermediaryAp = "(.+)/ap$".r
 
   def getSuppliersReference(image: Image) = {
     image.fileMetadata.readXmpHeadStringProp("plus:ImageSupplierImageID").orElse(image.metadata.suppliersReference)
@@ -273,15 +281,24 @@ object ApParser extends ImageProcessor {
   }
 
   def apply(image: Image): Image = image.metadata.credit.map(_.toLowerCase) match {
-    case Some("ap") | Some("associated press") => image.copy(
+    case Some("ap") | Some("ap photo") | Some("associated press") => image.copy(
       usageRights = Agency("AP"),
       metadata    = image.metadata.copy(credit = Some("AP"), suppliersReference = getSuppliersReference(image))
     )
     case Some("invision") | Some("invision/ap") |
-         Some(InvisionFor(_)) | Some(PersonInvisionAp(_)) => image.copy(
+         Some(InvisionFor(_)) => image.copy(
       usageRights = Agency("AP", Some("Invision")),
       metadata = image.metadata.copy(suppliersReference = getSuppliersReference(image))
     )
+    case Some(IntermediaryAp(_)) =>
+      val collection = image.metadata.credit.map(c => c.replaceAll("(?i)/ap$", ""))
+      image.copy(
+        usageRights = Agency("AP", collection),
+        metadata    = image.metadata.copy(
+          credit = image.metadata.credit.map(c => c.replaceAll("(?i)/ap$", "/AP")),
+          suppliersReference = getSuppliersReference(image)
+        )
+      )
     case _ => image
   }
 }
@@ -323,15 +340,169 @@ object GettyXmpParser extends ImageProcessor {
     Agencies
       .getWithCollection("getty", suppliersCollection)
 
+  private val PhotoByPattern = """(?i)^\s*(.*?)\s*\(Photo (?:by|credit should read)\s+(.+?)\s*/\s*(.+?)\)\s*(.*?)\s*$""".r
+
+  /** Normalise a string for comparison only: strips accent/diacritic marks (e.g. é→e, ç→c),
+    * folds to lowercase, and collapses whitespace/punctuation. Never used on data written back. */
+  private def normalise(s: String): String = {
+    val folded = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+    folded.toLowerCase.replaceAll("[.\\s]+", " ").trim
+  }
+
+  /**
+    * Remove the "(Photo by [Byline] / [Credit(s)])" from the description
+    * when both the byline and every credit component already exist in their respective metadata fields.
+    * Preserves any text before or after the Photo by section.
+    *
+    * Credit in the description may use "via" as a separator (e.g. "AFP via Getty Images")
+    * while the metadata credit uses "/" (e.g. "AFP/Getty Images"), so we normalise both before comparing.
+    */
+
+  private def doByLinesMatch(byline: Option[String], descByline: String): Boolean = {
+    byline.exists(b => normalise(b) == normalise(descByline))
+  }
+  private def doCreditsMatch(credit: Option[String], descCredits: String): Boolean = {
+    val normalisedDescCredits = descCredits.replaceAll("(?i)\\s+via\\s+", "/")
+
+    credit.exists(c => normalise(c) == normalise(normalisedDescCredits))
+  }
+
+  def cleanDescription(description: String, byline: Option[String], credit: Option[String]): String = {
+    PhotoByPattern.findFirstMatchIn(description).map(_.subgroups) match {
+      case Some(before :: descByline :: descCredits :: trailing :: Nil)
+        if doByLinesMatch(byline, descByline) && doCreditsMatch(credit, descCredits) =>
+          val cleanedDescription = List(before, trailing).filter(_.nonEmpty).mkString(" ").trim
+          cleanedDescription
+      case _ => description
+    }
+}
+
+  // Matches: "LOC1, LOC2 - MONTH DAY:" or "LOC1, LOC2 - MONTH DAY, YEAR:" or "LOC1, LOC2 - MON DAY, YEAR - "
+  private val LocationDatePrefix = """(?i)^([^,]+),\s+(.+?)\s+-\s+([A-Za-z]+)\s+(\d{1,2})(?:,\s*(\d{4}))?\s*(?:\:\s*|-\s+)(.*)$""".r
+
+  /**
+    * Remove the leading "LOCATION1, LOCATION2 - MONTH DAY[, YEAR](:|−) " prefix from the description
+    * when at least one of the two location parts matches any location metadata field (case-insensitive)
+    * and the date matches dateTaken (±1 day for timezone, but only within the same month).
+    * Prefers not cleaning over risking incorrect cleaning.
+    */
+
+    val caseInsensitiveExists = (list: List[String], value: String) => list.exists(_.equalsIgnoreCase(value))
+    val caseInsensitiveSuffixMatch = (list: List[String], value: String) => list.find(f => value.toLowerCase.endsWith(f.toLowerCase))
+
+    private def doesLocalMatch(locationFields: List[String], loc1: String, loc2: String) = {
+      // loc1 may contain leading content (e.g. "***BESTPIX*** LONDON").
+      // Check direct match first, then fall back to suffix match preserving the prefix.
+        caseInsensitiveSuffixMatch(locationFields, loc1).nonEmpty ||
+        caseInsensitiveExists(locationFields, loc2)
+    }
+
+  private def doesDateMatch(dateTaken: Option[DateTime], partialDate: Option[PartialDate]): Boolean = {
+    dateTaken.exists(dt => partialDate.exists(pd => pd.matches(dt)))
+  }
+
+  private def prefixLocationToRetain(locationFields: List[String], loc1: String) = {
+    val loc1SuffixMatch = caseInsensitiveSuffixMatch(locationFields, loc1)
+    loc1SuffixMatch.map(field => {
+      loc1.substring(0, loc1.length - field.length).trim
+    }).filter(_.nonEmpty)
+  }
+
+
+  def cleanLocationDatePrefix(
+    description: String,
+    metadata: ImageMetadata
+  ): String= {
+    val cleanedDescription = description match {
+      case LocationDatePrefix(location1, location2, month, dayOfMonth, year, rest) =>
+        val loc1 = location1.trim
+        val loc2 = location2.trim
+        val locationFields = List(metadata.subLocation, metadata.city, metadata.state, metadata.country).flatten
+        for {
+          _ <- Option(dayOfMonth)
+          if doesLocalMatch(locationFields, loc1, loc2)
+          if doesDateMatch(metadata.dateTaken, PartialDate.parse(s"$dayOfMonth $month ${Option(year).getOrElse("")}"))
+        } yield {
+          prefixLocationToRetain(locationFields, loc1)
+            .map(prefix => s"$prefix $rest")
+            .getOrElse(rest)
+        }
+      case _ => None
+    }
+    cleanedDescription.getOrElse(description)
+  }
+
+  /**
+    * Fix cases where the byline field contains a credit component (e.g. "Anadolu") and the
+    * real photographer name (e.g. "Filip Stevanovic") only appears in the "Photo by" description.
+    *
+    * Example: Description "(Photo by Filip Stevanovic/Anadolu via Getty Images)"
+    *   with Byline = "Anadolu", Credit = "Getty Images"
+    *   becomes Byline = "Filip Stevanovic", Credit = "Anadolu/Getty Images"
+    *
+    * Only applies when prepending the current byline to the current credit exactly matches the
+    * credit string in the description, ensuring correctness.
+    */
+  def fixMisplacedBylineCredit(
+    description: Option[String],
+    byline: Option[String],
+    credit: Option[String]
+  ): (Option[String], Option[String]) = {
+    val fixedBylineAndCredit = for {
+      PhotoByPattern(_, descriptionByline, descriptionCredits, _) <- description
+      currentByline <- byline
+      currentCredit <- credit
+      if normalise(currentByline) != normalise(descriptionByline)
+      normalisedDescriptionCredits = descriptionCredits.replaceAll("(?i)\\s+via\\s+", "/")
+      candidateCredit = s"$currentByline/$currentCredit"
+      if normalise(candidateCredit) == normalise(normalisedDescriptionCredits)
+    } yield (Some(descriptionByline), Some(candidateCredit))
+    fixedBylineAndCredit.getOrElse((byline, credit))
+  }
+
+  /**
+    * Apply the standard byline cleaners to a byline extracted from a description string.
+    * These cleaners normally run in MetadataCleaners before SupplierProcessors, so extracted
+    * bylines need to go through them explicitly.
+    */
+  private def cleanExtractedByline(byline: String): String = {
+    val metadata = ImageMetadata(byline = Some(byline))
+    val cleaned = List[MetadataCleaner](
+      GuardianStyleByline,
+      CapitaliseByline,
+      InitialJoinerByline,
+      PhotographerRenamer
+    ).foldLeft(metadata) { (m, cleaner) => cleaner.clean(m) }
+    cleaned.byline.getOrElse(byline)
+  }
+
+
   def apply(image: Image): Image = {
     if (hasGettyMetadata(image)) {
       val collectionField = image.metadata.credit.flatMap(getKnownGettyCredit)
         .orElse(image.metadata.source)
+
+      val (rawFixedByline, fixedCredit) = fixMisplacedBylineCredit(image.metadata.description, image.metadata.byline, image.metadata.credit)
+
+      val sanitizeDescription: String => String =
+        ((d: String) => cleanDescription(d, rawFixedByline, fixedCredit)) andThen
+          ((d: String) => cleanLocationDatePrefix(d, image.metadata))
+
+
+      val fixedByline = (image.metadata.byline, rawFixedByline) match {
+        case (original, Some(extracted)) if !original.contains(extracted) =>
+          Some(cleanExtractedByline(extracted))
+        case (_, fallback) =>
+          fallback
+      }
+
       image.copy(
         usageRights = gettyAgencyWithCollection(collectionField),
         // Set a default "credit" for when Getty is too lazy to provide one
         metadata = image.metadata.copy(
-          credit = Some(image.metadata.credit.getOrElse("Getty Images")),
+          description = image.metadata.description.map(sanitizeDescription),
+          byline = fixedByline,
+          credit = Some(fixedCredit.getOrElse("Getty Images")),
           suppliersReference = getSuppliersReference(image)
         )
       )
@@ -426,19 +597,74 @@ object RexParser extends ImageProcessor {
   val SlashRex = ".+/ Rex Features".r
 
   def apply(image: Image): Image = {
+    (image.metadata.source, image.metadata.credit) match {
+      // TODO: cleanup byline/credit
+      case (Some("Rex Features"), _)
+        | (_, Some(SlashRex()))
+        | (Some("REX/Shutterstock"), _)
+        | (Some("Shutterstock"), _)
+        | (Some("Shutterstock Editorial"), _) => format(image)
+      case _ => image
+    }
+  }
+
+  private def matchMandatoryCreditBylines(suppliersReference: String) = s"Mandatory Credit: Photo by (.*) \\(${Regex.quote(suppliersReference)}\\)\n"
+
+  private def format(image: Image): Image = {
     val usageRights: UsageRights =
       if (image.metadata.specialInstructions exists(_.toLowerCase.startsWith("exclusive"))) NoRights
       else rexAgency
 
-    (image.metadata.source, image.metadata.credit) match {
-    // TODO: cleanup byline/credit
-    case (Some("Rex Features"), _)            => image.copy(usageRights = usageRights)
-    case (_, Some(SlashRex()))                => image.copy(usageRights = usageRights)
-    case (Some("REX/Shutterstock"), _)        => image.copy(usageRights = usageRights)
-    case (Some("Shutterstock"), _)            => image.copy(usageRights = usageRights)
-    case (Some("Shutterstock Editorial"), _)  => image.copy(usageRights = usageRights)
-    case _ => image
-  }
+    def removeSpecialInstructions(description: String) =
+      image.metadata.specialInstructions
+        .map(specialInstructions => description.replaceAll(s"${Regex.quote(specialInstructions)}\n", ""))
+        .getOrElse(description)
+
+    /**
+     * Does the image metadata include every byline in the image description's credit line?
+     *
+     * An example credit line might look like:
+     *
+     * `Mandatory Credit: Photo by Action Press/Shutterstock (16512200n)`
+     *
+     * If the image metadata contained
+     *
+     *  "credit" -> "ITV/Shutterstock"
+     *  "byline" -> "Action Press"
+     *
+     * then this function would return `true`.
+     */
+    def imageMetadataAccountsForCreditLine(description: String, suppliersReference: String) = {
+      val bylinesInMetadata = image.metadata.byline.toList ++ image.metadata.credit.toList.flatMap(_.split("/").toList)
+
+      val maybeBylinesInCreditLine = matchMandatoryCreditBylines(suppliersReference)
+        .r
+        .findFirstMatchIn(description)
+        .flatMap(_.subgroups.headOption)
+
+      maybeBylinesInCreditLine.forall { bylinesInCreditLine =>
+          val bylinesWithMetadataRemoved = bylinesInMetadata
+            // Remove all the bylines from the credit string
+            .foldLeft(bylinesInCreditLine.toLowerCase)((desc, toRemove) => desc.replaceAll(toRemove.toLowerCase, ""))
+            // Get rid of whitespace and delimiters
+            .replaceAll("[\\s/]", "")
+
+        bylinesWithMetadataRemoved.isEmpty
+      }
+    }
+
+    def removeCredit(description: String): String =
+      image.metadata.suppliersReference match {
+        case Some(suppliersReference) if imageMetadataAccountsForCreditLine(description, suppliersReference) =>
+          description.replaceAll(matchMandatoryCreditBylines(suppliersReference), "")
+        case _ => description
+      }
+
+    val description = image.metadata.description
+      .map(removeSpecialInstructions)
+      .map(removeCredit)
+
+    image.copy(usageRights = usageRights, metadata = image.metadata.copy(description = description))
   }
 }
 

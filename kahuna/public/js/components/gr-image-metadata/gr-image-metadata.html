@@ -28,7 +28,7 @@
 
             <div class="image-info__title" ng-if="!ctrl.showUsageRights">
                 <dd ng-if="!ctrl.usageRightsSummary">
-                    {{ctrl.usageCategory || 'None'}}
+                    {{ctrl.usageCategory || 'Unknown'}}
                 </dd>
                 <dd ng-if="ctrl.usageRightsSummary">
                     <usage-rights-summary
@@ -357,6 +357,7 @@
             <dt class="metadata-line image-info__wrap metadata-line__key image-info__group--dl__key--panel">Taken on</dt>
             <dd class="image-info__wrap metadata-line image-info__dateTaken metadata-line__info image-info__group--dl__value--panel">
                 <button data-cy="it-edit-dateTaken-button"
+                        aria-label="Edit date taken"
                         class="image-info__edit"
                         ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                         ng-click="takenEditForm.$show()"
@@ -402,6 +403,7 @@
                 </span>
                 <span ng-if="!ctrl.metadataUpdatedByTemplate.includes('byline')">
                     <button data-cy="it-edit-byline-button"
+                            aria-label="Edit byline"
                             class="image-info__edit"
                             ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                             ng-click="bylineEditForm.$show()"
@@ -449,6 +451,7 @@
                 </span>
                 <span ng-if="!ctrl.metadataUpdatedByTemplate.includes('credit')">
                     <button data-cy="it-edit-credit-button"
+                            aria-label="Edit credit"
                             class="image-info__edit"
                             ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                             ng-click="creditEditForm.$show()"
@@ -497,6 +500,7 @@
                             ctrl.hasMultipleValues(ctrl.rawMetadata.state) ||
                             ctrl.hasMultipleValues(ctrl.rawMetadata.country))  || ctrl.userCanEdit" class="image-info__wrap metadata-line metadata-line__info image-info__group--dl__value--panel">
                 <button data-cy="it-edit-loc-button"
+                        aria-label="Edit location"
                         class="image-info__edit"
                         ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                         ng-click="locationEditForm.$show()"
@@ -621,6 +625,7 @@
                 </span>
                 <span ng-if="!ctrl.metadataUpdatedByTemplate.includes('copyright')">
                     <button data-cy="it-edit-copyright-button"
+                            aria-label="Edit copyright"
                             class="image-info__edit"
                             ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
                             ng-click="copyrightEditForm.$show()"
@@ -735,12 +740,12 @@
     </dl>
     </div>
 
-    <div ng-if="ctrl.singleImage && !ctrl.isAdditionalMetadataEmpty()" class="image-info__group image-info__group--full-metadata" role="region" aria-label="Additional metadata">
+    <div ng-if="ctrl.singleImage && !ctrl.isAdditionalMetadataEmpty()" class="image-info__group image-info__group--full-metadata image-info__group--expandable" role="region" aria-label="Additional metadata">
         <button class="metadata-reveal"
                 ng-click="ctrl.showMetadataSection('additionalMetadata')"
                 aria-label="{{ctrl.isMetadataSectionHidden('additionalMetadata') ? 'Show' : 'Hide'}} additional metadata section">
-            <span ng-show="ctrl.isMetadataSectionHidden('additionalMetadata')">▸ Show</span>
-            <span ng-hide="ctrl.isMetadataSectionHidden('additionalMetadata')">▾ Hide</span>
+            <span ng-show="ctrl.isMetadataSectionHidden('additionalMetadata')"><gr-icon>chevron_right</gr-icon> Show</span>
+            <span ng-hide="ctrl.isMetadataSectionHidden('additionalMetadata')"><gr-icon>expand_more</gr-icon> Hide</span>
             additional metadata
         </button>
 
@@ -765,12 +770,23 @@
 
             <dl ng-repeat="(key, value) in ctrl.identifiers" class="metadata__body image-info__group--dl">
                 <dt class="metadata-line__key image-info__group--dl__key--full-metadata">{{key | spaceWords}}</dt>
-                <dd class="metadata-line__info image-info__group--dl__value--full-metadata">{{value}}</dd>
+                <dd class="metadata-line__info image-info__group--dl__value--full-metadata" >
+                    <span ng-switch="key">
+                        <a ng-switch-when="derivative-of-media-ids"
+                           ng-repeat="id in value.split(',')"
+                           ui-sref="search.results({query: id.trim(), nonFree: true})"
+                           aria-label="Search for images with id '{{id.trim()}}'">{{id.trim()}}<br/></a>
+                        <a ng-switch-when="replaces-media-id"
+                           ui-sref="image({imageId: value})"
+                           aria-label="This image replaces image with id '{{value}}'">{{value}}</a>
+                        <span ng-switch-default>{{value}}</span>
+                    </span>
+                </dd>
             </dl>
         </div>
     </div>
 
-    <div ng-if="(ctrl.singleImage && ctrl.userCanEdit) || (ctrl.singleImage && !ctrl.userCanEdit && !ctrl.isDomainMetadataEmpty(spec.name))" ng-repeat="spec in ctrl.domainMetadata" class="image-info__group image-info__group--full-domain-metadata"
+    <div ng-if="(ctrl.hasSelectedImages() && ctrl.userCanEdit) || (ctrl.hasSelectedImages() && !ctrl.userCanEdit && !ctrl.isDomainMetadataEmpty(spec.name))" ng-repeat="spec in ctrl.domainMetadata" class="image-info__group image-info__group--full-domain-metadata"
          role="region" aria-label="Domain metadata">
         <button class="metadata-reveal" ng-click="ctrl.showMetadataSection(spec.name)"
                 aria-label="{{ctrl.isMetadataSectionHidden(spec.name) ? 'Show' : 'Hide'}} {{spec.label}} domain metadata section">
@@ -783,11 +799,12 @@
             <span class="metadata__description" ng-if="spec.description">{{spec.description}}</span>
 
             <dl ng-repeat="specField in spec.fields" class="metadata__body image-info__group--dl">
-                <dt class="image-info__{{specField.name}} image-info__wrap metadata-line image-info__group--dl__key metadata-line__key" ng-if="specField.value || ctrl.userCanEdit">{{specField.label}}</dt>
-                <dd data-cy="metadata-{{specField.name}}" class="image-info__wrap image-info__group--dl__value metadata-line__info" ng-if="specField.value || ctrl.userCanEdit">
+                <dt class="image-info__{{specField.name}} image-info__wrap metadata-line image-info__group--dl__key metadata-line__key" ng-if="specField.value || specField.hasMultipleValues || ctrl.userCanEdit">{{specField.label}}</dt>
+                <dd data-cy="metadata-{{specField.name}}" class="image-info__wrap image-info__group--dl__value metadata-line__info" ng-if="specField.value || specField.hasMultipleValues || ctrl.userCanEdit">
 
                     <div ng-switch="specField.fieldType">
                         <span ng-switch-when="string">
+                            <span ng-if="!specField.allowEditOptions">
                             <button data-cy="it-edit-{{specField.name}}-button"
                                     class="image-info__edit"
                                     ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
@@ -795,6 +812,7 @@
                                     ng-hide="domainMetadataEditForm.$visible"
                             >✎</button>
                             <span class="image-info__{{specField.name}}"
+                                  ng-class="{'image-info--multiple': specField.hasMultipleValues}"
                                   editable-text="specField.value"
                                   ng-hide="domainMetadataEditForm.$visible"
                                   onbeforesave="ctrl.updateDomainMetadataField(spec.name, specField.name, $data)"
@@ -803,12 +821,81 @@
                                'text-input': true}"
                                   e:form="domainMetadataEditForm">
 
-                                <span ng-if="specField.value">
-                                    {{specField.value}}
+                                <span ng-if="specField.hasMultipleValues && ctrl.userCanEdit">
+                                    {{specField.valueCount}} values (click ✎ to edit <strong>all</strong>)
                                 </span>
-                                <span class="editable-empty" ng-if="! specField.value && ctrl.userCanEdit">
+                                <span ng-if="specField.hasMultipleValues && !ctrl.userCanEdit">
+                                    {{specField.valueCount}} values
+                                </span>
+                                <span ng-if="!specField.hasMultipleValues && specField.value">
+                                    <a ng-if="specField.alias"
+                                       ui-sref="search.results({query: (specField.value | queryFilter:specField.alias), nonFree: ctrl.srefNonfree()})"
+                                       ng-click="ctrl.searchWithModifiers($event, specField.alias, specField.value)"
+                                       aria-label="Search images with {{specField.label}} '{{specField.value}}'">{{specField.value}}</a>
+                                    <span ng-if="!specField.alias">{{specField.value}}</span>
+                                </span>
+                                <span class="editable-empty" ng-if="!specField.hasMultipleValues && ! specField.value && ctrl.userCanEdit">
                                     Unknown (click ✎ to add)
                                 </span>
+                            </span>
+                            </span>
+
+                            <span ng-if="specField.allowEditOptions">
+                            <button data-cy="it-edit-{{specField.name}}-button"
+                                    class="image-info__edit"
+                                    ng-if="ctrl.userCanEdit && ctrl.metadataUpdatedByTemplate.length == 0"
+                                    ng-click="domainMetadataOptionsEditForm.$show()"
+                                    ng-hide="domainMetadataOptionsEditForm.$visible"
+                            >✎</button>
+                            <form editable-form name="domainMetadataOptionsEditForm">
+                                <span class="image-info__{{specField.name}}"
+                                      ng-class="{'image-info--multiple': specField.hasMultipleValues}"
+                                      ng-hide="domainMetadataOptionsEditForm.$visible">
+
+                                <span ng-if="specField.hasMultipleValues && ctrl.userCanEdit">
+                                    {{specField.valueCount}} values (click ✎ to edit <strong>all</strong>)
+                                </span>
+                                <span ng-if="specField.hasMultipleValues && !ctrl.userCanEdit">
+                                    {{specField.valueCount}} values
+                                </span>
+                                <span ng-if="!specField.hasMultipleValues && specField.value">
+                                    <a ng-if="specField.alias"
+                                       ui-sref="search.results({query: (specField.value | queryFilter:specField.alias), nonFree: ctrl.srefNonfree()})"
+                                       ng-click="ctrl.searchWithModifiers($event, specField.alias, specField.value)"
+                                       aria-label="Search images with {{specField.label}} '{{specField.value}}'">{{specField.value}}</a>
+                                    <span ng-if="!specField.alias">{{specField.value}}</span>
+                                </span>
+                                <span class="editable-empty" ng-if="!specField.hasMultipleValues && ! specField.value && ctrl.userCanEdit">
+                                    Unknown (click ✎ to add)
+                                </span>
+                                </span>
+
+                                <div class="metadata-line__info"
+                                     editable-text="specField.value"
+                                     ng-hide="domainMetadataOptionsEditForm.$visible"
+                                     onbeforesave="ctrl.updateDomainMetadataField(spec.name, specField.name, $data, specField.editOption)"
+                                     e:ng-class="{'image-info__editor--error': $error,
+                                  'image-info__editor--saving': domainMetadataOptionsEditForm.$waiting,
+                                  'text-input': true}">
+                                </div>
+
+                                <div ng-if="specField.hasMultipleValues && ctrl.userCanEdit && domainMetadataOptionsEditForm.$visible"
+                                     class="image-info__description--options">
+                                    <gr-radio-list gr-for="{{spec.name}}-{{specField.name}}"
+                                                   gr-options="ctrl.domainMetadataEditOptions"
+                                                   gr-selected-option="specField.editOption"></gr-radio-list>
+                                </div>
+
+                                <div ng-if="ctrl.userCanEdit && domainMetadataOptionsEditForm.$visible" class="editable-buttons">
+                                    <button class="button-cancel" type="button" ng-click="domainMetadataOptionsEditForm.$cancel()">
+                                        <gr-icon-label gr-icon="close">Cancel</gr-icon-label>
+                                    </button>
+
+                                    <button class="button-save" type="submit">
+                                        <gr-icon-label gr-icon="check">Save</gr-icon-label>
+                                    </button>
+                                </div>
+                            </form>
                             </span>
                         </span>
 
@@ -820,6 +907,7 @@
                                     ng-hide="domainMetadataEditForm.$visible"
                             >✎</button>
                             <span class="image-info__{{specField.name}}"
+                                  ng-class="{'image-info--multiple': specField.hasMultipleValues}"
                                   editable-datetime-local="specField.value"
                                   ng-hide="domainMetadataEditForm.$visible"
                                   onbeforesave="ctrl.updateDomainMetadataField(spec.name, specField.name, $data)"
@@ -828,10 +916,20 @@
                                'text-input': true}"
                                   e:form="domainMetadataEditForm">
 
-                                <span ng-if="specField.value">
-                                    {{specField.value | date:'d MMM yyyy, HH:mm'}}
+                                <span ng-if="specField.hasMultipleValues && ctrl.userCanEdit">
+                                    {{specField.valueCount}} values (click ✎ to edit <strong>all</strong>)
                                 </span>
-                                <span class="editable-empty" ng-if="! specField.value && ctrl.userCanEdit">
+                                <span ng-if="specField.hasMultipleValues && !ctrl.userCanEdit">
+                                    {{specField.valueCount}} values
+                                </span>
+                                <span ng-if="!specField.hasMultipleValues && specField.value">
+                                    <a ng-if="specField.alias"
+                                       ui-sref="search.results({query: (specField.value | queryFilter:specField.alias), nonFree: ctrl.srefNonfree()})"
+                                       ng-click="ctrl.searchWithModifiers($event, specField.alias, specField.value)"
+                                       aria-label="Search images with {{specField.label}} '{{specField.value}}'">{{specField.value | date:'d MMM yyyy, HH:mm'}}</a>
+                                    <span ng-if="!specField.alias">{{specField.value | date:'d MMM yyyy, HH:mm'}}</span>
+                                </span>
+                                <span class="editable-empty" ng-if="!specField.hasMultipleValues && ! specField.value && ctrl.userCanEdit">
                                     Unknown (click ✎ to add)
                                 </span>
                             </span>
@@ -845,6 +943,7 @@
                                     ng-hide="domainMetadataEditForm.$visible"
                             >✎</button>
                             <span class="image-info__{{specField.name}}"
+                                  ng-class="{'image-info--multiple': specField.hasMultipleValues}"
                                   editable-number="specField.value"
                                   e-min="0"
                                   ng-hide="domainMetadataEditForm.$visible"
@@ -854,10 +953,20 @@
                                'text-input': true}"
                                   e:form="domainMetadataEditForm">
 
-                                <span ng-if="specField.value">
-                                    {{specField.value}}
+                                <span ng-if="specField.hasMultipleValues && ctrl.userCanEdit">
+                                    {{specField.valueCount}} values (click ✎ to edit <strong>all</strong>)
                                 </span>
-                                <span class="editable-empty" ng-if="! specField.value && ctrl.userCanEdit">
+                                <span ng-if="specField.hasMultipleValues && !ctrl.userCanEdit">
+                                    {{specField.valueCount}} values
+                                </span>
+                                <span ng-if="!specField.hasMultipleValues && specField.value">
+                                    <a ng-if="specField.alias"
+                                       ui-sref="search.results({query: (specField.value | queryFilter:specField.alias), nonFree: ctrl.srefNonfree()})"
+                                       ng-click="ctrl.searchWithModifiers($event, specField.alias, specField.value)"
+                                       aria-label="Search images with {{specField.label}} '{{specField.value}}'">{{specField.value}}</a>
+                                    <span ng-if="!specField.alias">{{specField.value}}</span>
+                                </span>
+                                <span class="editable-empty" ng-if="!specField.hasMultipleValues && ! specField.value && ctrl.userCanEdit">
                                     Unknown (click ✎ to add)
                                 </span>
                             </span>
@@ -871,6 +980,7 @@
                                     ng-hide="domainMetadataEditForm.$visible"
                             >✎</button>
                             <span class="image-info__{{specField.name}}"
+                                  ng-class="{'image-info--multiple': specField.hasMultipleValues}"
                                   editable-select="specField.value"
                                   e-ng-options="option.value as option.text for option in specField.selectOptions"
                                   ng-hide="domainMetadataEditForm.$visible"
@@ -880,10 +990,20 @@
                                'text-input': true}"
                                   e:form="domainMetadataEditForm">
 
-                                <span ng-if="specField.value">
-                                    {{specField.value}}
+                                <span ng-if="specField.hasMultipleValues && ctrl.userCanEdit">
+                                    {{specField.valueCount}} values (click ✎ to edit <strong>all</strong>)
                                 </span>
-                                <span class="editable-empty" ng-if="! specField.value && ctrl.userCanEdit">
+                                <span ng-if="specField.hasMultipleValues && !ctrl.userCanEdit">
+                                    {{specField.valueCount}} values
+                                </span>
+                                <span ng-if="!specField.hasMultipleValues && specField.value">
+                                    <a ng-if="specField.alias"
+                                       ui-sref="search.results({query: (specField.value | queryFilter:specField.alias), nonFree: ctrl.srefNonfree()})"
+                                       ng-click="ctrl.searchWithModifiers($event, specField.alias, specField.value)"
+                                       aria-label="Search images with {{specField.label}} '{{specField.value}}'">{{specField.value}}</a>
+                                    <span ng-if="!specField.alias">{{specField.value}}</span>
+                                </span>
+                                <span class="editable-empty" ng-if="!specField.hasMultipleValues && ! specField.value && ctrl.userCanEdit">
                                     Unknown (click ✎ to add)
                                 </span>
                             </span>
@@ -897,6 +1017,7 @@
                                     ng-hide="domainMetadataEditForm.$visible"
                             >✎</button>
                             <span class="image-info__{{specField.name}}"
+                                  ng-class="{'image-info--multiple': specField.hasMultipleValues}"
                                   editable-text="specField.value"
                                   ng-hide="domainMetadataEditForm.$visible"
                                   onbeforesave="ctrl.updateDomainMetadataField(spec.name, specField.name, $data)"
@@ -905,10 +1026,20 @@
                                'text-input': true}"
                                   e:form="domainMetadataEditForm">
 
-                                <span ng-if="specField.value">
-                                    {{specField.value}}
+                                <span ng-if="specField.hasMultipleValues && ctrl.userCanEdit">
+                                    {{specField.valueCount}} values (click ✎ to edit <strong>all</strong>)
                                 </span>
-                                <span class="editable-empty" ng-if="! specField.value && ctrl.userCanEdit">
+                                <span ng-if="specField.hasMultipleValues && !ctrl.userCanEdit">
+                                    {{specField.valueCount}} values
+                                </span>
+                                <span ng-if="!specField.hasMultipleValues && specField.value">
+                                    <a ng-if="specField.alias"
+                                       ui-sref="search.results({query: (specField.value | queryFilter:specField.alias), nonFree: ctrl.srefNonfree()})"
+                                       ng-click="ctrl.searchWithModifiers($event, specField.alias, specField.value)"
+                                       aria-label="Search images with {{specField.label}} '{{specField.value}}'">{{specField.value}}</a>
+                                    <span ng-if="!specField.alias">{{specField.value}}</span>
+                                </span>
+                                <span class="editable-empty" ng-if="!specField.hasMultipleValues && ! specField.value && ctrl.userCanEdit">
                                     Unknown (click ✎ to add)
                                 </span>
                             </span>

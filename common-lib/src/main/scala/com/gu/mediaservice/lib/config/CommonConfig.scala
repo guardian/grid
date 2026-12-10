@@ -1,17 +1,19 @@
 package com.gu.mediaservice.lib.config
 
-import com.gu.mediaservice.lib.aws.{AwsClientV1BuilderUtils, AwsClientV2BuilderUtils, KinesisSenderConfig}
+import com.gu.mediaservice.lib.aws.{AwsClientBuilderUtils, KinesisSenderConfig}
 import com.gu.mediaservice.model.UsageRightsSpec
 import com.typesafe.config.Config
 import com.typesafe.scalalogging.StrictLogging
 import play.api.{ConfigLoader, Configuration}
+import scalaz.NonEmptyList
+import software.amazon.awssdk.regions.Region
 
 import java.net.URI
 import java.util.UUID
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
-abstract class CommonConfig(resources: GridConfigResources) extends AwsClientV1BuilderUtils with AwsClientV2BuilderUtils with StrictLogging {
+abstract class CommonConfig(resources: GridConfigResources) extends AwsClientBuilderUtils with StrictLogging {
   val configuration: Configuration = resources.configuration
   final val stackName = "media-service"
 
@@ -23,10 +25,20 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientV1B
   val isProd: Boolean = stage == "PROD"
   override val isDev: Boolean = stage == "DEV"
 
-  override val awsRegion: String = stringDefault("aws.region", "eu-west-1")
+  override val awsRegion: Region = Region.of(stringDefault("aws.region", "eu-west-1"))
 
-  override val awsLocalEndpoint: Option[String] = if(isDev) stringOpt("aws.local.endpoint").filter(_.nonEmpty) else None
+  val awsLocalEndpoint: Option[String] = if(isDev) stringOpt("aws.local.endpoint").filter(_.nonEmpty) else None
   override val awsLocalEndpointUri: Option[URI] = awsLocalEndpoint.map(new URI(_))
+
+  // Endpoint baked into presigned URLs handed to the browser. Distinct from `aws.local.endpoint`
+  // (used by the S3 client for container-internal calls) because the browser cannot resolve the
+  // container-network host. Falls back to `aws.local.endpoint` when unset.
+  val awsLocalPresigningEndpointUri: Option[URI] =
+    if (isDev) stringOpt("aws.local.presigningEndpoint")
+      .filter(_.nonEmpty)
+      .orElse(awsLocalEndpoint)
+      .map(new URI(_))
+    else None
 
   val useLocalAuth: Boolean = isDev && boolean("auth.useLocal")
 
@@ -40,11 +52,19 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientV1B
 
   val requestMetricsEnabled: Boolean = boolean("metrics.request.enabled")
 
+  lazy val sentryConfig: SentryConfig = SentryConfig(configuration, stage)
+
   val defaultShouldBlurGraphicImages: Boolean = boolean("defaultShouldBlurGraphicImages")
 
   val staffPhotographerOrganisation: String = stringOpt("branding.staffPhotographerOrganisation").filterNot(_.isEmpty).getOrElse("GNM")
 
   val shouldDisplayOrgOwnedCountAndFilterCheckbox: Boolean = boolean("filters.shouldDisplayOrgOwnedCountAndFilterCheckbox")
+
+  // Defaults to false so orgs that haven't wired up the Bedrock/SQS/vector-ES
+  // infrastructure required for AI search don't have it enabled by staying up to date with main.
+  // Shared by media-api (gates the search endpoint) and kahuna (gates the tickbox), so it only
+  // needs setting in one config key.
+  val aiSearchEnabled: Boolean = booleanOpt("ai.search.enabled").getOrElse(false)
 
   val systemName: String = stringOpt("branding.systemName").filterNot(_.isEmpty).getOrElse("the Grid")
 
@@ -63,6 +83,7 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientV1B
   // Note: had to make these lazy to avoid init order problems ;_;
   val domainRoot: String = string("domain.root")
   val domainRootOverride: Option[String] = stringOpt("domain.root-override")
+  val contentWebBaseUrl: String = string("content.web.baseUrl")
   val rootAppName: String = stringDefault("app.name.root", "media")
   val serviceHosts = ServiceHosts(
     stringDefault("hosts.kahunaPrefix", s"$rootAppName."),
@@ -72,6 +93,7 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientV1B
     stringDefault("hosts.cropperPrefix", s"cropper.$rootAppName."),
     stringDefault("hosts.metadataPrefix", s"$rootAppName-metadata."),
     stringDefault("hosts.imgopsPrefix", s"$rootAppName-imgops."),
+    stringDefault("hosts.imgproxyPrefix", s"$rootAppName-imgproxy."),
     stringDefault("hosts.usagePrefix", s"$rootAppName-usage."),
     stringDefault("hosts.collectionsPrefix", s"$rootAppName-collections."),
     stringDefault("hosts.leasesPrefix", s"$rootAppName-leases."),
@@ -81,7 +103,17 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientV1B
 
   val corsAllowedOrigins: Set[String] = getStringSet("security.cors.allowedOrigins")
 
-  val services = new Services(domainRoot, serviceHosts, corsAllowedOrigins, domainRootOverride)
+  val imgopsBaseUriOverride: Option[String] = stringOpt("images.imgops.baseUri").filter(_.nonEmpty)
+  val imgproxyBaseUriOverride: Option[String] = stringOpt("images.imgproxy.baseUri").filter(_.nonEmpty)
+
+  val services = new Services(
+    domainRoot,
+    serviceHosts,
+    corsAllowedOrigins,
+    domainRootOverride,
+    imgopsBaseUriOverride,
+    imgproxyBaseUriOverride
+  )
 
   /**
    * Load in a list of domain metadata specifications from configuration. For example:
@@ -214,7 +246,15 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientV1B
   val applicableUsageRights: Seq[UsageRightsSpec] = configuration.get[Seq[UsageRightsSpec]]("usageRights.applicable")
   val stdUserExcludedUsageRights = getStringSet("usageRights.stdUserExcluded")
 
-  private def getKinesisConfigForStream(streamName: String) = KinesisSenderConfig(awsRegion, awsCredentials, awsLocalEndpoint, isDev, streamName)
+  val agencyPicksIngredients: Option[Map[String, Seq[String]]] =
+    configuration.getOptional[Map[String, Seq[String]]]("agencyPicks.ingredients")
+  val agencyPicksColour: String = stringDefault("agencyPicks.colour", "#7d0068")
+  val enforceUploadImagesPermission: Boolean = booleanOpt("enforceUploadImagesPermission").getOrElse(false)
+
+  lazy val telemtryHmacSecretName: String = string("telemetry.hmac.secret.name")
+  lazy val telemetryEnabled: Boolean = booleanOpt("telemetry.enabled").getOrElse(false)
+
+  private def getKinesisConfigForStream(streamName: String) = KinesisSenderConfig(awsRegion, awsCredentials, awsLocalEndpointUri, isDev, streamName)
 
   final def getOptionalStringSet(key: String): Option[Set[String]] = Try {
     configuration.getOptional[Seq[String]](key)

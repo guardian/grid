@@ -10,8 +10,8 @@ export var mediaApi = angular.module('kahuna.services.api.media', [
  * @typedef {{
  *   metadataSearch: (field: string, options: { q: string }) =>
  *     Promise<HyperMediaResult<MetadataResult[]>>
- *   labelsSuggest: (options: { q: string }) =>
- *     Promise<HyperMediaResult<string[]>
+ *   labelSearch: (options: { q: string }) =>
+ *     Promise<HyperMediaResult<MetadataResult[]>>
  * }} MediaApi
  */
 
@@ -42,7 +42,7 @@ mediaApi.factory('mediaApi',
                                  payType, uploadedBy, offset, length, orderBy,
                                  takenSince, takenUntil,
                                  modifiedSince, modifiedUntil, hasRightsAcquired, hasCrops,
-                                 syndicationStatus, countAll, persisted, useAISearch} = {}) {
+                                 syndicationStatus, countAll, persisted, useAISearch, vecWeight} = {}) {
         return root.follow('search', {
             q:          query,
             since:      since,
@@ -65,7 +65,8 @@ mediaApi.factory('mediaApi',
             syndicationStatus: syndicationStatus,
             countAll,
             persisted,
-            useAISearch: maybeStringToBoolean(useAISearch)
+            useAISearch: maybeStringToBoolean(useAISearch),
+            vecWeight: vecWeight
         }).get();
     }
 
@@ -111,10 +112,6 @@ mediaApi.factory('mediaApi',
         return root.follow('label-search', { q }).get();
     }
 
-    function labelsSuggest({ q }) {
-        return root.follow('suggested-labels', { q }).get();
-    }
-
     function delete_(image) {
         return image.perform('delete');
     }
@@ -142,7 +139,6 @@ mediaApi.factory('mediaApi',
         getSession,
         metadataSearch,
         labelSearch,
-        labelsSuggest,
         delete: delete_,
         canUserUpload,
         canUserArchive,

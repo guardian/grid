@@ -1,7 +1,6 @@
 import angular from 'angular';
 import Rx from 'rx';
 import moment from 'moment';
-
 import '../services/scroll-position';
 import '../services/panel';
 import '../util/async';
@@ -15,6 +14,7 @@ import '../components/gr-archiver/gr-archiver';
 import '../components/gr-delete-image/gr-delete-image';
 import '../components/gr-undelete-image/gr-un-delete-image';
 import '../components/gr-downloader/gr-downloader';
+import '../components/gr-more-like-this/gr-more-like-this';
 import '../components/gr-batch-export-original-images/gr-batch-export-original-images';
 import '../components/gr-panel-button/gr-panel-button';
 import '../components/gr-toggle-button/gr-toggle-button';
@@ -39,6 +39,8 @@ import {
   sendToCaptureTitle,
   VALIDIMAGES
 } from "../util/constants/sendToCapture-config";
+import { sendTelemetryForNoResults, sendTelemetryForAiSearchPreviewClick } from '../services/telemetry';
+import { structureCqlQueryString } from '../components/gr-cql-input/syntax';
 
 export var results = angular.module('kahuna.search.results', [
     'kahuna.services.scroll-position',
@@ -50,6 +52,7 @@ export var results = angular.module('kahuna.search.results', [
     'gu.lazyTableShortcuts',
     'gr.archiver',
     'gr.downloader',
+    'gr.moreLikeThis',
     'gr.batchExportOriginalImages',
     'gr.deleteImage',
     'gr.undeleteImage',
@@ -204,6 +207,33 @@ results.controller('SearchResultsCtrl', [
 
         ctrl.needsQuery = $stateParams.useAISearch && (!$stateParams.query || !$stateParams.query.trim());
 
+        const query = $stateParams.query ?? '';
+        const structuredQuery = structureCqlQueryString(query);
+        ctrl.canOfferAiSearch = !!$window._clientConfig.aiSearchEnabled &&
+          !$stateParams.useAISearch &&
+          structuredQuery.some(({ type, value }) => type === 'text' && !!value.trim());
+        ctrl.aiSearchStateParams = {...$stateParams, useAISearch: true};
+
+        ctrl.onAiSearchPreviewClick = source => {
+          sendTelemetryForAiSearchPreviewClick($stateParams.query, source);
+        };
+
+        function loadAiSearchPreview() {
+          ctrl.aiSearchPreviewLoading = true;
+          // 'true' as a string: mediaApi normalises this param with maybeStringToBoolean
+          search({offset: 0, length: 12, useAISearch: 'true', countAll: false})
+            .then(images => {
+              ctrl.aiSearchPreviewImages = images.data;
+              ctrl.aiSearchPreviewUnavailable = images.data.length === 0;
+            })
+            .catch(() => {
+              ctrl.aiSearchPreviewUnavailable = true;
+            })
+            .finally(() => {
+              ctrl.aiSearchPreviewLoading = false;
+            });
+        }
+
         // Map to track image->position and help remove duplicates
         let imagesPositions;
 
@@ -213,7 +243,7 @@ results.controller('SearchResultsCtrl', [
         ctrl.loading = true;
 
         ctrl.revealNewImages = revealNewImages;
-        ctrl.applyOrgOwnedFilter = applyOrgOwnedFilter;
+        ctrl.applyFilter = applyFilter;
 
         ctrl.getLastSeenVal = getLastSeenVal;
         ctrl.imageHasBeenSeen = imageHasBeenSeen;
@@ -227,52 +257,107 @@ results.controller('SearchResultsCtrl', [
             lastSearchFirstResultTime = undefined;
         }
 
-        // Initial search to find upper `until` boundary of result set
-        // (i.e. the uploadTime of the newest result in the set)
+        function initialiseSharedResults(images) {
+          ctrl.totalResults = images.total;
+          // FIXME: https://github.com/argo-rest/theseus has forced us to co-opt the actions field for this
+          ctrl.tickerCounts = images.$response?.$$state?.value?.actions?.tickerCounts;
 
-        // TODO: avoid this initial search (two API calls to init!)
-        ctrl.searched = search({length: 1, orderBy: 'newest'}).then(function(images) {
-            ctrl.totalResults = images.total;
-            // FIXME: https://github.com/argo-rest/theseus has forced us to co-opt the actions field for this
-            ctrl.orgOwnedCount = images.$response?.$$state?.value?.actions;
+          // Present only when an AI search has no text/similar-image query to
+          // rank by. When set, we show how the filters have narrowed
+          // the pool of images and invite the user to add a query.
+          ctrl.filterPoolCounts = images.$response?.$$state?.value?.actions?.filterPoolCounts;
+          ctrl.filtersOnlyAiSearch = !!ctrl.filterPoolCounts;
 
-            ctrl.hasQuery = !!$stateParams.query;
-            ctrl.initialSearchUri = images.uri;
-            ctrl.embeddableUrl = window.location.href;
+          ctrl.hasQuery = !!$stateParams.query;
+          ctrl.initialSearchUri = images.uri;
+          ctrl.embeddableUrl = window.location.href;
 
-            // images will be the array of loaded images, used for display
-            ctrl.images = [];
+          // images will be the array of loaded images, used for display
+          ctrl.images = [];
 
-            // imagesAll will be a sparse array of all the results
-            const totalLength = Math.min(images.total, ctrl.maxResults);
-            ctrl.imagesAll = [];
-            ctrl.imagesAll.length = totalLength;
+          imagesPositions = new Map();
 
-            // TODO: ultimately we want to manage the state in the
-            // results stream exclusively
-            results.clear();
-            results.resize(totalLength);
+          notificationMessages(ctrl.extendedSortProps, ctrl.totalResults);
+        }
 
-            notificationMessages(ctrl.extendedSortProps, images.total);
+        function initialiseAiResults(images) {
+          const totalLength = images.data.length;
+          ctrl.imagesAll = new Array(totalLength);
+          // Number of results actually shown (the top k), so we can display
+          // "Best k of N matches" where N is ctrl.totalResults.
+          ctrl.aiResultsShown = totalLength;
 
-            imagesPositions = new Map();
+          // AI search returns a single fixed result set rather than a paged/lazy-loaded one,
+          // so we populate the full backing array up front to avoid placeholder rows.
+          results.clear();
+          results.resize(totalLength);
 
+          images.data.forEach((image, index) => {
+            ctrl.imagesAll[index] = image;
+            imagesPositions.set(image.data.id, index);
+            results.set(index, image);
+          });
+
+          ctrl.images = images.data.slice();
+        }
+
+        function initialisePagedResults(images) {
+          const totalLength = Math.min(images.total, ctrl.maxResults);
+          ctrl.imagesAll = [];
+          ctrl.imagesAll.length = totalLength;
+
+          // TODO: ultimately we want to manage the state in the
+          // results stream exclusively
+          results.clear();
+          results.resize(totalLength);
+        }
+
+        function updateLastSearchBoundary() {
+          const until = $stateParams.until || null;
+          const latestTime = until || moment().toISOString();
+
+          if (latestTime && ! isReloadingPreviousSearch) {
+            lastSearchFirstResultTime = latestTime;
+          }
+        }
+
+        function initialiseResults(images, { isAiSearch }) {
+          initialiseSharedResults(images);
+
+          if (isAiSearch) {
+            initialiseAiResults(images);
+          } else {
+            initialisePagedResults(images);
             checkForNewImages();
+          }
 
-            // Keep track of time of the latest result for all
-            // subsequent searches (so we always query the same set of
-            // results), unless we're reloading a previous search in
-            // which case we reuse the previous time too
+          ctrl.isAiSearch = isAiSearch;
 
-            const until = $stateParams.until || null;
-            const latestTime = until || moment().toISOString();
+          updateLastSearchBoundary();
 
-            if (latestTime && ! isReloadingPreviousSearch) {
-                lastSearchFirstResultTime = latestTime;
+          return images;
+        }
+
+          // Initial search to find upper `until` boundary of result set
+          // (i.e. the uploadTime of the newest result in the set)
+
+          // TODO: avoid this initial search (two API calls to init!)
+          const isAiSearch = !!$stateParams.useAISearch;
+          const initialSearchParams = isAiSearch
+            ? {offset: 0, length: $window._clientConfig.aiSearchResultLimit}
+            : {length: 1, orderBy: 'newest'};
+
+          ctrl.searched = search(initialSearchParams).then(images => {
+            const result = initialiseResults(images, { isAiSearch });
+            // Skip deep-state-redirect reloads, which re-show a search the user already ran
+            if (!isAiSearch && ctrl.totalResults === 0 && !isReloadingPreviousSearch) {
+              sendTelemetryForNoResults($stateParams.query, ctrl.canOfferAiSearch);
             }
-
-            return images;
-        }).catch(error => {
+            if (ctrl.canOfferAiSearch && ctrl.totalResults === 0) {
+              loadAiSearchPreview();
+            }
+            return result;
+          }).catch(error => {
             ctrl.loadingError = error;
             return $q.reject(error);
         }).finally(() => {
@@ -280,9 +365,13 @@ results.controller('SearchResultsCtrl', [
         });
 
         ctrl.loadRange = function(start, end) {
+            if ($stateParams.useAISearch) {
+              return;
+            }
+
             const length = end - start + 1;
             search({offset: start, length: length, countAll: false}).then(images => {
-                // Update imagesAll with newly loaded images
+            // Update imagesAll with newly loaded images
                 images.data.forEach((image, index) => {
                     const position = index + start;
                     const imageId = image.data.id;
@@ -307,7 +396,6 @@ results.controller('SearchResultsCtrl', [
 
                     results.set(position, image);
                 });
-
                 // images should not contain any 'holes'
                 ctrl.images = compact(ctrl.imagesAll);
             });
@@ -320,11 +408,11 @@ results.controller('SearchResultsCtrl', [
         onNextEvent($scope, 'gu-lazy-table:height-changed').
             // Attempt to resume the top position ASAP, so as to limit
             // visible jump
-            then(() => scrollPosition.resume($stateParams)).
+            then(() => scrollPosition.resume($state.href('search.results', $stateParams))).
             // When navigating back, resuming the position immediately
             // doesn't work, so we try again after a little while
             then(() => delay(30)).
-            then(() => scrollPosition.resume($stateParams)).
+            then(() => scrollPosition.resume($state.href('search.results', $stateParams))).
             then(scrollPosition.clear);
 
         const pollingPeriod = 15 * 1000; // ms
@@ -381,6 +469,10 @@ results.controller('SearchResultsCtrl', [
 
         // FIXME: this will only add up to 50 images (search capped)
         function checkForNewImages() {
+            // Polling for new images is meaningless for AI search — results are
+            // ranked by vector similarity, not upload time.
+            if ($stateParams.useAISearch) { return; }
+
             $timeout(() => {
                 // Use explicit `until`, or blank it to find new images
                 const until = $stateParams.until || null;
@@ -391,7 +483,22 @@ results.controller('SearchResultsCtrl', [
                     // displayed image is matching the uploadTime
                     ctrl.newImagesCount = resp.total;
                     // FIXME: https://github.com/argo-rest/theseus has forced us to co-opt the actions field for this
-                    ctrl.newOrgOwnedCount = resp.$response?.$$state?.value?.actions;
+                    const newTickerCounts = resp.$response?.$$state?.value?.actions?.tickerCounts;
+                    if (newTickerCounts) {
+                      Object.entries(newTickerCounts).forEach(([key, {value, subCounts}]) => {
+                        const existing = ctrl.tickerCounts[key];
+                        existing.value += value;
+                        if (existing.subCounts && subCounts){
+                          Object.entries(subCounts).forEach(([subKey, subCount]) => {
+                            if (existing.subCounts[subKey]){
+                              existing.subCounts[subKey] += subCount;
+                            } else {
+                              existing.subCounts["other"] += subCount;
+                            }
+                          });
+                        }
+                      });
+                    }
 
                     if (ctrl.newImagesCount > 0) {
                         $rootScope.$emit('events:new-images', { count: ctrl.newImagesCount});
@@ -418,16 +525,15 @@ results.controller('SearchResultsCtrl', [
         }
 
         ctrl.maybeOrgOwnedValue = window._clientConfig.maybeOrgOwnedValue;
-        const isOrgOwnedClause = `is:${ctrl.maybeOrgOwnedValue}`;
-        function applyOrgOwnedFilter() {
+        function applyFilter(searchClause) {
           $window.scrollTo(0,0);
-          const toParams = $stateParams.query?.includes(isOrgOwnedClause)
+          const toParams = $stateParams.query?.includes(searchClause)
               ? $stateParams
               : {
                   ...$stateParams,
                   query: $stateParams.query
-                    ? `${$stateParams.query} ${isOrgOwnedClause}`
-                    : isOrgOwnedClause
+                    ? `${$stateParams.query} ${searchClause}`
+                    : searchClause
               };
           $state.transitionTo(
             $state.current,
@@ -467,7 +573,7 @@ results.controller('SearchResultsCtrl', [
             return $stateParams.query || '*';
         }
 
-        function search({query, until, since, offset, length, orderBy, countAll} = {}) {
+        function search({query, until, since, offset, length, orderBy, countAll, useAISearch} = {}) {
             // FIXME: Think of a way to not have to add a param in a million places to add it
 
             /*
@@ -500,6 +606,9 @@ results.controller('SearchResultsCtrl', [
             if (angular.isUndefined(countAll)) {
               countAll = true;
             }
+            if (angular.isUndefined(useAISearch)) {
+              useAISearch = $stateParams.useAISearch;
+            }
 
 
             return mediaApi.search(query, angular.extend({
@@ -518,7 +627,8 @@ results.controller('SearchResultsCtrl', [
                 offset:     offset,
                 length:     length,
                 orderBy:    orderBy,
-                useAISearch: $stateParams.useAISearch,
+                useAISearch: useAISearch,
+                vecWeight: $stateParams.vecWeight,
                 hasRightsAcquired: $stateParams.hasRightsAcquired,
                 hasCrops: $stateParams.hasCrops,
                 syndicationStatus: $stateParams.syndicationStatus,
@@ -768,24 +878,27 @@ results.controller('SearchResultsCtrl', [
             });
         };
 
-        const freeImageDeleteListener = $rootScope.$on('images-deleted', (e, images) => {
-            images.forEach(image => {
-                // TODO: should not be needed here, the selection and
-                // results should listen to these events and update
-                // itself outside of any controller
-                ctrl.deselect(image);
+        const imageDeleteHandler = (_, images) => {
+          images.forEach(image => {
+            // TODO: should not be needed here, the selection and
+            // results should listen to these events and update
+            // itself outside of any controller
+            ctrl.deselect(image);
 
-                const indexAll = ctrl.imagesAll.findIndex(i => image.data.id === i.data.id);
-                results.removeAt(indexAll);
+            const indexAll = ctrl.imagesAll.findIndex(i => image.data.id === i.data.id);
+            results.removeAt(indexAll);
 
-                updateImageArray(ctrl.images, image);
-                updateImageArray(ctrl.imagesAll, image);
+            updateImageArray(ctrl.images, image);
+            updateImageArray(ctrl.imagesAll, image);
 
-                updatePositions(image);
+            updatePositions(image);
 
-                ctrl.totalResults--;
-            });
-        });
+            ctrl.totalResults--;
+          });
+        };
+
+        const freeImageDeleteListener = $rootScope.$on('images-deleted', imageDeleteHandler);
+        const freeImageUndeleteListener = $rootScope.$on('images-undeleted', imageDeleteHandler);
 
         // Safer than clearing the timeout in case of race conditions
         // FIXME: nicer (reactive?) way to do this?
@@ -850,10 +963,11 @@ results.controller('SearchResultsCtrl', [
         $scope.$on('$destroy', () => {
             // only save scroll position if we're destroying grid scope (avoids issue regarding ng-if triggering scope refresh)
             if (0 < $scope.ctrl.images.length) {
-              scrollPosition.save($stateParams);
+              scrollPosition.save($state.href('search.results', $stateParams));
             }
             freeUpdatesListener();
             freeImageDeleteListener();
+            freeImageUndeleteListener();
             scopeGone = true;
         });
     }

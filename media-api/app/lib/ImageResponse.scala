@@ -2,7 +2,9 @@ package lib
 
 import com.gu.mediaservice.lib.argo.model._
 import com.gu.mediaservice.lib.auth.{Internal, Tier}
+import com.gu.mediaservice.lib.aws.S3
 import com.gu.mediaservice.lib.collections.CollectionsManager
+import com.gu.mediaservice.lib.imgproxy.{ImgProxyUrlBuilder, SignedImgProxyUrl}
 import com.gu.mediaservice.lib.logging.{GridLogging, LogMarker}
 import com.gu.mediaservice.model._
 import com.gu.mediaservice.model.leases.{LeasesByMedia, MediaLease}
@@ -10,7 +12,6 @@ import com.gu.mediaservice.model.usage._
 import lib.ImageResponse.extractAliasFieldValues
 import lib.elasticsearch.SourceWrapper
 import lib.usagerights.CostCalculator
-import org.joda.time.DateTime
 import play.api.libs.functional.syntax._
 import play.api.libs.json._
 import play.utils.UriEncoding
@@ -19,7 +20,7 @@ import java.net.{URI, URLEncoder}
 import scala.annotation.tailrec
 import scala.util.{Failure, Try}
 
-class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: UsageQuota)
+class ImageResponse(config: MediaApiConfig, s3Client: S3, usageQuota: UsageQuota)
   extends EditsResponse with GridLogging {
 
   implicit val usageQuotas: UsageQuota = usageQuota
@@ -47,7 +48,7 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
 
   private val imgPersistenceReasons = ImagePersistenceReasons(
     config.maybePersistOnlyTheseCollections,
-    config.persistenceIdentifier
+    config.persistenceIdentifiers
   )
 
   def imagePersistenceReasons(image: Image): List[String] = imgPersistenceReasons.reasons(image)
@@ -60,7 +61,8 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
     withWritePermission: Boolean,
     withDeleteImagePermission: Boolean,
     withDeleteCropsOrUsagePermission: Boolean,
-    included: List[String] = List(), tier: Tier
+    included: List[String] = List(), tier: Tier,
+    withSignedOptimisedUrls: Boolean = false
   )(implicit logMarker: LogMarker): (JsValue, List[Link], List[Action]) = {
 
     val image = imageWrapper.instance
@@ -84,7 +86,7 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
     def s3SignedThumbUrl = s3Client.signUrl(config.thumbBucket, fileUri, image, imageType = Thumbnail)
 
     val thumbUrl = config.cloudFrontDomainThumbBucket
-      .flatMap(s3Client.signedCloudFrontUrl(_, fileUri.getPath.drop(1)))
+      .map(domain => s"https://$domain${fileUri.getPath}")
       .getOrElse(s3SignedThumbUrl)
 
     val validityMap = checkUsageRestrictions(source, ImageExtras.validityMap(image, withWritePermission))
@@ -98,6 +100,12 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
     val isPersisted = persistenceReasons.nonEmpty
 
     val aliases = extractAliasFieldValues(config, imageWrapper)
+    val signedOptimisedUrls: Option[Seq[SignedImgProxyUrl]] = tier match {
+      // Matches kahuna, which shows the optimised PNG in preference to the source where there is one
+      case Internal if config.useImgProxy && withSignedOptimisedUrls =>
+        imgproxySignedUrls(image, if (pngUrl.isDefined) OptimisedPng else Source)
+      case _ => None
+    }
 
     val data = source.transform(addSecureSourceUrl(imageUrl))
       .flatMap(_.transform(wrapUserMetadata(id)))
@@ -116,10 +124,12 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
       .flatMap(_.transform(addFromIndex(imageWrapper.fromIndex)))
       .flatMap(_.transform(updateCustomSpecialInstructions(source)))
       .flatMap(_.transform(updateCustomUsageRestrictions(source)))
+      .flatMap(_.transform(updateUsageRights(source)))
+      .map(json => signedOptimisedUrls.fold(json)(urls => json + ("signedOptimisedUrls" -> signedOptimisedUrlsJson(urls))))
       .get
 
     val links: List[Link] = tier match {
-      case Internal => imageLinks(id, imageUrl, pngUrl, withWritePermission, valid, image.source.orientationMetadata) ++ getDownloadLinks(id, isDownloadable)
+      case Internal => imageLinks(id, image, imageUrl, pngUrl, withWritePermission, valid) ++ getDownloadLinks(id, isDownloadable)
       case _ => List(downloadLink(id), downloadOptimisedLink(id))
     }
 
@@ -141,13 +151,13 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
     }
   }
 
-  def imageLinks(id: String, secureUrl: String, securePngUrl: Option[String], withWritePermission: Boolean, valid: Boolean, orientationMetadata: Option[OrientationMetadata]): List[Link] = {
+  def imageLinks(id: String, image: Image, secureUrl: String, securePngUrl: Option[String], withWritePermission: Boolean, valid: Boolean): List[Link] = {
     import BoolImplicitMagic.BoolToOption
     val cropLinkMaybe = valid.toOption(Link("crops", s"${config.cropperUri}/crops/$id"))
     val editLinkMaybe = withWritePermission.toOption(Link("edits", s"${config.metadataUri}/metadata/$id"))
-    val optimisedPngLinkMaybe = securePngUrl map { case secureUrl => Link("optimisedPng", makeImgopsUri(new URI(secureUrl), orientationMetadata)) }
+    val optimisedPngLinkMaybe = securePngUrl map { case secureUrl => Link("optimisedPng", makeImgopsUri(id, image, OptimisedPng, secureUrl)) }
 
-    val optimisedLink = Link("optimised", makeImgopsUri(new URI(secureUrl), orientationMetadata))
+    val optimisedLink = Link("optimised", makeImgopsUri(id, image, Source, secureUrl))
     val imageLink = Link("ui:image", s"${config.kahunaUri}/images/$id")
     val usageLink = Link("usages", s"${config.usageUri}/usages/media/$id")
     val leasesLink = Link("leases", s"${config.leasesUri}/leases/media/$id")
@@ -164,6 +174,7 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
   def imageActions(id: String, isDeletable: Boolean, withWritePermission: Boolean, withDeleteCropsOrUsagePermission: Boolean): List[Action] = {
 
     val imageUri = URI.create(s"${config.rootUri}/images/$id")
+    val hardDeleteUri = URI.create(s"${config.rootUri}/images/$id/hard-delete")
     val reindexUri = URI.create(s"${config.rootUri}/images/$id/reindex")
     val addCollectionUri = URI.create(s"${config.collectionsUri}/images/$id")
     val addLeaseUri = URI.create(s"${config.leasesUri}/leases")
@@ -171,8 +182,10 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
     val replaceLeasesUri = URI.create(s"${config.leasesUri}/leases/media/$id")
     val deleteLeasesUri = URI.create(s"${config.leasesUri}/leases/media/$id")
     val deleteUsagesUri = URI.create(s"${config.usageUri}/usages/media/$id")
+    val deleteUsagesByIdsUri = URI.create(s"${config.usageUri}/usages/media/$id/delete")
 
     val deleteAction = Action("delete", imageUri, "DELETE")
+    val hardDeleteAction = Action("hard-delete", hardDeleteUri, "DELETE")
     val reindexAction = Action("reindex", reindexUri, "POST")
 
     val addCollectionAction = Action("add-collection", addCollectionUri, "POST")
@@ -182,15 +195,18 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
     val replaceLeasesAction = Action("replace-leases", replaceLeasesUri, "PUT")
     val deleteLeasesAction = Action("delete-leases", deleteLeasesUri, "DELETE")
     val deleteUsagesAction = Action("delete-usages", deleteUsagesUri, "DELETE")
+    val deleteUsagesByIdsAction = Action("delete-usages-by-ids", deleteUsagesByIdsUri, "POST")
 
     List(
       deleteAction -> isDeletable,
+      hardDeleteAction -> isDeletable,
       reindexAction -> withWritePermission,
       addLeaseAction -> withWritePermission,
       addLeasesAction -> withWritePermission,
       replaceLeasesAction -> withWritePermission,
       deleteLeasesAction -> withWritePermission,
       deleteUsagesAction -> withDeleteCropsOrUsagePermission,
+      deleteUsagesByIdsAction -> withDeleteCropsOrUsagePermission,
       addCollectionAction -> true
     )
       .filter { case (action, active) => active }
@@ -246,6 +262,9 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
   def addFromIndex(fromIndex: String): Reads[JsObject] =
     __.json.update(__.read[JsObject]).map(_ ++ Json.obj("fromIndex" -> fromIndex))
 
+  private def signedOptimisedUrlsJson(urls: Seq[SignedImgProxyUrl]): JsArray =
+    JsArray(urls.map(u => Json.obj("w" -> u.width, "h" -> u.height, "url" -> u.url)))
+
   def addInvalidReasons(reasons: Map[String, String]): Reads[JsObject] =
     __.json.update(__.read[JsObject]).map(_ ++ Json.obj("invalidReasons" -> Json.toJson(reasons)))
 
@@ -254,18 +273,77 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
       "aliases" -> JsObject(aliases)
     ))
 
-  def makeImgopsUri(uri: URI, orientationMetadata: Option[OrientationMetadata]): String = {
-    val resizing = config.imgopsUri + List(uri.getPath, uri.getRawQuery).mkString("?") + "{&w,h,q}"
-    // imgops rotates counter-clockwise
-    val orientationCorrectionRotation = -orientationMetadata.map(_.orientationCorrection()).getOrElse(0)
-    // and ignores negative values
-    val normalised = if (orientationCorrectionRotation < 0) {
-      orientationCorrectionRotation + 360
-    } else {
-      orientationCorrectionRotation
+  private def orientationCorrectionRotation(image: Image): Int =
+    -image.source.orientationMetadata.map(_.orientationCorrection()).getOrElse(0)
+
+  // imgproxy URLs turn off EXIF auto-rotation, so it shows images exactly as the cropper sees them: with the
+  // source's orientation correction (clockwise) applied, including to optimised PNGs, which have no EXIF of their own.
+  private def imgproxyRotation(image: Image): Int =
+    image.source.orientationMetadata.map(_.orientationCorrection()).getOrElse(0)
+
+  // imgproxy reads images straight from S3 with its own IAM role
+  private def imgproxySourceUri(image: Image, assetType: ImageFileType): String = {
+    val asset = assetType match {
+      case OptimisedPng => image.optimisedPng.getOrElse(image.source)
+      case _ => image.source
     }
-    val orientationCorrection = s"&r=" + URLEncoder.encode(normalised.toString, "UTF-8")
-    resizing + orientationCorrection
+    ImgProxyUrlBuilder.s3SourceUri(config.imageBucket, asset.file)
+  }
+
+  private def imgproxyExpiry: Option[Long] =
+    config.imgproxySignedUrlTtlSeconds.map(ImgProxyUrlBuilder.roundedExpiry(System.currentTimeMillis / 1000, _))
+
+  private def imgproxySignedUrls(image: Image, assetType: ImageFileType): Option[Seq[SignedImgProxyUrl]] =
+    config.imgproxySigning.map { signing =>
+      ImgProxyUrlBuilder.signedUrlsForSizes(
+        config.imgproxyUri,
+        imgproxySourceUri(image, assetType),
+        config.imgproxySignedSizes,
+        signing,
+        imgproxyRotation(image),
+        imgproxyExpiry
+      )
+    }
+
+  /**
+    * A single imgproxy URL for arbitrary dimensions, signed if signing is configured. With no quality, imgproxy
+    * uses its per-format default (IMGPROXY_FORMAT_QUALITY).
+    */
+  def imgproxyResizedUrl(image: Image, assetType: ImageFileType, width: Int, height: Int, quality: Option[Int]): String =
+    ImgProxyUrlBuilder.fixedUri(
+      config.imgproxyUri,
+      imgproxySourceUri(image, assetType),
+      width,
+      height,
+      quality,
+      imgproxyRotation(image),
+      config.imgproxySigning,
+      config.imgproxySigning.flatMap(_ => imgproxyExpiry)
+    )
+
+  def makeImgopsUri(id: String, image: Image, assetType: ImageFileType, secureUrl: String): String = {
+    if (config.useImgProxy) {
+      config.imgproxySigning match {
+        case Some(_) =>
+          // Signed URLs can't be templated: kahuna uses `signedOptimisedUrls`, and other clients can be redirected
+          // to a URL for the dimensions they need via this endpoint
+          val assetSegment = assetType match {
+            case OptimisedPng => "optimisedPng"
+            case _ => "optimised"
+          }
+          s"${config.rootUri}/images/$id/$assetSegment/resized{?w,h,q}"
+        case None =>
+          ImgProxyUrlBuilder.templatedUri(config.imgproxyUri, imgproxySourceUri(image, assetType), imgproxyRotation(image))
+      }
+    } else {
+      val uri = new URI(secureUrl)
+      val resizing = config.imgopsUri + List(uri.getPath, uri.getRawQuery).mkString("?") + "{&w,h,q}"
+      // imgops rotates counter-clockwise and ignores negative values
+      val rotation = orientationCorrectionRotation(image)
+      val normalised = if (rotation < 0) rotation + 360 else rotation
+      val orientationCorrection = s"&r=" + URLEncoder.encode(normalised.toString, "UTF-8")
+      resizing + orientationCorrection
+    }
   }
 
   private def updateCustomSpecialInstructions(source: JsValue): Reads[JsObject] = {
@@ -279,6 +357,37 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
         case _ => __.json.update(__.read[JsObject])
       }
   }
+
+  private val legacyCategoryReplacements: Map[String, ReplacementUsageRightsSpec] =
+    config.applicableUsageRights.collect {
+      case spec: ReplacementUsageRightsSpec => spec
+    }.flatMap(spec => spec.legacyCategories.map(_ -> spec)).toMap
+
+  private[lib] def updateUsageRights(source: JsValue): Reads[JsObject] = {
+    val usageRights = source \ "usageRights"
+    val legacyCategoryWithReplacement = (usageRights \ "category").asOpt[String]
+      .flatMap(category => legacyCategoryReplacements.get(category).map(category -> _))
+
+    legacyCategoryWithReplacement match {
+      case Some((legacyCategory, replacement)) =>
+        def stringField(name: String) = (usageRights \ name).asOpt[String]
+
+        val categoryFields = Json.obj("category" -> replacement.category, "legacyCategory" -> legacyCategory)
+
+        val translatedFields = replacement match {
+          case PRAndThirdParty =>
+            Seq(stringField("supplier"), stringField("suppliers")).flatten.map(s => Json.obj("source" -> s))
+          case PublisherPhotography =>
+            Seq(stringField("photographer"), stringField("supplier")).flatten.map(s => Json.obj("creator" -> s))
+          case _ => Seq.empty
+        }
+
+        (__ \ "usageRights").json.update(__.read[JsObject]
+          .map(_ ++ (categoryFields +: translatedFields).reduce(_ ++ _)))
+      case None => __.json.update(__.read[JsObject])
+    }
+  }
+
 
   private def updateCustomUsageRestrictions(source: JsValue): Reads[JsObject] = {
     (source \ "usageRights" \ "category") match {
@@ -319,36 +428,41 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3Client, usageQuota: Usag
 
   import play.api.libs.json.JodaWrites._
 
-  def imageResponseWrites(id: String, expandFileMetaData: Boolean): OWrites[Image] = (
-    (__ \ "id").write[String] ~
-      (__ \ "uploadTime").write[DateTime] ~
-      (__ \ "uploadedBy").write[String] ~
-      (__ \ "softDeletedMetadata").writeNullable[SoftDeletedMetadata] ~
-      (__ \ "lastModified").writeNullable[DateTime] ~
-      (__ \ "identifiers").write[Map[String, String]] ~
-      (__ \ "uploadInfo").write[UploadInfo] ~
-      (__ \ "source").write[Asset] ~
-      (__ \ "thumbnail").writeNullable[Asset] ~
-      (__ \ "optimisedPng").writeNullable[Asset] ~
-      (__ \ "fileMetadata").write[FileMetadataEntity]
-        .contramap(fileMetadataEntity(id, expandFileMetaData, _: FileMetadata)) ~
-      (__ \ "userMetadata").writeNullable[Edits] ~
-      (__ \ "metadata").write[ImageMetadata](ImageResponse.newlineNormalisingImageMetadataWriter) ~
-      (__ \ "originalMetadata").write[ImageMetadata] ~
-      (__ \ "usageRights").write[UsageRights] ~
-      (__ \ "originalUsageRights").write[UsageRights] ~
-      (__ \ "exports").write[List[Export]]
-        .contramap((crops: List[Crop]) => crops.map(Export.fromCrop(_: Crop))) ~
-      (__ \ "usages").write[UsagesEntity]
-        .contramap(usagesEntity(id, _: List[Usage])) ~
-      (__ \ "leases").write[MediaLeasesEntity]
-        .contramap(leasesEntity(id, _: LeasesByMedia)) ~
-      (__ \ "collections").write[List[EmbeddedEntity[CollectionResponse]]]
-        .contramap((collections: List[Collection]) => collections.map(c => collectionsEntity(id, c))) ~
-      (__ \ "syndicationRights").writeNullable[SyndicationRights] ~
-      (__ \ "usermetaDataLastModified").writeNullable[DateTime]
+  def imageResponseWrites(id: String, expandFileMetaData: Boolean): OWrites[Image] = {
+    def writes[T](v: T)(implicit writer: Writes[T]): Option[JsValue] =
+      Some(writer writes v)
 
-    ) (unlift(Image.unapply))
+    def writesOpt[T](v: Option[T])(implicit writer: Writes[T]): Option[JsValue] = v map writer.writes
+
+    OWrites { image =>
+      JsObject(Map(
+        "id" -> writes(image.id),
+        "uploadTime" -> writes(image.uploadTime),
+        "uploadedBy" -> writes(image.uploadedBy),
+        "softDeletedMetadata" -> writesOpt(image.softDeletedMetadata),
+        "lastModified" -> writesOpt(image.lastModified),
+        "identifiers" -> writes(image.identifiers),
+        "uploadInfo" -> writes(image.uploadInfo),
+        "source" -> writes(image.source),
+        "thumbnail" -> writesOpt(image.thumbnail),
+        "optimisedPng" -> writesOpt(image.optimisedPng),
+        "fileMetadata" -> writes(fileMetadataEntity(id, expandFileMetaData, image.fileMetadata)),
+        "userMetadata" -> writesOpt(image.userMetadata),
+        "metadata" -> writes(image.metadata)(using ImageResponse.newlineNormalisingImageMetadataWriter),
+        "originalMetadata" -> writes(image.originalMetadata),
+        "usageRights" -> writes(image.usageRights),
+        "originalUsageRights" -> writes(image.originalUsageRights),
+        "exports" -> writes(image.exports.map(Export.fromCrop)),
+        "usages" -> writes(usagesEntity(id, image.usages)),
+        "leases" -> writes(leasesEntity(id, image.leases)),
+        "collections" -> writes(image.collections.map(collectionsEntity(id, _))),
+        "syndicationRights" -> writesOpt(image.syndicationRights),
+        "userMetadataLastModified" -> writesOpt(image.userMetadataLastModified),
+        "embedding" -> writes(image.embedding),
+      ).collect { case (key, Some(value)) => (key, value) })
+    }
+  }
+
 
   def fileMetaDataUri(id: String) = URI.create(s"${config.rootUri}/images/$id/fileMetadata")
 
@@ -422,8 +536,10 @@ object ImageResponse {
     config.fieldAliasConfigs.flatMap { config =>
       val parts = config.elasticsearchPath.split('.').toList.filter(_.nonEmpty)
       val lookupResult = nestedLookup(JsDefined(source.source), parts)
-      lookupResult.toOption.map {
-        config.alias -> _
+      lookupResult.toOption match {
+        case Some(value) => Some(config.alias -> value)
+        case None if config.matchViaExistence => Some(config.alias -> JsBoolean(false))
+        case None => None
       }
     }
   }

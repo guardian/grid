@@ -6,7 +6,7 @@ import com.gu.mediaservice.model.usage._
 import org.joda.time.{DateTime, Period}
 import play.api.libs.json.{JsArray, JsNumber, JsString, JsValue}
 
-import java.net.{URI, URL}
+import java.net.URI
 
 /**
   * This object contains a test image that is fully populated (i.e. all fields of a collection
@@ -22,6 +22,7 @@ object MappingTest {
   private val imageModified: DateTime = imageImported.plus(Period.hours(2))
   private val imageDenyLeaseExpiry: DateTime = new DateTime(2030, 3, 26, 12, 0)
   private val imageSoftDeleted: DateTime = imageImported.plus(Period.hours(2))
+  private val embedding = None
 
   private val testImageMetadata: ImageMetadata = ImageMetadata(
     dateTaken = Some(imageTaken),
@@ -56,7 +57,7 @@ object MappingTest {
     size = Some(12345L),
     mimeType = Some(Jpeg),
     dimensions = Some(Dimensions(1000, 2000)),
-    secureUrl = Some(new URL("http://host/filename.jpg")),
+    secureUrl = Some(URI.create("http://host/filename.jpg").toURL),
     orientationMetadata = Some(OrientationMetadata(exifOrientation = Some(6))),
     orientedDimensions = Some(Dimensions(2000, 1000)),
     orientation = Some("landscape")
@@ -80,7 +81,7 @@ object MappingTest {
       size = Some(1234L),
       mimeType = Some(Jpeg),
       dimensions = Some(Dimensions(500, 1000)),
-      secureUrl = Some(new URL("http://host/thumb.jpg")),
+      secureUrl = Some(URI.create("http://host/thumb.jpg").toURL),
       orientationMetadata = Some(OrientationMetadata(exifOrientation = Some(6))),
       orientedDimensions = Some(Dimensions(2000, 1000)),
       orientation = Some("landscape")
@@ -91,7 +92,7 @@ object MappingTest {
       size = Some(1245L),
       mimeType = Some(Png),
       dimensions = Some(Dimensions(1000, 2000)),
-      secureUrl = Some(new URL("http://host/filename.jpg")),
+      secureUrl = Some(URI.create("http://host/filename.jpg").toURL),
       orientationMetadata = Some(OrientationMetadata(exifOrientation = Some(6))),
       orientedDimensions = Some(Dimensions(2000, 1000)),
       orientation = Some("landscape")
@@ -108,7 +109,8 @@ object MappingTest {
       icc = Map("icc1" -> "value1"),
       getty = Map("getty1" -> "value1"),
       colourModel = Some("my-model"),
-      colourModelInformation = Map("colourModel1" -> "value1")
+      colourModelInformation = Map("colourModel1" -> "value1"),
+      c2pa = FileMetadata.C2paAvailable
     ),
     userMetadata = Some(Edits(
       archived = true,
@@ -196,6 +198,10 @@ object MappingTest {
       )),
       downloadUsageMetadata = Some(DownloadUsageMetadata(
         downloadedBy = "me"
+      )),
+      childUsageMetadata = Some(ChildUsageMetadata(
+        addedBy = "me",
+        childMediaId = "child-id"
       ))
     )),
     leases = LeasesByMedia.build(List(
@@ -247,6 +253,12 @@ object MappingTest {
       ),
       isInferred = true
     )),
-    userMetadataLastModified = Some(imageModified)
+    userMetadataLastModified = Some(imageModified),
+    embedding = Some(
+      Embedding(
+        cohereEmbedEnglishV3 = Some(CohereV3Embedding(image = (0 until 1024).map(_ * 0.001).toList)),
+        cohereEmbedV4 = Some(CohereV4Embedding(image = (0 until 256).map(_ * 0.001).toList))
+      )
+    )
   )
 }

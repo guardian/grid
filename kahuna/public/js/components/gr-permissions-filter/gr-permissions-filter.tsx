@@ -88,6 +88,12 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
   const [selectedOption, setSelection] = useState(defPerms);
   const [currentIndex, setCurrentIndex] = useState(-1);
 
+  // `chargeable` is owned by AngularJS, which drives the URL. Only push back
+  // values the user originated here, otherwise the two fight over the router.
+  const lastChargeable = useRef(props.chargeable);
+  const isMountEffect = useRef(true);
+  const changeCameFromProps = useRef(false);
+
   const autoHideListener = (event: any) => {
     if (event.type === "keydown" && event.key === "Escape") {
       setIsOpen(false);
@@ -106,8 +112,8 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
     setIsChargeable(event.detail.showPaid);
   };
 
-  const handleQueryChange = (event: QueryChangeEvent) => {
-    const newQuery = event.detail.query ? (" " + event.detail.query) : "";
+  const syncSelectionFromQuery = (rawQuery: string | undefined) => {
+    const newQuery = rawQuery ? (" " + rawQuery) : "";
 
     if (propsRef.current.query !== newQuery) {
       propsRef.current.query = newQuery;
@@ -127,6 +133,10 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
     }
   };
 
+  const handleQueryChange = (event: QueryChangeEvent) => {
+    syncSelectionFromQuery(event.detail.query);
+  };
+
   useEffect(() => {
     window.addEventListener('queryChangeEvent', handleQueryChange);
     window.addEventListener('logoClick', handleLogoClick);
@@ -134,7 +144,6 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
     window.addEventListener('mouseup', autoHideListener);
     window.addEventListener('scroll', autoHideListener);
     window.addEventListener('keydown', autoHideListener);
-    setSelection(defPerms);
 
     // Clean up the event listener when the component unmounts
     return () => {
@@ -147,6 +156,18 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
       window.removeEventListener('keydown', autoHideListener);
     };
   }, []);
+
+  useEffect(() => {
+    syncSelectionFromQuery(props.query);
+  }, [props.query]);
+
+  useEffect(() => {
+    if (lastChargeable.current !== props.chargeable) {
+      lastChargeable.current = props.chargeable;
+      changeCameFromProps.current = true;
+      setIsChargeable(props.chargeable);
+    }
+  }, [props.chargeable]);
 
   const handleOptionClick = (option: PermissionsDropdownOption) => {
     const payableDef = payableDefaults.filter(pd => pd.opt === option.value)[0];
@@ -162,6 +183,15 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
   };
 
   useEffect(() => {
+    lastChargeable.current = isChargeable;
+    if (isMountEffect.current) {
+      isMountEffect.current = false;
+      return;
+    }
+    if (changeCameFromProps.current) {
+      changeCameFromProps.current = false;
+      return;
+    }
     props.onChargeable(isChargeable);
   }, [isChargeable]);
 
@@ -205,7 +235,7 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
         <div className="dropdown permissions-dropdown" tabIndex={0} aria-label={CONTROL_TITLE} onKeyDown={handleKeyboard}>
           <div className="dropdown-toggle" onClick={() => setIsOpen(!isOpen)}>
             <div className="permissions-selection">
-              <div className="permissions-selection-label no-select">{(selectedOption ? selectedOption.label : SELECT_OPTION)}</div>
+              <div className="permissions-selection-label no-select" aria-label="Selected permission">{(selectedOption ? selectedOption.label : SELECT_OPTION)}</div>
               <div className="permissions-selection-label-short no-select">{PERMISSIONS}</div>
               <div className="permissions-selection-icon">{chevronIcon()}</div>
             </div>
@@ -232,19 +262,19 @@ const PermissionsFilter: React.FC<PermissionsWrapperProps> = ({ props }) => {
         </div>
         <div className="ts-toggle-container" tabIndex={0} aria-label={SHOW_CHARGEABLE + " " + (isChargeable ? SELECTED : NOT_SELECTED)} onKeyDown={handleKeyToggle} onClick={handleToggle}>
           <div className="ts-toggle-label no-select">{SHOW_CHARGEABLE}</div>
-          <label className="ts-toggle-switch">
-            <input type="checkbox" checked={isChargeable} onClick={handleToggle}/>
+          <span className="ts-toggle-switch">
+            <input type="checkbox" checked={isChargeable} readOnly tabIndex={-1} aria-hidden="true"/>
             <span className="ts-slider"></span>
-          </label>
+          </span>
         </div>
-        <div className="ts-toggle-container-short" tabIndex={0} aria-label={SHOW_CHARGEABLE + " " + (isChargeable ? SELECTED : NOT_SELECTED)} onKeyDown={handleToggle}>
-          <label className="chargeable-checkbox">
-            <input type="checkbox" checked={isChargeable} onClick={handleToggle}/>
+        <div className="ts-toggle-container-short" tabIndex={0} aria-label={SHOW_CHARGEABLE + " " + (isChargeable ? SELECTED : NOT_SELECTED)} onKeyDown={handleKeyToggle} onClick={handleToggle}>
+          <span className="chargeable-checkbox">
+            <input type="checkbox" checked={isChargeable} readOnly tabIndex={-1} aria-hidden="true"/>
             <div className="chargeable-label-wrapper" >
               <span className="chargeable-span"></span>
               <span className="chargeable-label no-select">{SHOW_CHARGEABLE_SHORT}</span>
             </div>
-          </label>
+          </span>
         </div>
       </div>
   );

@@ -16,6 +16,8 @@
   kahunaConfig: KahunaConfig,
   featureSwitches: String,
   imageTypes: String,
+  agencyPicksIngredients: String,
+  sentryClientConfig: String
 )
 <!DOCTYPE html>
 <html>
@@ -38,21 +40,27 @@
     <link rel="reauth-uri" href="@reauthUri" />
     <link rel="auth-uri" href="@kahunaConfig.authUri" />
 
-    @kahunaConfig.sentryDsn.map { dsn => <link rel="sentry-dsn" href="@dsn" /> }
     <link rel="stylesheet" href="@routes.Assets.versioned("stylesheets/main.css")" />
 
     <style>
         .ng-cloak { display: none }
+
+        .preview__image.preview__image--agency-pick {
+            border: 10px solid @kahunaConfig.agencyPicksColour;
+            box-sizing: border-box;
+        }
     </style>
 
     <script>
         this._clientConfig = {
           rootUri: "@Html(kahunaConfig.rootUri)",
+          contentWebBaseUrl: "@Html(kahunaConfig.contentWebBaseUrl)",
           sessionId: "@Html(kahunaConfig.sessionId)",
           feedbackFormLink: "@Html(kahunaConfig.feedbackFormLink.getOrElse(""))",
           usageRightsHelpLink: "@Html(kahunaConfig.usageRightsHelpLink.getOrElse(""))",
           invalidSessionHelpLink: "@Html(kahunaConfig.invalidSessionHelpLink.getOrElse(""))",
           supportEmail: "@Html(kahunaConfig.supportEmail.getOrElse(""))",
+          uploadImagesPermissionSupportEmail: "@Html(kahunaConfig.uploadImagesPermissionSupportEmail.getOrElse(""))",
           staffPhotographerOrganisation: "@Html(kahunaConfig.staffPhotographerOrganisation)",
           fieldAliases: @Html(fieldAliases),
           homeLinkHtml: '@Html(kahunaConfig.homeLinkHtml.getOrElse(""))',
@@ -80,6 +88,8 @@
           featureSwitches: @Html(featureSwitches),
           telemetryUri: '@kahunaConfig.telemetryUri.getOrElse("")',
           usePermissionsFilter: @kahunaConfig.usePermissionsFilter.getOrElse(false),
+          aiSearchEnabled: @kahunaConfig.aiSearchEnabled,
+          aiSearchResultLimit: @kahunaConfig.aiSearchResultLimit,
           usageRightsSummary: @kahunaConfig.usageRightsSummary.getOrElse(false),
           interimFilterOptions: @Html(interimFilterOptions),
           permissionsDefault: "@kahunaConfig.permissionsDefault",
@@ -88,6 +98,10 @@
           maybeUploadLimitInBytes: @kahunaConfig.maybeUploadLimitInBytes.getOrElse(0),
           announcements: @Html(announcements),
           imageTypes: @Html(imageTypes),
+          agencyPicksIngredients: @Html(agencyPicksIngredients),
+          sentry: @Html(sentryClientConfig),
+          // We merge in any test-specific client configuration overrides from playwright
+          ...(window._testClientConfig ?? {})
         }
     </script>
 
@@ -105,9 +119,50 @@
 
 <script src="@routes.Assets.versioned("dist/build.js")"></script>
 
+@kahunaConfig.liveReloadUri.map { liveReloadUri =>
+    <!--
+      Enables browser auto-refresh when `npm run watch` rebuilds the bundle (see webpack.config.dev.js).
+      Proxied over https via dev-nginx's `hmr.media` mapping (see dev/nginx-mappings.yml.template) so it
+      works when accessing kahuna via https://media.local.dev-gutools.co.uk.
+      The explicit `port=443` stops the livereload client defaulting to connecting to the unproxied port 35729.
+    -->
+    <script src="@liveReloadUri/livereload.js?port=443"></script>
+}
+
 @scriptsToLoad.map { scriptDetail =>
 <script async="@scriptDetail.async" src="@scriptDetail.host/@scriptDetail.path"></script>
 }
+
+<script module="true">
+
+    const telemetryUri = window._clientConfig.telemetryUri;
+
+    if(telemetryUri) {
+        let loadedPageUri = window.location.pathname;
+
+        function loadTrackingPixel() {
+            const image = new Image();
+            const path = window.location.pathname;
+            image.src = `${window._clientConfig.telemetryUri}/guardian-tool-accessed?app=kahuna&path=` + path;
+        }
+
+        const observer = new MutationObserver(() => {
+            if (loadedPageUri !== window.location.pathname) {
+                loadedPageUri = window.location.pathname;
+                loadTrackingPixel();
+            }
+        });
+
+        observer.observe(window.document.body, {
+            characterDataOldValue: true,
+            subtree: true,
+            childList: true,
+            characterData: true
+        });
+
+        loadTrackingPixel();
+    }
+</script>
 
 </body>
 </html>

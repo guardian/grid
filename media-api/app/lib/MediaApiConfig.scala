@@ -1,11 +1,17 @@
 package lib
 
-import com.amazonaws.services.cloudfront.util.SignerUtils
 import com.gu.mediaservice.lib.config.{CommonConfigWithElastic, GridConfigResources}
+import com.gu.mediaservice.lib.elasticsearch.filters
+import com.gu.mediaservice.lib.imgproxy.{ImgProxySigning, ImgProxyUrlBuilder}
+import com.sksamuel.elastic4s.ElasticApi.{matchPhraseQuery, should}
+import com.sksamuel.elastic4s.ElasticDsl.matchQuery
+import com.sksamuel.elastic4s.requests.searches.queries.Query
+import com.sksamuel.elastic4s.requests.searches.queries.matches.MatchQuery
 import org.joda.time.DateTime
 import scalaz.NonEmptyList
 
-import java.security.PrivateKey
+import scala.collection.immutable
+import scala.concurrent.duration.FiniteDuration
 import scala.util.Try
 
 case class StoreConfig(
@@ -22,6 +28,7 @@ class MediaApiConfig(resources: GridConfigResources) extends CommonConfigWithEla
 
   //Lazy allows this to be empty and not break things unless used somewhere
   lazy val imgPublishingBucket = string("publishing.image.bucket")
+  val awsRegionName = string("aws.region")
 
   val imageBucket: String = string("s3.image.bucket")
   val thumbBucket: String = string("s3.thumb.bucket")
@@ -46,13 +53,35 @@ class MediaApiConfig(resources: GridConfigResources) extends CommonConfigWithEla
   val loaderUri: String = services.loaderBaseUri
   val metadataUri: String = services.metadataBaseUri
   val imgopsUri: String = services.imgopsBaseUri
+  val imgproxyUri: String = services.imgproxyBaseUri
+  val useImgProxy: Boolean = boolean("images.imgproxy.enabled")
+  // Optional. Unsigned, clients template their own imgproxy URLs, and anyone who knows an image's S3 key can
+  // fetch it from imgproxy - see docs/06-objects-of-interest/03-imgproxy.md for when that matters.
+  val imgproxySigning: Option[ImgProxySigning] =
+    ImgProxySigning.fromConfig(stringOpt("images.imgproxy.key"), stringOpt("images.imgproxy.salt"))
+  // Signed URLs can't be templated client-side, so we sign a URL per "WIDTHxHEIGHT" bounding box and clients
+  // pick the smallest that covers what they need: common screen sizes for the full-screen and crop views.
+  val imgproxySignedSizes: Seq[(Int, Int)] = {
+    val configured = configuration.getOptional[Seq[String]]("images.imgproxy.signedSizes")
+      .getOrElse(Seq("1920x1080", "2560x1440"))
+    ImgProxyUrlBuilder.sortSizes(configured.map(size => ImgProxyUrlBuilder.parseSize(size).getOrElse(
+      sys.error(s"Invalid images.imgproxy.signedSizes entry '$size', expected WIDTHxHEIGHT")
+    )))
+  }
+  val imgproxySignedUrlTtlSeconds: Option[Long] =
+    configuration.getOptional[FiniteDuration]("images.imgproxy.signedUrlTtl").map(_.toSeconds).filter(_ > 0)
   val usageUri: String = services.usageBaseUri
   val leasesUri: String = services.leasesBaseUri
   val authUri: String = services.authBaseUri
   val collectionsUri: String = services.collectionsBaseUri
 
   val requiredMetadata = NonEmptyList("credit", "description", "usageRights")
-
+  val capiPreviewUrl = string("capi.preview.url")
+  val capiPreviewRole = stringOpt("capi.preview.role")
+  val defaultMaxRetries = 4
+  val capiMaxRetries: Int = intDefault("capi.maxRetries", defaultMaxRetries)
+  val capiApiKey = string("capi.apiKey")
+  val composerDomain = string("composer.domain")
   val syndicationStartDate: Option[DateTime] = Try {
     stringOpt("syndication.start").map(d => DateTime.parse(d).withTimeAtStartOfDay())
   }.toOption.flatten
@@ -69,5 +98,21 @@ class MediaApiConfig(resources: GridConfigResources) extends CommonConfigWithEla
     configuration.getOptional[Map[String, String]]("usageRestrictions").getOrElse(Map.empty)
 
   val restrictDownload: Boolean = boolean("restrictDownload")
+  // When true, embedded metadata (EXIF/IPTC/XMP) is stripped from downloaded original images via ExifTool,
+  // keeping only the copyright/credit fields. When false (the default), images are streamed unmodified.
+  val stripDownloadMetadata: Boolean = boolean("images.downloads.stripMetadata.enabled")
+  val takedownEnabled: Boolean = booleanOpt("image.takedown.enabled").getOrElse(false)
 
+  val queueUrl: String = stringOpt("sqs.embedder.queue.url").getOrElse("")
+
+  val aiSearchResultLimit: Int = intOpt("ai.search.resultLimit").getOrElse(200)
+  val aiSearchEmbeddingCacheMaxSize: Int = intOpt("ai.search.embeddingCache.maxSize").getOrElse(500)
+
+  val maybeAgencyPickQuery: Option[Query] = agencyPicksIngredients.map { ingredients =>
+    filters.or(
+      ingredients.flatMap {
+        case (field, values) => values.map(matchPhraseQuery(field, _))
+      }.toList: _*
+    )
+  }
 }

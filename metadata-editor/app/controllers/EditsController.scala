@@ -3,8 +3,6 @@ package controllers
 
 import java.net.URI
 import java.net.URLDecoder.decode
-
-import com.amazonaws.AmazonServiceException
 import com.gu.mediaservice.GridClient
 import com.gu.mediaservice.lib.argo.ArgoHelpers
 import com.gu.mediaservice.lib.argo.model._
@@ -22,6 +20,7 @@ import org.joda.time.DateTime
 import play.api.libs.json._
 import play.api.libs.ws.WSClient
 import play.api.mvc.{BaseController, ControllerComponents}
+import software.amazon.awssdk.awscore.exception.AwsServiceException
 
 import scala.concurrent.{ExecutionContext, Future}
 import scala.collection.compat._
@@ -59,7 +58,7 @@ class EditsController(
   import com.gu.mediaservice.lib.metadata.UsageRightsMetadataMapper.usageRightsToMetadata
 
   val services: Services = new Services(config.domainRoot, config.serviceHosts, Set.empty)
-  val gridClient: GridClient = GridClient(services)(ws)
+  val gridClient: GridClient = GridClient(services, services.metadataBaseUri)(ws)
 
   val metadataBaseUri = config.services.metadataBaseUri
   private val AuthenticatedAndAuthorised = auth andThen authorisation.CommonActionFilters.authorisedForArchive
@@ -73,22 +72,22 @@ class EditsController(
   // TODO: Think about calling this `overrides` or something that isn't metadata
   def getAllMetadata(id: String) = auth.async {
     val emptyResponse = respond(Edits.getEmpty)(editsEntity(id))
-    editsStore.getV2(id) map { dynamoEntry =>
+    editsStore.get(id) map { dynamoEntry =>
       dynamoEntry.asOpt[Edits]
         .map(respond(_)(editsEntity(id)))
         .getOrElse(emptyResponse)
     } recover { case NoItemFound => emptyResponse }
   }
 
-  def getEdits(id: String) = auth.async {
-    editsStore.getV2(id) map { dynamoEntry =>
+  def getEdits(id: String) = auth.allowInnerService.async {
+    editsStore.get(id) map { dynamoEntry =>
       val edits = dynamoEntry.asOpt[Edits]
       respond(data = edits)
     } recover { case NoItemFound => NotFound }
   }
 
   def getArchived(id: String) = auth.async {
-    editsStore.booleanGetV2(id, Edits.Archived) map { archived =>
+    editsStore.booleanGet(id, Edits.Archived) map { archived =>
       respond(archived)
     } recover {
       case NoItemFound => respond(false)
@@ -106,7 +105,7 @@ class EditsController(
     )
   }
 
-  def unsetArchived(id: String) = auth.async {
+  def unsetArchived(id: String) = AuthenticatedAndAuthorised.async {
     editsStore.removeKey(id, Edits.Archived)
       .map(publish(id, UpdateImageUserMetadata))
       .map(_ => respond(false))
@@ -114,7 +113,7 @@ class EditsController(
 
 
   def getLabels(id: String) = auth.async {
-    editsStore.setGetV2(id, Edits.Labels)
+    editsStore.setGet(id, Edits.Labels)
       .map(labelsCollection(id, _))
       .map {case (_, labels) => respondCollection(labels)} recover {
       case NoItemFound => respond(Array[String]())
@@ -131,7 +130,7 @@ class EditsController(
           .map(publish(id, UpdateImageUserMetadata))
           .map(edits => labelsCollection(id, edits.labels.toSet))
           .map { case (uri, l) => respondCollection(l) } recover {
-            case _: AmazonServiceException => BadRequest
+            case _: AwsServiceException => BadRequest
           }
     )
   }
@@ -145,8 +144,8 @@ class EditsController(
 
 
   def getMetadata(id: String) = auth.async {
-    editsStore.getV2(id).map { dynamoEntry =>
-      val metadata = (dynamoEntry \ Edits.Metadata).as[ImageMetadata]
+    editsStore.get(id).map { dynamoEntry =>
+      val metadata = (dynamoEntry \ Edits.Metadata).asOpt[ImageMetadata].getOrElse(Edits.emptyMetadata)
       respond(metadata)
     } recover {
       case NoItemFound => respond(Json.toJson(JsObject(Nil)))
@@ -176,7 +175,7 @@ class EditsController(
   }
 
   def setMetadataFromUsageRights(id: String) = (auth andThen authorisedForEditMetadataOrUploader(id)).async { req =>
-    editsStore.getV2(id) flatMap { dynamoEntry =>
+    editsStore.get(id) flatMap { dynamoEntry =>
       gridClient.getMetadata(id, auth.getOnBehalfOfPrincipal(req.user)) flatMap { imageMetadata =>
         val edits = dynamoEntry.as[Edits]
         val originalUserMetadata = edits.metadata
@@ -206,7 +205,7 @@ class EditsController(
   }
 
   def getUsageRights(id: String) = auth.async {
-    editsStore.getV2(id).map { dynamoEntry =>
+    editsStore.get(id).map { dynamoEntry =>
       val usageRights = (dynamoEntry \ Edits.UsageRights).as[UsageRights]
       respond(usageRights)
     } recover {
@@ -214,7 +213,7 @@ class EditsController(
     }
   }
 
-  def setUsageRights(id: String) = auth.async(parse.json) { req =>
+  def setUsageRights(id: String) = (auth andThen authorisedForEditMetadataOrUploader(id)).async(parse.json) { req =>
     (req.body \ "data").asOpt[UsageRights].map(usageRight => {
       editsStore.jsonAdd(id, Edits.UsageRights, DynamoDB.caseClassToMap(usageRight))
         .map(publish(id, UpdateImageUserMetadata))
@@ -222,11 +221,10 @@ class EditsController(
     }).getOrElse(Future.successful(respondError(BadRequest, "invalid-form-data", "Invalid form data")))
   }
 
-  def deleteUsageRights(id: String) = auth.async { req =>
+  //TODO - remove as a second step
+  def deleteUsageRights(id: String) = (auth andThen authorisedForEditMetadataOrUploader(id)).async { req =>
     editsStore.removeKey(id, Edits.UsageRights).map(publish(id, UpdateImageUserMetadata)).map(edits => Accepted)
   }
-
-
 
   private def labelsCollection(id: String, labels: Set[String]): (URI, Seq[EmbeddedEntity[String]]) =
     (labelsUri(id), labels.map(setUnitEntity(id, Edits.Labels, _)).toSeq)

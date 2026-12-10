@@ -1,9 +1,12 @@
 package lib.querysyntax
 
 import com.gu.mediaservice.lib.ImageFields
+import com.gu.mediaservice.lib.formatting.parseDateFromQuery
 import com.gu.mediaservice.model.{Jpeg, MimeType, Png, Tiff}
 import org.joda.time.DateTime
 import org.parboiled2._
+
+import scala.util.Try
 
 case class InvalidQuery(message: String) extends Exception(message)
 
@@ -33,6 +36,7 @@ class QuerySyntax(val input: ParserInput) extends Parser with ImageFields {
   def Filter = rule {
     HasMatch ~> Match |
     IsMatch ~> Match |
+    SimilarMatch ~> Match |
     DateConstraintMatch |
     DateRangeMatch ~> Match | AtMatch |
     FileTypeMatch ~> Match |
@@ -50,6 +54,11 @@ class QuerySyntax(val input: ParserInput) extends Parser with ImageFields {
   def IsMatchField = rule { capture(IsFieldName) ~> (_ => IsField) }
   def IsFieldName = rule { "is" }
   def IsMatchValue = rule { QuotedString ~> IsValue | String ~> IsValue }
+
+  def SimilarMatch = rule { SimilarMatchField ~ ':' ~ SimilarMatchValue }
+  def SimilarMatchField = rule { capture(SimilarFieldName) ~> (_ => SimilarField) }
+  def SimilarFieldName = rule { "similar" }
+  def SimilarMatchValue = rule { QuotedString ~> SimilarValue | String ~> SimilarValue }
 
   def NestedMatch = rule { ParentField ~ "@" ~ NestedField ~ ':' ~ ExactMatchValue }
   def NestedDateMatch = rule { ParentField ~ "@" ~ DateConstraintMatch ~> (
@@ -94,7 +103,7 @@ class QuerySyntax(val input: ParserInput) extends Parser with ImageFields {
   )}
 
   def ParentField = rule { capture(AllowedParentFieldName)  ~> resolveNamedField _ }
-  def NestedField = rule { capture(AllowedNestedFieldName) ~> resolveNamedField _ }
+  def NestedField = rule { capture(AllowedNestedFieldName) ~> resolveNestedField _ }
   def MatchField = rule { (capture(AllowedFieldName) | QuotedString | StringWithoutColon) ~> resolveNamedField _ }
 
   def AllowedParentFieldName = rule { "usages" }
@@ -131,6 +140,14 @@ class QuerySyntax(val input: ParserInput) extends Parser with ImageFields {
     "leasedBy" |
     "person" |
     "imageType"
+  }
+
+  // Note: usages@orderedBy is left as SingleField("orderedBy") here and resolved in
+  // QueryBuilder.makeQuery so it can honour runtime field.aliases overrides within usages.*.
+  def resolveNestedField(name: String): Field = name match {
+    case "section" => MultipleField(List("printUsageMetadata.sectionCode", "printUsageMetadata.sectionName").map(usagesField))
+    case "publication" => MultipleField(List("printUsageMetadata.publicationName", "printUsageMetadata.publicationCode").map(usagesField))
+    case field => resolveNamedField(field)
   }
 
   def resolveNamedField(name: String): Field = (name match {
@@ -195,7 +212,7 @@ class QuerySyntax(val input: ParserInput) extends Parser with ImageFields {
   def AllowedDateFieldName = rule { "date" | "uploaded" | "taken" | "added" }
 
   def MatchDateValue = rule {
-    (QuotedString | String) ~> normaliseDateExpr _ ~> parseDate _ ~> (d => {
+    (QuotedString | String) ~> parseDate _ ~> (d => {
       test(d.isDefined) ~ push(d.get)
     })
   }
@@ -245,9 +262,10 @@ class QuerySyntax(val input: ParserInput) extends Parser with ImageFields {
   )
 
   def parseDate(expr: String): Option[DateTime] = {
+    val normalised = normaliseDateExpr(expr)
     dateParsers.foldLeft[Option[DateTime]](None) { case (res, parser) =>
-      res orElse parser.parseDate(expr)
-    }
+      res orElse parser.parseDate(normalised)
+    }.orElse(Try(parseDateFromQuery(expr)).toOption.flatten)
   }
 
   def parseDateRange(expr: String): Option[DateRange] = {

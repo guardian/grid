@@ -1,5 +1,6 @@
 package com.gu.mediaservice.lib.guardian.auth
 
+import com.gu.mediaservice.auth.Permissions
 import com.gu.mediaservice.lib.auth.Authentication.{Principal, UserPrincipal}
 import com.gu.mediaservice.lib.auth.Permissions._
 import com.gu.mediaservice.lib.auth.SimplePermission
@@ -25,7 +26,7 @@ class PermissionsAuthorisationProvider(configuration: Configuration, resources: 
       provider
     case _ =>
       val permissionsStage = if(config.isProd) { "PROD" } else { "CODE" }
-      PermissionsProvider(PermissionsConfig(permissionsStage, config.awsRegion, config.awsCredentials, permissionsBucket))
+      PermissionsProvider(PermissionsConfig(permissionsStage, config.awsRegion.toString, config.awsCredentials, permissionsBucket))
   }
 
   override def initialise(): Unit = {
@@ -51,14 +52,9 @@ class PermissionsAuthorisationProvider(configuration: Configuration, resources: 
       }
     }
     permissionContext match {
-      case GridAccess => hasPermission(Permissions.GridAccess)
-      case EditMetadata => hasPermission(Permissions.EditMetadata)
-      case DeleteImage => hasPermission(Permissions.DeleteImage)
-      case DeleteCropsOrUsages => hasPermission(Permissions.DeleteCrops)
-      case ShowPaid => hasPermission(Permissions.ShowPaid)
-      case Pinboard => hasPermission(Permissions.Pinboard)
-      case UploadImages => true
+      case UploadImages if !config.enforceUploadImagesPermission => true
       case ArchiveImages => true
+      case p => p.definition.exists(hasPermission)
     }
   }
 
