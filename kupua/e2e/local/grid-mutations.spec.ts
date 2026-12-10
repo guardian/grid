@@ -831,6 +831,22 @@ test.describe("U3 isolated uploads", () => {
     } finally { settle(); await page.unroute(rejectWrite); }
     await page.getByRole("button", { name: "Back to uploads", exact: true }).click();
     expect(new URL(page.url()).searchParams.get("batch")).toBe(batch);
+    const selectIssue = (await openActivity(page)).getByRole("button", { name: "Select it", exact: true });
+    const cancelDeparture = page.waitForEvent("dialog");
+    const canceledSelection = selectIssue.click();
+    const discard = await cancelDeparture;
+    expect(discard.message()).toMatch(/^Discard your /);
+    await discard.dismiss();
+    await canceledSelection;
+    expect(new URL(page.url()).pathname).toBe("/upload");
+    await expect(selectIssue).toBeVisible();
+    page.once("dialog", dialog => dialog.accept());
+    await selectIssue.click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/search");
+    const selected = page.getByRole("region", { name: "Image results table", exact: true }).locator(`[data-image-id="${ids[0]}"]`).first();
+    await expect(selected).toBeInViewport();
+    expect(await page.evaluate(id => (window as CommandWindow).__kupua_selection_store__.getState().selectedIds.has(id), ids[0])).toBe(true);
+    await expect(page.getByRole("button", { name: "Deselect", exact: true })).toBeFocused();
   });
 
   test("U4.5 combines one batch with all other uploads and preserves section inspection origins", async ({ page }) => {

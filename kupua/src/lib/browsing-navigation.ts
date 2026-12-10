@@ -51,14 +51,16 @@ export function captureBrowsingDeparture(location: {
   departures.set(location.pathname, { search: location.search, key, density: useUiPrefsStore.getState().density });
 }
 
-export function returnToBrowsing(navigate: NavigateFn, path: BrowsingPath): void {
+export function returnToBrowsing(navigate: NavigateFn, path: BrowsingPath, { resultsOnly = false } = {}): string {
   const destination = departures.get(path);
   markPushSnapshot();
   consumeUserInitiatedFlag();
   const state = withFreshKupuaKey(path === "/search" ? { _suppressRestorePulse: true } : undefined);
   const snapshot = destination?.key ? snapshotStore.get(destination.key) : undefined;
   if (snapshot && typeof state.kupuaKey === "string") snapshotStore.set(state.kupuaKey, snapshot);
-  void navigate({ to: path, search: destination?.search ?? (path === "/search" ? DEFAULT_SEARCH : {}), state });
+  const search = destination?.search ?? (path === "/search" ? DEFAULT_SEARCH : {});
+  void navigate({ to: path, search: resultsOnly ? { ...search, image: undefined, crop: undefined, cropping: undefined } : search, state });
+  return state.kupuaKey as string;
 }
 
 export function restoreBrowsingDensity(path: BrowsingPath): void {

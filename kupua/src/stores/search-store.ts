@@ -588,7 +588,7 @@ interface SearchState {
    * Calls _findAndFocusImage with no fallback (same query/sort).
    * On failure (image deleted), clears focus.
    */
-  seekToFocused: () => Promise<void>;
+  seekToFocused: () => Promise<"found" | "not-found" | void>;
   fetchAggregations: (mode?: "debounced" | "immediate" | "force") => Promise<void>;
   fetchExpandedAgg: (field: string) => Promise<void>;
   collapseExpandedAgg: (field: string) => void;
@@ -1794,7 +1794,7 @@ async function _findAndFocusImage(
   orderingAttempts = 1,
   retainedTarget?: Image,
   onUploadRefreshDeferred?: (retry?: boolean) => void,
-): Promise<void> {
+): Promise<"not-found" | void> {
   const { dataSource } = get();
   const recoveryResults = get().results;
   const recoveryPlacement = get().sortAroundFocusGeneration;
@@ -1937,7 +1937,7 @@ async function _findAndFocusImage(
         if (combinedSignal.aborted) return;
       }
       degrade();
-      return;
+      return sortResult.hits.length === 0 ? "not-found" as const : undefined;
     }
 
     const targetHit = sortResult.hits[0];
@@ -2404,6 +2404,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
     const hintOffset = get()._focusedImageKnownOffset;
     const controller = _findFocusAbortController;
     const focusIntent = get()._focusIntent;
+    let outcome: "found" | "not-found" | undefined;
     const unsubscribe = useSearchStore.subscribe(state => {
       if (state._focusIntent !== focusIntent && !signal.aborted) {
         controller.abort();
@@ -2423,7 +2424,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
         discoveredTotal = discovered.metadata.total;
         adoptDiscoveryMetadata(discovery, discovered.metadata, get, set);
       }
-      await _findAndFocusImage(focusedImageId, discovery?.params ?? params, get, set,
+      const lookup = await _findAndFocusImage(focusedImageId, discovery?.params ?? params, get, set,
         undefined, undefined, hintOffset, undefined, undefined, signal, discoveredTotal);
       if (signal.aborted || searchGeneration !== _searchGeneration) return;
       if (discovery && get().sortAroundFocusGeneration !== genBefore) {
@@ -2435,6 +2436,8 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
         devLog(`[seekToFocused] image ${focusedImageId} not found — clearing focus`);
         set({ focusedImageId: null, _pendingFocusDelta: null, _focusedImageKnownOffset: null });
       }
+      if (lookup === "not-found") outcome = lookup;
+      else if (get().sortAroundFocusGeneration !== genBefore) outcome = "found";
     } catch (error) {
       if (signal.aborted || searchGeneration !== _searchGeneration) return;
       set({ error: error instanceof Error ? error.message : "Focus lookup failed", loading: false,
@@ -2443,6 +2446,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
       unsubscribe();
       await finishAbandonedDiscovery(discovery ?? undefined, signal, focusedImageId, get, set);
     }
+    if (!signal.aborted && searchGeneration === _searchGeneration && get()._focusIntent === focusIntent) return outcome;
   },
 
   search: async (sortAroundFocusId?: string | null, options?: SearchOptions) => {

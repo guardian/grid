@@ -48,7 +48,7 @@ let cancelHome: (() => void) | null = null;
  *   correct data. If search() throws, navigation still fires (graceful
  *   degradation — the user gets to the home state, possibly with an error).
  */
-export async function resetToHome(navigate: () => void | string, traceInteractionId?: string, history?: RouterHistory) {
+export async function resetToHome(navigate: () => void | string, traceInteractionId?: string, history?: RouterHistory, { preserveView = false } = {}) {
   if (hasChangedDetails() && !await allowDetailsDeparture("Discard edit")) return;
   cancelHome?.();
   const densityIntent = useUiPrefsStore.getState()._densityIntent;
@@ -115,7 +115,7 @@ export async function resetToHome(navigate: () => void | string, traceInteractio
   // prevents stale restores from any prior save. Also clear the viewport
   // anchor so the unmount doesn't fall back to a stale anchor.
   useSearchStore.getState().setFocusedImageId(null);
-  useSelectionStore.getState().clear();
+  if (!preserveView) useSelectionStore.getState().clear();
   clearDensityFocusRatio();
 
   // resetScrollAndFocusSearch calls abortExtends() internally to
@@ -129,7 +129,7 @@ export async function resetToHome(navigate: () => void | string, traceInteractio
   //
   // When already in grid view (no density switch), the scroll container
   // SURVIVES the navigation — the eager reset IS needed to scroll to top.
-  const willSwitchDensity = useUiPrefsStore.getState().density === "table";
+  const willSwitchDensity = !preserveView && useUiPrefsStore.getState().density === "table";
   resetScrollAndFocusSearch({ skipEagerScroll: willSwitchDensity, isCurrent });
 
   // Set params and fire the search. We AWAIT completion so the buffer
@@ -201,7 +201,7 @@ export async function resetToHome(navigate: () => void | string, traceInteractio
   // is suppressed, so the table mount finds no saved state and falls back
   // to scrollToIndex which lands at the wrong position).
   const preferences = useUiPrefsStore.getState();
-  if (preferences._densityIntent === densityIntent) {
+  if (!preserveView && preferences._densityIntent === densityIntent) {
     if (preferences.density === "table") releases.push(suppressDensityFocusSave());
     preferences.setDensity(defaultDensity(), "search");
     useZoomStore.getState().resetToHome();
@@ -226,7 +226,7 @@ export async function resetToHome(navigate: () => void | string, traceInteractio
   // Skip on touch devices: focus would pop the on-screen keyboard and
   // obscure most of the app on phones/tablets.
   requestAnimationFrame(() => {
-    if (!isCurrent()) return;
+    if (preserveView || !isCurrent()) return;
     if (new URL(window.location.href).searchParams.has("image")) return;
     if (isMobile()) return;
     const cqlInput = document.querySelector("cql-input");

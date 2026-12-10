@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useStore } from "zustand";
 import { activityIssues } from "@/lib/activity-issues";
 import { activityFile, confirmedOf, fullFrameCounts, liveProgressRows, projectActivity, uploadProgressText, type ActivityFile, type LiveRow, type NeedsRow, type ProgressRow } from "@/lib/activity-view";
@@ -9,7 +9,13 @@ import { dismissJustUploaded, type UploadedRow } from "@/lib/just-uploaded";
 import { uploadBatchMembership } from "@/lib/browsing-context";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { redactUploadError } from "@/lib/upload-error";
-import { pushNavigate, scrollFocusedIntoView } from "@/lib/orchestration/search";
+import { pushNavigate, pushNavigateAsPopstate, scrollFocusedIntoView } from "@/lib/orchestration/search";
+import { returnToBrowsing } from "@/lib/browsing-navigation";
+import { DEFAULT_SEARCH } from "@/lib/home-defaults";
+import { buildSearchKey } from "@/lib/image-offset-cache";
+import { getCurrentKupuaKey } from "@/lib/orchestration/history-key";
+import { resetToHome } from "@/lib/reset-to-home";
+import { allowDetailsDeparture } from "@/lib/details-departure";
 import { useSearchStore } from "@/stores/search-store";
 import { retryEntryId } from "@/stores/metadata-editor-store";
 import { checkUploadAttempts, dismissUploadAttempts, stopUploadTransfer, useUploadJobsStore } from "@/stores/upload-jobs-store";
@@ -74,24 +80,91 @@ function useRowActions() {
 const MAX_GROUP_RETRY = 10;
 const FILES_PER_PAGE = 25;
 
-/** Selects the affected images, brings the first into view and puts focus on Deselect, as the selection bar's issue list used to. Refuses above the selection cap. */
-function selectAffected(ids: readonly string[], compact: boolean): boolean {
-  if (ids.length > SELECTION_CAP) { refuseSelectionOverflow(); return false; }
+function replaceSelection(ids: readonly string[]) {
   const selection = useSelectionStore.getState();
   selection.clear();
-  if (selection.add([...ids]) === false) return false;
+  return selection.add([...ids]) !== false;
+}
+
+function revealAffected(ids: readonly string[]) {
   const search = useSearchStore.getState();
   const first = ids.reduce((leading, id) => (search.imagePositions.get(id) ?? Infinity) < (search.imagePositions.get(leading) ?? Infinity) ? id : leading);
   const position = search.imagePositions.get(first);
   if (position !== undefined && search.results[position - search.bufferOffset]?.id === first) {
     search.setFocusedImageId(first);
     scrollFocusedIntoView();
-  } else if (!search.params.aiQuery) {
-    search.setFocusedImageId(first);
-    void search.seekToFocused();
+    return;
   }
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(compact ? "[data-bottom-sheet] button[aria-expanded]" : 'button[aria-label="Deselect"]')?.focus({ preventScroll: true }));
-  return true;
+  if (search.params.aiQuery) return "not-found" as const;
+  search.setFocusedImageId(first);
+  return search.seekToFocused();
+}
+
+function nextFrame() {
+  return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+}
+
+function useSelectAffected(compact: boolean, onOpened: () => void) {
+  const navigate = useNavigate();
+  const { history } = useRouter();
+  const location = useRouterState({ select: state => state.location });
+  return async (ids: readonly string[]) => {
+    if (ids.length > SELECTION_CAP) { refuseSelectionOverflow(); return; }
+    let entryKey = getCurrentKupuaKey();
+    let arrival: Promise<void> | undefined;
+    const navigateAndTrack: typeof navigate = options => (arrival = navigate(options));
+    if (location.pathname !== "/search" || location.search.image) {
+      entryKey = location.pathname !== "/search" ? returnToBrowsing(navigateAndTrack, "/search", { resultsOnly: true })
+        : pushNavigate(navigateAndTrack, { to: "/search", search: { ...location.search, image: undefined, crop: undefined, cropping: undefined } });
+      await arrival;
+      await nextFrame();
+      if (getCurrentKupuaKey() !== entryKey) return;
+    } else {
+      const allowed = allowDetailsDeparture("Discard edit");
+      if (allowed !== true && (!await allowed || getCurrentKupuaKey() !== entryKey)) return;
+    }
+    if (!replaceSelection(ids)) return;
+    const selected = useSelectionStore.getState().selectedIds;
+    const ownsSelection = () => getCurrentKupuaKey() === entryKey && useSelectionStore.getState().selectedIds === selected;
+    onOpened();
+    if (useSearchStore.getState().loading) {
+      const focusIntent = useSearchStore.getState()._focusIntent;
+      await new Promise<void>(resolve => {
+        const finish = () => { unsubscribeSearch(); unsubscribeSelection(); unsubscribeHistory?.(); resolve(); };
+        const unsubscribeSearch = useSearchStore.subscribe(state => {
+          if (!state.loading || state._focusIntent !== focusIntent) finish();
+        });
+        const unsubscribeSelection = useSelectionStore.subscribe(() => { if (!ownsSelection()) finish(); });
+        const unsubscribeHistory = history?.subscribe(finish);
+      });
+      if (!ownsSelection() || useSearchStore.getState().loading || useSearchStore.getState().error || useSearchStore.getState()._focusIntent !== focusIntent) return;
+      await nextFrame();
+      if (!ownsSelection() || useSearchStore.getState().loading || useSearchStore.getState()._focusIntent !== focusIntent) return;
+    }
+    const reveal = revealAffected(ids);
+    let focusIntent = useSearchStore.getState()._focusIntent;
+    const outcome = await reveal;
+    const ownsFocus = () => ownsSelection() && useSearchStore.getState()._focusIntent === focusIntent;
+    if (!ownsFocus()) return;
+    if (outcome === "not-found" && buildSearchKey(useSearchStore.getState().params) !== buildSearchKey(DEFAULT_SEARCH)) {
+      let resetKey: string | undefined;
+      const reset = resetToHome(() => (resetKey = pushNavigateAsPopstate(navigateAndTrack, { to: "/search", search: DEFAULT_SEARCH })), undefined, history, { preserveView: true });
+      focusIntent = useSearchStore.getState()._focusIntent;
+      await reset;
+      await arrival;
+      await nextFrame();
+      if (!resetKey || getCurrentKupuaKey() !== resetKey) return;
+      entryKey = resetKey;
+      if (!ownsFocus()) return;
+      const afterReset = revealAffected(ids);
+      focusIntent = useSearchStore.getState()._focusIntent;
+      await afterReset;
+    }
+    requestAnimationFrame(() => {
+      if (!ownsFocus()) return;
+      document.querySelector<HTMLElement>(compact ? "[data-bottom-sheet] button[aria-expanded]" : 'button[aria-label="Deselect"]')?.focus({ preventScroll: true });
+    });
+  };
 }
 
 function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; onDismiss: (rows: readonly NeedsRow[]) => void; onDismissed: () => void; onOpened: () => void }) {
@@ -99,6 +172,7 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
   const retries = useStore(editor, state => state.retries);
   const { openImage } = useRowActions();
   const compact = useIsCompact();
+  const selectAffected = useSelectAffected(compact, onOpened);
   const [files, setFiles] = useState(false);
   const [filePage, setFilePage] = useState(0);
   const disclosure = useRef<HTMLButtonElement>(null);
@@ -129,7 +203,7 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
       {canRetry && <button type="button" className="upload-link" disabled={!ready.length} title={ready.length ? undefined : "Available shortly"}
         onClick={() => { for (const need of ready) editor.getState().retry(need.saveId, need.imageId); }}>Retry</button>}
       {canSelect && <button type="button" className="upload-link" onClick={() => {
-        if (selectAffected(selectIds, compact)) onOpened();
+        void selectAffected(selectIds);
       }}>{selectIds.length === 1 ? "Select it" : "Select them"}</button>}
       {row.files.length > 0 && <button ref={disclosure} type="button" className="upload-link" aria-expanded={files} onClick={() => setFiles(value => !value)}>{files ? "Hide files" : "Show files"}</button>}
       {row.openImage && <button type="button" className="upload-link" onClick={() => { openImage(row.openImage!); onOpened(); }}>Open</button>}

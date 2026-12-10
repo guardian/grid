@@ -464,7 +464,7 @@ describe("B17 browse, cursor restore and snap-back ownership", () => {
       const initial = useSearchStore.getState().search(targetId);
       let browse!: Promise<void>;
       await act(async () => { browse = useSearchStore.getState().seek(5000); });
-      let replacement!: Promise<void>;
+      let replacement!: Promise<unknown>;
       act(() => {
         replacement = successor === "cursor"
           ? useSearchStore.getState().restoreAroundCursor(targetId, cursor, missing ? 4001 : 20, true)
@@ -472,6 +472,7 @@ describe("B17 browse, cursor restore and snap-back ownership", () => {
       });
       try {
         await act(async () => { releaseInitial(); await initial; await replacement; });
+        if (successor === "focus") expect(await replacement).toBe(missing ? "not-found" : "found");
         expect(useSearchStore.getState()).toMatchObject({ total: 100, bufferOffset: 0, loading: false, error: null });
         expect(useSearchStore.getState().results.map(image => image?.id)).toEqual(expected.hits.map(image => image.id));
         if (!missing) expect(useSearchStore.getState().imagePositions.get(targetId)).toBe(20);
@@ -565,7 +566,7 @@ describe("B17 browse, cursor restore and snap-back ownership", () => {
     const fixture = await mountNavigation(true, "explicit");
     await act(async () => { await useSearchStore.getState().seek(4000); });
     const held = fixture.holdRead();
-    let snapBack!: Promise<void>;
+    let snapBack!: ReturnType<ReturnType<typeof useSearchStore.getState>["seekToFocused"]>;
     act(() => { snapBack = useSearchStore.getState().seekToFocused(); });
     try {
       await act(async () => { await useSearchStore.getState().seek(8000); });

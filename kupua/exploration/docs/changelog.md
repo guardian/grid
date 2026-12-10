@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 10 December 2026 - Reveal Activity selections in Search
+
+Activity uses the normal draft guard to leave Detail or Upload before revealing the affected images in Search. Keep the Search query when the target is found. On a confirmed miss, or when an unbuffered AI result cannot be located, reset the search and filters without resetting the Search density or zoom, then reveal the selection. Failed or interrupted lookups do not clear the search.
+
+Only a successful zero-hit lookup reports a miss, including when it joins initial Search discovery. Wait for the current results before revealing a buffered target, apply the draft guard to selections from Search itself, and do not restore old selection or focus over a newer interaction during the filter reset.
+
 ### 9 December 2026 - Refine result badges and restore Firefox progress animation
 
 Place collections before labels in Grid. Crowded groups split the available strip evenly and keep their edge fades; either group can use space the other leaves unused. Keyboard-focused pills can use the full group width when the fade is removed. Hide the hover-only label-add control while scrolling without changing its reserved width or hiding keyboard focus. Table pill layout is unchanged.
@@ -382,7 +388,7 @@ services:
 YAML
 ```
 
-The upload size ceiling is nginx's `client_max_body_size` for `loader.media` (20m) in `dev/nginx-mappings.yml`. Raise it and re-run dev-nginx `setup-app` to lift it; do not commit that edit.
+The upload size ceiling is nginx's `client_max_body_size` for `loader.media` (20m) in `/opt/homebrew/etc/nginx/servers/media-service.conf`. Raise it and re-run dev-nginx `grid/dev-nginx restart` to lift it locally until next setup run.
 
 ### 26 November 2026 - Copy image share links
 

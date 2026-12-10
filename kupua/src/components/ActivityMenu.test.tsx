@@ -16,6 +16,7 @@ import { resetJustUploaded } from "@/lib/just-uploaded";
 import { useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { useToastStore } from "@/stores/toast-store";
 import { getGridSessionPermissions } from "@/lib/grid-api-instance";
+import { registerDetailsGuard } from "@/lib/details-departure";
 
 const router = vi.hoisted(() => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
@@ -24,6 +25,7 @@ const router = vi.hoisted(() => {
 const access = vi.hoisted(() => ({ enabled: true, canUpload: false }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => router.navigate,
+  useRouter: () => ({}),
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) => select({ location: router.location }),
 }));
 vi.mock("@/lib/upload-commands", () => ({
@@ -348,7 +350,14 @@ it("selects the affected images, closes the list, brings the first into view and
   activityIssues.getState().recordIssue({ id: "batch:y:1", kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds: ["a"], count: 1, payload: { fieldId: "metadata_credit", rejected: 1, notSent: 0, total: 9 } });
   try {
     render(<><UploadActivity toolbar /><button type="button" aria-label="Deselect">Deselect</button></>);
-    fireEvent.click(within(openActivity()).getByRole("button", { name: "Select it" }));
+    const select = within(openActivity()).getByRole("button", { name: "Select it" });
+    const unregister = registerDetailsGuard(async () => false);
+    try {
+      await act(async () => { fireEvent.click(select); });
+      expect(clear).not.toHaveBeenCalled();
+      expect(select.isConnected).toBe(true);
+    } finally { unregister(); }
+    fireEvent.click(select);
     expect(add).toHaveBeenCalledWith(["a"]);
     expect(setFocusedImageId).toHaveBeenCalledWith("a");
     expect(scrollFocusedIntoView).toHaveBeenCalledOnce();

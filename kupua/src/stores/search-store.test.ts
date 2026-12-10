@@ -1719,7 +1719,7 @@ describe("abort / concurrent safety", () => {
       return searchAfter(...args);
     });
     vi.useFakeTimers();
-    let replacement: Promise<void>;
+    let replacement: Promise<unknown>;
     if (purpose === "focus") {
       actions().setFocusedImageId("img-4000");
       replacement = actions().seekToFocused();
@@ -2848,7 +2848,7 @@ describe("seekToFocused (arrow snap-back)", () => {
     const genBefore = state().sortAroundFocusGeneration;
 
     // seekToFocused should bring it back
-    await runAfterCooldown(() => actions().seekToFocused());
+    expect(await runAfterCooldown(() => actions().seekToFocused())).toBe("found");
     await waitFor(
       () => state().sortAroundFocusGeneration > genBefore,
       3000,
@@ -2874,8 +2874,7 @@ describe("seekToFocused (arrow snap-back)", () => {
     // Simulate image deletion
     mock.removedIds.add("img-50");
 
-    // seekToFocused should detect failure and clear focus
-    await runAfterCooldown(() => actions().seekToFocused());
+    expect(await runAfterCooldown(() => actions().seekToFocused())).toBe("not-found");
     await waitFor(
       () => state().sortAroundFocusStatus === null,
       3000,
@@ -2884,6 +2883,13 @@ describe("seekToFocused (arrow snap-back)", () => {
 
     expect(state().focusedImageId).toBeNull();
     expect(state()._pendingFocusDelta).toBeNull();
+  });
+
+  it("does not report exclusion when the image lookup fails", async () => {
+    await actions().search();
+    actions().setFocusedImageId("img-4000");
+    vi.spyOn(mock, "searchAfter").mockRejectedValueOnce(new Error("Lookup unavailable"));
+    expect(await actions().seekToFocused()).toBeUndefined();
   });
 
   it("succeeds immediately when focused image is already in buffer", async () => {
@@ -4442,7 +4448,7 @@ describe("AI search — sortAroundFocusId (Back-navigation restore)", () => {
           bufferOffset: 4000, startCursor: resident.sortValues[0], endCursor: resident.sortValues.at(-1),
           imagePositions: new Map(resident.hits.map((image, index) => [image.id, index + 4000])) });
         const searching = actions().search();
-        let browsing = Promise.resolve();
+        let browsing: Promise<unknown> = Promise.resolve();
         try {
           await vi.advanceTimersByTimeAsync(2100);
           if (operation === "queued") actions().queueBrowsePosition(6000);

@@ -642,7 +642,7 @@ describe("viewport-valid velocity reports", () => {
       }
       return original(...args);
     });
-    let pending!: Promise<void>;
+    let pending!: Promise<unknown>;
     act(() => {
       useSearchStore.getState().setFocusedImageId("img-5000");
       pending = useSearchStore.getState().seekToFocused();
