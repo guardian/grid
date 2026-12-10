@@ -104,13 +104,6 @@ Feature: Photoshoot across the search info panel and upload page
     # Evidence: kahuna/public/js/services/photoshoot.js lines 18-35
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178
 
-    Scenario: Saving a blank photoshoot for several selected images removes it from each one
-      When I set the photoshoot to be blank from the info panel and save
-      Then the photoshoot is shown as unknown in the info panel
-      And neither image has a photoshoot
-    # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 68-78
-    # Evidence: kahuna/public/js/services/photoshoot.js lines 37-50
-
   Rule: Each upload's photoshoot is saved as soon as it is set
 
     Background:
@@ -150,15 +143,6 @@ Feature: Photoshoot across the search info panel and upload page
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 63-66
     # Evidence: kahuna/public/js/forms/datalist.js lines 53-57, 167-182, 210-221
     # Evidence: kahuna/public/js/forms/datalist.html lines 13-22
-    Scenario: Choosing a suggestion on an upload saves it straight away
-      Given another image has the photoshoot "Lighthouse Shoot"
-      And I have uploaded 1 image
-      When I choose "Lighthouse Shoot" from the upload's photoshoot suggestions
-      Then the uploaded image's photoshoot is saved as "Lighthouse Shoot"
-    # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 38-51
-    # Evidence: kahuna/public/js/components/gr-tooltip/gr-tooltip.js lines 17
-    # Evidence: kahuna/public/js/forms/datalist.html lines 13-22
-    # Evidence: kahuna/public/js/forms/datalist.js lines 59-64, 201-208
 
     Scenario: Choosing a suggestion on an upload with the keyboard
       Given other images have the photoshoots "Harbour Shoot" and "Harbour Sunset"

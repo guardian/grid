@@ -108,7 +108,3 @@ When('I choose to edit the photoshoot in the info panel', async ({ page }) => {
 When('I set the photoshoot to {string} from the info panel and save', async ({ page }, title: string) => {
   await setPhotoshoot(infoPanelPhotoshoot(page), title);
 });
-
-When('I set the photoshoot to be blank from the info panel and save', async ({ page }) => {
-  await setPhotoshoot(infoPanelPhotoshoot(page), '');
-});

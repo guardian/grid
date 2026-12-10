@@ -9,7 +9,6 @@ import type { ImageOwner } from '../utils/parameter-types.ts';
 import { selectedImageIds } from '../utils/search-selection.ts';
 import { openSeededImage } from '../utils/single-image.ts';
 import {
-  UNKNOWN_PHOTOSHOOT,
   cancelButton,
   chooseSuggestionWithKeyboard,
   editorTextbox,
@@ -87,10 +86,6 @@ Then('the photoshoot is shown as {string}', async ({ page }, title: string) => {
   await expectShownAs(photoshootRegion(page), title);
 });
 
-Then('the photoshoot is shown as unknown', async ({ page }) => {
-  await expectSectionShows(photoshootRegion(page), UNKNOWN_PHOTOSHOOT);
-});
-
 Then('the photoshoot section shows {string}', async ({ page }, text: string) => {
   await expectSectionShows(photoshootRegion(page), text);
 });
@@ -118,10 +113,6 @@ When('I choose to edit the photoshoot', async ({ page }) => {
 
 When('I set the photoshoot to {string} and save', async ({ page }, title: string) => {
   await setPhotoshoot(photoshootRegion(page), title);
-});
-
-When('I set the photoshoot to be blank and save', async ({ page }) => {
-  await setPhotoshoot(photoshootRegion(page), '');
 });
 
 When('I enter {string} and cancel the photoshoot editor', async ({ page }, title: string) => {

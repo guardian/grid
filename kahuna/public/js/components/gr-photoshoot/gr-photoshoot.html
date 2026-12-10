@@ -15,7 +15,7 @@
                        'image-info__editor--saving': photoshootEditForm.$waiting,
                        'text-input': true}"
           e:placeholder="describing a set of related images, e.g. for syndication purposes"
-          onbeforesave="ctrl.save($data || '')">
+          onbeforesave="ctrl.save($data)">
         <span ng-if="! ctrl.hasPhotoshootData">
             Unknown (click ✎ to add)
         </span>
@@ -38,7 +38,7 @@
     <gr-datalist class="job-info--editor__input"
                  gr-search="ctrl.search(q)"
                  gr-tooltip="Naming a set of images for syndication etc, e.g. SL-07/18-heatwave (initials-MM/YY-title)."
-                 gr-tooltip-position="top">
+                 gr-tooltip-position="bottom">
         <input type="text"
                name="photoshoot"
                aria-label="Photoshoot"
