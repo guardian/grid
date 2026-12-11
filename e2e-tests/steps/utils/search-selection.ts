@@ -21,18 +21,22 @@ export const resultCard = (page: Page, imageId: string) =>
 
 export const infoPanel = (page: Page) => page.getByRole('region', { name: 'Image information' });
 
-/** Search for exactly the images `ids`, and wait for them all to be shown. */
-export async function showInSearch(page: Page, ids: string[]): Promise<void> {
+/**
+ * Search for exactly the images `ids`, and wait for them all to be shown. With a `query`, the
+ * search is for that too, so the images must match it.
+ */
+export async function showInSearch(page: Page, ids: string[], query?: string): Promise<void> {
   // Include non-free images, which the default free-only search leaves out, e.g. copies with
   // no usage rights.
-  await page.goto(`${KAHUNA_APP_URL}/search?ids=${ids.join(',')}&nonFree=true`);
+  const params = new URLSearchParams({ ...(query ? { query } : {}), ids: ids.join(','), nonFree: 'true' });
+  await page.goto(`${KAHUNA_APP_URL}/search?${params}`);
   await expect(resultCards(page)).toHaveCount(ids.length);
 }
 
 /** Show exactly the images `ids` in search results, as the images later steps select. */
-export async function showForSelection(page: Page, testContext: TestContext, ids: string[]): Promise<void> {
+export async function showForSelection(page: Page, testContext: TestContext, ids: string[], query?: string): Promise<void> {
   testContext.selectedImages = ids;
-  await showInSearch(page, ids);
+  await showInSearch(page, ids, query);
 }
 
 /**

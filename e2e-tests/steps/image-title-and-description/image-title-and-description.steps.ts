@@ -7,7 +7,6 @@ import { DOMAIN } from '../../setup/constants.ts';
 import { E2E_METADATA_FIELD_TEMPLATES } from '../../setup/config.ts';
 import { isSearchRun } from '../search/helpers.ts';
 import { imageMetadata } from '../utils/api/media-api.ts';
-import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
 
 type Field = 'title' | 'description';
@@ -57,6 +56,8 @@ const editorButton = (page: Page, field: Field, name: string): Locator =>
 /** The template preview; only the preview <dd>s carry these classes (gr-image-metadata.html). */
 const preview = (page: Page, field: Field): Locator =>
   metadataLine(page, field).locator(`.image-info__${field}-preview`);
+
+export const titlePreview = (page: Page): Locator => preview(page, 'title');
 
 const titleSearchLink = (page: Page, title: string): Locator =>
   titleRegion(page).getByRole('link', { name: `Search images by ${title} title`, exact: true });
@@ -489,11 +490,6 @@ Then(
 // ---------------------------------------------------------------------------
 // Metadata template preview
 // ---------------------------------------------------------------------------
-
-Given('I have selected that metadata template', async ({ page, testContext }) => {
-  await chooseThatMetadataTemplate(page, testContext);
-  await expect(preview(page, 'title')).toBeVisible();
-});
 
 Then('{string} is shown highlighted as a title preview', async ({ page }, title: string) => {
   await expectHighlightedPreview(page, 'title', title);

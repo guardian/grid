@@ -10,7 +10,10 @@ import { Dialogs } from './utils/dialogs.ts';
 import { HeldRequests } from './utils/routes.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
 import { PhotoshootSaves } from './utils/photoshoot-saves.ts';
+import { removeCollection } from '../setup/seed-collections.ts';
+import type { CollectionPath } from '../setup/seed-collections.ts';
 import type { AdditionalMetadataContext } from './additional-metadata/context.ts';
+import type { CollectionsContext } from './collections/context.ts';
 import type { DomainMetadataContext } from './domain-metadata/context.ts';
 import type { HealthcheckContext } from './healthcheck/context.ts';
 import type { ImageTitleAndDescriptionContext } from './image-title-and-description/context.ts';
@@ -47,6 +50,7 @@ export interface TestContext {
    */
   uploadedImageIds?: string[];
   additionalMetadata: AdditionalMetadataContext;
+  collections: CollectionsContext;
   domainMetadata: DomainMetadataContext;
   healthcheck: HealthcheckContext;
   imageTitleAndDescription: ImageTitleAndDescriptionContext;
@@ -79,6 +83,11 @@ export const test = base.extend<{
   testContext: TestContext;
   /** Indexes disposable image copies, deleted once the scenario ends, even if it failed. */
   seedImage: SeedImage;
+  /**
+   * Collections a scenario creates through Kahuna, removed once the scenario ends, even if it
+   * failed, so the next run starts without them. Call it with each one before creating it.
+   */
+  createdCollections: (path: CollectionPath) => void;
   dialogs: Dialogs;
   heldRequests: HeldRequests;
   /** Records the metadata saves Kahuna makes, for steps to check. */
@@ -96,6 +105,7 @@ export const test = base.extend<{
   testContext: async ({ }, use) => {
     await use({
       additionalMetadata: {},
+      collections: {},
       domainMetadata: {},
       healthcheck: {},
       imageTitleAndDescription: {},
@@ -118,6 +128,17 @@ export const test = base.extend<{
       });
     } finally {
       await deleteImageCopies(ids);
+    }
+  },
+  createdCollections: async ({ }, use) => {
+    const paths: CollectionPath[] = [];
+    try {
+      await use((path) => {
+        paths.push(path);
+      });
+    } finally {
+      // Deepest first, as a collection with sub-collections cannot be removed.
+      for (const path of paths.reverse()) await removeCollection(path);
     }
   },
   dialogs: async ({ page }, use) => {
