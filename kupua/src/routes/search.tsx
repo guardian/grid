@@ -25,6 +25,7 @@ import { rootRoute } from "./__root";
 import { searchParamsSchema } from "@/lib/search-params-schema";
 import { SearchBar } from "@/components/SearchBar";
 import { StatusBar } from "@/components/StatusBar";
+import { isSimilaritySearch } from "@/lib/ai-search-params";
 import { ImageTable } from "@/components/ImageTable";
 import { ImageGrid } from "@/components/ImageGrid";
 import { JustifiedGrid } from "@/components/JustifiedGrid";
@@ -463,6 +464,8 @@ function SearchPage() {
             unavailable: "Upload permission is unavailable. Reload after signing in.",
           }[uploadStatus]}</div>
             : !admitted ? <div role="status" className="p-6 text-grid-text-muted">Loading...</div>
+            : !upload && searchError && isSimilaritySearch(searchParams.query)
+              ? <div role="alert" className="p-6 text-grid-error">{searchError}</div>
             : upload && !UPLOAD_BROWSING_ENABLED ? <div role="status" className="p-6 text-grid-text-muted">Upload requires media-api mode.</div>
             : upload && imageScope?.ids.length === 0 ? <div role="status" className="p-6 text-grid-text-muted">
             <p>{batch ? imageScope.revision > 0 ? "This batch has no available images yet." : "This local batch is unavailable in this tab."

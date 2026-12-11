@@ -59,6 +59,8 @@ import { isFullResLoaded, markFullResLoaded, onFullResDecoded, getCarouselImageU
 import { FullscreenCornerButton, NavStrip } from "@/components/NavStrip";
 import { StableImg } from "@/components/StableImg";
 import { resetToHome } from "@/lib/reset-to-home";
+import { siteSettings } from "@/lib/site-settings";
+import { upsertFieldTerm } from "@/dal/adapters/elasticsearch/cql-query-edit";
 import { scrollFocusedIntoView, markUserInitiatedNavigation, pushNavigate, pushNavigateAsPopstate, consumeDetailEnteredViaSpaFlag } from "@/lib/orchestration/search";
 import { withCurrentKupuaKey, mintKupuaKey } from "@/lib/orchestration/history-key";
 import { DEFAULT_SEARCH } from "@/lib/home-defaults";
@@ -93,7 +95,7 @@ import type { ImageByIdResult } from "@/dal/types";
 import { getImageAvailability, unavailableImage } from "@/lib/image-read-freshness";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useEnrichedImage } from "@/hooks/useEnrichedImage";
-import { ImageActions, FullFrameOptions } from "./ImageActions";
+import { ImageActions, FullFrameOptions, MoreLikeThisButton } from "./ImageActions";
 import { CropIcon } from "./ThumbnailActions";
 import { ImageActionFab } from "./SelectionFab";
 import type { ImageActionContext } from "@/lib/image-actions";
@@ -232,6 +234,15 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   const { settings: cropSettings } = useCropSettings();
   const [cardExpanded, setCardExpanded] = useState(false);
   const [actionsCloseSignal, setActionsCloseSignal] = useState(0);
+  const moreLikeThisEnabled = import.meta.env.VITE_USE_MEDIA_API === "true"
+    && siteSettings().aiSearchEnabled !== false;
+  const openMoreLikeThis = () => afterDetailsDeparture("Discard edit", () => {
+    pushNavigate(navigate, {
+      to: "/search",
+      search: { ...DEFAULT_SEARCH, query: upsertFieldTerm("", "similar", imageId, false), orderBy: "-relevance" },
+      state: { _freshSimilaritySearch: true },
+    });
+  });
   const [chromeVisible, setChromeVisible] = useState(true);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const { isFullscreen, toggleFullscreen: toggleNativeFullscreen } = useFullscreen(containerRef);
@@ -961,7 +972,9 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
 
           <span className="flex-1" />
 
-          {!isCompact && displayImage && <ImageActions context={actionContext} presentation="detail" actions={["share", "download", "delete", "library"]} />}
+          {!isCompact && displayImage && <ImageActions context={actionContext} presentation="detail" actions={["share", "download", "delete", "library"]}
+            onMoreLikeThis={moreLikeThisEnabled && displayImage.id === imageId ? openMoreLikeThis : undefined} />}
+          {isCompact && moreLikeThisEnabled && displayImage?.id === imageId && <MoreLikeThisButton onClick={openMoreLikeThis} iconOnly />}
           {displayImage && cropEnabled && (
             <>
               <div className="w-px h-5 bg-grid-separator shrink-0" />

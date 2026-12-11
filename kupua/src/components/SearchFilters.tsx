@@ -17,6 +17,7 @@ import { useUpdateSearchParams } from "@/hooks/useUrlSearchSync";
 import { DateFilter } from "./DateFilter";
 import { SORT_DROPDOWN_OPTIONS, DESC_BY_DEFAULT } from "@/lib/field-registry";
 import { useSearchStore } from "@/stores/search-store";
+import { isRankedSearch } from "@/lib/ai-search-params";
 import { beginTraceInteraction } from "@/lib/perceived-trace";
 
 /** Sortable fields for the dropdown — derived from the field registry. */
@@ -94,7 +95,7 @@ function SortControls({ inSheet = false, alwaysVisible = false }: { inSheet?: bo
 
   // When AI query is active, prepend a "Relevance" option and treat
   // -relevance as the default sort (so the indicator dot is suppressed).
-  const hasAiChip = !!params.aiQuery;
+  const hasAiChip = isRankedSearch(params);
   const sortableFields = path === "/upload" ? SORTABLE_FIELDS.filter(option => isBatchSortOptionEnabled(option.value)) : SORTABLE_FIELDS;
   const effectiveSortableFields = hasAiChip
     ? [{ label: "Relevance", value: "relevance" }, ...sortableFields]

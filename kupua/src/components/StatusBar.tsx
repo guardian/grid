@@ -14,6 +14,7 @@ import { afterDetailsDeparture } from "@/lib/details-departure";
  */
 
 import { useSearchStore } from "@/stores/search-store";
+import { isRankedSearch } from "@/lib/ai-search-params";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSelectionStore } from "@/stores/selection-store";
 import { BROWSING_DENSITIES, useUiPrefsStore, type Density } from "@/stores/ui-prefs-store";
@@ -178,7 +179,7 @@ export const StatusBar = memo(function StatusBar() {
     return {
       total: parseInt(sessionStorage.getItem(SB_TOTAL_KEY) ?? "0", 10) || 0,
       searchKey: buildSearchKey(searchParams),
-      ...(!searchParams.aiQuery && key
+      ...(!isRankedSearch(searchParams) && key
         ? restoreArrivalState(snapshotStore.get(key), buildSearchKey(searchParams)) : {}),
     };
   });

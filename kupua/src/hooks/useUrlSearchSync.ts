@@ -14,6 +14,7 @@ import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useBrowsingContext, useBrowsingSearch } from "@/lib/browsing-context";
 import { admitBrowsingDensityContext, qualifyBrowsingSnapshot, restoreBrowsingDensity } from "@/lib/browsing-navigation";
 import { useSearchStore } from "@/stores/search-store";
+import { isRankedSearch } from "@/lib/ai-search-params";
 import type { SearchParams } from "@/dal";
 import { getViewportAnchorId } from "@/hooks/useDataWindow";
 import {
@@ -239,7 +240,13 @@ export function useUrlSearchSync() {
     if (membershipOnly && loading) { membershipDeferred.current = true; return; }
     membershipDeferred.current = false;
     pendingPopKey.current = undefined;
-    if (sameQuery && !sameQueryHistoryDestination && !retryingDeferred) {
+    const freshSimilaritySearch = path === "/search" && history.state?._freshSimilaritySearch === true;
+    if (freshSimilaritySearch) {
+      const state = { ...history.state };
+      delete state._freshSimilaritySearch;
+      history.replaceState(state, "");
+    }
+    if (sameQuery && !sameQueryHistoryDestination && !retryingDeferred && !freshSimilaritySearch) {
       // Consume the user-initiated flag even on dedup bail to prevent it
       // leaking into a future effect run. Display-only navigations (image
       // detail open/close) trigger pushNavigate → markUser
@@ -360,7 +367,7 @@ export function useUrlSearchSync() {
         delete state._suppressRestorePulse;
         history.replaceState(state, "");
       }
-      if (!searchOnly.aiQuery && path === "/search") {
+      if (!isRankedSearch(searchOnly) && path === "/search") {
         const current = useSearchStore.getState();
         arrivalState = restoreArrivalState(snapshot, buildSearchKey(searchOnly), {
           searchKey: buildSearchKey(current.params),
@@ -396,7 +403,7 @@ export function useUrlSearchSync() {
 
     // AI mode sort-only: re-sort the in-memory buffer client-side.
     // No ES round-trip or Bedrock call needed — all ≤200 results are already in memory.
-    if ((isSortOnly || sameQueryHistoryDestination) && !!searchOnly.aiQuery) {
+    if (!freshSimilaritySearch && (isSortOnly || sameQueryHistoryDestination) && isRankedSearch(searchOnly)) {
       useSearchStore.getState().resortAiBuffer(
         searchParams.orderBy ?? "-relevance",
         continuity,
@@ -405,7 +412,7 @@ export function useUrlSearchSync() {
       return;
     }
 
-    search(null, { continuity, ...arrivalState, discardOffsetHint: !!prev.aiQuery && !searchOnly.aiQuery,
+    search(null, { continuity, ...arrivalState, discardOffsetHint: isRankedSearch(prev) && !isRankedSearch(searchOnly),
       onUploadRefreshDeferred: membershipOnly && path === "/upload" && recentUploadScope?.combined && previousParams.recentUploadScope
         ? (retry = true) => {
           const retainedScope = previousParams.recentUploadScope;

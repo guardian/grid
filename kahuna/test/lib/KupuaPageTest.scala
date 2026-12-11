@@ -70,6 +70,7 @@ class KupuaPageTest extends AnyFreeSpec with Matchers {
       useReaper = true,
       agencyPicksIngredients = Some(Map("metadata.keywords" -> Seq("pick"))),
       agencyPicksColour = "#123456",
+      aiSearchEnabled = true,
       showDenySyndicationWarning = true,
       denySyndicationTextHeader = "Denied </script>",
       defaultShouldBlurGraphicImages = false,
@@ -97,7 +98,7 @@ class KupuaPageTest extends AnyFreeSpec with Matchers {
       grid.keys shouldBe Set(
         "staffPhotographerOrganisation", "fieldAliases", "imageTypes", "recordDownloadAsUsage", "useReaper",
         "hasAgencyPicks", "agencyPicksIngredients", "agencyPicksColour", "tickerDefinitions",
-        "showDenySyndicationWarning", "denySyndicationTextHeader", "defaultShouldBlurGraphicImages", "upload")
+        "aiSearchEnabled", "showDenySyndicationWarning", "denySyndicationTextHeader", "defaultShouldBlurGraphicImages", "upload")
       (grid \ "staffPhotographerOrganisation").as[String] shouldBe "ACME"
       (grid \ "fieldAliases") .as[JsArray] shouldBe Json.arr(Json.toJson(alias))
       (grid \ "fieldAliases" \ 0 \ "matchViaExistence").as[Boolean] shouldBe true
@@ -107,6 +108,8 @@ class KupuaPageTest extends AnyFreeSpec with Matchers {
       (grid \ "hasAgencyPicks").as[Boolean] shouldBe true
       (grid \ "agencyPicksIngredients").as[Map[String, Seq[String]]] shouldBe Map("metadata.keywords" -> Seq("pick"))
       (grid \ "agencyPicksColour").as[String] shouldBe "#123456"
+      (grid \ "aiSearchEnabled").as[Boolean] shouldBe true
+      (config(settings.copy(aiSearchEnabled = false)) \ "gridConfig" \ "aiSearchEnabled").as[Boolean] shouldBe false
       (grid \ "showDenySyndicationWarning").as[Boolean] shouldBe true
       (grid \ "denySyndicationTextHeader").as[String] shouldBe "Denied </script>"
       (grid \ "defaultShouldBlurGraphicImages").as[Boolean] shouldBe false

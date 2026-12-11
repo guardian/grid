@@ -2757,9 +2757,12 @@ free text becomes the ranking text. Without `aiQuery`, media-api behaves exactly
 Folding the filter text into the ranking would change Kupua's existing AI semantics; the
 additive parameter preserves both apps.
 
-**Trade-off:** the same visible words rank differently in Kahuna and Kupua. MLT (`similar:`) is
-not available through Kupua's AI path until the separately approved U9-C. See the
-[AI workplan](ai-search-catching-up-workplan.md) sections 3 and 12.
+**Trade-off:** the same visible words rank differently in Kahuna and Kupua text AI. Kupua's
+separate More Like This action uses Kahuna's existing `similar:` request without `aiQuery`.
+If users add bare text, Kupua shows empty results and explains the limitation instead of
+sending a request that Kahuna would surface as a 422. Unlike U9-C, this does not make bare
+text a hard filter or add a per-image availability signal. See the
+[AI workplan](ai-search-catching-up-workplan.md) sections 3, 5 and 12.
 
 ### 36. Deployed TEST measurement calls media-api directly (U8/M2a, 29 September 2026)
 

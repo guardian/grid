@@ -1,4 +1,5 @@
 import { getSearchGeneration, useSearchStore } from "@/stores/search-store";
+import { isRankedSearch } from "@/lib/ai-search-params";
 import { useSelectionStore } from "@/stores/selection-store";
 import { getEffectiveFocusMode } from "@/stores/ui-prefs-store";
 import { getViewportAnchorId, getVisibleImageIds } from "@/hooks/useDataWindow";
@@ -78,7 +79,7 @@ export function captureSearchContinuity(
     ? document.activeElement?.closest<HTMLElement>("[data-measured-cell]")?.dataset.imageId : undefined;
   const targetId = uploadMaintenance ? activeId ?? getViewportAnchorId() ?? focusTarget
     : activeId ?? selectedAnchor ?? focusTarget ?? (sortOnly ? null : getViewportAnchorId());
-  const focus = maintenance || selectedAnchor ? "retain" : focusTarget ? "target" : sortOnly && state.params.aiQuery ? "retain" : "none";
+  const focus = maintenance || selectedAnchor ? "retain" : focusTarget ? "target" : sortOnly && isRankedSearch(state.params) ? "retain" : "none";
   const index = resolveAnchorVirtIndex(targetId, state.imagePositions, state.bufferOffset, isTwoTierFromTotal(state.total));
   const placement: SearchPlacement = index !== null && container && container.clientHeight > 0
     ? { kind: "ratio", ratio: (getItemLayoutRow(geometry, index).top - container.scrollTop) / container.clientHeight }

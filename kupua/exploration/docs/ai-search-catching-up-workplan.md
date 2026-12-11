@@ -29,8 +29,8 @@ That absence rule is the Kahuna safety boundary. Kahuna cannot currently send
 guidance, More Like This, totals, tickers and error behavior therefore stay on the
 existing path unless Kahuna later opts into a separate change.
 
-More Like This (MLT) is a **separate shared product slice**. Kupua has no MLT UI
-today. The useful idea from eelpie's draft is that `similar:<id>` is a
+The **shared More Like This (MLT) contract** is a separate product slice. Kupua's
+initial button uses the existing Kahuna request. The useful idea from eelpie's draft is that `similar:<id>` is a
 self-identifying image-ranking signal and the rest of `q` is a hard filter. That
 model can make `similar:<id> text` useful instead of returning 422, but the fork's
 embedding pipeline, response shape and 1,000/5,000 KNN tuning must not be copied
@@ -224,8 +224,8 @@ carry query text, model details or vectors.
 For explicit-`aiQuery` responses, extend the shared `ImageResponse` rendering
 boundary with a projection that omits `embedding` after server-side ranking and
 fusion. Do not delete fields ad hoc in the controller. The default renderer used
-by legacy Kahuna requests remains unchanged, so this payload improvement is opt-in
-with the new parameter.
+by legacy Kahuna requests remains unchanged. The smaller response applies only to
+requests that supply `aiQuery`.
 
 ## 4. Kupua U9 Client Work
 
@@ -421,16 +421,17 @@ poor.
 An immediate Kahuna-only containment can catch that 422 and show the server
 message clearly. That is independent of the better shared MLT design below.
 
-After U9-A/B, reproducing today's Kahuna-like MLT in Kupua requires only Kupua
-client work. Media-api already accepts
+Kupua's parity feature does not require U9-A. Media-api already accepts
 `q=similar:<id>&useAISearch=true`, resolves the source image and its compatible
-embedding server-side, and returns an empty result when the image has no such
-embedding. Kupua needs an MLT control plus URL/store/adapter support for AI mode
-without `aiQuery`; it does not need an embedding vector in the image response.
-With Kahuna's current global feature gate, the control can therefore appear for
-an older unembedded image and lead to zero results, while adding unfielded text
-still produces the existing 422. Section 5.5 considers per-image capability
-signalling that avoids both exposing vectors and offering a known-empty control.
+embedding server-side, and returns no ranked hits when the image has no such
+embedding. Kupua starts a fresh search from detail, uses the same flag as Kahuna
+when supplied by the host. Standalone media-api mode without a supplied flag
+offers the action without relying on text-AI discovery. Kupua reuses the fixed-result machinery without
+sending `aiQuery`. Structured filters work; bare text produces empty results
+and an error toast in Kupua without sending the conflicting request. The global
+gate can still offer the action for a source without a usable embedding. See
+[GRID-039](bug-backlog.md#grid-039) for the shared limitations and section 5.5
+for the deferred per-image capability.
 
 ### 5.2 What eelpie's draft does
 
@@ -594,11 +595,15 @@ Kupua-only plus composed API fixtures:
 
 ### U9-C - Shared MLT contract (separate approval)
 
+The current Kupua button uses Kahuna's existing request. Neither users nor
+operators need a new setting. If the team later approves a shared improvement,
+the existing buttons can switch to the new contract without breaking legacy URLs.
+
 - ordinary `similar:` server semantics;
 - conditional HATEOAS capability;
 - conservative tuning and targeted performance/recall evidence;
-- Kahuna controlled error handling and later opt-in;
-- Kupua MLT UI only after the server contract is accepted.
+- clearer error handling in Kahuna;
+- update Kahuna and Kupua to use the shared contract after approval.
 
 Do not combine U9-C with the text-AI server PR. Kahuna is live; keeping the
 backward-compatible text contract review small is the safest route.
@@ -705,7 +710,7 @@ apply beyond that local implementation:
   parameter and its absence-preserves-Kahuna contract.
 2. Team agreement before merging or deploying the additive `ai-search`
   capability relation and explicit-branch vector-free response projection.
-3. Separate approval for ordinary-search MLT semantics and Kahuna opt-in.
+3. Separate approval for ordinary-search MLT semantics and switching the clients to the shared contract.
 4. A later, evidence-backed embedding-provider/model decision; eelpie's Gemini
    draft is evidence to evaluate, not an implementation dependency.
 
@@ -774,7 +779,7 @@ current client sends.
 2. **No shared model changes.** `SearchParams` has no new field. `aiQuery` is read directly from
    the request inside `imageSearch`, so it cannot leak into POST bodies, pagination links,
    ordinary search, `toStringMap` or any other controller.
-3. **Response shape is opt-in.** `ImageResponse.create` and `imageResponseWrites` take a trailing
+3. **The response projection applies only to explicit `aiQuery` requests.** `ImageResponse.create` and `imageResponseWrites` take a trailing
    `includeEmbedding` flag that defaults to `true`. Every existing caller (ordinary search,
    legacy AI, `GET /images/:id`, `ImageQueryController`) keeps the default and produces
    byte-identical JSON. Only the explicit branch passes `false`, which removes exactly one key.
@@ -799,33 +804,19 @@ current client sends.
    always gets those clauses. A test with highly ranked deleted and replaced fixtures covers
    omitted and empty `q`, for hits, pool total and tickers (found by cold review, fixed failing-first).
 
-### 12.3 Pre-existing defects preserved, not fixed
+### 12.3 Pre-existing defects and follow-up status
 
-Two existing `GET /images` AI-search authorization/visibility gaps were found during U9-A and
-confirmed as pre-existing by the independent cold review. Both are reachable today through legacy
-`useAISearch=true` requests from any client. The explicit branch reuses the same filter and
-rendering steps, so it **inherits them exactly**: it neither fixes nor widens them, and requests
-without `aiQuery` are unchanged. They were deliberately left alone. Fixing them changes live Grid
-behaviour for Kahuna, so it needs its own approval, tests and PR, and should cover legacy and
-explicit AI together rather than just the new parameter. Both are recorded in build-plan section 11
-and the backlog ([GRID-015](bug-backlog.md#grid-015), [GRID-016](bug-backlog.md#grid-016)) for
-triage. Neither has been reproduced by running code; both come from source reading.
+The independent U9-A cold review identified two pre-existing `GET /images` AI-search gaps.
+U9-A left both unchanged; the backlog tracks their separate follow-up status.
 
-1. **Deleted-image search bypasses the uploader restriction in AI search.** Ordinary GET limits
-   `is:deleted` searches by callers without delete permission to their own uploads
-   (`canViewDeletedImages` sets `uploadedBy`). The AI branch never applies that restriction, and
-   also skips `SearchParams.validate`. A caller without delete permission could therefore rank
-   and count other users' deleted images, for example `useAISearch=true&q=is:deleted <text>`
-   (legacy) or `q=is:deleted&aiQuery=<text>` (explicit). A fix would apply the same deleted-search
-   admission before AI ranking and pool counts, with own/other/privileged-user tests.
-2. **Syndication-tier results skip the per-image visibility rule.** For syndication callers, search
-   results rely on the tier filter, which treats a missing `syndicationRights.published` as
-   allowed. `isVisibleToAccessor` (used by `GET /images/:id` and the similar-image source) requires
-   rights acquired **and** a past publication date. An image with acquired rights, an allow lease
-   and no publication date could therefore be returned, with signed URLs, in syndication-tier AI
-   results. From the source, ordinary GET search results share the same gap. A fix would align the
-   tier filter with `isAvailableForSyndication` (or re-check returned images), with a syndication
-   principal fixture for this case.
+1. **DONE: Deleted-image search admission ([GRID-015](bug-backlog.md#grid-015)).** AI ranking
+  and pool counts used to miss the uploader restriction applied to ordinary deleted-image
+  searches. Merged [PR #4957](https://github.com/guardian/grid/pull/4957) applies uploader
+  scoping before ordinary/AI dispatch, covering legacy and explicit AI. Regression tests passed
+  against disposable local Elasticsearch; deployment was not verified.
+2. **OPEN: Syndication search visibility ([GRID-016](bug-backlog.md#grid-016)).** The search
+  filter and single-image visibility rule still disagree. This is a source finding, not a live
+  reproduction, and remains deferred for private maintainer/security triage.
 
 ### 12.4 Other deliberate non-changes
 

@@ -1047,6 +1047,21 @@ describe("ApiDataSource AI search", () => {
     expect(request().query.get("useAISearch")).toBe("true");
   });
 
+  it("uses the legacy AI request for image similarity without sending aiQuery", async () => {
+    const { request } = stubAi(() => Response.json(aiResponse([])));
+    await expect(apiSource().searchByAi({ query: 'similar:img-1 credit:"Getty Images"', nonFree: "true" }))
+      .resolves.toMatchObject({ hits: [] });
+
+    expect(Object.fromEntries(request().query)).toEqual({
+      useAISearch: "true", q: 'similar:img-1 credit:"Getty Images"', length: "200",
+    });
+  });
+
+  it("does not report a failed similarity request as an empty result", async () => {
+    stubAi(() => new Response(null, { status: 503 }));
+    await expect(apiSource().searchByAi({ query: "similar:img-1" })).rejects.toMatchObject({ status: 503 });
+  });
+
   it("sends the original q, separate aiQuery, fixed length and the admitted filters as one GET", async () => {
     const { fetchMock, request } = stubAi(() => Response.json(aiResponse([])));
     await apiSource().searchByAi!({

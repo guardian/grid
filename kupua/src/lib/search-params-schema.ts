@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import { SORTABLE_FIELDS } from "./field-registry";
+import { isRankedSearch, isSimilaritySearch } from "./ai-search-params";
 
 const COLLECTION_CHIP_RE = /(?:^|\s)(?:\+?collection:|~)\S+/;
 const COLLECTION_SORT = "-dateAddedToCollection";
@@ -85,11 +86,11 @@ export function applySearchContextTransitions(
 ): { params: UrlSearchParams; memory: SearchContextMemory } {
   const params = { ...current, ...updates };
   const nextMemory = { ...memory };
-  const hadCollection = hasCollectionFilter(current.query);
-  const hasCollection = hasCollectionFilter(params.query);
+  const hadCollection = hasCollectionFilter(current.query) && !isSimilaritySearch(current.query);
+  const hasCollection = hasCollectionFilter(params.query) && !isSimilaritySearch(params.query);
 
   if (!hadCollection && hasCollection) {
-    nextMemory.preCollectionSort = current.aiQuery
+    nextMemory.preCollectionSort = isRankedSearch(current)
       ? nextMemory.preAiSort
       : params.orderBy === COLLECTION_SORT
         ? undefined
@@ -110,8 +111,8 @@ export function applySearchContextTransitions(
     return { params, memory: nextMemory };
   }
 
-  const hadAi = !!current.aiQuery;
-  const hasAi = !!params.aiQuery;
+  const hadAi = isRankedSearch(current);
+  const hasAi = isRankedSearch(params);
   if (!hadAi && hasAi) {
     if (params.orderBy !== AI_SORT) {
       nextMemory.preAiSort = params.orderBy;
@@ -142,14 +143,14 @@ export function canonicalizeSearchParams(
   allowSubmittedOrder = false,
 ): UrlSearchParams {
   const canonical = { ...params };
-  const hasCollection = hasCollectionFilter(canonical.query);
+  const hasCollection = hasCollectionFilter(canonical.query) && !isSimilaritySearch(canonical.query);
 
   if (hasCollection && canonical.aiQuery) {
     canonical.aiQuery = undefined;
   }
 
   const token = firstSortToken(canonical.orderBy);
-  if (canonical.aiQuery) {
+  if (isRankedSearch(canonical)) {
     const aiTokens = new Set(["relevance", "uploadTime"]);
     canonical.orderBy = token && isAllowedSort(token, aiTokens) ? token : AI_SORT;
   } else if (allowSubmittedOrder && token === "-__submittedFilename") {

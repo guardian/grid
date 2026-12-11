@@ -43,7 +43,7 @@ import { buildSortClause, parseSortField, appDataSource } from "@/dal";
 import { UploadPageReader } from "@/dal/upload-page-reader";
 import type { UploadSections } from "@/dal/types";
 import { IS_LOCAL_ES } from "@/dal/es-config";
-import { decorateParamsForAggregations } from "@/lib/ai-search-params";
+import { decorateParamsForAggregations, hasSimilarityTextConflict, isRankedSearch, isSimilaritySearch } from "@/lib/ai-search-params";
 import { FIELD_REGISTRY } from "@/lib/field-registry";
 import { gridConfig } from "@/lib/grid-config";
 import { isolateAggregationFailure } from "@/lib/safe-aggregation";
@@ -692,7 +692,7 @@ export function getDisplayEnd(state = useSearchStore.getState()): number {
 }
 
 export function canExtendForward(state = useSearchStore.getState()): boolean {
-  return !state.params.aiQuery && (state.bufferOffset + state.results.length < getDisplayEnd(state) || hasOrderingUncertainty());
+  return !isRankedSearch(state.params) && (state.bufferOffset + state.results.length < getDisplayEnd(state) || hasOrderingUncertainty());
 }
 
 export function getTerminalDirection(globalIndex: number): "start" | "end" | null {
@@ -806,12 +806,12 @@ async function finishAbandonedDiscovery(discovery: InitialSearchDiscovery | unde
 function startBrowseNavigation(state: SearchState, targetOffset: number): BrowseNavigation {
   const discovery = currentSearchDiscovery(state);
   const initialSearchSuperseded = state._browseNavigation?.initialSearchSuperseded === true ||
-    (!state.params.aiQuery && (discovery !== null || (_pendingInitialSearchSignal !== null && !_pendingInitialSearchSignal.aborted) ||
+    (!isRankedSearch(state.params) && (discovery !== null || (_pendingInitialSearchSignal !== null && !_pendingInitialSearchSignal.aborted) ||
       state.sortAroundFocusStatus !== null));
   _browseAbortController.abort();
   _browseAbortController = new AbortController();
   if (discovery) discovery.replacement = _browseAbortController.signal;
-  if (!state.params.aiQuery) {
+  if (!isRankedSearch(state.params)) {
     if (!discovery) _searchAbortController.abort();
     _findFocusAbortController.abort();
     _findFocusAbortController = new AbortController();
@@ -2387,7 +2387,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
 
   seekToFocused: async () => {
     const { focusedImageId, params } = get();
-    if (!focusedImageId || params.aiQuery) {
+    if (!focusedImageId || isRankedSearch(params)) {
       set({ _pendingFocusDelta: null });
       return;
     }
@@ -2505,7 +2505,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
     // exploration/docs/audit-history-back-forward-back-forward-bug.md.
     set({ loading: true, error: null, sortAroundFocusStatus: null, ...(!options?.frozenUntil && { newCount: 0, tickerCounts: null, tickersLastUpdated: null }),
       ...(options?.frozenUntil && options.frozenNewCount !== undefined && { newCount: options.frozenNewCount, newCountSince: options.frozenUntil }),
-      ...(!params.aiQuery && { aiPoolTotal: null }), _pendingFocusDelta: null, _pendingFocusAfterSeek: null, _phantomFocusImageId: null,
+      ...(!isRankedSearch(params) && { aiPoolTotal: null }), _pendingFocusDelta: null, _pendingFocusAfterSeek: null, _phantomFocusImageId: null,
       ...(options?.continuity?.suppressPulse && { _phantomPulseImageId: null }),
       ...(options?.phantomOnly && !options.retainExplicitFocus && { focusedImageId: null, _focusedImageKnownOffset: null }) });
     if (import.meta.env.DEV) {
@@ -2588,13 +2588,12 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
 
     // -----------------------------------------------------------------------
     // AI search path — bypass PIT, pagination, and new-images poll entirely.
-    // Triggered when the `aiQuery` param is present (separate URL param).
+    // Text AI and More Like This both publish a fixed ranked set.
     // Returns a flat ≤200 result set (total === hits.length) which prevents
     // the store from opening PITs, triggering scroll-mode fill, or fetching
     // the position map. See ai-search-workplan.md §9.2.
     // -----------------------------------------------------------------------
-    const hasAiQuery = !!params.aiQuery;
-    if (hasAiQuery) {
+    if (isRankedSearch(params)) {
       if (!dataSource.searchByAi) {
         // searchByAi not implemented by this data source — clear loading and bail.
         // This is a defensive guard; in normal operation the UI only surfaces
@@ -2605,8 +2604,20 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
       _pendingInitialSearchSignal = signal;
       set({ _searchContinuity: continuity ? { ...continuity, phase: "pending" } : null });
       try {
-        const aiResult = await dataSource.searchByAi(params, signal) ?? absentAiResult();
+        const similarityConflict = hasSimilarityTextConflict(params);
+        const similarity = isSimilaritySearch(params.query);
+        const unsupportedSimilarity = similarity && import.meta.env.VITE_USE_MEDIA_API !== "true";
+        const skipRankedRead = similarityConflict || unsupportedSimilarity;
+        const rankedResult = skipRankedRead ? null : await dataSource.searchByAi(params, signal).catch(error => {
+          if (!similarity) throw error;
+          return null;
+        });
         if (_searchGeneration !== myGeneration || signal.aborted) return;
+        const similarityFailed = similarity && !skipRankedRead && rankedResult === null;
+        const aiResult = rankedResult ?? absentAiResult();
+        if (similarityConflict) {
+          addToast({ category: "error", message: "More like this works with filters, not free text. Remove the text." });
+        }
         if (aiResult.hits.some((image) => !Number.isFinite(image.__aiScore))) {
           throw new Error("AI search result is missing its relevance order");
         }
@@ -2659,6 +2670,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
           total: aiHits.length, // KEY invariant: total === buffer size → no pagination
           aiPoolTotal: aiResult.aiPoolTotal ?? null,
           loading: false,
+          ...(similarityFailed && { error: "Could not search for similar images. Try again." }),
           took: aiResult.took ?? null,
           seekTime: null,
           params: { ...completionParams, offset: 0 },
@@ -3049,7 +3061,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
   },
 
   extendForward: async () => {
-    if (get().params.aiQuery || hasPendingWindowReplacement(get())) return;
+    if (isRankedSearch(get().params) || hasPendingWindowReplacement(get())) return;
     const {
       dataSource, params: rawParams, results, bufferOffset, total,
       endCursor, pitId, _extendForwardInFlight, _pitGeneration,
@@ -3220,7 +3232,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
   },
 
   extendBackward: async () => {
-    if (get().params.aiQuery || hasPendingWindowReplacement(get())) return;
+    if (isRankedSearch(get().params) || hasPendingWindowReplacement(get())) return;
     const {
       dataSource, params: rawParams, bufferOffset, startCursor, pitId,
       _extendBackwardInFlight, _pitGeneration,
@@ -3418,7 +3430,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
 
   queueBrowsePosition: (globalOffset) => {
     const state = get();
-    if (state.params.aiQuery) return;
+    if (isRankedSearch(state.params)) return;
     const targetOffset = Math.max(0, Math.min(globalOffset, Math.max(0, getDisplayEnd(state) - 1)));
     const pending = state._browseNavigation;
     if (pending?.targetOffset === targetOffset && !pending.signal.aborted) return;
@@ -3448,7 +3460,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
   },
 
   seek: async (globalOffset: number, traceAction: string = "seek", traceInteractionId?: string, purpose = "navigation", restoreFocusIntent?: number, orderingAttempts = 1) => {
-    if (get().params.aiQuery) {
+    if (isRankedSearch(get().params)) {
       set({ _pendingFocusAfterSeek: null });
       return;
     }
@@ -4559,7 +4571,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
       return;
     }
 
-    if (get().params.aiQuery) return;
+    if (isRankedSearch(get().params)) return;
     const focusIntent = get()._focusIntent;
 
     const { dataSource, params: rawParams, pitId, _pitGeneration } = get();

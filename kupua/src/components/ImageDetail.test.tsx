@@ -291,6 +291,24 @@ describe("KUP-004 standalone detail identity", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Full frame options" }).disabled).toBe(true);
   });
 
+  it("offers More like this next to Share in standalone media-api mode, even for the same source query", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    fixture.resident = [makeImage("A")];
+    fixture.search = { query: "similar:A", orderBy: "-relevance" };
+    render(<Detail imageId="A" />);
+
+    const share = screen.getByRole("button", { name: "Share with URL" });
+    const similar = screen.getByRole("button", { name: "More like this" });
+    expect(share.nextElementSibling).toBe(similar);
+    expect(similar.getAttribute("title")).toBe("Search for a selection of images with similarities to this");
+
+    fireEvent.click(similar);
+    expect(fixture.navigate).toHaveBeenLastCalledWith(expect.objectContaining({
+      to: "/search", search: { query: "similar:A", orderBy: "-relevance", nonFree: "true" },
+      state: expect.objectContaining({ kupuaKey: expect.any(String), _freshSimilaritySearch: true }),
+    }));
+  });
+
   it("shows and drags Original and matched saved crops from the rail and preview without sending actions", async () => {
     const prepare = vi.spyOn(useImageActionStore.getState(), "prepare");
     fixture.relativeMedia = true;

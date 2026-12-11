@@ -16,6 +16,7 @@ import type { ImageData, Link } from "./grid-api/types";
 import { MGET_CHUNK_SIZE, MGET_CONCURRENCY } from "@/constants/tuning";
 import { LOCAL_MEDIA_API_BASE_URL, LOCAL_MEDIA_API_ORIGIN, mediaApiUrl } from "./grid-api/proxy-target";
 import { captureImageRead, stampImageBatchRead, stampImageRead } from "@/lib/image-read-freshness";
+import { isSimilaritySearch } from "@/lib/ai-search-params";
 
 type ImagePageResponse = {
   data: Array<{ uri?: string; data?: unknown; actions?: unknown; links?: Link[] }>;
@@ -356,9 +357,9 @@ function aiSearchQuery(params: SearchParams): URLSearchParams {
   const query = new URLSearchParams({
     useAISearch: "true",
     q: String(q),
-    aiQuery: params.aiQuery ?? "",
     length: String(AI_RESULT_LIMIT),
   });
+  if (params.aiQuery !== undefined) query.set("aiQuery", params.aiQuery);
   for (const [name, value] of Object.entries(filters)) {
     query.set(name, Array.isArray(value) ? value.join(",") : String(value));
   }
@@ -368,21 +369,24 @@ function aiSearchQuery(params: SearchParams): URLSearchParams {
 }
 
 /**
- * Text AI search through media-api: canonical images and current overlays in server order, each
- * given a descending relevance ordinal, with the filtered pool's total and tickers. Resolves
- * `null` when media-api refuses (any non-2xx) or is unreachable; never falls back elsewhere.
+ * Ranked search through media-api, with server order, current overlays and pool counts.
+ * Legacy text AI treats refusal or unavailability as absence; similarity surfaces read failures.
  */
 export async function apiSearchByAi(params: SearchParams, signal?: AbortSignal): Promise<AiSearchResult | null> {
+  const similarity = isSimilaritySearch(params.query);
   const issued = captureImageRead();
   const t0 = Date.now();
   let json: AiSearchApiResponse;
   try {
     const res = await fetchImageRead(`/images?${aiSearchQuery(params)}`, {}, signal);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (similarity) throw await readFailure(res, signal);
+      return null;
+    }
     json = await readJson(res, signal) as AiSearchApiResponse;
   } catch (error) {
     signal?.throwIfAborted();
-    if (error instanceof SearchAfterApiError || error instanceof SyntaxError) return null;
+    if (!similarity && (error instanceof SearchAfterApiError || error instanceof SyntaxError)) return null;
     throw error;
   }
 

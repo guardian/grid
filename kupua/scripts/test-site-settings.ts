@@ -80,6 +80,7 @@ export async function parseSiteSettings(common: string, kahuna: string): Promise
         ...(orgTicker ? [{ name: `${organisation}-owned`, searchClause: `is:${organisation}-owned`, backgroundColour: "#005689" }] : []),
         ...(hasAgencyPicks ? [{ name: "agency picks", searchClause: "is:agency-pick", backgroundColour: colour, subAggField: "usageRights.supplier" }] : []),
       ],
+      aiSearchEnabled: setting(config, ["ai", "search", "enabled"], undefined),
       showDenySyndicationWarning: setting(config, ["showDenySyndicationWarning"], false),
       denySyndicationTextHeader: setting(config, ["warningText", "denySyndicationHeader"], "Syndication denied"),
       defaultShouldBlurGraphicImages: setting(config, ["defaultShouldBlurGraphicImages"], true),

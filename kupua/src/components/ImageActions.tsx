@@ -75,6 +75,7 @@ export function FullFrameOptions({ context, disabled }: { context: ImageActionCo
 }
 
 interface ImageActionsProps {
+  onMoreLikeThis?: () => void;
   context: ImageActionContext;
   resolveContext?: () => ImageActionContext;
   actions?: readonly ImageAction[];
@@ -128,7 +129,19 @@ export function SelectionImageActions(props: Omit<ImageActionsProps, "context" |
   }} />;
 }
 
-export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS, expanded = false, onPrepared, presentation = "toolbar", showReasons = true, iconOnly = false, uploadForm = false, selectedIds, inactive = false }: ImageActionsProps) {
+const actionButtonClass = "image-action group/action flex shrink-0 items-center justify-center gap-1.5 px-2 text-sm hover:bg-grid-hover disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed cursor-pointer";
+
+export function MoreLikeThisButton({ onClick, iconOnly }: { onClick: () => void; iconOnly?: boolean }) {
+  return <button type="button" aria-label="More like this" title="Search for a selection of images with similarities to this"
+    onClick={onClick} className={`${actionButtonClass} text-grid-text-muted self-stretch`}>
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" />
+    </svg>
+    {!iconOnly && <><span className="image-action-short">More like this</span><span className="image-action-full">More like this</span></>}
+  </button>;
+}
+
+export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS, expanded = false, onPrepared, presentation = "toolbar", showReasons = true, iconOnly = false, uploadForm = false, selectedIds, inactive = false, onMoreLikeThis }: ImageActionsProps) {
   const editor = useContext(MetadataEditorContext);
   const commit = useMetadataCommit(uploadForm);
   useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
@@ -239,7 +252,7 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
         style={description.pending ? { opacity: settledOpacity.current.get(action) ?? 0.4, visibility: settlingLibrary && !retained ? "hidden" : undefined } : undefined}
         aria-description={description.reason ?? skipSummary ?? partialDownload}
         title={settlingLibrary ? undefined : description.reason ?? tooltip}
-        className={`image-action group/action flex shrink-0 items-center justify-center gap-1.5 px-2 text-sm hover:bg-grid-hover disabled:opacity-40 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed cursor-pointer ${softDisabled ? `${shareOverLimit ? "relative " : ""}text-grid-text-muted/60` : confirmingDelete ? "bg-grid-error text-white hover:bg-grid-error" : "text-grid-text-muted"}`}>
+        className={`${actionButtonClass} ${softDisabled ? `${shareOverLimit ? "relative " : ""}text-grid-text-muted/60` : confirmingDelete ? "bg-grid-error text-white hover:bg-grid-error" : "text-grid-text-muted"}`}>
         {action !== "library" ? <ImageActionIcon action={action} /> : uploadForm && icon === "remove" ? description.reason ? <LibraryIcon variant="added" /> : <>
             <LibraryIcon variant="added" className="group-hover/action:hidden group-focus-visible/action:hidden" />
             <LibraryIcon variant="remove" className="hidden group-hover/action:block group-focus-visible/action:block" />
@@ -256,7 +269,9 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
   const overflow = narrow && !expanded ? actions.filter(action => !inline.includes(action)) : [];
   return <><div role="group" aria-label="Image actions" data-surface={!expanded && presentation !== "floaty" ? presentation === "detail" ? "detail" : "search" : undefined}
     className={presentation === "floaty" ? "image-actions image-actions-floaty" : expanded ? "image-actions image-actions-expanded flex flex-col" : "image-actions flex h-full shrink-0"}>
-    {inline.map(renderAction)}
+    {inline.flatMap(action => action === "share" && onMoreLikeThis
+      ? [renderAction(action), <MoreLikeThisButton key="more-like-this" onClick={onMoreLikeThis} iconOnly={iconOnly} />]
+      : [renderAction(action)])}
     {overflow.length > 0 && <ImageActionOptions context={context} resolveContext={resolveContext} actions={overflow} label="More image actions" />}
     {armedDelete === targetKey && <button type="button" aria-label="Cancel deletion" title="Cancel deletion" className="image-action flex items-center justify-center px-2 hover:bg-grid-hover" onClick={() => setArmedDelete(null)}>
       <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m6 4 6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6 2-2Z" /></svg>

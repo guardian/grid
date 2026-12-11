@@ -27,6 +27,7 @@ export interface SiteSettings {
   agencyPicksIngredients?: Record<string, string[]>;
   agencyPicksColour?: string;
   tickerDefinitions?: SiteTickerDefinition[];
+  aiSearchEnabled?: boolean;
   showDenySyndicationWarning?: boolean;
   denySyndicationTextHeader?: string;
   defaultShouldBlurGraphicImages?: boolean;
@@ -70,6 +71,7 @@ const validators: Record<keyof SiteSettings, (value: unknown) => boolean> = {
   agencyPicksIngredients: value => isRecord(value) && Object.values(value).every(isStringArray),
   agencyPicksColour: isNonEmptyString,
   tickerDefinitions: value => Array.isArray(value) && value.every(isTicker),
+  aiSearchEnabled: isBoolean,
   showDenySyndicationWarning: isBoolean,
   denySyndicationTextHeader: isString,
   defaultShouldBlurGraphicImages: isBoolean,
@@ -100,12 +102,13 @@ export function validateSiteSettings(raw: unknown): SiteSettings {
   return result as SiteSettings;
 }
 
-type OptionalSettings = "upload" | "usageRightsHelpLink";
+const optionalSettings = ["upload", "usageRightsHelpLink", "aiSearchEnabled"] as const;
+type OptionalSettings = typeof optionalSettings[number];
 export type CompleteSiteSettings = Required<Omit<SiteSettings, OptionalSettings>> & Pick<SiteSettings, OptionalSettings>;
 
 export function requireSiteSettings(raw: unknown): CompleteSiteSettings {
   const result = validateSiteSettings(raw);
-  if (Object.keys(validators).some(key => key !== "upload" && key !== "usageRightsHelpLink" && !(key in result))
+  if (Object.keys(validators).some(key => !optionalSettings.some(optional => optional === key) && !(key in result))
     || (isRecord(raw) && raw.upload !== undefined && !result.upload)) throw new Error("Invalid Grid site settings");
   return result as CompleteSiteSettings;
 }

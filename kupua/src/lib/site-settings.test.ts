@@ -14,6 +14,7 @@ field.aliases = [{
   matchViaExistence = true
 }]
 imageTypes = [Photograph, Illustration,]
+ai.search.enabled = true
 image.record.download = true # comment
 useReaper = true
 defaultShouldBlurGraphicImages = false
@@ -29,6 +30,7 @@ unusedInstructions { PR Image = Example instructions }
 const kahuna = `
 links.usageRightsHelp = "https://example.test/rights-guide"
 imageTypes = [Composite]
+ai.search.enabled = false
 showDenySyndicationWarning = true
 warningText.denySyndicationHeader = "Not for syndication"
 `;
@@ -50,7 +52,7 @@ describe("TEST site settings", () => {
         { name: "ACME-owned", searchClause: "is:ACME-owned", backgroundColour: "#005689" },
         { name: "agency picks", searchClause: "is:agency-pick", backgroundColour: "#123456", subAggField: "usageRights.supplier" },
       ],
-      showDenySyndicationWarning: true, denySyndicationTextHeader: "Not for syndication",
+      aiSearchEnabled: false, showDenySyndicationWarning: true, denySyndicationTextHeader: "Not for syndication",
     });
     expect(JSON.stringify(settings)).not.toContain("synthetic-private-value");
   });

@@ -17,6 +17,7 @@ import { getCurrentKupuaKey } from "@/lib/orchestration/history-key";
 import { resetToHome } from "@/lib/reset-to-home";
 import { allowDetailsDeparture } from "@/lib/details-departure";
 import { useSearchStore } from "@/stores/search-store";
+import { isRankedSearch } from "@/lib/ai-search-params";
 import { retryEntryId } from "@/stores/metadata-editor-store";
 import { checkUploadAttempts, dismissUploadAttempts, stopUploadTransfer, useUploadJobsStore } from "@/stores/upload-jobs-store";
 import { refuseSelectionOverflow, useSelectionStore } from "@/stores/selection-store";
@@ -95,7 +96,7 @@ function revealAffected(ids: readonly string[]) {
     scrollFocusedIntoView();
     return;
   }
-  if (search.params.aiQuery) return "not-found" as const;
+  if (isRankedSearch(search.params)) return "not-found" as const;
   search.setFocusedImageId(first);
   return search.seekToFocused();
 }

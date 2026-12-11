@@ -18,6 +18,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { useSearchStore } from "./search-store";
 import { useEnrichmentStore } from "./enrichment-store";
+import { useToastStore } from "./toast-store";
 import { MockDataSource } from "@/dal/mock-data-source";
 import { TABLE_ROW_HEIGHT } from "@/constants/layout";
 import { NEW_IMAGES_POLL_INTERVAL, NEW_IMAGES_POLL_INTERVAL_BG } from "@/constants/tuning";
@@ -4322,6 +4323,41 @@ describe("AI search — sortAroundFocusId (Back-navigation restore)", () => {
     // it would clear the focused image concept.
     expect(state().results.length).toBe(20);
     expect(state().total).toBe(20);
+  });
+
+  it("ranks similar images with structured filters but clears results and explains a bare-text conflict", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const source = makeAiMock(3);
+    const rankedRead = vi.spyOn(source, "searchByAi");
+    const ordinaryRead = vi.spyOn(source, "searchAfter");
+    const query = 'similar:source-image credit:"Getty Images"';
+    useSearchStore.setState({ dataSource: source, params: { query, orderBy: "-relevance" } });
+    try {
+      await actions().search();
+      expect(state().results.map(image => image?.id)).toEqual(["ai-img-0", "ai-img-1", "ai-img-2"]);
+      expect(state().pitId).toBeNull();
+      expect(rankedRead).toHaveBeenCalledOnce();
+
+      actions().setParams({ query: `${query} storm` });
+      await actions().search();
+      expect(state()).toMatchObject({ results: [], total: 0, loading: false, error: null });
+      expect(rankedRead).toHaveBeenCalledOnce();
+      expect(ordinaryRead).not.toHaveBeenCalled();
+      expect(useToastStore.getState().queue).toEqual(expect.arrayContaining([
+        expect.objectContaining({ category: "error", message: "More like this works with filters, not free text. Remove the text." }),
+      ]));
+
+      useToastStore.getState()._clearAll();
+      rankedRead.mockRejectedValueOnce(new Error("Service unavailable"));
+      actions().setParams({ query });
+      await actions().search();
+      expect(state()).toMatchObject({ results: [], total: 0, error: "Could not search for similar images. Try again." });
+      expect(ordinaryRead).not.toHaveBeenCalled();
+      expect(useToastStore.getState().queue).toEqual([]);
+    } finally {
+      useToastStore.getState()._clearAll();
+      vi.unstubAllEnvs();
+    }
   });
 
   it.each(["explicit", "phantom", "none"] as const)("KUP-008 pending sort preserves %s completion focus and relevance", async (mode) => {

@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 11 December 2026 - More Like This in image detail
+
+Kupua in media-api mode can start a fixed ranked similarity search from image detail using Kahuna's existing media-api request and deployment setting. Structured filters remain available. Adding bare text clears the results and shows an explanatory error toast without sending a conflicting request. No media-api changes or U9-A dependency were added for similarity.
+
+The detail action sits immediately after Share and uses the same toolbar styling. Clicking it starts a fresh search even for the current source, clearing previous filters and using Home's permission-based "Free to use only" default. Failed reads show an inline error; successful searches with no hits stay quiet. Standalone media-api mode without injected settings offers the action without requiring text-AI discovery; an explicit disabled setting still hides it.
+
 ### 10 December 2026 - Reveal Activity selections in Search
 
 Activity uses the normal draft guard to leave Detail or Upload before revealing the affected images in Search. Keep the Search query when the target is found. On a confirmed miss, or when an unbuffered AI result cannot be located, reset the search and filters without resetting the Search density or zoom, then reveal the selection. Failed or interrupted lookups do not clear the search.
