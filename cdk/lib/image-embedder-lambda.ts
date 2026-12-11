@@ -12,6 +12,7 @@ import {
   aws_s3 as s3,
   Stack,
 } from 'aws-cdk-lib';
+import {SecurityGroup} from 'aws-cdk-lib/aws-ec2';
 import {PolicyStatement} from 'aws-cdk-lib/aws-iam';
 import {Architecture} from 'aws-cdk-lib/aws-lambda';
 import {SqsEventSource} from 'aws-cdk-lib/aws-lambda-event-sources';
@@ -70,6 +71,15 @@ export class ImageEmbedder extends GuStack {
       default: `/${this.stage}/${this.stack}/elasticsearch/url`,
       type: 'String',
     });
+    const elasticSearchClientSecurityGroupId = new GuParameter(
+      this,
+      'ElasticSearchClientSecurityGroupId',
+      {
+        fromSSM: true,
+        default: `/${this.stage}/${this.stack}/elasticsearch/client-security-group-id`,
+        type: 'String',
+      },
+    );
 
 
     const imageEmbedderDLQ = new Queue(this, 'imageEmbedderDLQ', {
@@ -149,6 +159,14 @@ export class ImageEmbedder extends GuStack {
 			vpcSubnets: {
 				subnets: subnets,
 			},
+			securityGroups: [
+				SecurityGroup.fromSecurityGroupId(
+					this,
+					'ElasticSearchClientSecurityGroup',
+					elasticSearchClientSecurityGroupId.valueAsString,
+					{ mutable: false },
+				),
+			],
 		});
 
     backfillQueue.grantSendMessages(backfiller);
