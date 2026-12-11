@@ -29,7 +29,7 @@ CI=true npm test
 ```
 
 `grid-e2e-ci` ([`images/Dockerfile`](images/Dockerfile)) bind-mounts the repo over
-`/build`, builds Kahuna's production bundle once (`npm ci` +
+`/build`, builds Kahuna's production bundle once (`bun install --frozen-lockfile` +
 `GRID_BROWSER_COVERAGE=true npm run dist`), stages
 the services with `sbt e2eStage` and runs the staged applications in production mode,
 so it exercises the same code paths as a deployed Grid. No source or compiled artefacts
@@ -137,6 +137,10 @@ boots its own stack and writes a blob report instead of the HTML reports. A
 `playwright merge-reports --config playwright.config.ts`. To reproduce one shard locally,
 run, for example, `CI=true npm test -- --shard=2/4`. The `playwright-result` job passes
 only when every shard passes, so use it as the required status check.
+
+CI installs the e2e-tests dependencies with `bun install --frozen-lockfile`, which reads
+`package-lock.json` directly and is quicker than `npm ci`. Node still runs the tests, and
+`package-lock.json` stays the only lockfile, so `npm ci` works the same locally.
 
 CI also adds GitHub failure annotations. The merged reports and their captured attachments
 are uploaded together as `e2e-report`, retained for 14 days after successful or failed

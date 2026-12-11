@@ -3,7 +3,7 @@
 # CI entrypoint for the Grid all-in-one image.
 #
 # Runs from the repository bind-mounted at /build. Builds Kahuna's production
-# bundle once (npm ci + npm run dist), stages all Play services with
+# bundle once (bun install + npm run dist), stages all Play services with
 # `sbt e2eStage`, then launches the staged applications in production mode. Each
 # staged app defaults to port 9000, so the correct port is passed per service via
 # -Dhttp.port. Services run in the background; if any one exits the container
@@ -29,8 +29,9 @@ SERVICES="${GRID_SERVICES:-$SERVICES}"
 # --- Build the Kahuna frontend once (production bundle) so `sbt e2eStage`
 # packages the bundled assets into kahuna's staged output.
 if [[ " $SERVICES " == *" kahuna "* ]]; then
-  echo "Installing Kahuna dependencies (npm ci)..."
-  ( cd "$REPO/kahuna" && npm ci )
+  # bun reads kahuna/package-lock.json directly; --frozen-lockfile stops it writing a bun.lock.
+  echo "Installing Kahuna dependencies (bun install)..."
+  ( cd "$REPO/kahuna" && bun install --frozen-lockfile )
   echo "Building Kahuna production bundle (npm run dist)..."
   ( cd "$REPO/kahuna" && GRID_BROWSER_COVERAGE=true npm run dist )
 fi

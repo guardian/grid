@@ -30,14 +30,21 @@ jobs:
     - uses: actions/setup-node@v7
       with:
         node-version: lts/*
-        # Cache downloads for both the host-side e2e install and the Kahuna install
-        # performed inside grid-e2e-ci. stack.ts mounts this cache into the container.
-        cache: npm
-        cache-dependency-path: |
-          e2e-tests/package-lock.json
-          kahuna/package-lock.json
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.5
+    # Cache downloads for both the host-side e2e install and the Kahuna install
+    # performed inside grid-e2e-ci, which mounts this cache from the host.
+    - name: Cache bun downloads
+      uses: actions/cache@v6
+      with:
+        path: ~/.bun/install/cache
+        key: ${{ runner.os }}-bun-${{ hashFiles('e2e-tests/package-lock.json', 'kahuna/package-lock.json') }}
+        restore-keys: |
+          ${{ runner.os }}-bun-
     - name: Install dependencies
-      run: npm ci
+      # bun reads package-lock.json directly and is quicker than npm ci.
+      run: bun install --frozen-lockfile
     # Persist the sbt ivy/coursier caches across runs. The grid-e2e-ci container
     # runs `sbt e2eStage` at run time and, via dependencyCacheBindMounts() in
     # e2e-tests/setup/stack/containers.ts, bind-mounts these host dirs into the container.
@@ -184,10 +191,19 @@ jobs:
     - uses: actions/setup-node@v7
       with:
         node-version: lts/*
-        cache: npm
-        cache-dependency-path: e2e-tests/package-lock.json
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.5
+    - name: Cache bun downloads
+      uses: actions/cache@v6
+      with:
+        path: ~/.bun/install/cache
+        key: ${{ runner.os }}-bun-${{ hashFiles('e2e-tests/package-lock.json') }}
+        restore-keys: |
+          ${{ runner.os }}-bun-
     - name: Install dependencies
-      run: npm ci
+      # bun reads package-lock.json directly and is quicker than npm ci.
+      run: bun install --frozen-lockfile
     - name: Download blob reports
       uses: actions/download-artifact@v8
       with:

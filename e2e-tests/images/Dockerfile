@@ -8,8 +8,8 @@
 # the same toolchain environment and bind-mount the repository over /build at run
 # time; they differ only in their entrypoint:
 #
-#   * ci (grid-e2e-ci)   — CI. Builds the Kahuna frontend once (npm ci + npm run
-#                          dist), stages the services with `sbt e2eStage`, then
+#   * ci (grid-e2e-ci)   — CI. Builds the Kahuna frontend once (bun install + npm
+#                          run dist), stages the services with `sbt e2eStage`, then
 #                          runs the staged applications in production mode.
 #       docker build --target ci -f e2e-tests/images/Dockerfile -t grid-e2e-ci .
 #
@@ -91,6 +91,11 @@ COPY --chmod=0755 \
 # Stage: CI image (grid-e2e-ci). Builds Kahuna once, stages the services with
 # `sbt e2eStage`, and runs the staged applications in production mode.
 FROM toolchain AS ci
+
+# bun installs Kahuna's dependencies from its package-lock.json, which is quicker
+# than npm ci. Node still runs the build. Copied in its own layer so the cached
+# toolchain layer above is reused.
+COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
 
 # media-api, thrall, image-loader, kahuna, cropper, metadata-editor, collections, auth, leases
 EXPOSE 9001 9002 9003 9005 9006 9007 9010 9011 9012
