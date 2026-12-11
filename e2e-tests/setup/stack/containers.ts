@@ -77,7 +77,7 @@ export function imgopsContainer(image: GenericContainer, network: StartedNetwork
 }
 
 /**
- * Reuse the host's npm and sbt dependency caches so the container does not re-download
+ * Reuse the host's npm, bun and sbt dependency caches so the container does not re-download
  * dependencies on every run. The devenv exposes persistent sbt cache dirs via env vars;
  * we also accept the standard user locations. Mounts are skipped when the host dir is
  * absent, so local runs without an existing cache remain unaffected.
@@ -87,6 +87,10 @@ function dependencyCacheBindMounts(): { source: string; target: string; mode: 'r
     {
       host: path.join(os.homedir(), '.npm'),
       target: '/root/.npm',
+    },
+    {
+      host: path.join(os.homedir(), '.bun', 'install', 'cache'),
+      target: '/root/.bun/install/cache',
     },
     {
       host: process.env.DEVENV_COURSIER_CACHE_MOUNT_DIR ?? path.join(os.homedir(), '.cache', 'coursier', 'v1'),
