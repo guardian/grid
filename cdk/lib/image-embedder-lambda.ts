@@ -12,7 +12,6 @@ import {
   aws_s3 as s3,
   Stack,
 } from 'aws-cdk-lib';
-import {SecurityGroup} from 'aws-cdk-lib/aws-ec2';
 import {PolicyStatement} from 'aws-cdk-lib/aws-iam';
 import {Architecture} from 'aws-cdk-lib/aws-lambda';
 import {SqsEventSource} from 'aws-cdk-lib/aws-lambda-event-sources';
@@ -159,15 +158,15 @@ export class ImageEmbedder extends GuStack {
 			vpcSubnets: {
 				subnets: subnets,
 			},
-			securityGroups: [
-				SecurityGroup.fromSecurityGroupId(
-					this,
-					'ElasticSearchClientSecurityGroup',
-					elasticSearchClientSecurityGroupId.valueAsString,
-					{ mutable: false },
-				),
-			],
 		});
+
+		// Append the ES client SG via CfnFunction override so CDK keeps the existing
+		// auto-generated Lambda SG instead of deleting it (which can stall on ENI cleanup).
+		const cfnBackfiller = backfiller.node.defaultChild as lambda.CfnFunction;
+		cfnBackfiller.addPropertyOverride('VpcConfig.SecurityGroupIds', [
+			...backfiller.connections.securityGroups.map((sg) => sg.securityGroupId),
+			elasticSearchClientSecurityGroupId.valueAsString,
+		]);
 
     backfillQueue.grantSendMessages(backfiller);
     backfiller.role?.addToPrincipalPolicy(
