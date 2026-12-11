@@ -8,6 +8,7 @@ import type { ImageOverrides } from '../setup/seed-image.ts';
 import { addCoverage } from '../setup/mcr.config.ts';
 import { Dialogs } from './utils/dialogs.ts';
 import { HeldRequests } from './utils/routes.ts';
+import { LabelSaves } from './utils/label-saves.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
 import { PhotoshootSaves } from './utils/photoshoot-saves.ts';
 import { removeCollection } from '../setup/seed-collections.ts';
@@ -90,6 +91,8 @@ export const test = base.extend<{
   createdCollections: (path: CollectionPath) => void;
   dialogs: Dialogs;
   heldRequests: HeldRequests;
+  /** Records the label changes Kahuna makes, for steps to wait on or check. */
+  labelSaves: LabelSaves;
   /** Records the metadata saves Kahuna makes, for steps to check. */
   metadataSaves: MetadataSaves;
   /** Records the photoshoot changes Kahuna makes, for steps to wait on. */
@@ -150,6 +153,9 @@ export const test = base.extend<{
     const held = new HeldRequests(page);
     await use(held);
     held.releaseAll();
+  },
+  labelSaves: async ({ page }, use) => {
+    await use(new LabelSaves(page));
   },
   metadataSaves: async ({ page }, use) => {
     await use(new MetadataSaves(page));
