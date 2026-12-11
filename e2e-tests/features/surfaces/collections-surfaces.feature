@@ -1,4 +1,3 @@
-@collections
 Feature: Collections in the search info panel
   Smoke tests that the Collections section works in the search info panel, plus the
   behaviour only that surface has: it appears only for a single selected image, and

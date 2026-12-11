@@ -1,6 +1,6 @@
 /** Steps for viewing and changing an image's collections in the single image view, and for checking what was saved. */
 import type { Page } from '@playwright/test';
-import { collectionExists, ensureCollection } from '../../setup/seed-collections.ts';
+import { collectionExists, createCollectionsInPath } from '../../setup/seed-collections.ts';
 import { Given, Then, When, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 import { failRequests } from '../utils/routes.ts';
@@ -70,11 +70,11 @@ Given(
 // Collections are shared by every scenario, so these only make sure they are there. Kahuna
 // loads the collections tree once per page, so they must exist before the page opens.
 Given('the collection {string} exists', async ({}, collection: string) => {
-  await ensureCollection(toPath(collection));
+  await createCollectionsInPath(toPath(collection));
 });
 
 Given('the collections {string} and {string} exist', async ({}, first: string, second: string) => {
-  await Promise.all([first, second].map((collection) => ensureCollection(toPath(collection))));
+  await Promise.all([first, second].map((collection) => createCollectionsInPath(toPath(collection))));
 });
 
 Given('loading collections will fail', async ({ page, testContext }) => {

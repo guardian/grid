@@ -5,10 +5,10 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import {
+  fetchCollectionsForImageFromCollectionsAPI,
+  fetchCollectionsForImageFromSearchAPI,
   pathId,
-  searchedImageCollections,
   seedImageCollections,
-  storedImageCollections,
 } from '../../setup/seed-collections.ts';
 import type { CollectionPath } from '../../setup/seed-collections.ts';
 import { expect } from '../setup.ts';
@@ -213,8 +213,8 @@ export async function addSubCollection(picker: Locator, parent: string, name: st
 export async function expectSavedInCollection(imageId: string, collection: string, saved: boolean): Promise<void> {
   const id = pathId(toPath(collection));
   const polls = [
-    expect.poll(() => storedImageCollections(imageId), { message: `the collections stored for ${imageId}` }),
-    expect.poll(() => searchedImageCollections(imageId), { message: `the collections media-api finds ${imageId} in` }),
+    expect.poll(() => fetchCollectionsForImageFromCollectionsAPI(imageId), { message: `the collections stored for ${imageId}` }),
+    expect.poll(() => fetchCollectionsForImageFromSearchAPI(imageId), { message: `the collections media-api finds ${imageId} in` }),
   ];
   for (const poll of polls) await (saved ? poll.toContain(id) : poll.not.toContain(id));
 }

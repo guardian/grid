@@ -1,4 +1,3 @@
-@collections
 Feature: Viewing and managing an image's collections in the single image view
   This lets a user see which collections an image belongs to, jump to a search for the rest
   of a collection, and add the image to or remove it from collections. It also previews the
@@ -187,7 +186,6 @@ Feature: Viewing and managing an image's collections in the single image view
       And the collection "Sport/Football" exists
       And a metadata template adds images to the collection "Sport/Football"
 
-    # Note: during the preview, collections are listed by their own name rather than full path.
     Scenario: Selecting a metadata template previews its collection first, highlighted
       Given an image is in the collection "Sport/Cricket"
       And I have opened the single image view of that image

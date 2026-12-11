@@ -43,10 +43,9 @@ const collectionUrl = (path: CollectionPath) =>
   `${COLLECTIONS_URL}/${path.map(encodeURIComponent).join('/')}`;
 
 /**
- * Create the collection at `path` and each collection above it. Re-adding an existing one is a
- * no-op, so scenarios running alongside can need the same collections.
+ * Create the collections in the path, from ancestor to child. Re-adding an existing one is a no-op.
  */
-export async function ensureCollection(path: CollectionPath): Promise<void> {
+export async function createCollectionsInPath(path: CollectionPath): Promise<void> {
   for (const [index, name] of path.entries()) {
     const parent = path.slice(0, index);
     const response = await fetch(parent.length === 0 ? COLLECTIONS_URL : collectionUrl(parent), {
@@ -79,7 +78,7 @@ export async function removeCollection(path: CollectionPath): Promise<void> {
 }
 
 /** The path ids (lower-cased paths, e.g. `sport/football`) the collections service stores for `mediaId`. */
-export async function storedImageCollections(mediaId: string): Promise<string[]> {
+export async function fetchCollectionsForImageFromCollectionsAPI(mediaId: string): Promise<string[]> {
   const response = await fetch(`${COLLECTIONS_SERVICE_URL}/images/${mediaId}`, { headers: mediaKeyHeaders() });
   if (response.status === 404) return [];
   if (!response.ok) {
@@ -94,7 +93,7 @@ export async function storedImageCollections(mediaId: string): Promise<string[]>
  * change once Elasticsearch refreshes the index, after thrall writes it, so this is the last
  * place a change shows.
  */
-export async function searchedImageCollections(mediaId: string): Promise<string[]> {
+export async function fetchCollectionsForImageFromSearchAPI(mediaId: string): Promise<string[]> {
   const response = await fetch(`${MEDIA_API_URL}/images?ids=${mediaId}&nonFree=true`, { headers: mediaKeyHeaders() });
   if (!response.ok) {
     throw new Error(`Searching for image ${mediaId} failed: HTTP ${response.status} ${await response.text()}`);
@@ -125,7 +124,7 @@ export async function seedImageCollections(mediaId: string, paths: CollectionPat
   }
   const expected = paths.map(pathId).sort();
   await pollUntil(
-    async () => (await searchedImageCollections(mediaId)).sort(),
+    async () => (await fetchCollectionsForImageFromSearchAPI(mediaId)).sort(),
     (searched) => JSON.stringify(searched) === JSON.stringify(expected),
     {
       timeoutMs: 10_000,
