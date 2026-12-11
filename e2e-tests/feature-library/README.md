@@ -10,7 +10,7 @@ new recordings, see the [e2e guide](../README.md).
 
 ## Start here
 
-Use Node.js 22.12 or newer and npm. From the repository root:
+Use Node.js 22.22 or newer and npm. From the repository root:
 
 ```bash
 cd e2e-tests

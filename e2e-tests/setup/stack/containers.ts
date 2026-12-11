@@ -182,6 +182,7 @@ export function oidcContainer(image: GenericContainer, network: StartedNetwork, 
 export function chekovContainer(
   network: StartedNetwork,
   caRoot: string,
+  logsDir?: string,
 ): GenericContainer {
   return new GenericContainer(CHEKOV_IMAGE)
     .withName('grid-chekov-nginx')
@@ -191,6 +192,7 @@ export function chekovContainer(
     .withBindMounts([
       { source: process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE ?? '/var/run/docker.sock', target: '/var/run/docker.sock', mode: 'ro' },
       { source: caRoot, target: '/etc/nginx/mkcert', mode: 'ro' },
+      ...(logsDir ? [{ source: logsDir, target: '/var/log/chekov', mode: 'rw' as const }] : []),
     ])
     .withEnvironment({
       BASE_DOMAIN: DOMAIN,

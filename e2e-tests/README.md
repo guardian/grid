@@ -128,7 +128,8 @@ npm run test:report:cucumber  # Cucumber: http://localhost:9324
 Each run writes timed startup and cleanup messages to `target/logs/<timestamp>/stack.log`.
 A fresh stack also saves Docker build output in `builds/` and container output in
 `containers/`. Check `stack.log` first if startup fails. Set `E2E_DEBUG=1` to also
-see build and container output in the terminal.
+see build and container output in the terminal. When Chekov runs, its own file
+log is saved in `extra/chekov/chekov.log` inside the run directory.
 
 CI splits the suite into 4 shards with Playwright's native `--shard` option. Each shard
 boots its own stack and writes a blob report instead of the HTML reports. A
@@ -221,9 +222,10 @@ start. It provisions LocalStack and generates Grid's config before starting the
 Grid services. With Chekov enabled, it checks the LocalStack routes before launch
 and the remaining HTTPS routes once the services are ready.
 
-[Stack startup](setup/stack-containers.ts) coordinates the
-[container definitions](setup/stack/containers.ts),
-[cleanup](setup/stack-lifecycle.ts), and [logging](setup/stack-diagnostics.ts).
+[Grid defines its startup and cleanup tasks](setup/stack-containers.ts) using
+[its container definitions](setup/stack/containers.ts). The
+[shared package](https://github.com/guardian/end-to-end-testing) runs the tasks,
+tracks the resources they start, and writes the logs.
 
 If startup fails or you press Ctrl-C, Grid waits for containers that are still
 starting. It stops the containers it started, removes the network, and deletes
