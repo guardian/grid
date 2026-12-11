@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 11 December 2026 - Connect soft Delete, Undelete, and deleted re-upload recovery
+
+Search selections, Detail, and both Upload Form sections use Grid's soft lifecycle operations when editing is enabled. Search explains relevant ineligibility; Detail and Upload hide ineligible actions. Delete uses red confirmation, with a count only in Search. Undelete uses the restore-from-trash symbol and shares green confirmation styling with Full frame; counts appear only for multiple targets. Detail's Full frame chevron submits directly. Lifecycle progress uses same-size spinners and short tooltips, with natural button widths and no reserved empty Activity slot.
+
+Grid's explicit projected state confirms deletion and restoration; missing reads prove neither. Activity reports progress and unresolved outcomes without Undo or replay.
+
+Upload recognises a deleted re-upload from Grid's explicit same-image response instead of waiting for ordinary search. Exact-ID reads place it in the submitted batch, with two permission-gated Undelete controls and an orange notice showing deletion attribution. The notice button uses Form sizing without shrinking thumbnail actions. Only affected batches are limited to filename sorting until restore. Activity opens the recorded batch; a fresh Detail read can clear a stale notice. Confirmed matches are not new uploads and do not trigger warnings or automatic metadata follow-ups, even if restore beats upload readback. Real transfer uncertainty remains visible.
+
 ### 11 December 2026 - Clear mobile search filters and refine action icons
 
 The mobile search box's Clear search button now removes all query terms, including filters shown only in Refine. Editing or deleting draft text still preserves existing filters.

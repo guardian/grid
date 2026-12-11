@@ -33,6 +33,43 @@ export interface OwnedSearchContinuity extends SearchContinuity {
 }
 
 let captured: { key: string; generation: number; sortOnly: boolean; continuity: SearchContinuity } | null = null;
+let detailLifecycleReturn: { key: string | undefined; ids: readonly string[]; generation: number } | undefined;
+
+export function queueDetailLifecycleReturn(key: string | undefined, ids: readonly string[]): void {
+  detailLifecycleReturn = { key, ids, generation: getSearchGeneration() };
+}
+
+export function refreshAfterDetailLifecycle(key: string | undefined): boolean {
+  const pending = detailLifecycleReturn;
+  detailLifecycleReturn = undefined;
+  if (!pending || pending.key !== key || pending.generation !== getSearchGeneration()) return false;
+  refreshAfterImageLifecycle(pending.ids, pending.ids[0]);
+  return true;
+}
+
+export function refreshAfterImageLifecycle(ids: readonly string[], departed?: string, canDefer = true): void {
+  const continuity = captureSearchContinuity("membership");
+  const removed = new Set(ids);
+  const state = useSearchStore.getState();
+  const oldPosition = state.imagePositions.get(departed ?? continuity.targetId ?? "");
+  const candidates = continuity.neighbours ?? getVisibleImageIds();
+  const visible = candidates.filter(id => !removed.has(id));
+  const neighbours = [...new Set([...visible, ...state.results.flatMap(image => image && !removed.has(image.id) ? [image.id] : [])])]
+    .sort((left, right) => oldPosition === undefined ? 0
+      : Math.abs((state.imagePositions.get(left) ?? oldPosition) - oldPosition) - Math.abs((state.imagePositions.get(right) ?? oldPosition) - oldPosition))
+    .slice(0, 12);
+  const target = !departed && continuity.targetId && !removed.has(continuity.targetId) ? continuity.targetId : neighbours[0] ?? null;
+  const displaced = state.focusedImageId !== null && removed.has(state.focusedImageId);
+  const params = state.params;
+  void state.search(target, { continuity: { ...continuity, targetId: target, neighbours,
+    focus: displaced && target ? "target" : continuity.focus }, discardOffsetHint: true,
+    onUploadRefreshDeferred: canDefer ? retry => {
+      const generation = getSearchGeneration();
+      if (retry !== false) setTimeout(() => {
+        if (useSearchStore.getState().params === params && getSearchGeneration() === generation) refreshAfterImageLifecycle(ids, undefined, false);
+      }, 250);
+    } : undefined });
+}
 
 export function stopFollowingUploadBatch(): void {
   const layout = useUploadLayoutStore.getState();

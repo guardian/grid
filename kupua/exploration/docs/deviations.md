@@ -20,6 +20,22 @@ Hosted Kupua does not use this route.
 
 ## From Grid / Kahuna
 
+**Soft delete and restore:** Both Upload Form sections target one image, as Kahuna does.
+Search keeps Delete visible but inactive with a tooltip if any selection member is ineligible;
+Kahuna hides it. Without general delete permission, Kupua shows that inactive action only if
+the selection contains at least one of the signed-in user's own uploads. Detail and Upload
+hide Delete for ineligible images, as Kahuna does. Kupua uses paced writes and grouped projection checks, not burst dispatch
+and per-image polling. A missing/failed lookup never counts as deletion. A confirmed change
+closes gaps through the current list's search placement; failures stay selected and Activity
+keeps unresolved outcomes. Undelete is a separate confirmed action, not Activity Undo.
+
+**Re-upload of a deleted image:** Kupua includes the exact Grid image in its submitted batch,
+including in a batch containing only deleted re-uploads. Both Form Undelete buttons use the
+usual restore authority. The orange notice uses Grid's deletion date and actor. Only affected
+batches are limited to ascending or descending submitted filename while a recorded member is
+deleted; ordinary search and My other uploads retain their existing scope. A confirmed duplicate
+alone is not an Activity warning and does not run filename or preset-label follow-ups.
+
 **Thumbnail Pop out:** Unlike Kahuna Form, Kupua offers Pop out on invalid images so users can inspect them in a separate tab. Crop still requires the existing crop eligibility checks.
 
 **Search label and collection previews:** show a bounded prefix rather than mounting a complete clipped list. Reserve room for both families in Grid and a label Plus even on empty editable images. Hover titles describe visible values only; duplicate collection leaf names keep canonical paths. Table pill clicks search without transferring the click to the row. Literal values containing a double quote remain readable but are not converted to an ambiguous CQL search. Image-only densities and touch result editing remain excluded.

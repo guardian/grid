@@ -1276,7 +1276,7 @@ export function ImageTable({ handleRange }: ImageTableProps = {}) {
           />
           {table.getHeaderGroups().map((headerGroup) =>
             headerGroup.headers.map((header) => {
-              const sortField = sortableFields[header.column.id];
+              const sortField = searchParams.recentUploadScope?.batch?.deletedDuplicateIds?.size ? undefined : sortableFields[header.column.id];
               const isPrimary = sortField && primaryBare === sortField;
 
               // ARIA sort direction for screen readers

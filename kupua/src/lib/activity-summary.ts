@@ -4,6 +4,7 @@ import { countEntryGroups, summariseLive, summariseUploads, uploadProgressText }
 import { justUploaded, justUploadedVersion, nextJustUploadedExpiry, noteUploadBatches, subscribeJustUploaded } from "./just-uploaded";
 import { metadataEditorStore } from "@/stores/metadata-editor-store";
 import { useImageActionStore } from "@/stores/image-action-store";
+import { useImageLifecycleStore } from "@/stores/image-lifecycle-store";
 import { useUploadJobsStore } from "@/stores/upload-jobs-store";
 
 export interface ActivitySummary {
@@ -73,10 +74,11 @@ function refresh(): boolean {
     }
     const problems = uploads.problems + entryProblems;
     const uploading = uploads.running > 0;
-    const saving = live.count > 0;
+    const lifecycle = useImageLifecycleStore.getState().active;
+    const saving = live.count > 0 || lifecycle !== null;
     const paused = uploads.paused > 0;
-    const total = (uploading ? uploads.total : 0) + live.total;
-    const done = (uploading ? uploads.done : 0) + live.done;
+    const total = (uploading ? uploads.total : 0) + live.total + (lifecycle?.ids.length ?? 0);
+    const done = (uploading ? uploads.done : 0) + live.done + (lifecycle?.confirmed ?? 0);
     const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, uploading && uploadProgressText(uploads.done, uploads.total), saving && "saving",
       paused && "checks stopped", !problems && !uploading && !saving && !paused && rows.length && `${uploadedFiles} just uploaded`].filter(Boolean).join(", ");
     const running = uploading || saving;
@@ -97,7 +99,7 @@ function settle() {
 }
 
 function attach() {
-  const stops = [useUploadJobsStore.subscribe(settle), activityIssues.subscribe(settle), editor.subscribe(settle), useImageActionStore.subscribe(settle), subscribeJustUploaded(settle)];
+  const stops = [useUploadJobsStore.subscribe(settle), activityIssues.subscribe(settle), editor.subscribe(settle), useImageActionStore.subscribe(settle), useImageLifecycleStore.subscribe(settle), subscribeJustUploaded(settle)];
   detach = () => { for (const stop of stops) stop(); };
   settle();
 }

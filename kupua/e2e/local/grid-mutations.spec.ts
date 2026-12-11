@@ -1489,6 +1489,78 @@ test.describe("U3 isolated uploads", () => {
     expect(escaped).toEqual([]);
   });
 
+  test("a deleted duplicate joins its batch and can be restored from the Form", async ({ page }) => {
+    const apiOrigin = "https://api.media.local.dev-gutools.co.uk";
+    let restored = false;
+    let restoreWrites = 0;
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem("kupua-allow-uploads", "true");
+      localStorage.setItem("kupua-allow-editing", "true");
+    });
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, status: "COMPLETED", visible: true, searchable: false } });
+    await page.route(`${origin}/api`, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.links.push({ rel: "undelete", href: `${apiOrigin}/images/{id}/undelete` });
+      return route.fulfill({ response, json: body });
+    });
+    await page.route(/\/api\/images\/[a-f0-9]{40}$/, async route => {
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const body = await response.json();
+      if (restored) Object.assign(body.data.userMetadata.data, { archived: { data: true }, lastModified: "2026-12-11T12:01:00Z" });
+      else body.data.softDeletedMetadata = { deleteTime: "2026-12-11T12:00:00Z", deletedBy: "reaper" };
+      return route.fulfill({ response, json: body });
+    });
+    await page.route(/\/api\/images\/[a-f0-9]{40}\/undelete$/, async route => {
+      expect(route.request().method()).toBe("PUT");
+      restoreWrites++;
+      restored = true;
+      await page.request.post(`${origin}/__upload-control`, { data: { searchable: true } });
+      return route.fulfill({ status: 202 });
+    });
+    await page.route(`${origin}/api/images/mget`, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const entity of body.data) if (/^[a-f0-9]{40}$/.test(entity.data.id)) {
+        if (restored) Object.assign(entity.data.userMetadata.data, { archived: { data: true }, lastModified: "2026-12-11T12:01:00Z" });
+        else entity.data.softDeletedMetadata = { deleteTime: "2026-12-11T12:00:00Z", deletedBy: "reaper" };
+      }
+      return route.fulfill({ response, json: body });
+    });
+    await page.goto(`${origin}/__continuation?density=table`);
+    await new KupuaHelpers(page).waitForResults();
+    await page.locator('input[type="file"]').setInputFiles({ name: "deleted.jpg", mimeType: "image/jpeg", buffer: Buffer.from("deleted duplicate") });
+    const row = page.locator('[data-measured-cell][data-image-id="ffffffffffffffffffffffffffffffffffffffff"]');
+    const notice = row.getByText("Already in Grid, but previously deleted.", { exact: true });
+    await expect(notice).toBeVisible();
+    await expect(notice.locator("..")).toHaveAttribute("title", /^Deleted on 11 Dec 2026 .*\nby Reaped automatically\.$/);
+    const noticeRestore = notice.locator("..").getByRole("button", { name: "Undelete", exact: true });
+    await expect(noticeRestore).toHaveAttribute("title", "Undelete");
+    await expect(noticeRestore).toHaveCSS("height", "28px");
+    await expect(noticeRestore).toHaveCSS("font-weight", "600");
+    await expect(row.getByRole("button", { name: "View image", exact: true })).toHaveCSS("height", "24px");
+    await expect(row.getByRole("group", { name: "Image status" }).locator(":scope > span")).toHaveCSS("height", "24px");
+    await expect(page.getByRole("combobox", { name: "Upload batch" }).locator("option:checked")).toContainText("1 image");
+    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    const sort = page.getByRole("button", { name: "Sort by: Filename" });
+    await sort.click();
+    const uploaded = page.getByRole("option", { name: "Uploaded" });
+    await expect(uploaded).toBeDisabled();
+    await expect(uploaded).toHaveAttribute("title", /Previously deleted uploads/);
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: "Undelete", exact: true })).toHaveCount(2);
+    await row.getByRole("button", { name: "Undelete", exact: true }).first().click();
+    await row.getByRole("button", { name: "Confirm undelete", exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await sort.click();
+    await expect(uploaded).toBeEnabled();
+    expect(restoreWrites).toBe(1);
+    expect((await (await page.request.get(`${origin}/__upload-control`)).json()).writes).toBe(1);
+  });
+
   test("U4 accepted jobs resume status reads after reload without resubmitting, and quota recovery only retries local storage", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => { localStorage.setItem("kupua-allow-uploads", "true"); localStorage.removeItem("kupua-allow-editing"); });
@@ -2953,6 +3025,100 @@ test.describe("Unit B isolated continuation", () => {
     expect(await page.evaluate(() => new URLSearchParams(location.search).get("crop"))).toBeNull();
   });
 
+  test("soft Delete waits for its marker and Undelete waits for the archived image", async ({ page }) => {
+    const imageId = "local-0";
+    const uri = `https://api.media.local.dev-gutools.co.uk/images/${imageId}`;
+    const marker = { deletedBy: "reaper", deleteTime: "2026-11-26T12:34:56.123Z" };
+    let writes = 0;
+    let projected = false;
+    let restored = false;
+    const actions = [{ name: "delete", method: "DELETE", href: uri }];
+    const archived = { archived: { data: true }, lastModified: "2026-11-26T12:35:00Z" };
+    await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
+    await page.route(`${origin}/api`, route => route.fulfill({ json: { links: [
+      { rel: "undelete", href: "https://api.media.local.dev-gutools.co.uk/images/{id}/undelete" },
+      { rel: "session", href: "https://media-auth.local.dev-gutools.co.uk/session" },
+    ] } }));
+    await page.route("**/grid-local-auth/session", route => route.fulfill({ json: { data: { user: { permissions: { canDelete: false } } } } }));
+    await page.route(`${origin}/api/images/${imageId}/undelete`, route => {
+      expect(route.request().method()).toBe("PUT");
+      writes++;
+      restored = true;
+      return route.fulfill({ status: 202 });
+    });
+    await page.route(`${origin}/api/images/${imageId}`, async route => {
+      if (route.request().method() === "DELETE") {
+        writes++;
+        return route.fulfill({ status: 202 });
+      }
+      const response = await route.fetch();
+      const entity = await response.json();
+      entity.actions = projected ? [] : actions;
+      if (restored) Object.assign(entity.data.userMetadata.data, archived);
+      else if (projected) entity.data.softDeletedMetadata = marker;
+      return route.fulfill({ response, json: entity });
+    });
+    await page.route(/\/api\/images\/(?:mget|search-after|window)$/, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const mget = route.request().url().endsWith("/mget");
+      if (!restored && (projected ? !mget : writes > 0 && mget)) {
+        body.data = body.data.filter((entity: { data: { id: string } }) => entity.data.id !== imageId);
+      }
+      for (const entity of body.data) if (entity.data.id === imageId) {
+        entity.actions = projected ? [] : actions;
+        if (restored) Object.assign(entity.data.userMetadata.data, archived);
+        else if (projected) entity.data.softDeletedMetadata = marker;
+      }
+      return route.fulfill({ response, json: body });
+    });
+    await page.goto(`${origin}/__readback?density=grid`);
+    await page.locator('[data-cell-id="local-0"] div[title^="Original "]').dblclick();
+    const detail = page.locator('[data-detail-image-id="local-0"]');
+    const idleDelete = detail.getByRole("button", { name: "Delete", exact: true });
+    const idleBounds = await idleDelete.boundingBox();
+    await idleDelete.click();
+    expect(writes).toBe(0);
+    const firstRead = page.waitForResponse(response => writes > 0 && response.url().endsWith("/images/mget"));
+    const confirmDelete = detail.getByRole("button", { name: "Confirm delete", exact: true });
+    await page.mouse.move(0, 0);
+    await expect(confirmDelete).toHaveCSS("background-color", "rgb(237, 89, 53)");
+    await confirmDelete.hover();
+    await expect(confirmDelete).toHaveCSS("background-color", "rgb(184, 63, 35)");
+    await expect(detail.getByRole("button", { name: "Cancel deletion" })).toHaveCount(0);
+    const confirmationBounds = await confirmDelete.boundingBox();
+    expect(confirmationBounds!.width).toBeGreaterThan(idleBounds!.width);
+    await confirmDelete.click();
+    await firstRead;
+    expect(writes).toBe(1);
+    await expect(detail).toBeVisible();
+    const deleting = detail.getByRole("button", { name: "Delete", exact: true });
+    await expect(deleting).toHaveAttribute("aria-busy", "true");
+    await expect(deleting).toHaveAttribute("title", "Deleting…");
+    await expect(deleting.locator(".upload-progress-arc")).toHaveCount(1);
+    expect(await deleting.boundingBox()).toMatchObject({ width: idleBounds!.width, height: idleBounds!.height });
+    projected = true;
+    await expect(detail).toHaveCount(0);
+    await expect(page.locator('[data-cell-id="local-0"]')).toHaveCount(0);
+    expect(writes).toBe(1);
+    await page.evaluate(async () => {
+      const modulePath = "/src/router.ts";
+      const { router } = await import(modulePath);
+      await router.navigate({ to: "/images/$imageId", params: { imageId: "local-0" } });
+    });
+    await detail.getByRole("button", { name: "Undelete", exact: true }).click();
+    expect(writes).toBe(1);
+    const confirmRestore = detail.getByRole("button", { name: "Confirm undelete", exact: true });
+    await page.mouse.move(0, 0);
+    await expect(confirmRestore).toHaveCSS("background-color", "rgb(34, 139, 34)");
+    await confirmRestore.hover();
+    await expect(confirmRestore).toHaveCSS("background-color", "rgb(25, 105, 25)");
+    await confirmRestore.click();
+    await expect(detail.getByRole("button", { name: "Undelete", exact: true })).toHaveCount(0);
+    await expect(detail.getByText("Image deleted", { exact: true })).toHaveCount(0);
+    expect(writes).toBe(2);
+  });
+
   test("image actions share selection targets and fit desktop and mobile", async ({ page }, testInfo) => {
     const mediaOrigin = "https://api.media.local.dev-gutools.co.uk";
     const cropper = "https://cropper.media.local.dev-gutools.co.uk";
@@ -3024,10 +3190,7 @@ test.describe("Unit B isolated continuation", () => {
     await page.route(`${origin}/api/images/*/download`, route => route.fulfill({ body: "image bytes", contentType: "image/jpeg" }));
     const [zip] = await Promise.all([page.waitForEvent("download"), actions.getByRole("button", { name: "Download", exact: true }).click()]);
     expect(zip.suggestedFilename()).toMatch(/^grid-images-\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.zip$/);
-    await actions.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(actions.getByRole("button", { name: "Confirm delete 2 images", exact: true })).toHaveClass(/bg-grid-error/);
-    await actions.getByRole("button", { name: "Confirm delete 2 images", exact: true }).click();
-    await expect(page.getByText("Not sent - Delete", { exact: true })).toBeVisible();
+    await expect(actions.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
     await actions.getByRole("button", { name: "Add to Library", exact: true }).click();
     await expect(page.getByText("Not sent - Add to Library", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => [...(window as CommandWindow).__kupua_selection_store__.getState().selectedIds])).toEqual(["local-0", "local-1"]);
@@ -3062,10 +3225,21 @@ test.describe("Unit B isolated continuation", () => {
       await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
       const trigger = page.getByRole("button", { name: "2 selected — actions", exact: true });
       await trigger.click();
+      const selectionActions = page.getByRole("group", { name: "Selection actions", exact: true });
+      await selectionActions.getByRole("button", { name: "Delete", exact: true }).click();
+      const deleteConfirmation = selectionActions.getByRole("button", { name: "Confirm delete (2)", exact: true });
+      await expect(deleteConfirmation).toHaveText("Confirm delete (2)", { useInnerText: true });
+      await deleteConfirmation.hover();
+      await expect(deleteConfirmation).toHaveCSS("background-color", "rgb(184, 63, 35)");
+      await expect(selectionActions.getByRole("button", { name: "Cancel deletion" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await trigger.click();
       await page.getByRole("group", { name: "Selection actions", exact: true }).getByRole("button", { name: "Crop full frame", exact: true }).click();
       expect(cropPosts).toBe(0);
-      const confirm = page.getByRole("button", { name: "Confirm (1): full frame for 1 image", exact: true });
+      const confirm = page.getByRole("button", { name: "Confirm full frame", exact: true });
       await expect(confirm).toHaveAccessibleDescription("1 skipped");
+      await confirm.hover();
+      await expect(confirm).toHaveCSS("background-color", "rgb(25, 105, 25)");
       await page.keyboard.press("Escape");
       await page.keyboard.press("Enter");
       await page.getByRole("button", { name: "Crop full frame", exact: true }).click();
@@ -4954,7 +5128,7 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
     const refused = await page.evaluate(async ({ metadataPrefix, authPrefix }) => Promise.all([
       [`${metadataPrefix}/metadata/fixture/labels`, "DELETE"],
       [`${metadataPrefix}/metadata/fixture/labels/extra`, "POST"],
-      [`${authPrefix}/session`, "POST"], ["/api/images/fixture", "DELETE"],
+      [`${authPrefix}/session`, "POST"], ["/api/images/fixture/hard-delete", "DELETE"],
       [`${metadataPrefix}-unexpected/metadata/fixture/labels`, "POST"],
     ].map(async ([path, method]) => (await fetch(path, { method })).status)), { metadataPrefix, authPrefix });
     expect(refused).toEqual([403, 403, 403, 403, 404]);

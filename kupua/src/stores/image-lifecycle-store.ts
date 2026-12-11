@@ -1,0 +1,105 @@
+import { create } from "zustand";
+import { apiGetByIds, apiGetImage } from "@/dal/grid-api-search-adapter";
+import { activityIssues } from "@/lib/activity-issues";
+import { BATCH_POLICY, createBatchExecution } from "@/lib/batch-execution";
+import { executeImageLifecycle, gridLabelEditingEnabled, type ImageLifecycleAction } from "@/lib/grid-commands";
+import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
+import { hasNewerImageCopy, ownsStandalonePublication, publishImages, readForStandalonePublication } from "@/lib/image-publication";
+import { SELECTION_CAP } from "@/constants/tuning";
+import { attachedEnrichment } from "./enrichment-store";
+import { acceptImageRead, lockImageMetadata, recordImageLifecycleRead } from "@/lib/image-read-freshness";
+import type { Image } from "@/types/image";
+
+interface LifecycleProgress {
+  id: string;
+  action: ImageLifecycleAction;
+  ids: readonly string[];
+  targetIds: ReadonlySet<string>;
+  confirmed: number;
+}
+
+export const useImageLifecycleStore = create<{
+  active: LifecycleProgress | null;
+  uncertain: ReadonlySet<string>;
+}>(() => ({ active: null, uncertain: new Set() }));
+
+const matches = (action: ImageLifecycleAction, image: Image) => action === "delete"
+  ? Boolean(image.softDeletedMetadata) : !image.softDeletedMetadata && image.userMetadata?.archived === true;
+
+export function startImageLifecycle(action: ImageLifecycleAction, targetIds: readonly string[], onConfirmed?: (ids: string[]) => void): boolean {
+  const targets = new Set(targetIds);
+  const ids = [...targets];
+  const { active, uncertain } = useImageLifecycleStore.getState();
+  if (!gridLabelEditingEnabled() || isGridSessionInvalidated() || active || !ids.length || ids.length > SELECTION_CAP
+    || ids.some(id => uncertain.has(id))) return false;
+  const progress = { id: crypto.randomUUID(), action, ids, targetIds: targets, confirmed: 0 };
+  const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+  window.addEventListener("beforeunload", warn);
+  useImageLifecycleStore.setState({ active: progress });
+  void runLifecycle(progress, onConfirmed).finally(() => {
+    window.removeEventListener("beforeunload", warn);
+    useImageLifecycleStore.setState({ active: null });
+  });
+  return true;
+}
+
+async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: string[]) => void) {
+  const { id, action, ids } = progress;
+  const issues = { "not-sent": new Set<string>(), rejected: new Set<string>(), uncertain: new Set<string>(), "not-visible": new Set<string>() };
+  const confirmedIds: string[] = [];
+  const pacing = { nextStart: 0 };
+  for (let offset = 0; offset < ids.length; offset += BATCH_POLICY.maxTargets) {
+    const group = ids.slice(offset, offset + BATCH_POLICY.maxTargets);
+    if (isGridSessionInvalidated()) {
+      for (const imageId of ids.slice(offset)) issues["not-sent"].add(imageId);
+      break;
+    }
+    const awaiting = new Set<string>();
+    const execution = createBatchExecution(group, async imageId => {
+      const unlock = await lockImageMetadata(imageId);
+      const result = await executeImageLifecycle(action, imageId).finally(unlock);
+      if (result.outcome === "acknowledged") awaiting.add(imageId);
+      else if (result.outcome === "unknown") { issues.uncertain.add(imageId); awaiting.add(imageId); }
+      else if (result.outcome === "rejected") issues.rejected.add(imageId);
+      else issues["not-sent"].add(imageId);
+      return { stop: isGridSessionInvalidated(), throttled: "status" in result && result.status === 429 };
+    }, { started: () => {}, stopped: unsent => { for (const imageId of unsent) issues["not-sent"].add(imageId); } }, pacing);
+    execution.start();
+    await execution.done;
+    for (const delay of [0, 1000, 2500, 5000]) {
+      if (!awaiting.size || isGridSessionInvalidated()) break;
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      if (isGridSessionInvalidated()) break;
+      const images = await apiGetByIds([...awaiting], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs)).catch(() => []);
+      const seen = images.filter(image => awaiting.has(image.id) && matches(action, image));
+      const entries = await Promise.all(seen.map(async image => {
+        const standalone = await readForStandalonePublication(image.id,
+          () => apiGetImage(image.id, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs))).catch(() => undefined);
+        if (!standalone && ownsStandalonePublication(image.id)) return undefined;
+        return standalone ?? { image, enrichment: attachedEnrichment(image) };
+      }));
+      const accepted = entries.filter(entry => entry && matches(action, entry.image) && !hasNewerImageCopy(entry.image)
+        && acceptImageRead(entry.image) === entry.image).filter(entry => entry !== undefined);
+      for (const { image } of accepted) recordImageLifecycleRead(image);
+      publishImages(accepted);
+      for (const { image } of accepted) {
+        awaiting.delete(image.id);
+        issues.uncertain.delete(image.id);
+        confirmedIds.push(image.id);
+      }
+      if (accepted.length) useImageLifecycleStore.setState({ active: { ...progress, confirmed: confirmedIds.length } });
+    }
+    for (const imageId of awaiting) if (!issues.uncertain.has(imageId)) issues["not-visible"].add(imageId);
+  }
+  for (const [outcomeClass, imageIds] of Object.entries(issues) as [keyof typeof issues, Set<string>][]) {
+    if (imageIds.size) activityIssues.getState().recordIssue({ id: `${id}:${outcomeClass}`, kind: action,
+      plane: "image-lifecycle", imageIds: [...imageIds], outcomeClass });
+  }
+  if (issues.uncertain.size || issues["not-visible"].size) useImageLifecycleStore.setState(state => ({
+    uncertain: new Set([...state.uncertain, ...issues.uncertain, ...issues["not-visible"]]),
+  }));
+  if (confirmedIds.length) {
+    if (action === "undelete") (await import("./upload-jobs-store")).markUploadDuplicatesRestored(confirmedIds);
+    onConfirmed?.(confirmedIds);
+  }
+}

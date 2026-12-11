@@ -87,8 +87,8 @@ own the Upload-specific evidence and remaining work.
 | Step 9 / U6b | Manual add, individual removal, selection Add and upper-batch replace/clear; date-based badges and canonical readback. | Target-deployment acceptance. No removal from aggregate rows. |
 | Step 11 / U6c | No template execution. | Deferred for Upload, not passed or required for its acceptance. |
 | Step 13 | Saved-crop browsing, connected rectangular and bounded full-frame saves, export readback and publication; see the [crop checkpoint](#step-13-save-crops-create-full-frame-exports-and-browse-their-results). | Composer delivery and target-deployment acceptance. |
-| Steps 12, 14, 16, 17, 20 | Collection add/remove, same-tab tree drops and hover controls; Download of original images (single file or ZIP); Photoshoot membership; original and saved-crop drag payloads; Share with URL. | Tree CRUD; crop download; syndication and Photo Sales; soft delete/restore; embedding and external consumer acceptance. |
-| Step 15 / Upload | Ingestion, local batches, Form, navigation, ordinary metadata, upload follow-ups, Guardian Rights, manual Leases, batch pill fields, Photoshoot, collection membership and per-image Library. | U7 crop creation and delete/restore; U8 integrated and target-deployment acceptance. |
+| Steps 12, 14, 16, 17, 20 | Collection add/remove, same-tab tree drops and hover controls; Download of original images (single file or ZIP); Photoshoot membership; soft delete and restore; original and saved-crop drag payloads; Share with URL. | Tree CRUD; crop download; syndication and Photo Sales; embedding and external consumer acceptance. |
+| Step 15 / Upload | Ingestion, local batches, Form, navigation, ordinary metadata, upload follow-ups, Guardian Rights, manual Leases, batch pill fields, Photoshoot, collection membership, per-image Library and Step 17 lifecycle controls. | U7 crop creation; U8 integrated and target-deployment acceptance. |
 | Steps 18-19, 21 | Not done. | Privileged cleanup and takedown need separate destructive-operation decisions. Full replacement and rollout need deployment-owner acceptance. |
 | Step 22 | Beyond Kahuna. | Optional follow-ons, not parity gates. |
 
@@ -96,7 +96,7 @@ own the Upload-specific evidence and remaining work.
 
 For bounded work in one tab, a save captures its target IDs; changing selection does not retarget it. A completed autosave clears only its own draft revision. Kupua distinguishes an acknowledged write from a change observed in search and does not automatically replay an uncertain write.
 
-These are client guarantees, not transactions. Two editors changing different fields on one image can still lose an edit ([GRID-020](bug-backlog.md#grid-020)). Syndication replacement checks the lease UUID the user approved, but cannot make the subsequent server replacement atomic ([GRID-027](bug-backlog.md#grid-027)). Label authorization remains a service-owner decision ([GRID-028](bug-backlog.md#grid-028)). Image deletion stays disconnected: a 202 can precede persistence, absence from search is not proof, and restore has a separate ordering risk ([GRID-012](bug-backlog.md#grid-012), [GRID-010](bug-backlog.md#grid-010)).
+These are client guarantees, not transactions. Two editors changing different fields on one image can still lose an edit ([GRID-020](bug-backlog.md#grid-020)). Syndication replacement checks the lease UUID the user approved, but cannot make the subsequent server replacement atomic ([GRID-027](bug-backlog.md#grid-027)). Label authorization remains a service-owner decision ([GRID-028](bug-backlog.md#grid-028)). [Soft Delete and Undelete](#step-17-soft-delete-and-restore) are connected. Grid now awaits the delete handoff before 202, but absence from search is not proof and cross-client lifecycle ordering remains open ([GRID-012](bug-backlog.md#grid-012), [GRID-010](bug-backlog.md#grid-010)).
 
 For the dated review and its companion ledgers, see the [23 November editing audit](zz%20Archive/2026-11-23-editing-audit/editing-trust-assessment.md). The [changelog](changelog.md) records the client repairs.
 
@@ -1597,36 +1597,50 @@ and review [GRID-014](bug-backlog.md#grid-014) if relying on rights-filtered GET
 
 ### Step 17. Soft Delete and Restore
 
-**Depends on:** steps 4-6; a slice-local GRID-012 repair and GRID-010 decision.
+**Connected behind Allow editing in media-api mode.** Search single/multi selections,
+Detail and both Upload Form sections use the same two-activation confirmation and command.
+Upload acts on that image only. Search keeps Delete visible but inactive with a reason when any
+selected image is ineligible; users without general delete permission see that inactive action
+only if the selection includes one of their own uploads. Detail and Upload hide ineligible Delete.
+The red Delete confirmation reads `Confirm delete (N)` in Search and `Confirm delete` elsewhere.
+The green Undelete confirmation reads `Confirm undelete`, with a count only for multiple images.
+Both colours darken on hover.
+Confirmation expires after five seconds without a separate cancel button. Grid must advertise the exact soft-delete action on a fresh
+read; neither a global role nor the Library flag is a substitute. No hard delete or automatic
+crop/usage cleanup. Eligible deleted images offer Undelete, not Undo from Activity.
 
-**UI checkpoint:** Delete confirmation prepares Not sent intent only. The operator selected
-search gap closure and detail-to-search return around a surviving neighbour; see the
-activation blocker above. Restore and real deletion are not enabled by the control.
+Grid allows restore by the uploader, a user with delete permission, or for a reaped image.
+[PR #4700](https://github.com/guardian/grid/pull/4700) archives before clearing the deletion
+marker. Kupua waits for a returned image with the marker for Delete, or a returned archived
+image without the marker for Undelete. A missing image or failed lookup confirms neither.
 
-**Interaction design before implementation/activation:** use the
+Activity shows progress and retained issues, not a successful-work ledger. The queue captures
+IDs, paces commands in bounded groups and stops unsent work on session loss. It does not
+replay ambiguous writes or resume after reload. A pending operation warns before document exit.
+After confirmed changes, Search removes its confirmed targets from selection and refreshes
+membership near a survivor; failed and uncertain targets remain selected. Detail deletion uses
+native Back to the originating list, with a surviving-neighbour refresh. A completion no longer
+owned by its initiating route does not navigate. The additional deleted-image Detail styling
+and attribution treatment are separate design decisions.
+
+**Placement contract:** use the
 [contextual deletion policy](gradually-growing-teeth.step-4-publication-plan.md#56-unavailable-and-deleted-entries).
-The operator and an agent must walk through what the user sees after deleting a single
-image, the open detail image or a multi-selection, including partial failure, uncertainty
-and delayed completion after browsing resumes. Successful deliberate deletion should
+Successful deliberate deletion should
 remove confirmed targets and close the gaps; unsolicited changes should not disturb
 visible browsing. Offscreen cleanup is permitted only when it leaves visible geometry,
-navigation and selection undisturbed. Agree detail's next image, surviving placement
-and post-delete selection explicitly; do not silently prune immutable operation targets.
-This walkthrough can be separately commissioned earlier, but is not part of Unit D
-and is not authorized merely by documenting this direction. No external-change delivery
-or offscreen-compaction engine is commissioned here.
+navigation and selection undisturbed. Removing confirmed images from the initiating selection
+does not change the operation's captured targets. There is no external-change delivery or
+offscreen-compaction engine in this step.
 
 Keep ordinary Delete strictly soft. Preview exact IDs/count, require deliberate confirmation,
 recheck per-image deletion capability and refuse protected images. Do not remove usages/crops
 automatically to manufacture deletability. Restore must preserve the server's archive-before-
 undelete behavior and special reaper admission; it is not an arbitrary inverse request.
 
-Repair [GRID-012](bug-backlog.md#grid-012)'s premature acknowledgement before treating accepted
-delete as a completed source handoff. For [GRID-010](bug-backlog.md#grid-010), either implement
-the selected lifecycle ordering guard or explicitly restrict/accept a prototype trial. Serializing
-this tab and waiting for visibility reduces exposure but does not solve cross-client/retry
-ordering. General restore/undo claims require a resolution; never promise undo while state is
-unknown. One-shard observations are not a universal ordering contract.
+[PR #5231](https://github.com/guardian/grid/pull/5231) repaired [GRID-012](bug-backlog.md#grid-012):
+202 now follows status persistence and publication, not search projection. This client work
+does not repair [GRID-010](bug-backlog.md#grid-010). Tab-local serialization and readback reduce
+exposure but cannot order other clients or events. No general restore/undo ordering guarantee.
 
 **Executor pointers:** [delete caller](../../../kahuna/public/js/components/gr-delete-image/gr-delete-image.js),
 [restore caller](../../../kahuna/public/js/components/gr-undelete-image/gr-un-delete-image.js),
@@ -1824,7 +1838,7 @@ operation is not a deployment sign-off; a preview is not a connected operation.
 | File uploads, retained batches, other uploads, jobs and required editing | 15 | Upload workplan applicability and U4.5 scope; configured upload mode; GRID-018 disposition; URL import excluded |
 | Photoshoot assignment/removal and syndication workflow | 16 | Fan-out; GRID-009/013; configured exposure |
 | Send to Photo Sales | 16 | Partner side effects; no fire-and-forget success |
-| Soft delete, restore and reaper restore | 17 | GRID-012; explicit GRID-010 decision |
+| Soft delete, restore and reaper restore | 17 | Connected in API mode; GRID-010 remains a backend limitation |
 | Privileged crop/usage cleanup, selected usage IDs | 18 | Fresh capabilities and destructive confirmation |
 | Guided content takedown, deny lease and exceptional hard delete | 19 | Explicit irreversible-action approval; no batch hard delete |
 | Image/crop drag, copy/link, asset handles and embedded picking | 20 | Original and saved-crop drag payloads with canonical grants implemented; external consumer acceptance and embedding remain separate, with iframes still on Kahuna |
@@ -1846,7 +1860,7 @@ own dependencies are met. Backend rollout and destructive-operation decisions re
 | GRID-019 | General batch rollout gate; resolve table/GSI capacity or explicitly bound an operator-only exception. No "three flights makes it safe" claim. |
 | GRID-018 and missing drop alert | **Open for ordinary ingestion:** the newer XMP retry covers direct insertion, not the ordinary ImageMessage upsert. Contain or resolve for broad Upload rollout; not a U5 metadata or existing-image editing gate. |
 | GRID-011 | **Open, accepted for the single-operator prototype:** membership removal is connected. Safe cross-client removal still requires repair or a stronger contract. |
-| GRID-012 | Source acknowledgement for soft delete, step 17. HTTP acceptance currently precedes the owned handoff. |
+| GRID-012 | Repaired by Grid PR #5231. HTTP acceptance still does not confirm projection. |
 | GRID-010 | Delete/restore ordering decision; mandatory protection before a separate bulk lane or stronger undo guarantee. Not a universal first-edit gate. |
 | GRID-020 | **Open, accepted for the single-operator prototype:** fresh override reads and same-client serialization mitigate but do not eliminate the race. Not a U5 blocker; concurrent-editor protection needs a separate contract. |
 | GRID-009/013; GRID-029 | Original source and consumer handoff defects repaired. GRID-029 remains open and accepted for prototype Photoshoot editing. |

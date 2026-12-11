@@ -159,8 +159,10 @@ function SearchPage() {
   // Mount range-selection handler once at the route level — passed to
   // ImageGrid and ImageTable so shift-click range works in both views.
   const handleRange = useRangeSelection();
+  const recordedDuplicate = useUploadJobsStore(state => Boolean(upload && batch && image && state.batches.find(record => record.id === batch)
+    ?.attempts.some(attempt => attempt.statusId === image && (attempt.phase === "deleted-duplicate" || attempt.phase === "restored-duplicate"))));
   const uploadDetailAllowed = recentUploadScope?.combined
-    ? section === "other" || !batch ? !!recentUploadScope.uploadedBy : !!image && !!recentUploadScope.batch?.ids.includes(image)
+    ? section === "other" || !batch ? !!recentUploadScope.uploadedBy : recordedDuplicate || !!image && !!recentUploadScope.batch?.ids.includes(image)
     : !!recentUploadScope || !!image && !!imageScope?.ids.includes(image);
   const showImageDetail = !!image && !uploadStatus && (!upload || uploadDetailAllowed);
   const isGrid = density !== "table";

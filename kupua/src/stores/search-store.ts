@@ -2279,6 +2279,12 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
     }
     if (replace) rawSet(update as SearchState, true);
     else rawSet(update, false);
+    const duplicateIds = get().params.recentUploadScope?.batch?.deletedDuplicateIds;
+    if (duplicateIds?.size && update.results && update.results !== current.results) {
+      const restored = update.results.flatMap(image => image && duplicateIds.has(image.id) && !image.__availability
+        && !image.softDeletedMetadata && image.userMetadata?.archived === true ? [image.id] : []);
+      if (restored.length) void import("./upload-jobs-store").then(({ markUploadDuplicatesRestored }) => markUploadDuplicatesRestored(restored, false));
+    }
   };
   api.setState = set;
   return ({

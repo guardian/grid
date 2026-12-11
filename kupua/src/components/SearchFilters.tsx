@@ -90,7 +90,9 @@ function SortControls({ inSheet = false, alwaysVisible = false }: { inSheet?: bo
   const focusedImageId = useSearchStore((s) => s.focusedImageId);
 
   const submittedOrderAvailable = !!(params.imageScope?.submittedOrder || params.recentUploadScope?.batch?.submittedOrder);
-  const orderBy = params.orderBy ?? (submittedOrderAvailable ? SUBMITTED_FILENAME_SORT : "-uploadTime");
+  const filenameOnly = Boolean(params.recentUploadScope?.batch?.deletedDuplicateIds?.size);
+  const orderBy = filenameOnly && params.orderBy !== `-${SUBMITTED_FILENAME_SORT}` ? SUBMITTED_FILENAME_SORT
+    : params.orderBy ?? (submittedOrderAvailable ? SUBMITTED_FILENAME_SORT : "-uploadTime");
   const { field: sortField, desc: sortDesc } = parsePrimarySort(orderBy);
 
   // When AI query is active, prepend a "Relevance" option and treat
@@ -110,6 +112,7 @@ function SortControls({ inSheet = false, alwaysVisible = false }: { inSheet?: bo
   const handleSelectField = useCallback(
     (value: string) => {
       if (hasAiChip && !isAiSortOptionEnabled(value)) return;
+      if (filenameOnly && value !== SUBMITTED_FILENAME_SORT) return;
       const action = focusedImageId ? "sort-around-focus" : "sort-no-focus";
       beginTraceInteraction(action, { sort: value, focusedId: focusedImageId });
       if (value === SUBMITTED_FILENAME_SORT) {
@@ -124,7 +127,7 @@ function SortControls({ inSheet = false, alwaysVisible = false }: { inSheet?: bo
       setOpen(false);
       triggerRef.current?.focus({ preventScroll: true });
     },
-    [updateSearch, sortField, sortDesc, focusedImageId, hasAiChip]
+    [updateSearch, sortField, sortDesc, focusedImageId, hasAiChip, filenameOnly]
   );
 
   const handleToggleDirection = useCallback(() => {
@@ -183,9 +186,11 @@ function SortControls({ inSheet = false, alwaysVisible = false }: { inSheet?: bo
     onMouseDown={event => event.stopPropagation()}>
     {effectiveSortableFields.map(opt => {
       const isPrimary = sortField === opt.value;
-      const disabled = hasAiChip && !isAiSortOptionEnabled(opt.value);
+      const blockedByDeleted = filenameOnly && opt.value !== SUBMITTED_FILENAME_SORT;
+      const disabled = blockedByDeleted || hasAiChip && !isAiSortOptionEnabled(opt.value);
       return <button key={opt.value} type="button" role="option" tabIndex={isPrimary ? 0 : -1} disabled={disabled}
         aria-selected={isPrimary} aria-disabled={disabled} data-sort-key={opt.value}
+        title={blockedByDeleted ? `Previously deleted uploads prevent sorting by ${opt.label}.` : undefined}
         onClick={disabled ? undefined : () => handleSelectField(opt.value)}
         className={`popup-item w-full text-left focus-visible:bg-grid-hover ${disabled ? "opacity-45 cursor-not-allowed" : ""}`}>
         <span className="w-4 flex items-center justify-center text-grid-accent shrink-0">

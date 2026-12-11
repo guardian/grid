@@ -133,7 +133,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-007](#grid-007) | Cleanup reads only the first page | Parked; conditional source finding | Independent operational script |
 | [GRID-010](#grid-010) | Reordered delete/undelete projection | Open; source-only | Independent Grid lifecycle; useful future-editing contract |
 | [GRID-011](#grid-011) | Collection membership lost update | Open; source-only | Independent Grid concurrency; useful future-editing contract |
-| [GRID-012](#grid-012) | Premature soft-delete acknowledgement | Open; source-only | Independent Grid handoff; useful future-editing contract |
+| [GRID-012](#grid-012) | Premature soft-delete acknowledgement | Fixed in PR #5231 | Handoff now awaited; projection remains asynchronous |
 | [GRID-014](#grid-014) | `GET /images` ignores the rights-acquired filter | Open; legacy GET confirmed, U9-A explicit AI deliberately inherits it | Independent Grid fix; new POST endpoints already honor the filter |
 | [GRID-016](#grid-016) | Search results use a weaker syndication visibility rule than single-image reads | Open; source-only (U9-A cold review); private triage | Independent Grid data-exposure fix; same deployment caveat as GRID-015 |
 | [GRID-017](#grid-017) | Kahuna startup probes before the effective default scope settles | Open; recorded local browser evidence and source assessment | Independent frontend request efficiency; not a Kupua migration gate |
@@ -1723,7 +1723,7 @@ tests passed. CI has not run on the fix. Any upstream PR is a separate decision.
 - **Trigger / expected / actual:** status persistence or its publication fails/is pending after image admission. The action's returned future should account for its owned handoff; it starts `setStatus(...).map(publish)` inside an outer `map`, discards that future and returns `Accepted` immediately. This is earlier than P33's claimed persistence-and-publication completion, not merely eventual ES visibility.
 - **Evidence:** coordinator correction to P33 section B; [controller](../../../media-api/app/controllers/MediaApi.scala#L370). High-confidence source defect only. Undelete's composed future and hard-delete's synchronous handoff are separate controls, not identical defects.
 - **Smallest discriminator:** isolated controller with deferred/failed status store and publisher, asserting returned completion/failure and no premature success; no live data or delete call. Proposed, not run.
-- **Dependency / disposition:** OPEN, independent Grid-only handoff reliability. Read-only migration unchanged; future editing cannot treat 202 as persistence proof. No general transaction guarantee proposed.
+- **Disposition: fixed upstream in [PR #5231](https://github.com/guardian/grid/pull/5231).** The controller waits for status persistence and message publication before 202. This does not confirm search visibility or order Delete and Undelete across clients.
 
 #### GRID-013
 **Thrall syndication processing finishes before its ES update futures**

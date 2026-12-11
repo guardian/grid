@@ -24,6 +24,7 @@ export type UploadSubmission = {
 export type UploadObservation =
   | { outcome: "status"; status: string }
   | { outcome: "visible"; hasDescription?: true }
+  | { outcome: "deleted-duplicate" }
   | { outcome: "failed"; errorMessage?: string }
   | { outcome: "missing" | "unavailable" };
 type TransferRecovery = { shouldCheck: () => boolean; dispatched: (imageId: string) => void; settled: () => void };
@@ -208,8 +209,12 @@ export async function observeUploadedImage(imageId: string, signal: AbortSignal,
     if (response.status === 401 || response.status === 419) invalidateGridSession();
     if (response.status === 404) return { outcome: "missing" };
     if (!response.ok) return { outcome: "unavailable" };
-    const resource = z.object({ data: z.object({ id: z.literal(imageId), metadata: z.unknown().optional() }) }).safeParse(await response.json());
+    const resource = z.object({ data: z.object({ id: z.literal(imageId), metadata: z.unknown().optional(),
+      softDeletedMetadata: z.unknown().optional() }) }).safeParse(await response.json());
     if (!resource.success || isGridSessionInvalidated()) return { outcome: "unavailable" };
+    if (z.object({ deleteTime: z.string(), deletedBy: z.string() }).safeParse(resource.data.data.softDeletedMetadata).success) {
+      return { outcome: "deleted-duplicate" };
+    }
     const body = buildReadBody({ nonFree: "true", imageScope: { key: `upload-visibility:${imageId}`, revision: 0, ids: [imageId] } });
     delete body.sort;
     await pace?.(readSignal);

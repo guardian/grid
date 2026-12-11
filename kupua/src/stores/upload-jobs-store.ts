@@ -9,7 +9,7 @@ import { sessionCause } from "@/lib/operation-issues";
 import { redactUploadError } from "@/lib/upload-error";
 import { claimWork, continuesRecordedWork, holdWork } from "@/lib/work-journal";
 
-export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "failed" | "blocked" | "uncertain" | "interrupted" | "paused";
+export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "deleted-duplicate" | "restored-duplicate" | "failed" | "blocked" | "uncertain" | "interrupted" | "paused";
 export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean; kind?: FollowupNeed["kind"]; notSent?: true; count?: number };
 /** What a follow-up still owes the image, kept in the descriptor so a reload can say it; a copy only displays it. */
 export type FollowupNeed = { kind: "description" | "labels"; outcome: "not-sent" | "unconfirmed" | "interrupted"; count?: number; cause?: "editing-off" | "session-lost"; lostAt?: number };
@@ -21,6 +21,7 @@ export type UploadAttempt = {
   statusId?: string;
   imageId?: string;
   processingComplete?: boolean;
+  knownRestoredDuplicate?: true;
   interrupted?: boolean;
   submission?: UploadSubmission;
   message?: string;
@@ -44,10 +45,26 @@ export const useUploadPresets = create<{ labels: readonly string[] }>(() => ({ l
 let runFollowups: ((imageId: string, filename: string | undefined, labels: readonly string[], report: (results: readonly UploadFollowup[]) => void, liveOnly?: true) => void) | undefined;
 
 export function configureUploadFollowups(run: typeof runFollowups): void { runFollowups = run; }
+export function reconcileRestoredUploadDuplicate(id: string): void {
+  markUploadDuplicatesRestored([id], false);
+}
+
+export function markUploadDuplicatesRestored(ids: readonly string[], includePending = true): void {
+  const restored = new Set(ids);
+  for (const batch of useUploadJobsStore.getState().batches) {
+    for (const attempt of batch.attempts) {
+      if (attempt.phase === "deleted-duplicate" && attempt.statusId && restored.has(attempt.statusId)) {
+        update(attempt.id, { phase: "restored-duplicate", imageId: attempt.statusId });
+      } else if (includePending && activeUploadPhases.has(attempt.phase) && attempt.statusId && restored.has(attempt.statusId) && !attempt.knownRestoredDuplicate) {
+        update(attempt.id, { knownRestoredDuplicate: true, presets: undefined });
+      }
+    }
+  }
+}
 export const uploadPending = (attempt: UploadAttempt) => activeUploadPhases.has(attempt.phase) || attempt.followups?.some(result => result.pending) === true;
 export const availableWithUnconfirmedTransfer = (attempt: UploadAttempt) => attempt.phase === "complete" && !attempt.recoveredByVisibility &&
   (attempt.submission ? attempt.submission.outcome === "uncertain" : Boolean(attempt.statusId));
-export const uploadAttention = (attempt: UploadAttempt) => attentionUploadPhases.has(attempt.phase) || availableWithUnconfirmedTransfer(attempt)
+export const uploadAttention = (attempt: UploadAttempt) => ((attempt.phase === "deleted-duplicate" || attempt.phase === "restored-duplicate") && attempt.submission?.outcome === "uncertain") || attentionUploadPhases.has(attempt.phase) || availableWithUnconfirmedTransfer(attempt)
   || attempt.followups?.some(result => result.attention) === true;
 /** Batches with unfinished or undismissed-problem work are never pruned. */
 export const outstandingBatch = (batch: UploadBatch) => batch.attempts.some(attempt => uploadPending(attempt)
@@ -309,6 +326,10 @@ async function transferNext(): Promise<void> {
         }, controller.signal, { shouldCheck: () => canRecover() && canAdvance(),
           dispatched: statusId => scheduleRecovery(statusId, Date.now() + OBSERVE_FOR), settled: cancelRecovery });
         if (visibility && controller.signal.reason === "transfer-image-verified" && !attemptById(id)?.interrupted) {
+          if (attemptById(id)?.knownRestoredDuplicate) {
+            update(id, { phase: "restored-duplicate", imageId: visibility.imageId, statusId: visibility.imageId, submission, presets: undefined });
+            continue;
+          }
           const presets = attemptById(id)?.presets;
           const eligible = presets !== undefined && !isGridSessionInvalidated() && getLastGridSessionLoss() === sessionLoss;
           const followups: UploadFollowup[] = [];
@@ -414,10 +435,18 @@ async function observeAttempt(id: string): Promise<void> {
       result = await observeUploadedImage(attempt.statusId, controller.signal, paceVisibilityRead);
     } else if (result.outcome === "missing" && attempt.phase !== "visibility" && !controller.signal.aborted) {
       const image = await observeUploadedImage(attempt.statusId, controller.signal, paceVisibilityRead);
-      if (image.outcome === "visible") result = image;
+      if (image.outcome === "visible" || image.outcome === "deleted-duplicate") result = image;
     }
     if (controller.signal.aborted || !observation.has(id)) return;
-    if (result.outcome === "visible") {
+    if (result.outcome === "deleted-duplicate") {
+      observation.delete(id);
+      followupSessions.delete(id);
+      update(id, { phase: "deleted-duplicate", imageId: attempt.statusId, message: undefined, presets: undefined });
+    } else if (result.outcome === "visible" && attemptById(id)?.knownRestoredDuplicate) {
+      observation.delete(id);
+      followupSessions.delete(id);
+      update(id, { phase: "restored-duplicate", imageId: attempt.statusId, message: undefined, presets: undefined });
+    } else if (result.outcome === "visible") {
       // Only the tab that owns the batch sends follow-ups; another tab's recheck stays read-only.
       const sessionLoss = getLastGridSessionLoss();
       const ownsFollowup = ownedBatches.has(batch.id) && followupSessions.has(id);
@@ -558,9 +587,18 @@ const retainedBatches = loadUploadBatches().filter(batch => {
   saveUploadBatch(stripped, batch.revision);
   return stripped;
 });
-for (const batch of retainedBatches) {
-  uploadBatchMembership.getState().set(batch.id, batch.attempts.flatMap(attempt => attempt.imageId ? [attempt.imageId] : []), batch.revision, true);
+function publishUploadMembership(batch: UploadBatch, revision?: number) {
+  const ids: string[] = [];
+  const deleted = new Set<string>();
+  for (const attempt of batch.attempts) {
+    if (attempt.phase === "deleted-duplicate" && attempt.statusId) {
+      ids.push(attempt.statusId);
+      deleted.add(attempt.statusId);
+    } else if (attempt.imageId) ids.push(attempt.imageId);
+  }
+  uploadBatchMembership.getState().set(batch.id, ids, revision, true, deleted);
 }
+for (const batch of retainedBatches) publishUploadMembership(batch, batch.revision);
 useUploadJobsStore.setState({ batches: retainedBatches,
   activityAttemptIds: new Set(retainedBatches.flatMap(batch => batch.attempts.filter(attempt => (uploadAttention(attempt) || attempt.phase === "paused") && !attempt.notificationDismissed).map(attempt => attempt.id))) });
 useUploadJobsStore.subscribe((state, previous) => {
@@ -570,8 +608,7 @@ useUploadJobsStore.subscribe((state, previous) => {
     const current = useUploadJobsStore.getState();
     if (current !== state && !current.batches.includes(batch)) continue;
     if (presentationOnly.has(batch) && !useLocalPersistenceStore.getState().batchIssues[batch.id]) continue;
-    const membership = uploadBatchMembership.getState();
-    membership.set(batch.id, batch.attempts.flatMap(attempt => attempt.imageId ? [attempt.imageId] : []), undefined, true);
+    publishUploadMembership(batch);
     const evicted = saveUploadBatch(batch, uploadBatchMembership.getState().batches.get(batch.id)!.revision, () =>
       useUploadJobsStore.getState().batches.filter(other => other.id !== batch.id && !outstandingBatch(other)).map(other => other.id));
     if (evicted?.size) dropBatches(other => evicted.has(other.id), false);

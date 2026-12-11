@@ -154,8 +154,8 @@ export function UploadPageChrome({ scrollRef, showIntro, topOffset = 0 }: {
             <UploadSectionJump section="batch" scrollRef={scrollRef} topOffset={topOffset} />
             <h2 className="hidden wide:block">{UPLOAD_SECTION_LABELS.batch}</h2>
             <UploadBatchSelector batch={batch} />
-            <UploadBatchStatus />
           </div>
+          <UploadBatchStatus />
           {batch && <div role="group" aria-label="Batch sort" className="flex shrink-0 items-center gap-1"><span className="text-xs hidden wide:inline">Batch sort</span><SearchFilters.Sort alwaysVisible /></div>}
         </section>
       </div>

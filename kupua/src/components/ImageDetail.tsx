@@ -53,6 +53,7 @@ import { useKeyboardShortcut } from "@/hooks/useKeyboardShortcut";
 import { useSwipeCarousel } from "@/hooks/useSwipeCarousel";
 import { useSwipeDismiss } from "@/hooks/useSwipeDismiss";
 import { captureDetailEntry, chooseDetailReturn } from "@/lib/detail-return";
+import { queueDetailLifecycleReturn } from "@/lib/search-continuity";
 import { usePinchZoom } from "@/hooks/usePinchZoom";
 import { getFullImageUrl, getThumbnailUrl, getZoomImageUrl } from "@/lib/image-urls";
 import { isFullResLoaded, markFullResLoaded, onFullResDecoded, getCarouselImageUrl } from "@/lib/image-prefetch";
@@ -376,6 +377,9 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
             ? acceptEnrichedImage(found.image, current ?? useSelectionStore.getState().metadataCache.get(imageId)) : found.image;
           if (accepted && (accepted === found.image || current || accepted.__availability)) publish(accepted);
           else setStandalone({ imageId, image: null, enrichment: undefined, failed: true, unresolved: true });
+          if (accepted === found.image && !accepted.__availability && !accepted.softDeletedMetadata && accepted.userMetadata?.archived === true) {
+            void import("@/stores/upload-jobs-store").then(({ reconcileRestoredUploadDuplicate }) => reconcileRestoredUploadDuplicate(imageId));
+          }
         } else settleAbsence(false);
       },
       () => settleAbsence(true),
@@ -869,6 +873,10 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   const suppressFullFrame = Boolean(cropSettings.lockedType !== undefined || !cropping && !isCompact && !isFullscreen && displayImage && imageHasFullFrame(displayImage));
   const actionContext: ImageActionContext = {
     api: import.meta.env.VITE_USE_MEDIA_API === "true", archive: null,
+    onLifecycleConfirmed: (ids, action) => {
+      queueDetailLifecycleReturn(captureDetailEntry(imageId).originKey, ids);
+      if (action === "delete") closeDetail();
+    },
     targets: [{ id: imageId, image: displayImage?.id === imageId ? displayImage : undefined,
       overlay: displayImage?.id === imageId && actionImage ? { resource: actionImage.resource,
         actions: actionImage.actions, persisted: actionImage.persisted, valid: actionImage.valid } : undefined,

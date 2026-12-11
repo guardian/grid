@@ -16,9 +16,10 @@ export class UploadPageReader {
     const scope = params.recentUploadScope!;
     const batch = scope.batch;
     const descendingFilename = batch?.submittedOrder && params.orderBy === "-__submittedFilename";
+    const filenameOnly = Boolean(batch?.deletedDuplicateIds?.size);
     const orderedBatch = descendingFilename ? { ...batch, ids: [...batch.ids].reverse() } : batch;
     return [
-      { nonFree: "true", imageScope: orderedBatch ?? { key: `${scope.key}:empty`, revision: 0, ids: [] }, orderBy: descendingFilename ? undefined : params.orderBy, ids: params.ids },
+      { nonFree: "true", imageScope: orderedBatch ?? { key: `${scope.key}:empty`, revision: 0, ids: [] }, orderBy: descendingFilename || filenameOnly ? undefined : params.orderBy, ids: params.ids },
       otherUploadParams(scope, params.ids),
     ];
   }

@@ -121,7 +121,7 @@
   container: form-results / inline-size;
 }
 .upload-image-status { --color-grid-cost-free: #008000; display: flex; align-items: stretch; gap: 1px; max-width: 256px; margin: 0 auto; text-align: center; }
-.upload-image-status > :is(span, button) { display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex: 1 1 0; min-width: 0; border-radius: 0; padding: 0 3px; font-size: 12px; line-height: 1; white-space: nowrap; }
+.upload-image-status > :is(span, button) { display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex: 1 1 0; min-width: 0; min-height: 24px; border-radius: 0; padding: 0 3px; font-size: 12px; line-height: 1; white-space: nowrap; }
 .upload-image-status > span > span { overflow: hidden; text-overflow: ellipsis; }
 .upload-image-status > button { cursor: pointer; background: var(--color-grid-cost-free); color: white; }
 .upload-image-status > button[data-invalid] { background: var(--color-grid-cost-pay); }
@@ -319,7 +319,13 @@
 .image-actions-floaty .image-action:has([data-library-icon]) { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-content: center; align-items: start; }
 .image-actions-floaty [data-library-icon] { margin-block-start: 1px; }
 .image-actions-floaty .image-action > span { display: inline; }
-.image-actions-floaty .image-action:enabled:hover, .selection-fab-detail:hover { background-color: #ffffff18; }
+.image-actions-floaty .image-action:enabled:not([data-confirm-action], [data-running-lifecycle]):hover, .selection-fab-detail:hover { background-color: #ffffff18; }
+.image-action[data-confirm-action="delete"] { background-color: var(--color-grid-error); }
+.image-action[data-confirm-action="delete"]:hover { background-color: #b83f23; }
+.image-action[data-confirm-action="positive"] { background-color: var(--color-grid-success); }
+.image-action[data-confirm-action="positive"]:hover { background-color: #196919; }
+.image-action[data-running-lifecycle="delete"] { background-color: color-mix(in srgb, var(--color-grid-error) 45%, #4d4d4d); }
+.image-action[data-running-lifecycle="undelete"] { background-color: color-mix(in srgb, var(--color-grid-success) 45%, #4d4d4d); }
 .image-actions-floaty .image-action:focus-visible, .selection-fab-detail:focus-visible { outline: 2px solid white; outline-offset: -3px; }
 @keyframes selection-fab-unfold { from { opacity: 0; transform: scale(.94, .8); } to { opacity: 1; transform: scale(1); } }
 .selection-fab-options[data-closing] { pointer-events: none; animation: selection-fab-fold 160ms ease-in forwards !important; }
@@ -450,7 +456,12 @@
 .rights-segments:has(:required:invalid) { outline: 1px solid #f07459; }
 .usage-rights-form .rights-caution { padding: 6px 10px; border-radius: 2px; color: #241b00; background: #ffbf24; font-weight: 600; }
 .usage-rights-form label > :is(select, textarea, input:not([type=checkbox],[type=radio])) { margin-top: 4px; }
-.rights-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; padding: 3px 8px; border-radius: 3px; font-weight: 600; color: white; cursor: pointer; }
+.rights-actions button, .upload-lifecycle-control .image-actions-expanded .image-action { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; padding: 3px 8px; border-radius: 3px; font-weight: 600; color: white; cursor: pointer; }
+.upload-lifecycle-control .image-action:not([data-confirm-action], [data-running-lifecycle]) { background: #898989; }
+.upload-lifecycle-control .image-action:not([aria-disabled], [data-confirm-action], [data-running-lifecycle]):enabled:hover { background: var(--color-grid-hover); }
+.upload-deleted-notice .upload-lifecycle-control .image-action:not([data-confirm-action], [data-running-lifecycle]) { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-grid-text-bright) 60%, transparent); }
+.upload-deleted-notice .upload-lifecycle-control .image-action:not([aria-disabled], [data-confirm-action], [data-running-lifecycle]):enabled:hover { background: rgb(255 255 255 / 10%); }
+.upload-lifecycle-control .image-action[aria-disabled], .upload-lifecycle-control .image-action:disabled { cursor: not-allowed; }
 .grid-segment { background: #444; color: var(--color-grid-text); user-select: none; cursor: pointer; }
 .grid-segment:hover, .grid-segment[data-selected=true], .rights-segments label:hover .grid-segment { background: var(--color-grid-hover); }
 .grid-segment:hover { color: var(--color-grid-text-bright); }

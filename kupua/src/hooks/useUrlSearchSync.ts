@@ -40,7 +40,7 @@ import { getCurrentKupuaKey, getDetailOriginKupuaKey } from "@/lib/orchestration
 import { restoreArrivalState, snapshotStore } from "@/lib/history-snapshot";
 import { buildHistorySnapshot } from "@/lib/build-history-snapshot";
 import { buildSearchKey } from "@/lib/image-offset-cache";
-import { captureSearchContinuity, historySearchContinuity, takeSearchContinuity, type SearchContinuity } from "@/lib/search-continuity";
+import { captureSearchContinuity, historySearchContinuity, refreshAfterDetailLifecycle, takeSearchContinuity, type SearchContinuity } from "@/lib/search-continuity";
 import { DEFAULT_SEARCH } from "@/lib/home-defaults";
 import { SELECTIONS_PERSIST_ACROSS_NAVIGATION } from "@/constants/tuning";
 import { useSelectionStore } from "@/stores/selection-store";
@@ -258,6 +258,7 @@ export function useUrlSearchSync() {
       _lastImage = searchParams.image;
       _lastDetailOriginKey = searchParams.image ? getDetailOriginKupuaKey() : undefined;
       _lastCropOriginKey = cropOriginKey;
+      if (!searchParams.image && nativeDetailTransition) refreshAfterDetailLifecycle(currentKey);
       return;
     }
 

@@ -22,6 +22,19 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("Grid command admission", () => {
+  it.each([true, false])("sends soft Delete only with fresh image authority (%s)", async allowed => {
+    const uri = "https://api.media.local.dev-gutools.co.uk/images/fixture";
+    const transport = vi.fn(async (url: string, options?: RequestInit) => {
+      expect(url).toBe("/api/images/fixture");
+      if (options?.method === "DELETE") return new Response(null, { status: 202 });
+      return Response.json({ uri, data: { id: "fixture" }, actions: allowed ? [{ name: "delete", href: uri, method: "DELETE" }] : [] });
+    });
+    vi.stubGlobal("fetch", transport);
+    const { executeImageLifecycle } = await import("./grid-commands");
+    expect(await executeImageLifecycle("delete", "fixture")).toMatchObject({ outcome: allowed ? "acknowledged" : "blocked" });
+    expect(transport.mock.calls.filter(([, options]) => options?.method === "DELETE")).toHaveLength(allowed ? 1 : 0);
+  });
+
   it("does not observe an older generation of the acknowledged crop", async () => {
     const receipt = { id: "0_0_1200_800", date: "2026-11-26T12:34:56.123Z" };
     const rendition = { mimeType: "image/jpeg", file: "https://assets.example.test/output.jpg",

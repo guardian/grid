@@ -15,6 +15,11 @@ vi.mock("@/lib/editing-preference", async importOriginal => ({
 }));
 vi.mock("@/hooks/useShell", () => ({ useIsCompact: () => shell.compact, isCompactNow: () => shell.compact }));
 vi.mock("@/lib/image-download", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/image-download")>(), startDownload: vi.fn() }));
+vi.mock("@/stores/image-lifecycle-store", async importOriginal => ({ ...await importOriginal<typeof import("@/stores/image-lifecycle-store")>(), startImageLifecycle: vi.fn(() => true) }));
+vi.mock("@/lib/grid-api-instance", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/grid-api-instance")>(),
+  serviceLinkAvailable: () => null, serviceLink: vi.fn(async () => undefined),
+  getGridSessionIdentity: vi.fn(async () => "fixture-uploader"), getGridSessionPermissions: vi.fn(async () => ({ canDelete: false })),
+}));
 vi.mock("@tanstack/react-router", () => ({ useSearch: () => ({}) }));
 vi.mock("@/hooks/useUrlSearchSync", () => ({ useUpdateSearchParams: () => vi.fn() }));
 vi.mock("date-fns", async (importOriginal) => {
@@ -41,6 +46,7 @@ import { FullFrameOptions, ImageActions, SelectionImageActions } from "./ImageAc
 import { ToastContainer } from "./ToastContainer";
 import { useToastStore } from "@/stores/toast-store";
 import { useImageActionStore } from "@/stores/image-action-store";
+import { startImageLifecycle, useImageLifecycleStore } from "@/stores/image-lifecycle-store";
 import { useEnrichmentStore } from "@/stores/enrichment-store";
 import { startDownload } from "@/lib/image-download";
 import * as gridApi from "@/lib/grid-api-instance";
@@ -56,6 +62,7 @@ describe("StatusBar AI totals", () => {
   const initialSelection = useSelectionStore.getState();
 
   beforeEach(() => {
+    vi.mocked(startImageLifecycle).mockClear();
     vi.spyOn(useImageActionStore.getState(), "prepare");
     shell.compact = false;
     sessionStorage.clear();
@@ -63,6 +70,8 @@ describe("StatusBar AI totals", () => {
   });
   afterEach(() => {
     cleanup();
+    useImageLifecycleStore.setState({ active: null });
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     useToastStore.setState({ queue: [] });
     vi.mocked(useImageActionStore.getState().prepare).mockRestore();
@@ -94,13 +103,14 @@ describe("StatusBar AI totals", () => {
     expect(resultCount()).toBe("13,260\u00a0matches");
   });
 
-  it("offers the five image actions only for an explicit desktop selection", () => {
+  it("offers selection actions only for an explicit desktop selection", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
     const view = render(<StatusBar />);
     expect(screen.queryByRole("group", { name: "Image actions" })).toBeNull();
     act(() => useSelectionStore.setState({ selectedIds: new Set(["selected-image"]) }));
     const actions = screen.getByRole("group", { name: "Image actions" });
     expect([...actions.querySelectorAll("button")].map(button => button.getAttribute("aria-label"))).toEqual([
-      "Share with URL", "Crop full frame", "Download", "Delete", "Add to Library",
+      "Share with URL", "Crop full frame", "Download", "Add to Library",
     ]);
     expect(screen.getByRole("button", { name: "Deselect" })).toBeTruthy();
     const counter = screen.getByRole("status", { name: "1 selected" });
@@ -158,15 +168,18 @@ describe("StatusBar AI totals", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it("keeps pending action styling steady while blocking preparation immediately", () => {
-    const view = render(<ImageActions actions={["delete"]} context={{ targets: [{ id: "pending", pending: true }], api: true, archive: true }} />);
-    const button = screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement;
+  it("keeps pending action styling steady while blocking preparation immediately", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.mocked(gridApi.getGridSessionPermissions).mockResolvedValueOnce({ canDelete: true });
+    const selectedIds = new Set(["pending"]);
+    const view = render(<ImageActions actions={["delete"]} selectedIds={selectedIds} context={{ targets: [{ id: "pending", pending: true }], api: true, archive: true }} />);
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Delete" });
     expect(inactive(button)).toBe(true);
     expect(button.getAttribute("aria-busy")).toBe("true");
     expect(button.style.opacity).toBe("0.4");
     fireEvent.click(button);
     expect(useImageActionStore.getState().prepare).not.toHaveBeenCalled();
-    view.rerender(<ImageActions actions={["delete"]} context={{ targets: [{ id: "pending", pending: false }], api: true, archive: true }} />);
+    view.rerender(<ImageActions actions={["delete"]} selectedIds={selectedIds} context={{ targets: [{ id: "pending", pending: false }], api: true, archive: true }} />);
     expect(inactive(button)).toBe(true);
     expect(button.getAttribute("aria-busy")).toBeNull();
     expect(button.style.opacity).toBe("");
@@ -192,12 +205,12 @@ describe("StatusBar AI totals", () => {
     expect(button.getAttribute("aria-busy")).toBeNull();
     expect(button.style.opacity).toBe("");
     fireEvent.click(button);
-    expect(screen.getByRole("button", { name: "Confirm (1): full frame for 1 image" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm full frame" })).toBeTruthy();
     expect(useImageActionStore.getState().prepare).not.toHaveBeenCalled();
     view.rerender(<ImageActions actions={["full-frame"]} context={{ targets: [existing, target("other", false)], api: true, archive: true }} />);
-    expect(screen.queryByRole("button", { name: "Confirm (1): full frame for 1 image" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Confirm full frame" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Crop full frame" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm (1): full frame for 1 image" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm full frame" }));
     expect(useImageActionStore.getState().prepare).toHaveBeenCalledOnce();
   });
 
@@ -248,18 +261,63 @@ describe("StatusBar AI totals", () => {
   });
 
   it("requires a second Delete activation and disarms when the detail target changes", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
     const target = (id: string) => ({ id, image: { id, uploadTime: "", uploadedBy: "", metadata: {},
       source: { mimeType: "image/jpeg", dimensions: { width: 1200, height: 800 } } },
       overlay: { actions: [{ name: "delete", href: `https://api.example.test/images/${id}`, method: "DELETE" as const }] } });
     const view = render(<ImageActions actions={["delete"]} context={{ targets: [target("first")], api: true, archive: true }} />);
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.getByRole("button", { name: "Confirm delete 1 image" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm delete" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cancel deletion" })).toBeNull();
     view.rerender(<ImageActions actions={["delete"]} context={{ targets: [target("second")], api: true, archive: true }} />);
-    expect(screen.queryByRole("button", { name: "Confirm delete 1 image" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Confirm delete" })).toBeNull();
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+    view.rerender(<ImageActions actions={["delete"]} context={{ targets: [target("second"), { ...target("blocked"), overlay: {} }], api: true, archive: true }} />);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(startImageLifecycle).not.toHaveBeenCalled();
+    view.rerender(<ImageActions actions={["delete"]} context={{ targets: [target("second")], api: true, archive: true }} />);
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm delete 1 image" }));
-    expect(useImageActionStore.getState().prepare).toHaveLastReturnedWith(expect.objectContaining({ targetIds: ["second"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(startImageLifecycle).toHaveBeenCalledExactlyOnceWith("delete", ["second"], expect.any(Function));
+  });
+
+  it("explains blocked Search deletion only when the selection contains an upload the user owns", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const target = (id: string, uploadedBy: string) => ({ id, image: { id, uploadedBy, uploadTime: "", metadata: {},
+      source: { mimeType: "image/jpeg", dimensions: { width: 10, height: 10 } } }, overlay: {} });
+    const other = target("other", "other-uploader");
+    const own = target("own", "fixture-uploader");
+    const renderSelection = (targets: typeof other[]) => <ImageActions actions={["delete"]} selectedIds={new Set(targets.map(image => image.id))}
+      context={{ targets, api: true, archive: true }} />;
+    const view = render(renderSelection([other, own]));
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Delete" });
+    expect(inactive(button)).toBe(true);
+    expect(button.title).toBe("Not all selected images can be deleted");
+    fireEvent.click(button);
+    expect(startImageLifecycle).not.toHaveBeenCalled();
+    view.rerender(renderSelection([other]));
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("keeps lifecycle progress out of expanded action labels and spins only for the affected image", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const id = "first";
+    const href = "https://api.example.test/images/first";
+    render(<ImageActions expanded actions={["delete"]} context={{ api: true, archive: null, targets: [{ id,
+      image: { id, uploadTime: "", uploadedBy: "", metadata: {}, source: { mimeType: "image/jpeg", dimensions: { width: 10, height: 10 } } },
+      overlay: { actions: [{ name: "delete", method: "DELETE", href }] },
+    }] }} />);
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Delete" });
+    const progress = (target: string) => ({ id: "operation", action: "delete" as const, ids: [target], targetIds: new Set([target]), confirmed: 0 });
+    act(() => useImageLifecycleStore.setState({ active: progress("other") }));
+    expect(inactive(button)).toBe(true);
+    expect(button.title).toBe("Another image action is in progress");
+    expect(button.textContent).not.toContain(button.title);
+    expect(button.querySelector(".upload-progress-arc")).toBeNull();
+    act(() => useImageLifecycleStore.setState({ active: progress(id) }));
+    expect(button.title).toBe("Deleting…");
+    expect(button.textContent).not.toContain(button.title);
+    expect(button.querySelector(".upload-progress-arc")).not.toBeNull();
   });
 
   it("submits only changed Library flags and announces an in-flight save", async () => {
@@ -331,6 +389,7 @@ describe("StatusBar AI totals", () => {
   });
 
   it.each([false, true])("keeps explicit action controls independent of unrelated stores, compact=%s", async compact => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
     shell.compact = compact;
     const enrichment = useEnrichmentStore.getState();
     const commits = vi.fn();
@@ -347,7 +406,7 @@ describe("StatusBar AI totals", () => {
       </Profiler>);
       if (compact) fireEvent.click(screen.getByRole("button", { name: "Image actions" }));
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-      const confirm = screen.getByRole("button", { name: "Confirm delete 1 image" });
+      const confirm = screen.getByRole("button", { name: "Confirm delete" });
       confirm.focus();
       await act(async () => {});
       const settled = commits.mock.calls.length;
@@ -358,7 +417,7 @@ describe("StatusBar AI totals", () => {
       expect(commits).toHaveBeenCalledTimes(settled);
       expect(document.activeElement).toBe(confirm);
       fireEvent.click(confirm);
-      expect(useImageActionStore.getState().prepare).toHaveLastReturnedWith(expect.objectContaining({ targetIds: ["detail"] }));
+      expect(startImageLifecycle).toHaveBeenCalledExactlyOnceWith("delete", ["detail"], expect.any(Function));
     } finally { useEnrichmentStore.setState(enrichment, true); }
   });
 
@@ -400,15 +459,14 @@ describe("StatusBar AI totals", () => {
       expect(inactive(share)).toBe(true);
       act(() => useSelectionStore.setState({ isRangeWalking: false }));
       expect(inactive(share)).toBe(false);
-      const remove = screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement;
-      expect(inactive(remove)).toBe(true);
+      expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
       act(() => useSearchStore.setState({ results: [{ id: "second", uploadTime: "", uploadedBy: "", metadata: {},
         source: { mimeType: "image/jpeg", dimensions: { width: 1200, height: 800 } } }],
         imagePositions: new Map([["second", 0]]), bufferOffset: 0 }));
       act(() => useEnrichmentStore.setState({ data: new Map([["second", { actions: [
         { name: "delete", href: "https://api.example.test/images/second", method: "DELETE" as const },
       ], resource: { links: [{ rel: "download", href: "/download/second" }] } }]]) }));
-      expect(inactive(remove)).toBe(false);
+      expect(inactive(screen.getByRole("button", { name: "Delete" }))).toBe(false);
       const download = screen.getByRole("button", { name: "Download" }) as HTMLButtonElement;
       expect(inactive(download)).toBe(false);
       const save: MetadataSave = { id: 1, intent: { fieldId: "metadata_credit", action: "overwrite", value: "Desk", targetIds: ["second"] },
@@ -418,7 +476,7 @@ describe("StatusBar AI totals", () => {
       act(() => editor.setState({ saves: new Map([[1, { ...save, state: "finished" }]]) }));
       expect(inactive(download)).toBe(false);
       act(() => useEnrichmentStore.setState({ data: new Map([["second", { actions: [] }]]) }));
-      expect(inactive(remove)).toBe(true);
+      expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     } finally {
       archive.mockRestore();
       editor.getState().dispose();
@@ -479,7 +537,8 @@ describe("StatusBar AI totals", () => {
     }
   });
 
-  it("expands the compact floaty to expose the same five image actions", () => {
+  it("expands the compact floaty to expose the selection actions", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
     shell.compact = true;
     useSelectionStore.setState({ selectedIds: new Set(["selected-image"]) });
     render(<SelectionFab />);
@@ -488,7 +547,7 @@ describe("StatusBar AI totals", () => {
     fireEvent.click(screen.getByRole("button", { name: "1 selected — actions" }));
     const actions = screen.getByRole("group", { name: "Image actions" });
     expect([...actions.querySelectorAll("button")].map(button => button.getAttribute("aria-label"))).toEqual([
-      "Share with URL", "Crop full frame", "Download", "Delete", "Add to Library",
+      "Share with URL", "Crop full frame", "Download", "Add to Library",
     ]);
     const popup = screen.getByRole("group", { name: "Selection actions" });
     expect(within(popup).queryByRole("button", { name: "Clear selection" })).toBeNull();
@@ -558,7 +617,7 @@ describe("StatusBar AI totals", () => {
     } finally { usePanelStore.setState({ config: panels }); }
   });
 
-  it("fits action options above a trigger when the visual viewport has no room below", () => {
+  it("fits Detail crop options above the trigger and submits full frame without confirmation", () => {
     const original = Object.getOwnPropertyDescriptor(window, "visualViewport");
     const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return this.getAttribute("aria-label") === "Full frame options" ? new DOMRect(270, 80, 32, 32) : new DOMRect(110, 112, 192, 140);
@@ -566,12 +625,22 @@ describe("StatusBar AI totals", () => {
     Object.defineProperty(window, "visualViewport", { configurable: true, value: { width: 320, height: 120, offsetTop: 0, offsetLeft: 0,
       addEventListener: vi.fn(), removeEventListener: vi.fn() } });
     try {
-      render(<FullFrameOptions context={{ targets: [{ id: "first" }], api: true, archive: true }} />);
+      const uri = "https://api.example.test/images/first";
+      const targets = [{ id: "first", image: { id: "first", uploadTime: "", uploadedBy: "", metadata: {}, exports: [],
+        source: { mimeType: "image/jpeg", dimensions: { width: 1200, height: 800 } } }, overlay: { resource: { uri,
+          links: [{ rel: "crops", href: "https://crop.example.test/crops/first" }] } } }];
+      const prepare = vi.mocked(useImageActionStore.getState().prepare).mockReturnValueOnce(false);
+      render(<FullFrameOptions context={{ targets, api: true, archive: true }} />);
       fireEvent.click(screen.getByRole("button", { name: "Full frame options" }));
       const popup = screen.getByRole("group", { name: "Image actions" }).parentElement!;
       expect(popup.textContent).toBe("Crop full frame");
       expect(popup.className).toContain("bottom-full");
       expect(Number.parseFloat(popup.style.maxHeight)).toBeLessThanOrEqual(72);
+      const save = screen.getByRole<HTMLButtonElement>("button", { name: "Crop full frame" });
+      expect(save.title).toBe("Crop full frame");
+      fireEvent.click(save);
+      expect(prepare).toHaveBeenCalledExactlyOnceWith("full-frame", expect.objectContaining({ targets }), expect.any(HTMLElement));
+      expect(screen.queryByRole("button", { name: "Confirm full frame" })).toBeNull();
     } finally {
       bounds.mockRestore();
       if (original) Object.defineProperty(window, "visualViewport", original);

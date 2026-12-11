@@ -25,7 +25,7 @@ import type { EnrichmentFields } from "@/stores/enrichment-store";
 export type SortValues = (string | number | null)[];
 
 export interface SearchParams {
-  imageScope?: { key: string; revision: number; ids: readonly string[]; submittedOrder?: boolean };
+  imageScope?: { key: string; revision: number; ids: readonly string[]; submittedOrder?: boolean; deletedDuplicateIds?: ReadonlySet<string> };
   recentUploadScope?: { key: string; uploadedBy: string; excludedIds?: readonly string[]; combined?: boolean; batch?: NonNullable<SearchParams["imageScope"]> };
 
   // --- Params that appear in kahuna's URL (search.results state) ---

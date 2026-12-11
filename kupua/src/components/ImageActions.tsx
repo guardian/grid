@@ -6,8 +6,11 @@ import { labelTargetKey } from "@/lib/target-key";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
 import { useEnrichmentStore } from "@/stores/enrichment-store";
-import { isGridSessionInvalidated, serviceLink, serviceLinkAvailable, subscribeGridSessionChange } from "@/lib/grid-api-instance";
+import { getGridSessionIdentity, getGridSessionPermissions, isGridSessionInvalidated, serviceLink, serviceLinkAvailable, subscribeGridSessionChange } from "@/lib/grid-api-instance";
 import { useImageActionStore } from "@/stores/image-action-store";
+import { startImageLifecycle, useImageLifecycleStore } from "@/stores/image-lifecycle-store";
+import { ProgressGlyph } from "./ProgressGlyph";
+import { gridLabelEditingEnabled, mayUndeleteImage } from "@/lib/grid-commands";
 import { addToast } from "@/stores/toast-store";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { useActionPopupPlacement } from "@/hooks/useActionPopupPlacement";
@@ -19,6 +22,7 @@ import { startDownload } from "@/lib/image-download";
 import { LibraryIcon } from "./LibraryIcon";
 
 function ImageActionIcon({ action }: { action: Exclude<ImageAction, "library"> }) {
+  if (action === "undelete") return <svg className="size-4 shrink-0" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path d="M440-320h80v-166l64 62 56-56-160-160-160 160 56 56 64-62v166ZM280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520Zm-400 0v520-520Z" /></svg>;
   const paths = {
     share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7a3.2 3.2 0 0 0 0-1.4l7.05-4.11A3 3 0 1 0 15 5c0 .24.03.47.09.7L8.04 9.81a3 3 0 1 0 0 4.38l7.12 4.16A3 3 0 1 0 18 16.08Z",
     "full-frame": "M6 2v4H2v2h4v10h12v4h2v-4h2v-2H8V2H6Zm4 4v2h6v6h2V6h-8Z",
@@ -28,8 +32,9 @@ function ImageActionIcon({ action }: { action: Exclude<ImageAction, "library"> }
   return <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={paths[action]} /></svg>;
 }
 
-function ImageActionOptions({ context, resolveContext, actions, label, disabled = false }: {
+function ImageActionOptions({ context, resolveContext, actions, label, disabled = false, selectedIds, presentation }: {
   context: ImageActionContext; resolveContext?: () => ImageActionContext; actions: readonly ImageAction[]; label: string; disabled?: boolean;
+  selectedIds?: ReadonlySet<string>; presentation?: ImageActionsProps["presentation"];
 }) {
   const fullFrame = label === "Full frame options";
   const [expanded, setOpen] = useState(false);
@@ -65,7 +70,7 @@ function ImageActionOptions({ context, resolveContext, actions, label, disabled 
       }}
       style={{ maxHeight: placement.maxHeight, width: "min(260px, calc(100vw - 16px))", translate: `${placement.shiftX}px 0` }}
       className={`absolute right-0 ${placement.below ? "top-full mt-2" : "bottom-full mb-2"} z-[60] overflow-y-auto border border-grid-separator bg-grid-bg shadow-lg outline-none`}>
-      <ImageActions context={context} resolveContext={resolveContext} actions={actions} expanded showReasons={!fullFrame} onPrepared={() => { setOpen(false); trigger.current?.focus(); }} />
+      <ImageActions context={context} resolveContext={resolveContext} actions={actions} expanded selectedIds={selectedIds} presentation={presentation} directFullFrame={fullFrame} showReasons={!fullFrame} onPrepared={() => { setOpen(false); trigger.current?.focus(); }} />
     </div>}
   </div>;
 }
@@ -76,6 +81,7 @@ export function FullFrameOptions({ context, disabled }: { context: ImageActionCo
 
 interface ImageActionsProps {
   onMoreLikeThis?: () => void;
+  directFullFrame?: boolean;
   context: ImageActionContext;
   resolveContext?: () => ImageActionContext;
   actions?: readonly ImageAction[];
@@ -141,7 +147,40 @@ export function MoreLikeThisButton({ onClick, iconOnly }: { onClick: () => void;
   </button>;
 }
 
-export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS, expanded = false, onPrepared, presentation = "toolbar", showReasons = true, iconOnly = false, uploadForm = false, selectedIds, inactive = false, onMoreLikeThis }: ImageActionsProps) {
+export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS, expanded = false, onPrepared, presentation = "toolbar", showReasons = true, iconOnly = false, uploadForm = false, selectedIds, inactive = false, onMoreLikeThis, directFullFrame = false }: ImageActionsProps) {
+  const lifecycleEnabled = context.api && gridLabelEditingEnabled();
+  const hasLifecycleAction = lifecycleEnabled && actions.some(action => action === "delete" || action === "undelete");
+  const showRestore = hasLifecycleAction && context.targets.length > 0 && context.targets.every(target => target.image?.softDeletedMetadata);
+  const selection = selectedIds !== undefined;
+  const allDeletable = hasLifecycleAction && !showRestore && context.targets.length > 0 && context.targets.every(target => target.image && !target.image.softDeletedMetadata && !target.image.__availability
+    && target.overlay?.actions?.some(grant => grant.name === "delete" && grant.method === "DELETE"));
+  const needsSession = hasLifecycleAction && (showRestore || (selection && !allDeletable));
+  const [authority, setAuthority] = useState<{ identity: string | null; canDelete: boolean; advertised: boolean }>();
+  useEffect(() => {
+    if (!needsSession) return;
+    let current = true;
+    void Promise.all([getGridSessionIdentity(), getGridSessionPermissions(), showRestore ? serviceLink("undelete") : undefined]).then(([identity, permissions, grant]) => {
+      if (current) setAuthority({ identity, canDelete: permissions?.canDelete === true, advertised: Boolean(permissions && grant) });
+    });
+    return () => { current = false; };
+  }, [needsSession, showRestore]);
+  const showDelete = allDeletable || selection && (authority?.canDelete || Boolean(authority?.identity
+    && context.targets.some(target => target.image?.uploadedBy === authority.identity)));
+  actions = actions.flatMap(action => action === "delete" || action === "undelete"
+    ? lifecycleEnabled && (showRestore || showDelete) ? [showRestore ? "undelete" : "delete"] : [] : [action]);
+  const hasLifecycle = actions.includes("delete") || actions.includes("undelete");
+  const lifecycleActivity = useImageLifecycleStore(state => {
+    if (!hasLifecycle || !state.active) return;
+    const active = state.active;
+    const action = showRestore ? "undelete" : "delete";
+    return active.action === action && context.targets.some(target => active.targetIds.has(target.id)) ? action : "other";
+  });
+  const lifecycleUncertain = useImageLifecycleStore(state => hasLifecycle && context.targets.some(target => state.uncertain.has(target.id)));
+  const lifecycleBusy = lifecycleActivity === "delete" ? "Deleting…" : lifecycleActivity === "undelete" ? "Restoring…"
+    : lifecycleActivity === "other" ? "Another image action is in progress"
+    : lifecycleUncertain ? "Grid has not confirmed a previous change. Reload to check the current image state." : undefined;
+  const lifecycle = { lifecycleBusy, canUndelete: authority ? (image: NonNullable<ImageActionContext["targets"][number]["image"]>) =>
+    authority.advertised && mayUndeleteImage(image, authority.identity, authority.canDelete) : undefined };
   const editor = useContext(MetadataEditorContext);
   const commit = useMetadataCommit(uploadForm);
   useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
@@ -163,7 +202,7 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
     return () => { active = false; };
   }, [archive]);
   const fullFrameBusy = useImageActionStore(state => actions.includes("full-frame") && state.fullFrameBatches.some(batch => batch.active));
-  const current = { ...context, archive, cropSettings, fullFrameBusy };
+  const current = { ...context, ...lifecycle, archive, cropSettings, fullFrameBusy };
   const descriptions = new Map(actions.map(action => [action, describeImageAction(action, current)] as const));
   const targetKey = JSON.stringify(current.targets.map(target => target.id));
   const selectionToolbar = selectedIds !== undefined && presentation === "toolbar" && !expanded;
@@ -177,14 +216,14 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
       if (!description.pending) settledOpacity.current.set(action, description.reason ? 0.4 : 1);
     }
   });
-  const deleteReason = descriptions.get("delete")?.reason;
+  const deleteReason = descriptions.get("delete")?.reason ?? descriptions.get("undelete")?.reason;
   const [armedDelete, setArmedDelete] = useDeleteConfirmation(targetKey, deleteReason);
   const fullFrame = descriptions.get("full-frame");
   const fullFrameKey = JSON.stringify([targetKey, fullFrame?.eligibleIds, fullFrame?.skipped]);
   const [armedFullFrame, setArmedFullFrame] = useDeleteConfirmation(fullFrameKey, inactive || fullFrame?.reason);
   const activate = (action: ImageAction, trigger: HTMLButtonElement) => {
     if (inactive) return;
-    const latest = { ...(resolveContext?.() ?? context), archive, cropSettings, fullFrameBusy: useImageActionStore.getState().fullFrameBatches.some(batch => batch.active) };
+    const latest = { ...(resolveContext?.() ?? context), ...lifecycle, archive, cropSettings, fullFrameBusy: useImageActionStore.getState().fullFrameBatches.some(batch => batch.active) };
     const description = describeImageAction(action, latest);
     if (description.reason) return;
     if (action === "share") {
@@ -200,7 +239,30 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
         || description.eligibleIds.length !== shown.eligibleIds.length
         || description.eligibleIds.some((id, index) => id !== shown.eligibleIds[index])) return;
     }
-    if (action === "delete" && armedDelete !== latestKey) { setArmedDelete(latestKey); return; }
+    if (action === "delete" || action === "undelete") {
+      if (armedDelete !== latestKey) { setArmedDelete(latestKey); return; }
+      const href = window.location.href;
+      const entryKey = history.state?.kupuaKey;
+      const originKey = history.state?._detailOriginKupuaKey;
+      const started = startImageLifecycle(action, description.eligibleIds, confirmed => {
+        if (window.location.href !== href || history.state?.kupuaKey !== entryKey) {
+          if (latest.onLifecycleConfirmed && originKey && history.state?.kupuaKey === originKey && !new URLSearchParams(location.search).has("image")) {
+            void import("@/lib/search-continuity").then(({ refreshAfterImageLifecycle }) => {
+              if (history.state?.kupuaKey === originKey) refreshAfterImageLifecycle(confirmed);
+            });
+          }
+          return;
+        }
+        if (selectedIds || (presentation === "floaty" && !latest.onLifecycleConfirmed)) useSelectionStore.getState().remove(confirmed);
+        if (latest.onLifecycleConfirmed) { latest.onLifecycleConfirmed(confirmed, action); return; }
+        if (presentation === "detail" || (!selectedIds && presentation !== "floaty" && !uploadForm && !window.location.pathname.startsWith("/upload"))) return;
+        void import("@/lib/search-continuity").then(({ refreshAfterImageLifecycle }) => {
+          if (window.location.href === href && history.state?.kupuaKey === entryKey) refreshAfterImageLifecycle(confirmed);
+        });
+      });
+      if (started) { setArmedDelete(null); onPrepared?.(); }
+      return;
+    }
     if (action === "download") {
       void startDownload(downloadItems(latest, description.eligibleIds), description.skipped);
       onPrepared?.();
@@ -209,7 +271,7 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
     if (action === "full-frame") {
       const latestFullFrameKey = JSON.stringify([latestKey, description.eligibleIds, description.skipped]);
       if (latestFullFrameKey !== fullFrameKey) { setArmedFullFrame(null); return; }
-      if (armedFullFrame !== fullFrameKey) { setArmedFullFrame(fullFrameKey); return; }
+      if (!directFullFrame && armedFullFrame !== fullFrameKey) { setArmedFullFrame(fullFrameKey); return; }
     }
     const disclosure = trigger.closest(".selection-fab, [data-image-action-options]");
     const returnFocus = disclosure?.querySelector<HTMLButtonElement>("button[aria-expanded]") ?? trigger;
@@ -230,37 +292,46 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
     const retained = settlingLibrary ? lastLibrary.current : action === "library" && !description.libraryIcon
       && description.pending && lastLibrary.current?.key === targetKey ? lastLibrary.current : undefined;
     const icon = retained?.icon ?? description.libraryIcon ?? "add";
-      const confirmingDelete = action === "delete" && armedDelete === targetKey && !description.reason;
-      const confirmingFullFrame = action === "full-frame" && !inactive && armedFullFrame === fullFrameKey && !description.reason;
+      const confirmingDelete = (action === "delete" || action === "undelete") && armedDelete === targetKey && !description.reason;
+      const lifecycleAction = action === "delete" || action === "undelete";
+      const running = lifecycleAction && lifecycleActivity === action;
+      const destructiveConfirmation = confirmingDelete && action === "delete";
+      const confirmingFullFrame = action === "full-frame" && !directFullFrame && !inactive && armedFullFrame === fullFrameKey && !description.reason;
       const confirming = confirmingDelete || confirmingFullFrame;
       const count = description.eligibleIds.length;
-      const label = confirmingFullFrame ? `Confirm (${count}): full frame for ${count} ${count === 1 ? "image" : "images"}`
-        : confirmingDelete ? `Confirm delete ${current.targets.length} ${current.targets.length === 1 ? "image" : "images"}` : retained?.label ?? description.label;
-      const visibleLabel = confirmingFullFrame ? `Confirm (${count})` : presentation === "floaty" ? confirmingDelete ? "Confirm delete" : action === "library" ? label : description.shortLabel : label;
+      const countSuffix = count > 1 ? ` (${count})` : "";
+      const fullFrameConfirmation = `Confirm full frame${countSuffix}`;
+      const lifecycleCount = current.targets.length;
+      const lifecycleConfirmation = action === "delete" ? selection ? `Confirm delete (${lifecycleCount})` : "Confirm delete"
+        : `Confirm undelete${lifecycleCount > 1 ? ` (${lifecycleCount})` : ""}`;
+      const label = confirmingFullFrame ? fullFrameConfirmation
+        : confirmingDelete ? lifecycleConfirmation : retained?.label ?? description.label;
+      const visibleLabel = confirming || action === "full-frame" || action === "library" || presentation !== "floaty" ? label : description.shortLabel;
       const skipSummary = confirmingFullFrame && description.skipped.length ? `${description.skipped.length} skipped` : undefined;
       const partialDownload = action === "download" && !description.reason && description.skipped.length > 0
         ? "Not all selected images are available to download" : undefined;
-      const softDisabled = shareOverLimit || (action === "full-frame" || action === "library") && Boolean(description.reason)
+      const softDisabled = shareOverLimit || (action === "full-frame" || action === "library" || action === "delete" || action === "undelete") && Boolean(description.reason)
         && !description.pending;
-      const tooltip = partialDownload ? partialDownload : action === "full-frame" && !confirmingFullFrame && !description.reason ? `${label} (${count})` : skipSummary ? `${label}; ${skipSummary}` : label;
-      const alternateLabel = action === "full-frame" ? confirmingFullFrame ? description.label : `Confirm (${count})` : undefined;
+      const tooltip = partialDownload ? partialDownload : action === "full-frame" && !directFullFrame && !confirmingFullFrame && !description.reason ? `${label}${countSuffix}` : skipSummary ? `${label}; ${skipSummary}` : label;
+      const alternateLabel = action === "full-frame" && !directFullFrame ? confirmingFullFrame ? description.label : fullFrameConfirmation : undefined;
+      const labelReserve = !expanded && presentation !== "floaty" ? alternateLabel : undefined;
       const stacked = (shown: string, other?: string) => other === undefined ? shown
         : <span className="inline-grid"><span className="col-start-1 row-start-1">{shown}</span><span aria-hidden="true" className="invisible col-start-1 row-start-1">{other}</span></span>;
-      return <button key={action} type="button" aria-label={label} data-share-trigger={action === "share" ? "" : undefined} disabled={!softDisabled && Boolean(description.reason)} aria-disabled={softDisabled || undefined} onClick={event => activate(action, event.currentTarget)}
+      return <button key={action} type="button" aria-label={label} data-confirm-action={confirming ? destructiveConfirmation ? "delete" : "positive" : undefined} data-running-lifecycle={running ? action : undefined} data-share-trigger={action === "share" ? "" : undefined} disabled={!softDisabled && Boolean(description.reason)} aria-disabled={softDisabled || undefined} onClick={event => activate(action, event.currentTarget)}
         onKeyDown={event => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
-        aria-busy={description.pending || undefined}
+        aria-busy={description.pending || running || undefined}
         style={description.pending ? { opacity: settledOpacity.current.get(action) ?? 0.4, visibility: settlingLibrary && !retained ? "hidden" : undefined } : undefined}
         aria-description={description.reason ?? skipSummary ?? partialDownload}
         title={settlingLibrary ? undefined : description.reason ?? tooltip}
-        className={`${actionButtonClass} ${softDisabled ? `${shareOverLimit ? "relative " : ""}text-grid-text-muted/60` : confirmingDelete ? "bg-grid-error text-white hover:bg-grid-error" : "text-grid-text-muted"}`}>
-        {action !== "library" ? <ImageActionIcon action={action} /> : uploadForm && icon === "remove" ? description.reason ? <LibraryIcon variant="added" /> : <>
+        className={`${actionButtonClass} ${running || confirming ? "text-white" : softDisabled ? `${shareOverLimit ? "relative " : ""}text-grid-text-muted/60` : "text-grid-text-muted"}`}>
+        {running ? <ProgressGlyph className="size-4 shrink-0" size={16} /> : action !== "library" ? <ImageActionIcon action={action} /> : uploadForm && icon === "remove" ? description.reason ? <LibraryIcon variant="added" /> : <>
             <LibraryIcon variant="added" className="group-hover/action:hidden group-focus-visible/action:hidden" />
             <LibraryIcon variant="remove" className="hidden group-hover/action:block group-focus-visible/action:block" />
           </> : <LibraryIcon variant={icon} />}
-        {!iconOnly && <span className={expanded ? "min-w-0 whitespace-normal wrap-anywhere" : "image-action-full"}>{action === "library" && presentation !== "floaty" ? <span className="library-toolbar-label"><span aria-hidden="true" /><span>{visibleLabel}</span></span> : stacked(visibleLabel, expanded || presentation === "floaty" ? undefined : alternateLabel)}
-          {expanded && ((showReasons && presentation !== "floaty") || shareOverLimit) && description.reason && <span className="block text-xs font-normal">{description.reason}</span>}
+        {!iconOnly && <span className={expanded ? "min-w-0 whitespace-normal wrap-anywhere" : "image-action-full"}>{action === "library" && presentation !== "floaty" ? <span className="library-toolbar-label"><span aria-hidden="true" /><span>{visibleLabel}</span></span> : stacked(visibleLabel, labelReserve)}
+          {expanded && ((showReasons && presentation !== "floaty") || shareOverLimit) && description.reason && !(lifecycleAction && lifecycleActivity) && <span className="block text-xs font-normal">{description.reason}</span>}
         </span>}
-        {!iconOnly && !expanded && <span className="image-action-short">{confirmingFullFrame ? stacked(visibleLabel, description.shortLabel) : confirming ? "Confirm" : stacked(description.shortLabel, alternateLabel)}</span>}
+        {!iconOnly && !expanded && <span className="image-action-short">{stacked(confirming || action === "full-frame" ? label : description.shortLabel, alternateLabel)}</span>}
         {partialDownload && <span data-download-warning className="shrink-0" aria-hidden="true"><OutlineWarningGlyph size={16} /></span>}
         {shareOverLimit && !expanded && <span aria-hidden="true" className="pointer-events-none absolute top-full right-0 z-50 mt-1 hidden w-52 whitespace-normal rounded border border-grid-separator bg-grid-bg p-2 text-left text-xs text-grid-text shadow-lg group-focus-visible/action:block">{description.reason}</span>}
       </button>;
@@ -272,9 +343,6 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
     {inline.flatMap(action => action === "share" && onMoreLikeThis
       ? [renderAction(action), <MoreLikeThisButton key="more-like-this" onClick={onMoreLikeThis} iconOnly={iconOnly} />]
       : [renderAction(action)])}
-    {overflow.length > 0 && <ImageActionOptions context={context} resolveContext={resolveContext} actions={overflow} label="More image actions" />}
-    {armedDelete === targetKey && <button type="button" aria-label="Cancel deletion" title="Cancel deletion" className="image-action flex items-center justify-center px-2 hover:bg-grid-hover" onClick={() => setArmedDelete(null)}>
-      <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m6 4 6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6 2-2Z" /></svg>
-    </button>}
-  </div>{uploadForm && context.targets.length === 1 && <MetadataSaveFeedback fieldId="archived" targetIds={[context.targets[0].id]} />}</>;
+    {overflow.length > 0 && <ImageActionOptions context={context} resolveContext={resolveContext} actions={overflow} selectedIds={selectedIds} presentation={presentation} label="More image actions" />}
+  </div>{uploadForm && actions.includes("library") && context.targets.length === 1 && <MetadataSaveFeedback fieldId="archived" targetIds={[context.targets[0].id]} />}</>;
 }

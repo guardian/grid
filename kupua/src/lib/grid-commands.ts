@@ -3,7 +3,7 @@ import { z } from "zod";
 import { findLink, parseArgoErrorBody } from "@/dal/grid-api/argo";
 import { gridServiceOrigin, gridServiceUrl, LOCAL_MEDIA_API_BASE_URL, LOCAL_MEDIA_API_ORIGIN, mediaApiUrl } from "@/dal/grid-api/proxy-target";
 import { apiGetImage, SearchAfterApiError } from "@/dal/grid-api-search-adapter";
-import { getGridServiceOrigin, getGridSessionPermissions, invalidateGridSession, isGridSessionInvalidated, serviceLink } from "./grid-api-instance";
+import { getGridServiceOrigin, getGridSessionIdentity, getGridSessionPermissions, invalidateGridSession, isGridSessionInvalidated, serviceLink } from "./grid-api-instance";
 import { addressableLabel, isCollectionMembershipRequest, isLabelRemovalRequest } from "./grid-mutation-policy";
 import { leaseCommandValueSchema, leaseSetKey, storedLeases } from "./lease-change";
 import { editingAllowedAtStartup } from "./editing-preference";
@@ -197,6 +197,51 @@ async function failure(response: Response, dispatched: boolean): Promise<Extract
 
 export function gridLabelEditingEnabled(): boolean {
   return import.meta.env.VITE_USE_MEDIA_API === "true" && editingAllowedAtStartup;
+}
+
+export type ImageLifecycleAction = "delete" | "undelete";
+
+export function mayUndeleteImage(image: Image, identity: string | null, canDelete: boolean): boolean {
+  return Boolean(image.softDeletedMetadata && (canDelete || image.softDeletedMetadata.deletedBy === "reaper"
+    || (identity && identity === image.uploadedBy)));
+}
+
+export async function executeImageLifecycle(action: ImageLifecycleAction, imageId: string): Promise<GridCommandResult> {
+  if (!gridLabelEditingEnabled()) return { outcome: "blocked", reason: "disabled" };
+  if (!addLabelsSchema.shape.imageId.safeParse(imageId).success || (action !== "delete" && action !== "undelete")) {
+    return { outcome: "blocked", reason: "invalid-command" };
+  }
+  const blocked = { outcome: "blocked", reason: "unavailable" } as const;
+  let dispatched = false;
+  try {
+    if (isGridSessionInvalidated()) return { outcome: "blocked", reason: "reload-required" };
+    const signal = AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs);
+    const fresh = await apiGetImage(imageId, signal);
+    if (!fresh) return blocked;
+    const base = mediaApiUrl("");
+    const origin = base === LOCAL_MEDIA_API_BASE_URL ? LOCAL_MEDIA_API_ORIGIN : base;
+    const imagePath = `/images/${imageId}`;
+    if (action === "delete") {
+      if (fresh.image.softDeletedMetadata || !Array.isArray(fresh.enrichment?.actions) || !fresh.enrichment.actions.some(grant =>
+        grant?.name === "delete" && grant.method === "DELETE" && grant.href === `${origin}${imagePath}`)) return blocked;
+    } else {
+      const [grant, permissions, identity] = await Promise.all([serviceLink("undelete"), getGridSessionPermissions(), getGridSessionIdentity()]);
+      if (grant !== `${origin}/images/{id}/undelete` || !permissions || !mayUndeleteImage(fresh.image, identity, permissions.canDelete === true)) return blocked;
+    }
+    if (signal.aborted || isGridSessionInvalidated()) return blocked;
+    dispatched = true;
+    const response = await sendWrite(mediaApiUrl(action === "delete" ? imagePath : `${imagePath}/undelete`), {
+      method: action === "delete" ? "DELETE" : "PUT", credentials: "include", redirect: "error", signal,
+    });
+    if (response.status === 202) return { outcome: "acknowledged" };
+    return failure(response, ![404, 405].includes(response.status));
+  } catch (error) {
+    if (!dispatched && error instanceof SearchAfterApiError && (error.status === 401 || error.status === 419)) {
+      invalidateGridSession();
+      return { outcome: "blocked", reason: "reload-required" };
+    }
+    return dispatched ? { outcome: "unknown" } : blocked;
+  }
 }
 
 export type CropReceipt = z.infer<typeof cropReceiptSchema>;

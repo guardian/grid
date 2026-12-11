@@ -25,6 +25,7 @@ import type { Image } from "@/types/image";
 import type { EnrichmentFields } from "@/stores/enrichment-store";
 import type { Action, ImageData, Usage } from "@/dal/grid-api/types";
 import type { SearchAfterResult } from "./types";
+import { ApiDataSource } from "./api-data-source";
 
 // ---------------------------------------------------------------------------
 // Fixture factories
@@ -32,6 +33,26 @@ import type { SearchAfterResult } from "./types";
 
 describe("local image scope reads", () => {
   const imageScope = { key: "upload:local-one", revision: 2, ids: ["one", "two"] };
+
+  it("places exact-ID deleted members in filename order even when ordinary keys are empty", async () => {
+    const deleted = { data: { id: "deleted", softDeletedMetadata: { deletedBy: "reaper", deleteTime: "2026-12-11T12:00:00Z" } } };
+    const ordinary = { data: { id: "ordinary" } };
+    const calls = vi.fn(async (url: string) => Response.json(url.endsWith("/mget") ? { data: [deleted] }
+      : url.endsWith("/keys") ? { keys: [], after: null } : url.endsWith("/count") ? { total: 1 }
+        : { data: [ordinary], sortValues: [[0, "ordinary"]], total: 1 }));
+    vi.stubGlobal("fetch", calls);
+    try {
+      const source = new ApiDataSource();
+      const signal = new AbortController().signal;
+      const scope = { ...imageScope, submittedOrder: true, ids: ["ordinary", "deleted"], deletedDuplicateIds: new Set(["deleted"]) };
+      const params = { recentUploadScope: { key: "upload:page", uploadedBy: "", combined: true, batch: scope } };
+      const first = await source.uploadPage.page(params, null, signal);
+      const descending = await source.uploadPage.page({ ...params, orderBy: "-__submittedFilename" }, null, signal);
+      expect(first.hits.map(image => image.id)).toEqual(["ordinary", "deleted"]);
+      expect(descending.hits.map(image => image.id)).toEqual(["deleted", "ordinary"]);
+      expect(await source.fetchPositionIndex({ imageScope: scope }, signal)).toMatchObject({ ids: ["deleted"], sortValues: [[1, "deleted"]] });
+    } finally { vi.unstubAllGlobals(); }
+  });
 
   it("maps the authenticated recent-upload scope to the existing uploader filter only", () => {
     const body = buildReadBody({ nonFree: "true", recentUploadScope: { key: "recent:opaque", uploadedBy: "uploader@example.invalid" } });

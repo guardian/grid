@@ -10,7 +10,7 @@ import { getCropSettings, type CropSettings } from "./crop/crop-options";
 import { cropEditingEnabled, imageHasFullFrame } from "./crop/crop-policy";
 import { formatBytes, zipEntryName, type DownloadItem } from "./image-download";
 
-export type ImageAction = "share" | "full-frame" | "download" | "delete" | "library";
+export type ImageAction = "share" | "full-frame" | "download" | "delete" | "undelete" | "library";
 export const IMAGE_ACTIONS: readonly ImageAction[] = ["share", "full-frame", "download", "delete", "library"];
 export const SHARE_IMAGE_LIMIT = 44;
 
@@ -35,6 +35,9 @@ export interface ImageActionContext {
   metadataSaving?: boolean;
   cropSettings?: CropSettings;
   fullFrameBusy?: boolean;
+  lifecycleBusy?: string;
+  canUndelete?: (image: Image) => boolean;
+  onLifecycleConfirmed?: (ids: string[], action: "delete" | "undelete") => void;
 }
 
 export interface ImageActionDescription {
@@ -64,7 +67,7 @@ export interface PreparedImageAction {
 }
 
 export function prepareImageAction(action: ImageAction, context: ImageActionContext): PreparedImageAction | undefined {
-  if (action === "share") return undefined;
+  if (action === "share" || action === "delete" || action === "undelete") return undefined;
   if (action === "full-frame") context = cropContext(context);
   const description = describeImageAction(action, action === "full-frame" ? { ...context, cropSettings: getCropSettings() } : context);
   if (description.reason) return undefined;
@@ -75,8 +78,6 @@ export function prepareImageAction(action: ImageAction, context: ImageActionCont
     const imageId = target.id;
     if (action === "full-frame") commands.push(Object.freeze({ imageId, method: "POST", resource: "crop",
       body: Object.freeze({ type: "full", source: target.overlay!.resource!.uri! }) }));
-    else if (action === "delete") commands.push(Object.freeze({ imageId, method: "DELETE", resource: "delete",
-      href: target.overlay!.actions!.find(command => command.name === "delete" && command.method === "DELETE")!.href }));
     else if (action === "library") commands.push(Object.freeze({ imageId, method: "PUT", resource: "archived",
       body: Object.freeze({ data: description.operation === "archive" }) }));
   }
@@ -130,7 +131,7 @@ export function describeImageAction(action: ImageAction, context: ImageActionCon
   const targets = context.targets;
   const labels = {
     share: ["Share with URL", "Share"], "full-frame": ["Crop full frame", "Full frame"],
-    download: ["Download", "Download"], delete: ["Delete", "Delete"], library: ["Add to Library", "Library"],
+    download: ["Download", "Download"], delete: ["Delete", "Delete"], undelete: ["Undelete", "Undelete"], library: ["Add to Library", "Library"],
   } as const;
   const result: ImageActionDescription = { label: labels[action][0], shortLabel: labels[action][1], operation: action,
     eligibleIds: targets.map(target => target.id), skipped: [] };
@@ -145,6 +146,12 @@ export function describeImageAction(action: ImageAction, context: ImageActionCon
   if (action === "full-frame" && !cropEditingEnabled(context.api)) return blocked("Editing is disabled");
   if (action === "full-frame" && context.fullFrameBusy) return blocked("Full frame crops are still saving");
   if (isGridSessionInvalidated()) return blocked("Reload after signing in again");
+  if ((action === "delete" || action === "undelete") && context.lifecycleBusy) return blocked(context.lifecycleBusy);
+  if (action === "undelete") {
+    if (!context.canUndelete) return blocked("Checking restore permission", true);
+    return targets.every(target => target.image && !target.pending && !target.image.__availability && context.canUndelete!(target.image))
+      ? result : blocked(targets.length === 1 ? "This image cannot be restored" : "Not all selected images can be restored");
+  }
   const knownUnavailable = (target: ImageActionTarget) => Boolean(target.image?.__availability || target.image?.softDeletedMetadata);
   if (action === "library" && targets.some(knownUnavailable)) {
     if (targets.every(target => target.image?.softDeletedMetadata || target.image?.__availability === "deleted")) result.libraryIcon = "locked";
@@ -193,6 +200,9 @@ export function describeImageAction(action: ImageAction, context: ImageActionCon
   }
   if (action === "delete") {
     if (targets.some(target => !target.overlay!.actions?.some(command => command.name === "delete" && command.method === "DELETE"))) {
+      if (targets.some(target => target.image?.exports?.length || target.image?.usages?.length)) {
+        return blocked(targets.length === 1 ? "This image has crops or usages" : "One or more selected images have crops or usages");
+      }
       return blocked(targets.length === 1 ? "This image cannot be deleted" : "Not all selected images can be deleted");
     }
   }

@@ -22,6 +22,7 @@ import { retryEntryId } from "@/stores/metadata-editor-store";
 import { checkUploadAttempts, dismissUploadAttempts, stopUploadTransfer, useUploadJobsStore } from "@/stores/upload-jobs-store";
 import { refuseSelectionOverflow, useSelectionStore } from "@/stores/selection-store";
 import { useImageActionStore } from "@/stores/image-action-store";
+import { useImageLifecycleStore } from "@/stores/image-lifecycle-store";
 import { useIsCompact } from "@/hooks/useShell";
 import { BottomSheet } from "./BottomSheet";
 import { MetadataEditorContext, OutlineWarningGlyph } from "./MetadataEditing";
@@ -68,13 +69,14 @@ function useRowActions() {
   const pathname = useRouterState({ select: state => state.location.pathname });
   return {
     openBatch: (batchId: string) => pushNavigate(navigate, { to: "/upload", search: { batch: batchId }, state: { _uploadAddressed: true } }),
-    openImage: (imageId: string) => pushNavigate(navigate, { to: pathname === "/upload" ? "/upload" : "/search",
+    openImage: (imageId: string, duplicateBatch?: string) => pushNavigate(navigate, { to: duplicateBatch || pathname === "/upload" ? "/upload" : "/search",
       search: ((previous: Record<string, unknown>) => {
+        if (duplicateBatch) return { batch: duplicateBatch, image: imageId, section: "batch" };
         const batch = typeof previous.batch === "string" ? uploadBatchMembership.getState().batches.get(previous.batch) : undefined;
         return { ...previous, image: imageId, crop: undefined, cropping: undefined,
           ...(pathname === "/upload" && { section: batch?.ids.includes(imageId) ? "batch" : "other" }) };
       }) as never,
-      state: { _detailEntryImageId: imageId } }),
+      state: { _detailEntryImageId: imageId, ...(duplicateBatch && { _uploadAddressed: true }) } }),
   };
 }
 
@@ -222,7 +224,7 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
       <ul>
         {row.files.slice(page * FILES_PER_PAGE, (page + 1) * FILES_PER_PAGE).map(attempt => {
           const file = activityFile(attempt);
-          const imageId = attempt.phase === "complete" ? attempt.imageId : undefined;
+          const imageId = attempt.phase === "deleted-duplicate" ? attempt.statusId : attempt.phase === "complete" || attempt.phase === "restored-duplicate" ? attempt.imageId : undefined;
           return <li key={file.id}>
             <div className="activity-file-summary">
               <span className="upload-filename" title={file.name}>{file.name}</span>
@@ -231,7 +233,7 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
             </div>
             <div className="activity-file-actions">
               {checkIds?.has(file.id) && <button type="button" className="upload-link" onClick={() => checkUploadAttempts([file.id])}>Check upload</button>}
-              {imageId && <button type="button" className="upload-link" onClick={() => { openImage(imageId); onOpened(); }}>Open image</button>}
+              {imageId && <button type="button" className="upload-link" onClick={() => { openImage(imageId, attempt.phase === "deleted-duplicate" ? row.batchId : undefined); onOpened(); }}>Open image</button>}
               <button type="button" className="upload-dismiss" title="Dismiss notice" aria-label={`Dismiss notice for ${file.name}`} onClick={() => {
                 dismissUploadAttempts([file.id]);
                 if (row.files.length === 1) onDismissed();
@@ -264,7 +266,7 @@ function ProgressItem({ row }: { row: ProgressRow }) {
   </li>;
 }
 
-function LiveProgressLine({ row, done }: { row: LiveRow; done: number }) {
+function LiveProgressLine({ row, done }: { row: Pick<LiveRow, "id" | "what" | "total">; done: number }) {
   const text = `${done.toLocaleString()} of ${row.total.toLocaleString()} confirmed`;
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line">
@@ -321,16 +323,19 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
     for (const id of ids) activityIssues.getState().dismissIssue(id);
     onDismissed();
   };
-  useEffect(() => { if (!view.needs.length && !view.progress.length && !liveRows.length && !view.uploaded.length) onEmpty(); }, [view, liveRows, onEmpty]);
+  const lifecycle = useImageLifecycleStore(state => state.active);
+  useEffect(() => { if (!view.needs.length && !view.progress.length && !liveRows.length && !view.uploaded.length && !lifecycle) onEmpty(); }, [view, liveRows, lifecycle, onEmpty]);
   return <>
     {view.needs.length > 0 && <section className="activity-section" aria-label="Needs you">
       <h3><span>Needs you · {view.needs.length.toLocaleString()}</span><button type="button" className="upload-link" onClick={() => dismiss(view.needs)}>Dismiss all</button></h3>
       <ul>{view.needs.map(row => <NeedsItem key={row.id} row={row} onDismiss={dismiss} onDismissed={onDismissed} onOpened={onOpened} />)}</ul>
     </section>}
-    {(view.progress.length > 0 || liveRows.length > 0) && <section className="activity-section" aria-label="In progress">
+    {(view.progress.length > 0 || liveRows.length > 0 || lifecycle) && <section className="activity-section" aria-label="In progress">
       <h3><span>In progress</span></h3>
       <ul>
         {liveRows.map(row => row.source === "save" ? <SaveProgressItem key={row.id} row={row} /> : <FullFrameProgressItem key={row.id} row={row} />)}
+        {lifecycle && <LiveProgressLine row={{ id: lifecycle.id, total: lifecycle.ids.length,
+          what: `${lifecycle.action === "delete" ? "Deleting" : "Restoring"} ${lifecycle.ids.length.toLocaleString()} ${lifecycle.ids.length === 1 ? "image" : "images"}` }} done={lifecycle.confirmed} />}
         {view.progress.map(row => <ProgressItem key={row.id} row={row} />)}
       </ul>
     </section>}

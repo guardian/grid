@@ -233,7 +233,10 @@ export function UploadBatchSelector({ batch }: { batch?: string }) {
     {!batch && <option value="" disabled>{batches.length ? "Choose a batch" : "No retained batches"}</option>}
     {batch && !choices.some(item => item.id === batch) && <option value={batch} disabled>{batchReference(batch)} (unavailable)</option>}
     {choices.map(item => {
-      const count = new Set(item.attempts.flatMap(attempt => attempt.imageId ? [attempt.imageId] : [])).size;
+      const count = new Set(item.attempts.flatMap(attempt => {
+        const id = attempt.imageId ?? (attempt.phase === "deleted-duplicate" ? attempt.statusId : undefined);
+        return id ? [id] : [];
+      })).size;
       const date = formatRecentGridDate(item.createdAt, now);
       return <option key={item.id} value={item.id} title={new Date(item.createdAt).toLocaleString("en-GB")}>{date.charAt(0).toUpperCase() + date.slice(1)} / {count} {count === 1 ? "image" : "images"}</option>;
     })}

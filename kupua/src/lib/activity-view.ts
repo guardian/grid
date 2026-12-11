@@ -55,6 +55,8 @@ interface Need { text: string; followup: boolean }
 
 function needsOf(attempt: UploadAttempt): Need[] {
   if (attempt.notificationDismissed || !uploadAttention(attempt)) return [];
+  if (attempt.phase === "deleted-duplicate") return [{ text: "Already exists; image deleted", followup: false }];
+  if (attempt.phase === "restored-duplicate") return [{ text: "Transfer not confirmed", followup: false }];
   if (attentionUploadPhases.has(attempt.phase)) {
     const text = uploadFailureLabel(attempt) ?? NOT_CONFIRMED;
     return [{ text, followup: false }];
@@ -73,6 +75,8 @@ function needsOf(attempt: UploadAttempt): Need[] {
 }
 
 function fileReason(attempt: UploadAttempt, reasons: Need[]) {
+  if (attempt.phase === "deleted-duplicate") return attempt.submission?.outcome === "uncertain"
+    ? "Already exists; image deleted. Transfer not confirmed." : "Already exists; image deleted";
   const stage = attempt.submission?.outcome === "uncertain" && attempt.phase !== "complete" ? attempt.submission.stage : undefined;
   if (stage === "preparation") return "Preparation not confirmed";
   if (stage === "transfer") return "Transfer not confirmed";
@@ -133,6 +137,9 @@ function entryWording(entry: ActivityEntry, count: number): { what: string; stat
         .filter(Boolean).join(", ") };
     }
     case "crop": return { what: "Crop", state: single(entry, lost) };
+    case "delete": case "undelete": return { what: entry.kind === "delete" ? "Delete" : "Undelete",
+      state: entry.outcomeClass === "not-visible" ? `${count.toLocaleString()} accepted by Grid, not yet visible`
+        : entry.count === 1 ? single(entry, lost) : activityState(entry.outcomeClass, count, undefined, lost) };
     case "full-frame": {
       const notSaved = Number(payload.rejected ?? 0) + Number(payload.notSent ?? 0);
       const unconfirmed = Number(payload.uncertain ?? 0);
@@ -175,7 +182,7 @@ export function summariseUploads(batches: readonly UploadBatch[]) {
 
 /** Work Grid acknowledged is saved: a legacy "not visible" entry, or a Full frame batch with nothing but unseen crops, is not a problem. */
 export function entryHidden(entry: ActivityEntry): boolean {
-  if (entry.outcomeClass === "not-visible") return true;
+  if (entry.outcomeClass === "not-visible") return entry.plane !== "image-lifecycle";
   if (entry.kind !== "full-frame") return false;
   const { rejected, notSent, uncertain } = payloadOf(entry) as Record<string, unknown>;
   return [rejected, notSent, uncertain].every(value => typeof value === "number") && !(rejected as number) && !(notSent as number) && !(uncertain as number);

@@ -72,6 +72,15 @@ describe("Grid upload transport", () => {
     expect(JSON.parse(transport.mock.calls[1][1].body)).toEqual({ q: "", ids: [id] });
   });
 
+  it("recognizes a deleted duplicate without waiting for search visibility", async () => {
+    const transport = vi.fn().mockResolvedValueOnce(Response.json({ data: { id,
+      softDeletedMetadata: { deletedBy: "fixture-uploader", deleteTime: "2026-12-11T12:00:00Z" } } }));
+    vi.stubGlobal("fetch", transport);
+    const { observeUploadedImage } = await import("./upload-commands");
+    expect(await observeUploadedImage(id, new AbortController().signal)).toEqual({ outcome: "deleted-duplicate" });
+    expect(transport.mock.calls.map(([url]) => url)).toEqual([`/api/images/${id}`]);
+  });
+
   it.each(["", 42])("keeps the guarded description path for empty or unvalidated descriptions (%s)", async description => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ data: { id, metadata: { description } } }))
       .mockResolvedValueOnce(Response.json({ total: 1 })));

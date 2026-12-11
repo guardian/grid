@@ -2988,6 +2988,13 @@ the earlier 598-case full E2E gate predates this narrow correction and was not r
 
 ### Decide Whether Rare Duplicate Uploads Warrant an Existence Check
 
+**11 December follow-up:** Ordinary duplicate detection and neutral Activity treatment for both
+kinds of re-upload remain a separate slice. Reuse the current hash as each file becomes ready;
+do not wait for the batch to hash or add per-file checks without measuring their cost. Positive
+prior existence can support an in-row `Already in Grid` notice with original upload date and
+uploader, and neutral Activity entries with Open/Select. A miss or read failure is not proof of
+newness. Deleted re-uploads already use exact-ID reads for known members, not pre-upload detection.
+
 **Deferred operator decision, 14 November 2026; not an acceptance gate or
 implementation authorization.** The operator reports a rare but confusing Kahuna
 workflow: a user uploads an image already in Grid, sees it in the current upload

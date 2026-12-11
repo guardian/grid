@@ -31,7 +31,7 @@ import { buildSortClause } from "./adapters/elasticsearch/sort-builders";
 import { chooseDateHistogramInterval, sortValuesStrictlyAfter } from "./es-adapter";
 import { apiGetByIds, apiGetImage, apiImageWindow, apiSearchAfter, apiSearchByAi, buildReadBody, postImageRead, SearchAfterApiError } from "./grid-api-search-adapter";
 import { getRangeHardCap, MAX_RESULT_WINDOW, PAGE_SIZE, RANGE_CHUNK_SIZE } from "@/constants/tuning";
-import type { EnrichmentFields } from "@/stores/enrichment-store";
+import { attachedEnrichment, type EnrichmentFields } from "@/stores/enrichment-store";
 import type { Image } from "@/types/image";
 import { UploadPageReader } from "./upload-page-reader";
 
@@ -133,8 +133,34 @@ export class ApiDataSource implements ImageDataSource {
     };
   }
 
+  private readonly duplicateMembershipReads = new WeakMap<AbortSignal, WeakMap<ReadonlySet<string>, Promise<Set<string>>>>();
+
+  private readableDuplicateIds(ids: ReadonlySet<string>, signal?: AbortSignal): Promise<Set<string>> {
+    const read = () => apiGetByIds([...ids], signal).then(images => new Set(images.map(image => image.id)));
+    if (!signal) return read();
+    signal.throwIfAborted();
+    let scopes = this.duplicateMembershipReads.get(signal);
+    if (!scopes) this.duplicateMembershipReads.set(signal, scopes = new WeakMap());
+    const cached = scopes.get(ids);
+    if (cached) return cached;
+    const pending = read().catch(error => { scopes.delete(ids); throw error; });
+    scopes.set(ids, pending);
+    return pending;
+  }
+
   async count(params: SearchParams, signal?: AbortSignal): Promise<number> {
     const scope = params.imageScope;
+    if (scope?.deletedDuplicateIds?.size) {
+      const probe = params.ids ? new Set(params.ids.split(",")) : undefined;
+      const ids = probe ? scope.ids.filter(id => probe.has(id)) : scope.ids;
+      const deleted = ids.filter(id => scope.deletedDuplicateIds!.has(id));
+      const live = ids.filter(id => !scope.deletedDuplicateIds!.has(id));
+      const [ordinary, duplicates] = await Promise.all([
+        live.length ? this.count({ ...params, ids: undefined, imageScope: { ...scope, ids: live, deletedDuplicateIds: undefined } }, signal) : 0,
+        deleted.length ? this.readableDuplicateIds(scope.deletedDuplicateIds, signal) : undefined,
+      ]);
+      return ordinary + deleted.filter(id => duplicates?.has(id)).length;
+    }
     if (scope?.submittedOrder && !params.orderBy && !params.ids && scope.ids.length > SUBMITTED_COUNT_CHUNK_SIZE) {
       const ids = [...new Set(scope.ids)];
       let count = 0;
@@ -234,15 +260,20 @@ export class ApiDataSource implements ImageDataSource {
       const size = Math.min(PAGE_SIZE, length - hits.length);
       const chunk = reverse ? members.slice(Math.max(0, position - size), position).reverse() : members.slice(position, position + size);
       position += reverse ? -chunk.length : chunk.length;
-      const page = await apiSearchAfter({ ...params, ids: undefined, offset: undefined, length: chunk.length,
-        imageScope: { ...scope, ids: chunk }, trackTotalHits: false,
-      }, null, signal, false, false);
-      const images = new Map(page.hits.map(image => [image.id, image]));
+      const duplicates = chunk.filter(id => scope.deletedDuplicateIds?.has(id));
+      const live = duplicates.length ? chunk.filter(id => !scope.deletedDuplicateIds?.has(id)) : chunk;
+      const [page, exact] = await Promise.all([
+        live.length ? apiSearchAfter({ ...params, ids: undefined, offset: undefined, length: live.length,
+          imageScope: { ...scope, ids: live, deletedDuplicateIds: undefined }, trackTotalHits: false,
+        }, null, signal, false, false) : undefined,
+        duplicates.length ? apiGetByIds(duplicates, signal) : [],
+      ]);
+      const images = new Map([...(page?.hits ?? []), ...exact].map(image => [image.id, image]));
       for (const id of chunk) {
         const image = images.get(id);
         if (image) {
           hits.push(image);
-          const fields = page.enrichment?.get(id);
+          const fields = page?.enrichment?.get(id) ?? attachedEnrichment(image);
           if (fields) enrichment.set(id, fields);
         }
       }
@@ -400,6 +431,24 @@ export class ApiDataSource implements ImageDataSource {
 
   async fetchPositionIndex(params: SearchParams, signal: AbortSignal): Promise<PositionMap | null> {
     if (params.recentUploadScope?.combined) return this.uploadPage.positions(params, signal);
+    const scope = params.imageScope;
+    if (scope?.deletedDuplicateIds?.size) {
+      const live = scope.ids.filter(id => !scope.deletedDuplicateIds!.has(id));
+      try {
+        const [ordinary, exact] = await Promise.all([
+          live.length ? this.readPositionIndex({ ...params, imageScope: { ...scope, ids: live, deletedDuplicateIds: undefined } }, signal, true) : undefined,
+          this.readableDuplicateIds(scope.deletedDuplicateIds, signal),
+        ]);
+        if (signal.aborted || ordinary === null) return null;
+        const available = new Set([...(ordinary?.ids ?? []), ...exact]);
+        const ids = scope.ids.filter(id => available.has(id));
+        return { ids, length: ids.length, sortValues: ids.map(id => [scope.ids.indexOf(id), id]) };
+      } catch { return null; }
+    }
+    return this.readPositionIndex(params, signal);
+  }
+
+  private async readPositionIndex(params: SearchParams, signal: AbortSignal, allowEmpty = false): Promise<PositionMap | null> {
     const size = Math.min(POSITION_MAP_CHUNK_SIZE, MAX_RESULT_WINDOW);
     const ids: string[] = [];
     const sortValues: SortValues[] = [];
@@ -419,7 +468,7 @@ export class ApiDataSource implements ImageDataSource {
       warnIfUnexpected("[api] fetchPositionIndex failed:", e, signal);
       return null;
     }
-    if (signal.aborted || ids.length === 0) return null;
+    if (signal.aborted || (!allowEmpty && ids.length === 0)) return null;
     if (params.imageScope?.submittedOrder && !params.orderBy) {
       const available = new Set(ids);
       const ordered = params.imageScope.ids.filter(id => available.has(id));

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadBatchMembership } from "@/lib/browsing-context";
 import { acknowledgeUploadNavigation, applyAttemptPatch, checkUploadAttempt, checkUploadAttempts, stopUploadChecksFor, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, outstandingBatch, retainUploadBatches, stopUploadChecks, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets, type UploadBatch } from "./upload-jobs-store";
+import { markUploadDuplicatesRestored } from "./upload-jobs-store";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
 import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { invalidateGridSession, resetGridSessionForTests, restoreGridSession } from "@/lib/grid-api-instance";
@@ -177,6 +178,25 @@ describe("route-independent upload jobs", () => {
     const attempts = useUploadJobsStore.getState().batches.find(batch => batch.id === id)?.attempts;
     expect(vi.mocked(submitGridUpload).mock.calls.map(([input]) => input.name)).toEqual(attempts?.map(attempt => attempt.name));
     expect(attempts?.map(attempt => attempt.name)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+  });
+
+  it.each([false, true])("settles deleted duplicates without new-upload follow-ups (restored before readback: %s)", async restored => {
+    vi.useFakeTimers();
+    const imageId = "e".repeat(40);
+    vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId });
+    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
+    vi.mocked(observeUploadedImage).mockImplementation(async () => {
+      if (restored) markUploadDuplicatesRestored([imageId]);
+      return { outcome: restored ? "visible" : "deleted-duplicate" };
+    });
+    const followups = vi.fn();
+    configureUploadFollowups(followups);
+    useUploadPresets.setState({ labels: ["Captured"] });
+    submitUploadFiles([file("deleted.jpg")]);
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(useUploadJobsStore.getState().batches[0].attempts[0]).toMatchObject({ phase: restored ? "restored-duplicate" : "deleted-duplicate", statusId: imageId });
+    expect(observeUploadedImage).toHaveBeenCalledOnce();
+    expect(followups).not.toHaveBeenCalled();
   });
 
   it("captures submission presets once and retains separate uncertain follow-up activity without replay", async () => {

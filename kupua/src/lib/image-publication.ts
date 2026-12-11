@@ -27,6 +27,10 @@ export function ownStandalonePublication(owner: Omit<StandalonePublicationOwner,
   return () => { if (standaloneOwner === registration) standaloneOwner = undefined; };
 }
 
+export function ownsStandalonePublication(imageId: string): boolean {
+  return standaloneOwner?.imageId === imageId && standaloneOwner.isCurrent();
+}
+
 /** True when results, selection or standalone Detail already hold a later read of this image. */
 export function hasNewerImageCopy(image: Image): boolean {
   const search = useSearchStore.getState();

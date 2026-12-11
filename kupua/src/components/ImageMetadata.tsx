@@ -37,6 +37,7 @@
 import type { Image } from "@/types/image";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ImageActions } from "./ImageActions";
+import { useBrowsingContext } from "@/lib/browsing-context";
 import { MetadataBatchArrow } from "./MetadataEditing";
 import { CostBadge } from "./CostBadge";
 import { attachedEnrichment, useEnrichmentStore, type EnrichmentFields } from "@/stores/enrichment-store";
@@ -230,6 +231,7 @@ interface ImageMetadataProps {
 }
 
 export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditing, editingPending, formFields, renderForm, openUploadImage }: ImageMetadataProps) {
+  const { recentUploadScope } = useBrowsingContext();
   const onSearch = useMetadataSearch();
   const categoryLabel = useCategoryLabel();
   const enriched = useEnrichedImage(image, overlay);
@@ -302,6 +304,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
   // Soft deletion state — field only present when softDeletedMetadata is in SOURCE_INCLUDES
   // and the image has been soft-deleted. Deletion trumps all other invalidity reasons.
   const isDeleted = !!image.softDeletedMetadata;
+  const deletedReupload = Boolean(openUploadImage && isDeleted && recentUploadScope?.batch?.deletedDuplicateIds?.has(image.id));
   const wasReaped = image.softDeletedMetadata?.deletedBy === "reaper";
   const deletedByDisplay = wasReaped ? "Reaped automatically" : (image.softDeletedMetadata?.deletedBy ?? "");
   const deleteTimeDisplay = image.softDeletedMetadata?.deleteTime
@@ -317,7 +320,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
           Trumps all other invalidity reasons; validity and restrictions banners are
           suppressed when this is shown. Shows who deleted it and when (relative
           time with absolute date on hover). */}
-      {isDeleted && (
+      {isDeleted && !deletedReupload && (
         <div className={`-mx-3 -mt-3 px-3 py-2 text-xs text-white text-center bg-[red] ${restrictions ? "mb-px" : "mb-2"}`}>
           <strong>Deleted image</strong>
           <ul className="mt-1 list-none">
@@ -563,7 +566,12 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
   const costLabel = { free: "Free to use", pay: "Pay to use", overquota: "Quota exceeded for this supplier", conditional: "Restricted use" }[displayCost];
   const unusable = !isDeleted && !isValid;
   const statusLabel = unusable ? "Unusable" : "View image";
-  return renderForm(metadata, <div role="group" aria-label="Image status" className="upload-image-status" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+  const lifecycleContext = { api: true, archive: null,
+    targets: [{ id: image.id, image, overlay: enriched && { resource: enriched.resource, actions: enriched.actions }, pending: !!enriched?.metadataStale }] };
+  const deletionAttribution = `Deleted on ${deleteTimeDisplay?.absolute.replace(", ", " ") ?? image.softDeletedMetadata?.deleteTime}\nby ${deletedByDisplay}.`;
+  return renderForm(<>{metadata}<div className="upload-lifecycle-control flex justify-end"><ImageActions actions={["delete"]} expanded uploadForm context={lifecycleContext} /></div></>,
+  <>
+  <div role="group" aria-label="Image status" className="upload-image-status" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
     {restrictions ? <UploadRestrictions key={image.id} wording={restrictions} label={costLabel} /> : <CostBadge variant={displayCost} size="md" tooltip={costLabel} className={displayCost === "free" ? "upload-status-positive" : undefined}><span>{costLabel}</span></CostBadge>}
     <button type="button" className={unusable ? undefined : "upload-status-positive"} data-invalid={unusable || undefined} onClick={() => openUploadImage(image.id)} title={isDeleted ? "Deleted image" : reasonText.join("\n") || "View image"}>
       {statusLabel} {unusable ? <svg aria-hidden="true" width="16" height="16" viewBox="0 -960 960 960" fill="white"><path d="M478-240q21 0 35.5-14.5T528-290q0-21-14.5-35.5T478-340q-21 0-35.5 14.5T428-290q0 21 14.5 35.5T478-240Zm-36-154h74q0-33 7.5-52t42.5-52q26-26 41-49.5t15-56.5q0-56-41-86t-97-30q-57 0-92.5 30T342-618l66 26q5-18 22.5-39t53.5-21q32 0 48 17.5t16 38.5q0 20-12 37t-30 32q-44 39-54 59t-10 74Zm38 314q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Z" /></svg>
@@ -571,7 +579,16 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
     </button>
     {!isDeleted && <ImageActions actions={["library"]} expanded iconOnly uploadForm context={{ api: true, archive: null, targets: [{ id: image.id, image,
       overlay: enriched && { resource: enriched.resource, actions: enriched.actions, persisted: enriched.persisted, valid: enriched.valid }, pending: !!enriched?.metadataStale }] }} />}
-  </div>);
+  </div>
+  {deletedReupload && <div tabIndex={0} title={deletionAttribution} className="upload-deleted-notice group relative mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-grid-warning bg-[#563107] px-2 py-1 text-sm text-[#fff0d6]"
+    onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+    <span className="min-w-0 wrap-anywhere">Already in Grid, but previously deleted.</span>
+    <span aria-hidden="true" className="pointer-events-none absolute left-0 top-full z-20 hidden w-max max-w-56 whitespace-pre-line rounded bg-grid-bg p-2 text-grid-text shadow-lg group-focus-visible:block">{deletionAttribution}</span>
+    <div className="upload-lifecycle-control ml-auto">
+      <ImageActions actions={["undelete"]} expanded uploadForm showReasons={false} context={lifecycleContext} />
+    </div>
+  </div>}
+  </>);
 }
 
 function UploadRestrictions({ wording, label }: { wording: string; label: string }) {

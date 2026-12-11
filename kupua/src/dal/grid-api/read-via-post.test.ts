@@ -151,9 +151,18 @@ it("admits only supported Vite transport shapes with startup-captured proxy targ
     expect(guard).toBeDefined();
     const response = { writeHead: vi.fn(), end: vi.fn() };
     const next = vi.fn();
-    guard({ method: "DELETE", url: "/images/fixture" } as never, response as never, next);
-    expect(response.writeHead).toHaveBeenCalledWith(403, expect.anything());
-    expect(next).not.toHaveBeenCalled();
+    for (const request of [{ method: "DELETE", url: "/images/fixture" }, { method: "PUT", url: "/images/fixture/undelete" }]) {
+      guard(request as never, response as never, next);
+      expect(next).toHaveBeenCalledOnce();
+      next.mockClear();
+    }
+    for (const request of [ { method: "DELETE", url: "/images/fixture/hard-delete" },
+      { method: "DELETE", url: "/images/fixture?other=true" }, { method: "PUT", url: "/images/fixture" } ]) {
+      response.writeHead.mockClear();
+      guard(request as never, response as never, next);
+      expect(response.writeHead).toHaveBeenCalledWith(403, expect.anything());
+      expect(next).not.toHaveBeenCalled();
+    }
     guard({ method: "POST", url: "/images/count?fixture=true" } as never, response as never, next);
     expect(next).toHaveBeenCalledOnce();
     next.mockClear();

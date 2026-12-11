@@ -112,6 +112,7 @@ interface ImageFact {
   otherWitnesses?: Set<string>;
   witnessContested?: boolean;
   availability?: { state: NonNullable<Image["__availability"]>; issued: number };
+  lifecycleRead?: number;
 }
 
 const facts = new Map<string, ImageFact>();
@@ -176,6 +177,17 @@ export function getOrderingRevision(): number { return orderingRevision; }
 export function hasOrderingUncertainty(): boolean { return facts.size > 0; }
 
 export function getImageAvailability(id: string): Image["__availability"] { return facts.get(id)?.availability?.state; }
+
+export function recordImageLifecycleRead(image: Image): void {
+  const issued = getImageReadSequence(image);
+  if (!issued) return;
+  const existing = facts.get(image.id);
+  if (!existing && facts.size >= BATCH_POLICY.maxTouchedImages) return;
+  const fact = existing ?? { operation: 0, command: "blocked", hasFloor: false, acceptedRead: 0, authorityRead: 0 };
+  fact.lifecycleRead = Math.max(fact.lifecycleRead ?? 0, issued);
+  facts.set(image.id, fact);
+  orderingRevision++;
+}
 
 export function retainsEditGrant(id: string, resource: NonNullable<EnrichmentFields["resource"]>): boolean {
   const fact = facts.get(id);
@@ -459,6 +471,9 @@ function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: num
   const fact = facts.get(image.id);
   if (!fact) return image;
   const stamp = evidence.get(image);
+  if (fact.lifecycleRead && (!stamp || stamp.issued < fact.lifecycleRead)) {
+    return current && getImageReadSequence(current) >= fact.lifecycleRead ? current : undefined;
+  }
   if (fact.availability && (fact.availability.state === "deleted" || !stamp || stamp.issued <= fact.availability.issued)) {
     return unavailableImage(image.id, fact.availability.state, current ?? image);
   }
@@ -513,6 +528,9 @@ export function acceptImageOverlay(id: string, overlay: EnrichmentFields, curren
   if (!fact) return overlay;
   if (fact.availability) return unavailableAuthority;
   const stamp = evidence.get(overlay);
+  if (fact.lifecycleRead && (!stamp || stamp.issued < fact.lifecycleRead)) {
+    return current && getImageReadSequence(current) >= fact.lifecycleRead ? current : unavailableAuthority;
+  }
   if (!leaseCurrent(fact, stamp)) {
     const previous = current && evidence.get(current);
     const cutoff = Math.max(fact.operation, fact.authorityRead);

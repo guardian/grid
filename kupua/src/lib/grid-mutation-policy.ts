@@ -44,6 +44,11 @@ export function isArchiveRequest(method: string | undefined, path: string | unde
   return method === "PUT" && /^\/metadata\/[a-zA-Z0-9_-]+\/archived$/.test(path ?? "");
 }
 
+export function isImageLifecycleRequest(method: string | undefined, path: string | undefined): boolean {
+  return method === "DELETE" && /^\/images\/[a-zA-Z0-9_-]+$/.test(path ?? "")
+    || method === "PUT" && /^\/images\/[a-zA-Z0-9_-]+\/undelete$/.test(path ?? "");
+}
+
 export function isPhotoshootRequest(method: string | undefined, path: string | undefined): boolean {
   return (method === "PUT" || method === "DELETE") && /^\/metadata\/[a-zA-Z0-9_-]+\/photoshoot$/.test(path ?? "");
 }
