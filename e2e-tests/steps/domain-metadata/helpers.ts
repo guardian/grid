@@ -13,6 +13,8 @@ import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
 import { imageMetadata as mediaApiMetadata } from '../utils/api/media-api.ts';
+import { fieldHeadingIn, fieldValueIn } from '../utils/fields.ts';
+import { escapeRegExp } from '../utils/text.ts';
 import type { MetadataSaves } from '../utils/metadata-saves.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import type { DomainMetadataSpecConfig } from '../utils/test-config.ts';
@@ -29,7 +31,6 @@ export interface DomainFieldDescription {
   allowEditOptions?: boolean;
 }
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -224,13 +225,11 @@ export async function hideSection(page: Page, modelLabel: string): Promise<void>
 
 /** The heading of the field labelled `fieldLabel` in the section, when it is shown. */
 export const domainFieldHeading = (page: Page, modelLabel: string, fieldLabel: string): Locator =>
-  domainMetadataSection(page, modelLabel)
-    .getByRole('term')
-    .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(fieldLabel)}\\s*$`) });
+  fieldHeadingIn(domainMetadataSection(page, modelLabel), fieldLabel);
 
-/** The field's value: the <dd> after its heading, as Kahuna doesn't associate the two. */
+/** The field's value. */
 export const domainFieldValue = (page: Page, modelLabel: string, fieldLabel: string): Locator =>
-  domainFieldHeading(page, modelLabel, fieldLabel).locator('xpath=following-sibling::dd[1]');
+  fieldValueIn(domainMetadataSection(page, modelLabel), fieldLabel);
 
 /** The ✎ button that starts editing the field. */
 export const domainEditButton = (page: Page, modelLabel: string, fieldLabel: string): Locator =>

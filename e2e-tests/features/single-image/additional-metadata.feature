@@ -147,7 +147,7 @@ Feature: Viewing an image's additional metadata
       Given the image has the Picdar URN "GD*12345"
       When I view the image's additional metadata
       Then the "Picdar URN" additional metadata field shows "GD*12345"
-      And it does not lead to another image
+      And the "Picdar URN" additional metadata field does not lead to another image
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 771-774, 782
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 351
     # Evidence: kahuna/public/js/main.js lines 443-447

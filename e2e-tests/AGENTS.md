@@ -46,6 +46,7 @@ Existing examples:
 | `dialogs` ([dialogs.ts](steps/utils/dialogs.ts)) | Records and answers dialogs; can hold a confirm open |
 | `heldRequests` ([routes.ts](steps/utils/routes.ts)) | Holds named requests until a step releases them |
 | `metadataSaves` ([metadata-saves.ts](steps/utils/metadata-saves.ts)) | Records metadata saves, to check one was made, or none; `failAll()` makes them fail |
+| `photoshootSaves` ([photoshoot-saves.ts](steps/utils/photoshoot-saves.ts)) | Records photoshoot changes, so a check that an image has none waits for the change to be answered |
 
 Steps request only the fixtures they need, e.g. `async ({ page, dialogs }) => …`.
 Playwright creates fixtures lazily, so a scenario never builds one it doesn't use.
@@ -54,7 +55,7 @@ Playwright creates fixtures lazily, so a scenario never builds one it doesn't us
 
 `testContext` holds values one step sets and a later step reads, such as the image a
 `Given` seeded and a `When` opens.
-- **Shared across features:** only `imageId`, `selectedImages` and `region`, declared at the
+- **Shared across features:** only `imageId`, `selectedImages`, `region` and `uploadedImageIds`, declared at the
   top of `TestContext` in `setup.ts`. Add a field here only if several features genuinely use it.
 - **Feature-specific:** on a property named after the feature folder, in camelCase
   (`leases`, `imageUsages`, `rightsAndRestrictions`). Reads look like

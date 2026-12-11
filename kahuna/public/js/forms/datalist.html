@@ -14,6 +14,7 @@
          ng-mousedown="$event.preventDefault()">
         <div class="datalist__option"
              role="option"
+             aria-selected="{{ ctrl.isSelected(key) }}"
              ng-repeat="(key, result) in ctrl.results track by $index"
              ng-click="ctrl.setValueTo(result)"
              ng-mouseover="ctrl.setIndex(key)"

@@ -7,6 +7,7 @@ import type { Locator, Page } from '@playwright/test';
 import { E2E_DOMAIN_METADATA_ALIASES, E2E_SEARCH_FIELD_ALIASES } from '../../setup/config.ts';
 import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { expect } from '../setup.ts';
+import { fieldHeadingIn, fieldValueIn } from '../utils/fields.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import type { MetadataField } from '../image-metadata/helpers.ts';
@@ -39,16 +40,9 @@ export const additionalMetadata = (scope: Page | Locator) =>
 export const toggleButton = (scope: Page | Locator, action: 'Show' | 'Hide') =>
   additionalMetadata(scope).getByRole('button', { name: `${action} additional metadata section`, exact: true });
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const fieldHeading = (scope: Page | Locator, label: string) => fieldHeadingIn(additionalMetadata(scope), label);
 
-export const fieldHeading = (scope: Page | Locator, label: string) =>
-  additionalMetadata(scope)
-    .getByRole('term')
-    .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(label)}\\s*$`) });
-
-/** The value of the field headed `label`: the <dd> after its <dt>, which Kahuna doesn't associate. */
-export const fieldValue = (scope: Page | Locator, label: string) =>
-  fieldHeading(scope, label).locator('xpath=following-sibling::dd[1]');
+export const fieldValue = (scope: Page | Locator, label: string) => fieldValueIn(additionalMetadata(scope), label);
 
 /** Show the section, which starts collapsed, and wait for its fields. */
 export async function showSection(scope: Page | Locator): Promise<void> {
