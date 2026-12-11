@@ -8,7 +8,9 @@ import {
   applyToAllButton,
   chooseSuggestionWithKeyboard,
   expectPhotoshootSaved,
+  prefixOf,
   setUploadPhotoshoot,
+  suggestion,
   typeIntoUploadPhotoshoot,
   uploadPhotoshootField,
 } from './helpers.ts';
@@ -103,6 +105,11 @@ Then("the upload's photoshoot field has the placeholder {string}", async ({ page
 
 When("I type {string} into the upload's photoshoot field", async ({ page }, text: string) => {
   await typeIntoUploadPhotoshoot(firstUpload(page), text);
+});
+
+When("I choose {string} from the upload's photoshoot suggestions", async ({ page }, title: string) => {
+  await typeIntoUploadPhotoshoot(firstUpload(page), prefixOf(title));
+  await suggestion(page, title).click();
 });
 
 // gr-datalist marks the option the arrow keys reach as selected, and Enter chooses it.

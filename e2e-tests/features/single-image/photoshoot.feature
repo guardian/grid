@@ -108,6 +108,17 @@ Feature: Viewing and editing an image's photoshoot
     # Evidence: kahuna/public/js/services/photoshoot.js lines 18-35
     # Evidence: metadata-editor/app/controllers/SyndicationController.scala lines 40-48
 
+    Scenario: Saving a blank photoshoot removes it
+      Given an image has the photoshoot "Harbour Shoot"
+      And I have opened the single image view of that image
+      When I set the photoshoot to be blank and save
+      Then the photoshoot is shown as unknown
+      And the image no longer has a photoshoot
+    # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 68-78
+    # Evidence: kahuna/public/js/services/photoshoot.js lines 37-50
+    # Evidence: metadata-editor/app/controllers/SyndicationController.scala lines 50-52
+    # Evidence: metadata-editor/conf/routes lines 27
+
     Scenario: Cancelling the photoshoot editor leaves it unchanged
       Given an image has the photoshoot "Harbour Shoot"
       And I have opened the photoshoot editor on that image
