@@ -13,7 +13,7 @@ import org.mockito.Mockito.{doAnswer, doThrow, never, times, verify, when}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.mockito.MockitoSugar
-import software.amazon.kinesis.lifecycle.events.ProcessRecordsInput
+import software.amazon.kinesis.lifecycle.events.{ProcessRecordsInput, ShardEndedInput, ShutdownRequestedInput}
 import software.amazon.kinesis.processor.RecordProcessorCheckpointer
 import software.amazon.kinesis.retrieval.KinesisClientRecord
 
@@ -130,6 +130,39 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     f.observe {
       intercept[IllegalStateException](f.run("record"))
       verify(f.checkpointer, never()).checkpoint("record", 0L)
+    }
+  }
+
+  test("a failed batch is retried before a subsequent batch and only checkpointed once both succeed") {
+    val f = new Fixture
+    var failNext = true
+    f.onDelivery = () => {
+      if (failNext) {
+        failNext = false
+        throw new IllegalStateException("delivery failed")
+      }
+    }
+
+    f.observe {
+      intercept[IllegalStateException](f.run("first"))
+      verify(f.checkpointer, never()).checkpoint("first", 0L)
+
+      f.run("second")
+      f.delivered.toList shouldBe List("first", "second")
+      verify(f.checkpointer, never()).checkpoint("first", 0L)
+      verify(f.checkpointer).checkpoint("second", 0L)
+    }
+  }
+
+  test("a failed batch prevents checkpointing on shutdown or shard end") {
+    val f = new Fixture
+    f.onDelivery = () => throw new IllegalStateException("delivery failed")
+
+    f.observe {
+      intercept[IllegalStateException](f.run("record"))
+      f.processor.shutdownRequested(ShutdownRequestedInput.builder().checkpointer(f.checkpointer).build())
+      f.processor.shardEnded(ShardEndedInput.builder().checkpointer(f.checkpointer).build())
+      verify(f.checkpointer, never()).checkpoint()
     }
   }
 

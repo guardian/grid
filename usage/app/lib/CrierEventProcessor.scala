@@ -14,6 +14,7 @@ import software.amazon.kinesis.exceptions.ShutdownException
 import software.amazon.kinesis.leases.exceptions.InvalidStateException
 import software.amazon.kinesis.lifecycle.events._
 import software.amazon.kinesis.processor.ShardRecordProcessor
+import software.amazon.kinesis.retrieval.KinesisClientRecord
 
 import scalaz.std.list._
 import scalaz.std.scalaFuture._
@@ -81,25 +82,39 @@ abstract class CrierEventProcessor(
 
   val contentApiClient: UsageContentApiClient
 
+  private var pendingRecords: List[KinesisClientRecord] = Nil
+
   override def initialize(initializationInput: InitializationInput): Unit = {
     logger.debug(s"Initialized an event processor for shard ${initializationInput.shardId}")
   }
 
   override def processRecords(processRecordsInput: ProcessRecordsInput): Unit = {
-    val records = processRecordsInput.records.asScala
-    if (records.nonEmpty) {
-      val processing = records.toList.foldLeftM(()) { (_, record) =>
+    val allRecords = pendingRecords ++ processRecordsInput.records.asScala
+    if (allRecords.nonEmpty) {
+      var remaining = allRecords
+      val processing = allRecords.foldLeftM(()) { (_, record) =>
         ThriftDeserializer.deserialize(record.data).fold(
           { error =>
             logger.error("Failed to deserialize crier event", error)
+            remaining = remaining.tail
             Future.unit
           },
-          processEvent
+          processEvent(_).map { _ =>
+            remaining = remaining.tail
+          }
         )
       }
 
-      Await.result(processing, Duration.Inf)
-      val lastRecord = records.last
+      try {
+        Await.result(processing, Duration.Inf)
+        pendingRecords = Nil
+      } catch {
+        case e: Throwable =>
+          pendingRecords = remaining
+          throw e
+      }
+
+      val lastRecord = allRecords.last
       processRecordsInput.checkpointer.checkpoint(lastRecord.sequenceNumber(), lastRecord.subSequenceNumber())
     }
   }
@@ -109,22 +124,30 @@ abstract class CrierEventProcessor(
   }
 
   override def shardEnded(shardEndedInput: ShardEndedInput): Unit = {
-    try {
-      shardEndedInput.checkpointer.checkpoint()
-      logger.debug("Shard ended, so stopping processing Crier")
-    } catch {
-      case _: ShutdownException | _: InvalidStateException =>
-        ()
+    if (pendingRecords.nonEmpty) {
+      logger.warn(s"Skipping checkpoint on shard end with ${pendingRecords.size} unprocessed records")
+    } else {
+      try {
+        shardEndedInput.checkpointer.checkpoint()
+        logger.debug("Shard ended, so stopping processing Crier")
+      } catch {
+        case _: ShutdownException | _: InvalidStateException =>
+          ()
+      }
     }
   }
 
   override def shutdownRequested(shutdownRequestedInput: ShutdownRequestedInput): Unit = {
-    try {
-      shutdownRequestedInput.checkpointer.checkpoint()
-      logger.debug("Shutdown requested, so stopping processing Crier")
-    } catch {
-      case _: ShutdownException | _: InvalidStateException =>
-        ()
+    if (pendingRecords.nonEmpty) {
+      logger.warn(s"Skipping checkpoint on shutdown with ${pendingRecords.size} unprocessed records")
+    } else {
+      try {
+        shutdownRequestedInput.checkpointer.checkpoint()
+        logger.debug("Shutdown requested, so stopping processing Crier")
+      } catch {
+        case _: ShutdownException | _: InvalidStateException =>
+          ()
+      }
     }
   }
 

@@ -4,7 +4,7 @@ import com.gu.mediaservice.lib.logging.{GridLogging, LogMarker, MarkerMap}
 import com.gu.mediaservice.model.usage.{MediaUsage, UsageNotice}
 import model._
 import play.api.libs.json._
-import rx.lang.scala.subjects.PublishSubject
+import rx.lang.scala.subjects.{PublishSubject, SerializedSubject}
 import rx.lang.scala.{Observable, Subject, Subscriber, Subscription}
 
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,7 +27,7 @@ class UsageRecorder(
   notificationDelay: FiniteDuration = 5.seconds
 ) extends GridLogging with UsageGroupRecorder {
 
-  private val usageGroupSubject: Subject[WithLogMarker[UsageGroup]] = PublishSubject[WithLogMarker[UsageGroup]]()
+  private val usageGroupSubject: Subject[WithLogMarker[UsageGroup]] = SerializedSubject(PublishSubject[WithLogMarker[UsageGroup]]())
   private val started = new AtomicBoolean(false)
   private val stopped = new AtomicBoolean(false)
   private val processingCompletion = Promise[Unit]()
