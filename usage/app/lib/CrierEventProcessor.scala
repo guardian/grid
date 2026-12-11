@@ -159,59 +159,52 @@ abstract class CrierEventProcessor(
       "requestId" -> UUID.randomUUID().toString
     )
 
-    Try(new DateTime(event.dateTime)) match {
-      case Failure(error) =>
+    Try(new DateTime(event.dateTime)).fold(
+      error => {
         logger.error(logMarker, s"Failed to process event ${event.payloadId}", error)
         Future.unit
-      case Success(dateTime) =>
-        event.eventType match {
-          case EventType.Update =>
-            event.payload match {
-              case Some(content: EventPayload.Content) =>
-                getContentItem(content.content, dateTime)
-                  .emitAsUsageGroup(usageRecorder, usageGroupOps)
-              case _ =>
-                logger.warn(logMarker, s"Received crier update for ${event.payloadId} without payload")
-                Future.unit
-            }
-          case EventType.Delete =>
+      },
+      dateTime =>
+        (event.eventType, event.payload) match {
+          case (EventType.Update, Some(content: EventPayload.Content)) =>
+            getContentItem(content.content, dateTime)
+              .emitAsUsageGroup(usageRecorder, usageGroupOps)
+          case (EventType.RetrievableUpdate, Some(retrievableContent: EventPayload.RetrievableContent)) =>
+            processRetrievableUpdate(event.payloadId, retrievableContent.retrievableContent, dateTime)
+          case (EventType.Update | EventType.RetrievableUpdate, _) =>
+            logger.warn(logMarker, s"Received crier update for ${event.payloadId} without payload")
             Future.unit
-          case EventType.RetrievableUpdate =>
-            event.payload match {
-              case Some(retrievableContent: EventPayload.RetrievableContent) =>
-                val capiUrl = retrievableContent.retrievableContent.capiUrl
-                val query = contentApiClient.usageQuery(retrievableContent.retrievableContent.id)
-
-                logger.info(logMarker, s"retrieving content event at $capiUrl parsed to id ${query.toString}")
-
-                contentApiClient.getResponse(query).transformWith {
-                  case Success(response) =>
-                    response.content match {
-                      case Some(content) =>
-                        getContentItem(content, dateTime)
-                          .emitAsUsageGroup(usageRecorder, usageGroupOps)
-                      case _ =>
-                        logger.debug(
-                          logMarker,
-                          s"Received retrievable update for ${retrievableContent.retrievableContent.id} without content"
-                        )
-                        Future.unit
-                    }
-                  case Failure(e: ContentApiError) =>
-                    logger.error(logMarker, s"CAPI error when fetching content update for ${event.payloadId}: ${e.httpStatus} ${e.httpMessage} ${e.errorResponse}", e)
-                    Future.unit
-                  case Failure(e) =>
-                    logger.error(logMarker, s"Failed to fetch or process content update for ${event.payloadId}", e)
-                    Future.unit
-                }
-              case _ =>
-                logger.warn(logMarker, s"Received crier update for ${event.payloadId} without payload")
-                Future.unit
-            }
-          case _ =>
-            logger.warn(logMarker, s"Unsupported event type $EventType")
+          case (EventType.Delete, _) =>
+            Future.unit
+          case (eventType, _) =>
+            logger.warn(logMarker, s"Unsupported event type $eventType")
             Future.unit
         }
+    )
+  }
+
+  private def processRetrievableUpdate(
+    payloadId: String,
+    retrievableContent: com.gu.crier.model.event.v1.RetrievableContent,
+    dateTime: DateTime
+  )(implicit logMarker: LogMarker): Future[Unit] = {
+    val query = contentApiClient.usageQuery(retrievableContent.id)
+    logger.info(logMarker, s"retrieving content event at ${retrievableContent.capiUrl} parsed to id ${query.toString}")
+
+    contentApiClient.getResponse(query).transformWith {
+      case Success(response) =>
+        response.content.fold {
+          logger.debug(logMarker, s"Received retrievable update for ${retrievableContent.id} without content")
+          Future.unit
+        } { content =>
+          getContentItem(content, dateTime).emitAsUsageGroup(usageRecorder, usageGroupOps)
+        }
+      case Failure(e: ContentApiError) =>
+        logger.error(logMarker, s"CAPI error when fetching content update for $payloadId: ${e.httpStatus} ${e.httpMessage} ${e.errorResponse}", e)
+        Future.unit
+      case Failure(e) =>
+        logger.error(logMarker, s"Failed to fetch or process content update for $payloadId", e)
+        Future.unit
     }
   }
 }
