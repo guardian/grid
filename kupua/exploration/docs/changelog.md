@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 11 December 2026 - Clear mobile search filters and refine action icons
+
+The mobile search box's Clear search button now removes all query terms, including filters shown only in Refine. Editing or deleting draft text still preserves existing filters.
+
+More Like This now uses the Material Symbols Outlined image search icon. Library artwork is smaller in desktop toolbars, mobile Actions and the Upload form, without changing button sizes or the Library badges in Grid and Table.
+
 ### 11 December 2026 - More Like This in image detail
 
 Kupua in media-api mode can start a fixed ranked similarity search from image detail using Kahuna's existing media-api request and deployment setting. Structured filters remain available. Adding bare text clears the results and shows an explanatory error toast without sending a conflicting request. No media-api changes or U9-A dependency were added for similarity.

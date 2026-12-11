@@ -298,6 +298,7 @@
 .image-actions[data-surface="detail"] > * { position: relative; }
 .image-actions[data-surface="detail"] > * + *::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--color-grid-separator); }
 .image-action-full, .image-action-short { display: none; }
+.image-action [data-library-icon] { scale: .8125; }
 .library-toolbar-label { display: inline-grid; }
 .library-toolbar-label > span { grid-area: 1 / 1; }
 .library-toolbar-label > [aria-hidden] { visibility: hidden; }

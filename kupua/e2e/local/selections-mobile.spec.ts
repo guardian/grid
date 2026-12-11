@@ -216,7 +216,7 @@ test("phone typing does not accumulate partial Refine filters", async ({ page })
   await expect.poll(() => new URL(page.url()).searchParams.get("query")).toMatch(/^\+?has:crops$/);
 });
 
-test("phone preserves existing Refine filters when replacing or clearing its draft", async ({ page }) => {
+test("phone preserves Refine filters while editing but clears them with Clear search", async ({ page }) => {
   await page.goto("/search?nonFree=true&query=credit%3AGetty");
   const editor = page.locator("cql-input [contenteditable=true]").first();
   await editor.fill("tennis has:c");
@@ -225,10 +225,6 @@ test("phone preserves existing Refine filters when replacing or clearing its dra
   await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBe("credit:Getty has:crops football");
   await editor.fill("");
   await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBe("credit:Getty");
-  await editor.fill("has:crops");
-  await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBe("credit:Getty has:crops");
-  await page.getByRole("button", { name: "Clear search", exact: true }).tap();
-  await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBe("credit:Getty");
   await editor.click();
   await editor.pressSequentially("+has:crops");
   await page.getByRole("button", { name: "Filters and sort" }).tap();
@@ -236,6 +232,11 @@ test("phone preserves existing Refine filters when replacing or clearing its dra
   await expect(refine.getByRole("button", { name: /^Remove / })).toHaveCount(2);
   await expect(refine.getByRole("button", { name: "Remove credit:Getty", exact: true })).toBeVisible();
   await expect(refine.getByRole("button", { name: "Remove has:crops", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const clear = page.getByRole("button", { name: "Clear search", exact: true });
+  await clear.tap();
+  await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBeNull();
+  await expect(clear).toBeHidden();
 });
 
 test("phone keeps an unfinished field available after leaving the searchbox", async ({ page }) => {

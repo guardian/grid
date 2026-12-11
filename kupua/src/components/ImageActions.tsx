@@ -134,8 +134,8 @@ const actionButtonClass = "image-action group/action flex shrink-0 items-center 
 export function MoreLikeThisButton({ onClick, iconOnly }: { onClick: () => void; iconOnly?: boolean }) {
   return <button type="button" aria-label="More like this" title="Search for a selection of images with similarities to this"
     onClick={onClick} className={`${actionButtonClass} text-grid-text-muted self-stretch`}>
-    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" />
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 -960 960 960" fill="currentColor">
+      <path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h200v80H200v560h560v-214l80 80v134q0 33-23.5 56.5T760-120H200Zm40-160 120-160 90 120 120-160 150 200H240Zm622-144L738-548q-21 14-45 21t-51 7q-74 0-126-52.5T464-700q0-75 52.5-127.5T644-880q75 0 127.5 52.5T824-700q0 27-8 52t-20 46l122 122-56 56ZM644-600q42 0 71-29t29-71q0-42-29-71t-71-29q-42 0-71 29t-29 71q0 42 29 71t71 29Z" />
     </svg>
     {!iconOnly && <><span className="image-action-short">More like this</span><span className="image-action-full">More like this</span></>}
   </button>;

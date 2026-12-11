@@ -245,7 +245,6 @@ export function SearchBar() {
   );
 
   const handleClear = useCallback(() => {
-    const keep = isCompact ? getCompactEdit().fields : "";
     compactEditRef.current = null;
     setCompactHandoff(null);
     // Force CqlSearchInput/AiSearchInput to remount so partial/ghost chip
@@ -253,9 +252,8 @@ export function SearchBar() {
     resetCqlInputComponents();
     if (aiDebounceRef.current) { clearTimeout(aiDebounceRef.current); aiDebounceRef.current = null; }
     setHasEditorContent(false);
-    // Compact: × clears the typed text; chips are managed (and reset) in Refine.
-    updateSearch({ query: keep || undefined, aiQuery: undefined });
-  }, [updateSearch, isCompact, getCompactEdit]);
+    updateSearch({ query: undefined, aiQuery: undefined });
+  }, [updateSearch]);
 
   // Show clear button only when there's CQL content (not just AI).
   // When only AI is active, the AI widget has its own ✕.
