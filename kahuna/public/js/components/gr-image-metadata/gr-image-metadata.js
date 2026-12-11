@@ -10,6 +10,7 @@ import '../gr-description-warning/gr-description-warning';
 import '../../util/storage';
 import { editOptions, overwrite } from '../../util/constants/editOptions';
 import {
+  filterVisibleDomainMetadataSpecs,
   findDomainMetadataFieldAlias,
   getDistinctDomainMetadataValues,
   supportsEditOptions
@@ -348,7 +349,11 @@ module.controller('grImageMetadataCtrl', [
 
       function updateSingleImage() {
         // Alias for convenience in view
-        ctrl.identifiers = ctrl.singleImage.data.identifiers;
+        ctrl.identifiers = Object.fromEntries(
+          // exclude bbc specific ingest-source identifier from view
+          Object.entries(ctrl.singleImage.data.identifiers)
+            .filter(([key]) => key !== 'ingest-source')
+        );
 
         ctrl.additionalMetadata = Object.fromEntries(
           Object.entries(ctrl.singleImage.data.aliases)
@@ -366,18 +371,12 @@ module.controller('grImageMetadataCtrl', [
       function updateDomainMetadata() {
         const selectedImages = ctrl.selectedImages ? Array.from(ctrl.selectedImages) : [];
 
-        ctrl.domainMetadata = ctrl.domainMetadataSpecs
-          .filter(domainMetadataSpec => domainMetadataSpec.fields.length > 0)
-          .reduce((acc, domainMetadataSpec) => {
-            let domainMetadata = {...domainMetadataSpec};
-
-            domainMetadata.fields = domainMetadataSpec.fields
-              .map(field => setDomainMetadataFieldValueOrDefault(selectedImages, field, domainMetadataSpec));
-
-            acc.push(domainMetadata);
-
-            return acc;
-          }, []);
+        ctrl.domainMetadata = filterVisibleDomainMetadataSpecs(ctrl.domainMetadataSpecs)
+          .map(domainMetadataSpec => ({
+            ...domainMetadataSpec,
+            fields: domainMetadataSpec.fields
+              .map(field => setDomainMetadataFieldValueOrDefault(selectedImages, field, domainMetadataSpec))
+          }));
 
         ctrl.domainMetadata.forEach(domainMetadata => registerSectionStore(domainMetadata.name));
       }

@@ -46,6 +46,11 @@ Media-api:
 | `images.imgproxy.key`, `images.imgproxy.salt` | unset | Hex-encoded signing key and salt; set both to sign URLs. Must match imgproxy's `IMGPROXY_KEY` and `IMGPROXY_SALT` |
 | `images.imgproxy.signedUrlTtl` | unset | Signed only: how long signed URLs are valid for, e.g. `"10 minutes"` (see [Expiry](#expiry)) |
 | `images.imgproxy.signedSizes` | `["1920x1080", "2560x1440"]` | Signed only: the `WIDTHxHEIGHT` boxes to sign a URL for |
+| `images.imgproxy.watermark.enabled` | `false` | Enable watermarking for signed previews (see [Watermarking](#watermarking)) |
+| `images.imgproxy.watermark.restrictions` | unset | Download check IDs that can trigger watermarking; required when enabled |
+| `images.imgproxy.watermark.opacity` | `50` | Integer percentage (0–100), sent to imgproxy as a fraction |
+| `images.imgproxy.watermark.position` | `"ce"` | imgproxy watermark position |
+| `images.imgproxy.watermark.scale` | `0.25` | imgproxy watermark scale |
 
 imgproxy:
 
@@ -62,10 +67,33 @@ imgproxy:
 Locally, set `imgproxy.enabled` to `true` in `dev/script/generate-config/config.json5` and regenerate the
 config. The `imgproxy` container in `docker-compose.yml` is configured as above, reading from localstack.
 
+### Watermarking
+
+When enabled, Grid watermarks a preview if any check named in `images.imgproxy.watermark.restrictions`
+would block a standard user from downloading the image. Use IDs from `ImageExtras.downloadableMap`,
+not crop-only checks such as `missing_credit`. For example:
+
+```hocon
+images.imgproxy.watermark {
+  enabled = true
+  restrictions = ["paid_image", "current_deny_lease"]
+}
+```
+
+Grid respects existing download-check overrides, including active allow-use leases. Preview URLs do not depend
+on the viewer's permissions or the `restrictDownload` setting. Download and crop links are unchanged.
+
+When watermarking is enabled, media-api will not start without signing (`images.imgproxy.key` and
+`images.imgproxy.salt`), a non-empty list of known download check IDs, and opacity in the 0–100 range.
+When disabled, watermarking leaves preview URLs unchanged. The watermark is added to signed full-size and resized
+preview URLs; its opacity, position and scale are server config because signed URLs can't be templated by
+clients. The watermark image itself is imgproxy config (`IMGPROXY_WATERMARK_PATH`, `IMGPROXY_WATERMARK_URL` or
+`IMGPROXY_WATERMARK_DATA`); without one imgproxy silently skips watermarking.
+
 ## URLs
 
 ```
-<baseUri>/<signature>/rs:fit:<width>:<height>[/q:<quality>]/ar:false/sm:true[/rot:<degrees>][/exp:<epoch seconds>]/<source>
+<baseUri>/<signature>/rs:fit:<width>:<height>[/q:<quality>]/ar:false/sm:true[/rot:<degrees>][/exp:<epoch seconds>][/wm:<opacity>:<position>:0:0:<scale>]/<source>
 ```
 
 - `<signature>` is `insecure` when unsigned.
@@ -73,6 +101,8 @@ config. The `imgproxy` container in `docker-compose.yml` is configured as above,
 - `q` is left out of signed URLs, so imgproxy uses its default quality for the output format.
 - `ar:false` and `sm:true` are always present (see [Orientation](#orientation)).
 - `rot` is only present when the image needs rotating.
+- `wm` is present when watermarking is enabled and a configured download check fails for a standard user.
+  It is included in the signature.
 - `<source>` is the base64url-encoded `s3://<image bucket>/<key>` URL of the optimised PNG, if the image
   has one, or otherwise the original.
 
@@ -104,7 +134,7 @@ Without signing, anyone who can reach imgproxy can:
 - fetch any image in the bucket whose S3 key they know, indefinitely, bypassing Grid's checks on who may see
   an image;
 - ask for any size, quality or processing option, which imgproxy will spend CPU producing;
-- remove any processing option Grid adds, such as a future watermark.
+- remove any processing option Grid adds, such as a configured watermark.
 
 Whether that matters depends on the deployment: if every user of imgproxy can already see every image in the
 bucket and imgproxy has capacity to spare, unsigned URLs are simpler.
