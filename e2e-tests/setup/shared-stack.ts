@@ -1,3 +1,4 @@
+import type { StackDiagnostics } from '@guardian/end-to-end-testing';
 import {
   ELASTICSEARCH_PORT, ELASTICSEARCH_URL, IMGOPS_PORT, KAHUNA_URL, LOCALSTACK_PORT,
   LOCALSTACK_URL, MEDIA_API_URL, OIDC_PORT, SERVICE_CONFIGS,
@@ -7,7 +8,6 @@ import { seedCollections } from './seed-collections.ts';
 import { seedElasticsearch } from './seed-elasticsearch.ts';
 import { seedImageFiles } from './seed-image-files.ts';
 import { startStack, type StartStackOptions } from './stack-containers.ts';
-import type { StackDiagnostics } from './stack-diagnostics.ts';
 import type { GridEnvironment } from './state.ts';
 
 const endpoints: [number, string][] = [

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import globalTeardown from './global-teardown.ts';
-import { createStackDiagnostics } from './stack-diagnostics.ts';
+import { createStackDiagnostics } from '@guardian/end-to-end-testing';
 import { setEnvironment, trackSetup } from './state.ts';
 
 test('waits for startup to finish before tearing down', async () => {
