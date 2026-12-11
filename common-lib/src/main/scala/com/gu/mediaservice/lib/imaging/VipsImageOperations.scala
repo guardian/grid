@@ -218,18 +218,51 @@ class VipsImageOperations extends GridLogging with ImageOperations {
         val interpretationRawValue = VipsHelper.image_get_interpretation(image.getUnsafeStructAddress)
         // TODO better way to go straight from int to enum?
         val maybeInterpretation = VipsInterpretation.values().toSeq.find(_.getRawValue == interpretationRawValue)
-        maybeInterpretation match {
-          case Some(VipsInterpretation.INTERPRETATION_B_W) => Some("Greyscale")
-          case Some(VipsInterpretation.INTERPRETATION_CMYK) => Some("CMYK")
-          case Some(VipsInterpretation.INTERPRETATION_LAB) => Some("LAB")
-          case Some(VipsInterpretation.INTERPRETATION_LABS) => Some("LAB")
-          case Some(VipsInterpretation.INTERPRETATION_RGB16) => Some("RGB")
-          case Some(VipsInterpretation.INTERPRETATION_sRGB) => Some("RGB")
-          case _ => None
-        }
+        maybeInterpretation.flatMap(colourModelFromVipsInterpretation)
       } catch {
         case e: Exception =>
           logger.error(logMarker, "Error during identifyColourModel", e)
+          throw e
+      } finally {
+        arena.close()
+      }
+    }
+  }
+
+  def colourModelFromVipsInterpretation(vipsInterpretation: VipsInterpretation): Option[String] = {
+    vipsInterpretation match {
+      case VipsInterpretation.INTERPRETATION_CMYK      => Some("CMYK")
+      case VipsInterpretation.INTERPRETATION_B_W       => Some("Greyscale")
+      case VipsInterpretation.INTERPRETATION_GREY16    => Some("Greyscale")
+      case VipsInterpretation.INTERPRETATION_CMC       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LAB       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LABQ      => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LABS      => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_LCH       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_OKLAB     => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_OKLCH     => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_XYZ       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_YXY       => Some("LAB")
+      case VipsInterpretation.INTERPRETATION_HSV       => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_RGB       => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_RGB16     => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_scRGB     => Some("RGB")
+      case VipsInterpretation.INTERPRETATION_sRGB      => Some("RGB")
+      case _ => None
+    }
+  }
+
+  def getColorModelInformation(sourceFile: File)(implicit logMarker: LogMarker): Future[Map[String, String]] = {
+    Future {
+      implicit val arena: Arena = Arena.ofConfined()
+      try {
+        val image = VImage.newFromFile(arena, sourceFile.getAbsolutePath)
+        Map {
+          "hasAlpha" -> hasAlpha(image).toString
+        }
+      } catch {
+        case e: Exception =>
+          logger.error(logMarker, "Error during getColorModelInformation", e)
           throw e
       } finally {
         arena.close()
