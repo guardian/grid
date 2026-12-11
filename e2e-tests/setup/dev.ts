@@ -1,90 +1,81 @@
 /**
  * Boots the Grid stack outside Playwright and holds it open until Ctrl-C.
  *
- * Set `GRID_PROXY=true` to also start the bundled Caddy reverse proxy, which
- * serves the https://*.media.<domain> domains for anyone without dev-nginx
- * running locally.
+ * Chekov serves the https://*.media.<domain> domains by default.
+ * Set `GRID_PROXY=false` to use an external dev-nginx instead.
  */
+import { createStackDiagnostics } from '@guardian/end-to-end-testing';
 import {
-  CONFIG_DIR,
-  DOMAIN,
-  ELASTICSEARCH_PORT,
-  LOCALSTACK_PORT,
-  OIDC_ISSUER,
-  SERVICE_PORTS,
+  API_KEY, E2E_LOG_ROOT, ELASTICSEARCH_URL, LOCALSTACK_URL, OIDC_CLIENT_SECRET, OIDC_ISSUER, SERVICE_CONFIGS,
 } from './constants.ts';
-import { probeStack, startStack, stopStack } from './stack.ts';
+import { probeStack, unavailableStackError } from './shared-stack.ts';
+import { startStack } from './stack-containers.ts';
 import type { GridEnvironment } from './state.ts';
 
-function banner(elapsedMs: number): string {
-  const services = Object.keys(SERVICE_PORTS)
-    .sort()
-    .map((service) => `    ${service.padEnd(16)} http://localhost:${SERVICE_PORTS[service]}`)
-    .join('\n');
-
-  return [
-    '',
-    `  Grid is up in ${Math.round(elapsedMs / 1000)}s at https://media.${DOMAIN}`,
-    '',
-    '  Services:',
-    services,
-    '',
-    '  Infrastructure:',
-    `    localstack       http://localhost:${LOCALSTACK_PORT}`,
-    `    elasticsearch    http://localhost:${ELASTICSEARCH_PORT}`,
-    `    oidc-provider    ${OIDC_ISSUER}`,
-    '',
-    `  Config at ${CONFIG_DIR}`,
-    '',
-    '  Press Ctrl-C to tear everything down.',
-    '',
-  ].join('\n');
-}
-
 async function dev(): Promise<void> {
+  const diagnostics = createStackDiagnostics(E2E_LOG_ROOT);
+  diagnostics.addSecrets([API_KEY, OIDC_CLIENT_SECRET]);
+  const shutdown = new AbortController();
+  const stopped = Promise.withResolvers<void>();
   let environment: GridEnvironment | undefined;
-  let shuttingDown = false;
+  let keepAlive: NodeJS.Timeout | undefined;
 
-  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-    // A second Ctrl-C exits immediately; Testcontainers' Ryuk reaper cleans up the rest.
-    if (shuttingDown) {
-      console.log('\nForcing exit.');
-      process.exit(130);
-    }
-    shuttingDown = true;
-
-    if (!environment) {
-      // Interrupted mid-boot: startStack owns the containers, so leave them to Ryuk.
-      console.log(`\nReceived ${signal} during startup; leaving cleanup to the Ryuk reaper.`);
-      process.exit(130);
-    }
-
-    console.log(`\nReceived ${signal}, stopping the Grid stack...`);
-    await stopStack(environment);
-    console.log('Done.');
-    process.exit(0);
+  const interrupt = (signal: NodeJS.Signals): void => {
+    const exitCode = signal === 'SIGINT' ? 130 : 143;
+    if (shutdown.signal.aborted) process.exit(exitCode);
+    if (!environment) process.exitCode = exitCode;
+    const showShutdownSpacing = diagnostics.live && environment !== undefined;
+    if (showShutdownSpacing && signal === 'SIGINT') console.log();
+    diagnostics.log(`Received ${signal}, stopping Grid`);
+    if (showShutdownSpacing) console.log();
+    shutdown.abort(new Error(`Grid interrupted by ${signal}`));
+    stopped.resolve();
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
 
-  // The host ports are fixed, so a second stack cannot coexist with the first.
-  const { state, healthy } = await probeStack();
-  if (state !== 'none') {
-    throw new Error(
-      `Ports ${healthy.join(', ')} are already serving Grid. Stop that stack before starting another.`,
-    );
+  try {
+    const probe = await probeStack(shutdown.signal);
+
+    if (probe.state === 'unavailable') throw unavailableStackError(probe.ports);
+    if (probe.state === 'healthy') {
+      throw new Error('Grid is already running. Stop that stack before starting another.');
+    }
+
+
+    environment = await startStack({}, diagnostics, shutdown.signal);
+
+    if (diagnostics.live) console.log();
+    for (const [name, { port }] of Object.entries(SERVICE_CONFIGS)) {
+      diagnostics.log(`${name.padEnd(24)} http://localhost:${port}`);
+    }
+
+    diagnostics.log(`${'localstack'.padEnd(24)} ${LOCALSTACK_URL}`);
+    diagnostics.log(`${'elasticsearch'.padEnd(24)} ${ELASTICSEARCH_URL}`);
+    diagnostics.log(`${'oidc-provider'.padEnd(24)} ${OIDC_ISSUER}`);
+    if (diagnostics.live) console.log();
+    diagnostics.log(`Config at ${environment.configDir}`);
+    if (diagnostics.live) console.log();
+    diagnostics.log('Press Ctrl-C to stop Grid.');
+    if (diagnostics.live) console.log();
+    keepAlive = setInterval(() => { }, 2_000_000_000);
+    await stopped.promise;
+  } catch (error) {
+    if (error !== shutdown.signal.reason) {
+      diagnostics.error('setup:stack', error);
+      process.exitCode = 1;
+    }
+  } finally {
+    clearInterval(keepAlive);
+    try {
+      await environment?.stop();
+    } finally {
+      process.off('SIGINT', interrupt);
+      process.off('SIGTERM', interrupt);
+      diagnostics.flush();
+    }
   }
-
-  const startedAt = Date.now();
-  environment = await startStack({ proxy: process.env.GRID_PROXY === 'true' });
-  console.log(banner(Date.now() - startedAt));
-
-  // Hold the process open indefinitely.
-  setInterval(() => {}, 2_000_000_000);
 }
 
-dev().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+await dev();

@@ -79,7 +79,7 @@ class CollectionsController(authenticated: Authentication, config: CollectionsCo
   }
 
   def correctedCollections = authenticated.async { req =>
-    store.getAll flatMap { collections =>
+    store.getAllUncached flatMap { collections =>
       val tree = Node.fromList[Collection](
         collections,
         (collection) => collection.path,
@@ -100,7 +100,7 @@ class CollectionsController(authenticated: Authentication, config: CollectionsCo
     }
   }
 
-  def allCollections = store.getAll.map { collections =>
+  def allCollections(getAll: => Future[List[Collection]] = store.getAll) = getAll.map { collections =>
     Node.fromList[Collection](
       collections,
       (collection) => collection.path,
@@ -120,7 +120,7 @@ class CollectionsController(authenticated: Authentication, config: CollectionsCo
   }
 
   def getCollections = authenticated.async { req =>
-    allCollections.map { tree =>
+    allCollections().map { tree =>
       respond(
         Json.toJson(tree)(asArgo),
         actions = List(addChildAction()).flatten
@@ -154,7 +154,7 @@ class CollectionsController(authenticated: Authentication, config: CollectionsCo
 
   type MaybeTree = Option[Node[Collection]]
   def hasChildren(path: List[String]): Future[Boolean] =
-    allCollections.map { tree =>
+    allCollections(store.getAllUncached).map { tree =>
 
       // Traverse the tree using the path
       val maybeTree = path

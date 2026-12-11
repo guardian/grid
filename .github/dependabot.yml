@@ -8,6 +8,11 @@ updates:
       interval: 'weekly'
     commit-message:
       prefix: "chore(deps): "
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   # things that only get run locally
   - package-ecosystem: 'npm'
@@ -16,39 +21,66 @@ updates:
       interval: 'weekly'
     commit-message:
       prefix: "chore(deps): "
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: 'npm'
     directory: '/dev/script/generate-config'
     schedule:
       interval: 'weekly'
     commit-message:
       prefix: "chore(deps): "
-  - package-ecosystem: 'npm'
-    directory: '/scripts/sample-images'
-    schedule:
-      interval: 'weekly'
-    commit-message:
-      prefix: "chore(deps): "
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: 'npm'
     directory: '/scripts/reindex-images'
     schedule:
       interval: 'weekly'
     commit-message:
       prefix: "chore(deps): "
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
 
-# Not scanning these projects for now as I'm not sure how noisy/annoying dependabot will be for the team.
-#  # the frontend site
-#  - package-ecosystem: 'npm'
-#    directory: '/kahuna'
-#    schedule:
-#      interval: 'weekly'
-#    commit-message:
-#      prefix: "chore(deps): "
-#
-#  # things that run in an AWS Lambda environment
-#  - package-ecosystem: 'npm'
-#    directory: '/image-counter-lambda'
-#    schedule:
-#      interval: 'weekly'
-#    commit-message:
-#      prefix: "chore(deps): "
+  # the frontend site
+  - package-ecosystem: 'npm'
+    directory: '/kahuna'
+    schedule:
+      interval: 'weekly'
+    commit-message:
+      prefix: "chore(deps): "
+    ignore:
+      # @guardian/stand@0.0.73 only supports react-aria-components up to 1.20.0.
+      - dependency-name: "react-aria-components"
+        versions: [">1.20.0"]
+      # 9.2.0 causes TS5055 errors in the production webpack build.
+      - dependency-name: "fork-ts-checker-webpack-plugin"
+        versions: ["9.2.0"]
+      # 6.0.3 breaks Kahuna tests; 7.x exceeds @guardian/stand's peer range.
+      - dependency-name: "typescript"
+        versions: [">=6.0.0"]
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+  # things that run in an AWS Lambda environment
+  - package-ecosystem: 'npm'
+    directory: '/image-counter-lambda'
+    schedule:
+      interval: 'weekly'
+    commit-message:
+      prefix: "chore(deps): "
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"

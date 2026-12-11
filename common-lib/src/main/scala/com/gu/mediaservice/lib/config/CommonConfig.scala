@@ -52,6 +52,8 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientBui
 
   val requestMetricsEnabled: Boolean = boolean("metrics.request.enabled")
 
+  lazy val sentryConfig: SentryConfig = SentryConfig(configuration, stage)
+
   val defaultShouldBlurGraphicImages: Boolean = boolean("defaultShouldBlurGraphicImages")
 
   val staffPhotographerOrganisation: String = stringOpt("branding.staffPhotographerOrganisation").filterNot(_.isEmpty).getOrElse("GNM")
@@ -248,6 +250,9 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientBui
     configuration.getOptional[Map[String, Seq[String]]]("agencyPicks.ingredients")
   val agencyPicksColour: String = stringDefault("agencyPicks.colour", "#7d0068")
   val enforceUploadImagesPermission: Boolean = booleanOpt("enforceUploadImagesPermission").getOrElse(false)
+
+  lazy val telemtryHmacSecretName: String = string("telemetry.hmac.secret.name")
+  lazy val telemetryEnabled: Boolean = booleanOpt("telemetry.enabled").getOrElse(false)
 
   private def getKinesisConfigForStream(streamName: String) = KinesisSenderConfig(awsRegion, awsCredentials, awsLocalEndpointUri, isDev, streamName)
 
