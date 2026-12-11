@@ -12,8 +12,8 @@ import {
 } from '../../setup/seed-collections.ts';
 import type { CollectionPath } from '../../setup/seed-collections.ts';
 import { expect } from '../setup.ts';
-import type { SeedImage, TestContext } from '../setup.ts';
-import { holdRequests } from '../utils/routes.ts';
+import type { SeedImage } from '../setup.ts';
+import type { HeldRequests } from '../utils/routes.ts';
 import { escapeRegExp } from '../utils/text.ts';
 import type { ImageOwner } from '../utils/parameter-types.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
@@ -101,24 +101,19 @@ export async function expectPreviewed(region: Locator, shown: string, previewed:
   await (previewed ? expect(anchor).toHaveClass(PREVIEW_CLASS) : expect(anchor).not.toHaveClass(PREVIEW_CLASS));
 }
 
-const isCollectionRemoval = (url: URL) =>
-  url.hostname.startsWith('media-collections.') && url.pathname.startsWith('/images/');
+/** The name `holdCollectionRemovals` holds requests under, for `heldRequests.release`. */
+export const COLLECTION_REMOVALS = 'collection removals';
 
-/**
- * Remove the image from the collection listed as `shown` with its remove control. While the
- * removal is in flight, record what the line showed in `testContext.collections.shownWhileRemoving`,
- * so a later step can check it without racing the save.
- */
-export async function removeFromCollection(region: Locator, testContext: TestContext, shown: string): Promise<void> {
-  const item = collectionItem(region, shown);
-  // The request is held until this resolves, so this reads the line mid-removal.
-  await holdRequests(region.page(), { url: isCollectionRemoval, methods: ['DELETE'] }, async () => {
-    testContext.collections.shownWhileRemoving = {
-      text: await item.innerText({ timeout: 1_000 }).catch(() => ''),
-      removeControlVisible: await removeControls(item).isVisible(),
-    };
+/** Hold requests removing an image from a collection until `heldRequests.release(COLLECTION_REMOVALS)`. */
+export const holdCollectionRemovals = (heldRequests: HeldRequests) =>
+  heldRequests.hold(COLLECTION_REMOVALS, {
+    url: (url) => url.hostname.startsWith('media-collections.') && url.pathname.startsWith('/images/'),
+    methods: ['DELETE'],
   });
-  await removeControls(item).click();
+
+/** Remove the image from the collection listed as `shown` with its remove control. */
+export async function removeFromCollection(region: Locator, shown: string): Promise<void> {
+  await removeControls(collectionItem(region, shown)).click();
 }
 
 // ---------------------------------------------------------------------------
@@ -135,8 +130,19 @@ export const collectionPicker = (region: Locator) => region.locator('.collection
 const pickerRow = (picker: Locator, name: string) =>
   picker.locator(`.node__info[data-cy="${name}-collection"]`);
 
-/** The picker's node for the collection `name`: its row, and its sub-collections below it. */
-const pickerNode = (picker: Locator, name: string) => pickerRow(picker, name).locator('xpath=..');
+/**
+ * The picker's node for the collection `name`: its row, and its sub-collections below it. The
+ * nodes of the collections above it hold the row too; they come first in the page, so the
+ * last is its own.
+ */
+const pickerNode = (picker: Locator, name: string) =>
+  picker
+    .locator('.hover-parent')
+    .filter({ has: picker.page().locator(`.node__info[data-cy="${name}-collection"]`) })
+    .last();
+
+/** The picker's control closing it, named by its `close` icon. */
+export const pickerCloseControl = (picker: Locator) => picker.getByRole('button', { name: 'close', exact: true });
 
 /** The button choosing the collection `name`, in the picker or under `parent`'s node. */
 export const pickerCollection = (scope: Locator, name: string) =>
@@ -184,12 +190,16 @@ export async function addSubCollectionControl(picker: Locator, parent: string): 
   return row.getByTitle('Add a new sub-collection', { exact: true });
 }
 
-/** Add the sub-collection `name` under `parent`, with the picker in edit mode. */
+/**
+ * Add the sub-collection `name` under `parent`, with the picker in edit mode. Kahuna adds it
+ * without showing it, so this then shows `parent`'s sub-collections.
+ */
 export async function addSubCollection(picker: Locator, parent: string, name: string): Promise<void> {
   await (await addSubCollectionControl(picker, parent)).click();
   const node = pickerNode(picker, parent);
   await node.getByPlaceholder('e.g. summer2015…', { exact: true }).fill(name);
   await node.getByTitle('Save', { exact: true }).click();
+  await expandInPicker(picker, parent);
 }
 
 // ---------------------------------------------------------------------------

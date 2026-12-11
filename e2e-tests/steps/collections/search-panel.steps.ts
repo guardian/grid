@@ -96,8 +96,8 @@ When(
 
 When(
   'I remove the image from the {string} collection in the info panel',
-  async ({ page, testContext }, shown: string) => {
-    await removeFromCollection(infoPanelCollections(page), testContext, shown);
+  async ({ page }, shown: string) => {
+    await removeFromCollection(infoPanelCollections(page), shown);
   },
 );
 

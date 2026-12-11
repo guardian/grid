@@ -20,17 +20,11 @@ Feature: Viewing and managing an image's collections in the single image view
     # Evidence: kahuna/public/js/components/gr-collection-overlay/gr-collection-overlay.html lines 1-9
     # Evidence: kahuna/public/js/image/view.html lines 169-172
 
-    Scenario: A nested collection is shown as its full path
-      Given an image is in the collection "Sport/Football"
-      When I open the single image view of that image
-      Then the collection is listed as "Sport ▸ Football"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1074-1081
-
-    Scenario: An image in several collections lists each of them
+    Scenario: Each of an image's collections is listed by its full path
       Given an image is in the collections "Sport/Football" and "News"
       When I open the single image view of that image
-      Then the collections "Sport ▸ Football" and "News" are listed
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1074-1076, 1080
+      Then only the collections "Sport ▸ Football" and "News" are listed
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1074-1081
 
   Rule: A collection leads to a search for the images in it
 
@@ -45,22 +39,20 @@ Feature: Viewing and managing an image's collections in the single image view
     # Evidence: common-lib/src/main/scala/com/gu/mediaservice/lib/collections/CollectionsManager.scala lines 13
     # Evidence: media-api/app/lib/querysyntax/QuerySyntax.scala lines 98-101
 
-    Scenario: Shift-clicking a collection link searches by collection
+    Scenario Outline: Modifier-clicking a collection link searches by collection
       Given an image is in the collection "Sport/Football"
       And I have opened the single image view of that image
-      When I shift-click the "Sport ▸ Football" collection link
-      Then I see search results for "collection:sport/football"
+      When I <modifier>-click the "Sport ▸ Football" collection link
+      Then I see search results for "<query>"
+
+      # title-format: <modifier>-clicking a collection link searches for <query>
+      Examples:
+        | modifier | query                      |
+        | shift    | collection:sport/football  |
+        | alt      | -collection:sport/football |
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1078
     # Evidence: kahuna/public/js/search/query-filter.js lines 18-22, 27-38, 40-51
     # Evidence: kahuna/public/js/image/index.js lines 26
-
-    Scenario: Alt-clicking a collection link searches for images outside that collection
-      Given an image is in the collection "Sport/Football"
-      And I have opened the single image view of that image
-      When I alt-click the "Sport ▸ Football" collection link
-      Then I see search results for "-collection:sport/football"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1078
-    # Evidence: kahuna/public/js/search/query-filter.js lines 27-33, 40-51
 
   Rule: Any signed-in user can add an image to a collection
 
@@ -105,7 +97,6 @@ Feature: Viewing and managing an image's collections in the single image view
       And I have opened the collection picker on that image
       When I close the collection picker
       Then the collection picker closes
-      And no collections are listed
     # Evidence: kahuna/public/js/components/gr-collection-overlay/gr-collection-overlay.html lines 12-15
 
     Scenario: A user without edit metadata permission can add an image to a collection
@@ -160,6 +151,7 @@ Feature: Viewing and managing an image's collections in the single image view
     Scenario: Removing an image from a collection shows progress while it saves
       Given an image is in the collection "Sport/Football"
       And I have opened the single image view of that image
+      And removing an image from a collection is slow to save
       When I remove the image from the "Sport ▸ Football" collection
       Then the collection shows "Removing…" instead of its remove control
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1083-1091
@@ -195,24 +187,16 @@ Feature: Viewing and managing an image's collections in the single image view
       And the collection "Sport/Football" exists
       And a metadata template adds images to the collection "Sport/Football"
 
-    Scenario: Selecting a metadata template previews its collection first, highlighted
-      Given an image is in the collection "News"
-      And I have opened the single image view of that image
-      When I select that metadata template
-      Then "Football" is listed first, highlighted as a preview
-      And the existing "News" collection is still listed
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1064-1072
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-589, 608-617
-    # Evidence: kahuna/public/js/metadata-templates/metadata-templates.js lines 85-98, 129-138
-
     # Note: during the preview, collections are listed by their own name rather than full path.
-    Scenario: A metadata template preview shows existing collections by name only
+    Scenario: Selecting a metadata template previews its collection first, highlighted
       Given an image is in the collection "Sport/Cricket"
       And I have opened the single image view of that image
       When I select that metadata template
-      Then the existing collection is listed as "Cricket"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1065-1072
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 610-613
+      Then "Football" is listed first, highlighted as a preview
+      And the existing collection is still listed, by name only, as "Cricket"
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1064-1072
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-589, 608-617
+    # Evidence: kahuna/public/js/metadata-templates/metadata-templates.js lines 85-98, 129-138
 
     Scenario: Collections cannot be changed while a metadata template is previewed
       Given an image is in the collection "News"

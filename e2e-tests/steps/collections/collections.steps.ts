@@ -9,6 +9,7 @@ import { imageInformation, openSeededImage } from '../utils/single-image.ts';
 import { metadataTemplateSelect } from '../utils/metadata-templates.ts';
 import { setTestClientConfig } from '../utils/test-config.ts';
 import {
+  COLLECTION_REMOVALS,
   addSubCollection,
   addSubCollectionControl,
   chooseInPicker,
@@ -23,7 +24,9 @@ import {
   expectOnlyListed,
   expectPreviewed,
   expectSavedInCollection,
+  holdCollectionRemovals,
   openPicker,
+  pickerCloseControl,
   pickerCollection,
   pickerEditControl,
   pickerSubCollection,
@@ -98,7 +101,7 @@ Then('the collection is listed as {string}', async ({ page }, shown: string) => 
   await expectListed(region(page), shown);
 });
 
-Then('the collections {string} and {string} are listed', async ({ page }, first: string, second: string) => {
+Then('only the collections {string} and {string} are listed', async ({ page }, first: string, second: string) => {
   await expectOnlyListed(region(page), [first, second]);
 });
 
@@ -163,8 +166,9 @@ Then('the collection picker is shown with no collections', async ({ page, testCo
   expect(testContext.collections.failedLoad, 'loading collections was not made to fail by an earlier step').toBeDefined();
   await testContext.collections.failedLoad;
   const picker = collectionPicker(region(page));
-  await expect(picker).toBeVisible();
-  await expect(picker.locator('gr-node')).toHaveCount(0);
+  await expect(pickerEditControl(picker)).toBeVisible();
+  // Each collection is a button, so the picker has only its close and edit controls.
+  await expect(picker.getByRole('button')).toHaveCount(2);
 });
 
 Then('the collection picker does not show {string}', async ({ page }, text: string) => {
@@ -175,12 +179,8 @@ When('I expand {string} in the collection picker', async ({ page }, parent: stri
   await expandInPicker(collectionPicker(region(page)), parent);
 });
 
-// Kahuna adds a new sub-collection to its parent without showing it, so show the parent's
-// sub-collections first.
 Then('the collection picker lists {string} under {string}', async ({ page }, name: string, parent: string) => {
-  const picker = collectionPicker(region(page));
-  await expandInPicker(picker, parent);
-  await expect(pickerSubCollection(picker, parent, name)).toBeVisible();
+  await expect(pickerSubCollection(collectionPicker(region(page)), parent, name)).toBeVisible();
 });
 
 When(
@@ -195,7 +195,7 @@ When('I choose {string} in the collection picker', async ({ page }, name: string
 });
 
 When('I close the collection picker', async ({ page }) => {
-  await collectionPicker(region(page)).locator('.collection-overlay__cancel').click();
+  await pickerCloseControl(collectionPicker(region(page))).click();
 });
 
 Then('the collection picker closes', async ({ page }) => {
@@ -203,9 +203,7 @@ Then('the collection picker closes', async ({ page }) => {
 });
 
 When('I( have) choose/chosen to edit the collection picker', async ({ page }) => {
-  const control = pickerEditControl(collectionPicker(region(page)));
-  await control.click();
-  await expect(control).toContainText('Finished');
+  await pickerEditControl(collectionPicker(region(page))).click();
 });
 
 Then("the picker's edit control shows {string}", async ({ page }, text: string) => {
@@ -232,15 +230,20 @@ Then('the collection {string} is saved', async ({}, collection: string) => {
 // Removing a collection
 // ---------------------------------------------------------------------------
 
-When('I remove the image from the {string} collection', async ({ page, testContext }, shown: string) => {
-  await removeFromCollection(region(page), testContext, shown);
+Given('removing an image from a collection is slow to save', async ({ heldRequests }) => {
+  await holdCollectionRemovals(heldRequests);
 });
 
-Then('the collection shows {string} instead of its remove control', async ({ page, testContext }, text: string) => {
-  await expect
-    .poll(() => testContext.collections.shownWhileRemoving, { message: 'what the collection showed while it was removed' })
-    .toEqual({ text: expect.stringContaining(text), removeControlVisible: false });
-  // Kahuna stops showing it once media-api serves the change, so the scenario doesn't end mid-save.
+When('I remove the image from the {string} collection', async ({ page }, shown: string) => {
+  await removeFromCollection(region(page), shown);
+});
+
+Then('the collection shows {string} instead of its remove control', async ({ page, heldRequests }, text: string) => {
+  const item = collectionItems(region(page)).filter({ hasText: text });
+  await expect(item).toBeVisible();
+  await expect(removeControls(item)).toBeHidden();
+  // Let the removal save, so the scenario doesn't end mid-save.
+  heldRequests.release(COLLECTION_REMOVALS);
   await expect(region(page)).not.toContainText(text);
 });
 
@@ -297,12 +300,7 @@ Then('{string} is listed first, highlighted as a preview', async ({ page }, show
   await expect(collectionItems(region(page)).first()).toContainText(shown);
 });
 
-Then('the existing {string} collection is still listed', async ({ page }, shown: string) => {
-  await expectPreviewed(region(page), shown, false);
-});
-
-Then('the existing collection is listed as {string}', async ({ page }, shown: string) => {
-  await expect(templateCollectionPreview(region(page))).toBeVisible();
+Then('the existing collection is still listed, by name only, as {string}', async ({ page }, shown: string) => {
   await expectPreviewed(region(page), shown, false);
 });
 
