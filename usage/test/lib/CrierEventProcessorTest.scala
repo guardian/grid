@@ -13,7 +13,7 @@ import org.mockito.Mockito.{doAnswer, doThrow, never, times, verify, when}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.mockito.MockitoSugar
-import software.amazon.kinesis.lifecycle.events.ProcessRecordsInput
+import software.amazon.kinesis.lifecycle.events.{ProcessRecordsInput, ShardEndedInput, ShutdownRequestedInput}
 import software.amazon.kinesis.processor.RecordProcessorCheckpointer
 import software.amazon.kinesis.retrieval.KinesisClientRecord
 
@@ -23,6 +23,7 @@ import scala.collection.mutable.ListBuffer
 import scala.concurrent.duration._
 import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.jdk.CollectionConverters._
+import scala.util.Try
 
 class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSugar {
   private val modified = DateTime.parse("2026-11-01T12:00:00Z")
@@ -33,7 +34,11 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     val checkpointer = mock[RecordProcessorCheckpointer]
     val delivered = ListBuffer.empty[String]
     var onDelivery: () => Unit = () => ()
-    val processor = new CrierEventProcessor(mock[UsageConfig], ops) {
+    private val recorder: UsageGroupRecorder = group => Future.fromTry(Try {
+      onDelivery()
+      delivered += group.value.grouping
+    })
+    val processor = new CrierEventProcessor(mock[UsageConfig], ops, recorder) {
       override val contentApiClient: UsageContentApiClient = capi
       override def getContentItem(content: Content, time: DateTime): ContentContainer = LiveContentItem(content, time)
     }
@@ -66,13 +71,7 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
           Some(EventPayload.Content(Content.unsafeEmpty.copy(id = id)))))
       })
 
-    def observe(test: => Unit): Unit = {
-      val subscription = CrierUsageStream.observable.subscribe { group =>
-        onDelivery()
-        delivered += group.value.grouping
-      }
-      try test finally subscription.unsubscribe()
-    }
+    def observe(test: => Unit): Unit = test
   }
 
   test("a batch publishes its usage groups in record order before checkpointing the last record") {
@@ -124,8 +123,7 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     }
   }
 
-  // Rx swallows publication errors and checkpoints the failed delivery.
-  ignore("a failed delivery prevents checkpointing the batch") {
+  test("a failed delivery prevents checkpointing the batch") {
     val f = new Fixture
     f.onDelivery = () => throw new IllegalStateException("delivery failed")
 
@@ -135,8 +133,40 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     }
   }
 
-  // Rx detaches the Content API lookup Future, so later records emit and checkpoint before it completes.
-  ignore("a retrievable update completes before later records and before checkpointing") {
+  test("a failed batch is retried before a subsequent batch and only checkpointed once both succeed") {
+    val f = new Fixture
+    var failNext = true
+    f.onDelivery = () => {
+      if (failNext) {
+        failNext = false
+        throw new IllegalStateException("delivery failed")
+      }
+    }
+
+    f.observe {
+      intercept[IllegalStateException](f.run("first"))
+      verify(f.checkpointer, never()).checkpoint("first", 0L)
+
+      f.run("second")
+      f.delivered.toList shouldBe List("first", "second")
+      verify(f.checkpointer, never()).checkpoint("first", 0L)
+      verify(f.checkpointer).checkpoint("second", 0L)
+    }
+  }
+
+  test("a failed batch prevents checkpointing on shutdown or shard end") {
+    val f = new Fixture
+    f.onDelivery = () => throw new IllegalStateException("delivery failed")
+
+    f.observe {
+      intercept[IllegalStateException](f.run("record"))
+      f.processor.shutdownRequested(ShutdownRequestedInput.builder().checkpointer(f.checkpointer).build())
+      f.processor.shardEnded(ShardEndedInput.builder().checkpointer(f.checkpointer).build())
+      verify(f.checkpointer, never()).checkpoint()
+    }
+  }
+
+  test("a retrievable update completes before later records and before checkpointing") {
     val f = new Fixture
     val query = ItemQuery("retrievable")
     val queryStarted = new CountDownLatch(1)
