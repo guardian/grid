@@ -48,9 +48,38 @@ Feature: Viewing and editing an image's labels
     # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 10
     # Evidence: kahuna/public/js/search/query-filter.js lines 7-8, 59-68
 
+    Scenario: Following a label keeps the paid images setting
+      Given I have chosen to include paid images in search results
+      And an image has the label "harbour"
+      And I have opened the single image view of that image
+      When I follow the "harbour" label link
+      Then the search still includes paid images
+    # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 10
+    # Evidence: kahuna/public/js/edits/list-editor.js lines 117
+
+    # Note: a plain click searches with the "#label" shorthand, but a modifier click builds the
+    # query with the "label:" field instead. The single image view has no current search to
+    # refine, so the modifier click starts a new one.
+    Scenario Outline: Narrowing or excluding by a label starts a new search
+      Given an image has the label "harbour"
+      And I have opened the single image view of that image
+      When I <action> the search by the "harbour" label
+      Then I see search results for the query "<query>"
+
+      # title-format: <action> by a label from the single image view searches with <query>
+      Examples:
+        | action  | query          |
+        | narrow  | label:harbour  |
+        | exclude | -label:harbour |
+    # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 11
+    # Evidence: kahuna/public/js/edits/list-editor.js lines 153
+    # Evidence: kahuna/public/js/search/query-filter.js lines 25-52
+    # Evidence: kahuna/public/js/image/index.js lines 25-26
+    # Evidence: media-api/app/lib/querysyntax/QuerySyntax.scala lines 136, 156
+
   Rule: Labels can be added to an image
 
-    Scenario: The add label form explains how to enter several labels
+    Scenario: Opening the add label form focuses the field and shows how to enter several labels
       Given an image has no labels
       And I have opened the single image view of that image
       When I choose to add a label
@@ -126,14 +155,22 @@ Feature: Viewing and editing an image's labels
       Then the label field is empty
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.js lines 34, 55-58
 
-    Scenario: Pressing Escape cancels the add label form
+    # Note: the intended behaviour is that a single Escape cancels the form. But searchFor resolves
+    # to the selected index rather than the suggestions, so activate() marks the datalist active as
+    # soon as the field is focused, even with no suggestions shown. The first Escape only closes
+    # those (invisible) suggestions, and only a second one cancels the form. This scenario records
+    # the current (legacy) behaviour.
+    @known-defect
+    Scenario: Pressing Escape twice is needed to cancel the add label form
       Given an image has no labels
       And I have opened the add label form on that image
       When I press Escape in the label field
+      Then the add label form is still open
+      When I press Escape in the label field again
       Then the add label form closes
       And no label change is saved
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.html lines 28
-    # Evidence: kahuna/public/js/forms/datalist.js lines 167-182
+    # Evidence: kahuna/public/js/forms/datalist.js lines 53-57, 167-182, 210-221
 
     # Note: trackAll never rejects, so a failed save resolves with no updated images, the
     # "Something went wrong when saving" alert in gr-add-label is unreachable, and the form
