@@ -67,7 +67,7 @@ were subsequently implemented. The [image-response review](03%20Ce%20n'est%20pas
 has a current-status correction: do not rediscover its repaired September shape
 mismatches and call them current defects.
 
-Editing added important distinctions. The [publication plan](gradually-growing-teeth.step-4-publication-plan.md)
+Editing added important distinctions. The [publication plan](zz%20Archive/editing/gradually-growing-teeth.step-4-publication-plan.md)
 and [state guide](00%20Architecture%20and%20philosophy/state-management.md) describe
 accepted metadata, independent authority, lean/full projections, retained display
 positions and stale-response rejection. Check the code and subsequent editing

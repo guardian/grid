@@ -117,7 +117,7 @@ It runs a warm-up and five measured repetitions at 1,000 targets and at the
 selection cap, using fake transport and blocking socket connections. Its stop
 probe exercises the scheduler separately, and its mounted subscribers are
 lightweight selectors, not full editors. Method, results and limitations are in
-[editing verification](../../exploration/docs/editing-supersede-plan.md#8-verification).
+[editing verification](../../exploration/docs/zz%20Archive/editing/editing-supersede-plan.md#8-verification).
 
 Research uses [the existing spec](density-app-research.spec.ts), mock metadata and
 synthetic/local media. It owns port 3041, starts an isolated frontend, blocks services

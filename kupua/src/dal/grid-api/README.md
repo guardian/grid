@@ -220,7 +220,7 @@ position-index reads and lower-section exclusions still send the full scope;
 they can be refused for large batches. A failed upper count leaves combined
 lower-section ranks and absolute seeks unavailable; it does not hide an
 independently readable page. See the
-[evidence handoff](../../../exploration/docs/zz%20Archive/upload-activity-regression-evidence.md#repair-handoff).
+[evidence handoff](../../../exploration/docs/zz%20Archive/editing/upload-activity-regression-evidence.md#repair-handoff).
 B2's shared backend status/pending-object identities are not repaired: local
 witnesses prove attempt retention, not concurrent server isolation. The
 [mutation architecture](../../../exploration/docs/00%20Architecture%20and%20philosophy/mutation-architecture.md)
@@ -249,8 +249,17 @@ notification. The original live tab, under the same session, uses the normal
 authorized if-empty Description and preset-label follow-ups. Activity waits for
 those follow-ups before showing success. A lost transfer reply alone does not
 warn. After reload, unsent recovered follow-ups are not dispatched and already
-sent work can only be checked. Direct uploads and duplicate handling before transfer
-are unchanged.
+sent work can only be checked.
+
+In signed mode the first file in upload order owns a hash within its submission.
+Later identical picks do not prepare, transfer or run follow-ups. For each admitted
+hash, a bounded authenticated singleton GET runs alongside preparation, separately
+from the conditional recovery read. Only an exact ordinary match validated by PUT
+dispatch counts; missing, inaccessible, failed or late evidence is unknown. The
+lookup never delays, retries or skips the transfer or changes follow-ups or authority.
+The per-tab descriptor stores a match flag, not uploader attribution. Direct uploads
+do not use this check or the signed hash gate.
+
 A saved descriptor may no longer reflect the user's edits.
 Descriptor failures show a warning toast, unavailable requested history has its own
 warning, and history-only write problems are console diagnostics. Failed history
@@ -262,7 +271,11 @@ bounded ID chunks through existing ordered search reads, restores submission ord
 and uses matching count/key qualification for ranks, offsets and position maps.
 Raw mget is not interchangeable here: it can return lifecycle-excluded images
 that ordinary search omits. Omission never rewrites retained membership; a failed
-read remains a failure. Explicit library sorts retain their existing server path.
+read remains a failure. A known deleted re-upload is the explicit exception to
+ordinary Search qualification: its exact-ID read can include it in the submitted
+batch, which offers only filename ordering while it has such members. Verified
+Undelete reconciles the membership and removes that restriction when no deleted
+members remain. Other batches keep their existing server sort paths.
 
 `/upload` without `batch` is **My recent uploads**, an authenticated `uploadedBy`
 query with paid/free images and no inherited library filters. It is not submission
@@ -272,18 +285,18 @@ route key supports history/reload, whose targets are resolved through the curren
 authenticated query. Loading or unavailable identity admits an empty scope, never
 all users. Both batch and recent browsing keep library selection dormant.
 
-The indicator represents the current activity round across batches, with attention
-before running and successful files. Individual error dismissal acknowledges presentation,
-not cancellation or deletion. New work joins an active round; otherwise it replaces
-old successes while retaining unacknowledged attention. An all-success indicator clears
-on the next real navigation, and historical successes do not reappear after reload.
-Original submission/queued outcomes remain in descriptors, not a receipt-history UI.
+Activity shows live progress and problem shortcuts independently from batch receipts.
+Latest batch and Earlier batches own one paged file list per batch. A problem shortcut
+opens that list at the affected file; dismissing the problem does not dismiss the
+receipt. Confirmed prior matches are distinct from fresh uploads and have Open image.
+Settled receipts survive navigation and opening their batch, subject to in-page
+dismissal and retention; clean success history is not reconstructed after reload.
+Original submission/queued outcomes remain in descriptors.
 Error diagnostics are deduplicated and include known filename/identity and safe stage,
 HTTP and server detail. `redactUploadError` removes URLs, credential headers/fields
 (including quoted representations), tokens and emails before server details are
 retained, logged or exposed in copyable processing-error disclosures. No success/progress
-logging or pre-upload duplicate-existence lookup is added. Queued outcomes are never
-retroactively acknowledged by later availability.
+logging is added. Queued outcomes are never retroactively acknowledged by later availability.
 [GRID-024](../../../exploration/docs/bug-backlog.md#grid-024) owns the deferred loader
 defect; the client still sends the queued request and never replays it automatically.
 

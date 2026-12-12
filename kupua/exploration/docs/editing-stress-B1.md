@@ -1,5 +1,7 @@
 # Editing Stress B1: Overlap
 
+> **Archived 12 December 2026: historical evidence.** The original B1/Stop exercise was not completed. Selected December overlap results and their limits are summarized in the [performance evidence ledger](editing-performance-evidence.md#manual-batch-correctness-follow-up-8-december).
+
 **Date:** 28 November 2026  
 **Status:** Incomplete. No valid overlap or Stop witness; do not treat as a pass.
 

@@ -2,7 +2,7 @@
 
 Status: orientation and planning document, checked against the code and recent Kupua commits on 30 November 2026. Section 18 holds a proposed executor prompt for section 14. This document distinguishes current machinery from planned work and owns the open supersede follow-ups (Retry in pill editors, closing a retry need on a later read, persisting retry needs). Message wording belongs to the Activity and messaging rework.
 
-Related: [editing-queue-design.md](editing-queue-design.md) (requirement 7 and "Phase 5 as built"), [editing-supersede-plan.md](editing-supersede-plan.md) (decisions 10, 12, 14), [review-supersede-correctness.md](review-supersede-correctness.md) (closed), [00 Architecture and philosophy/component-detail.md](00%20Architecture%20and%20philosophy/component-detail.md).
+Related: [editing-queue-design.md](editing-queue-design.md) (requirement 7 and "Phase 5 as built"), [editing-supersede-plan.md](zz%20Archive/editing/editing-supersede-plan.md) (decisions 10, 12, 14), [review-supersede-correctness.md](review-supersede-correctness.md) (closed), [00 Architecture and philosophy/component-detail.md](00%20Architecture%20and%20philosophy/component-detail.md).
 
 ## Aim of the consolidated Activity UI (operator, 29 November 2026)
 
@@ -60,7 +60,7 @@ All of it is `sessionStorage` (per tab) unless stated. `sessionStorage` can be c
 
 ### 3.1 Work journal (`lib/work-journal.ts`)
 
-The journal owns unfinished metadata and Full frame work, not terminal Activity: it closes when work finishes or is abandoned on a storage failure. Metadata uses a header, state string and bounded detail pages; Full frame uses a single record. See [journal layout](zz%20Archive/editing-journal-layout.md) for keys, encoding and recovery mechanics, and [supersede review](review-supersede-correctness.md) D1 for the removal of the old post-reload lane lock.
+The journal owns unfinished metadata and Full frame work, not terminal Activity: it closes when work finishes or is abandoned on a storage failure. Metadata uses a header, state string and bounded detail pages; Full frame uses a single record. See [journal layout](zz%20Archive/editing/editing-journal-layout.md) for keys, encoding and recovery mechanics, and [supersede review](review-supersede-correctness.md) D1 for the removal of the old post-reload lane lock.
 
 On a real reload with editing enabled, recovery requires the work's Web Lock; non-reload startups discard copied records before claiming them. A failed claim can also mean Web Locks are unavailable, so today's "another tab" message overstates the cause. Manual crop recovery is separate (section 3.2). Metadata recovery continues provably unsent work and a separately guarded derived Rights step; missing or unreadable state is unknown, and potentially sent requests are observed rather than resent. Full frame uncertain work is protected by its crop lock. The journal's metadata `checkpointAt` is an upper bound on send time, not an individual send time (section 5).
 
@@ -362,7 +362,7 @@ Decisions from session 4 (slice 7, `lib/details-draft-persistence.ts`): the plan
 
 ## 15. Receipt rebuild cost for very large saves
 
-The unbounded `runSave` progress path repeatedly rebuilds accumulated receipts for large non-scalar saves; grouped and large scalar saves already have a bounded path. Existing measurements and their limits are in "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](editing-performance-evidence.md); the related code finding is P3 in [editing-cost-ledger.md](zz%20Archive/2026-11-23-editing-audit/editing-cost-ledger.md). Receipt cost alone has not been measured in a real browser.
+The unbounded `runSave` progress path repeatedly rebuilds accumulated receipts for large non-scalar saves; grouped and large scalar saves already have a bounded path. Existing measurements and their limits are in "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](editing-performance-evidence.md); the related code finding is P3 in [editing-cost-ledger.md](zz%20Archive/editing/2026-11-23-editing-audit/editing-cost-ledger.md). Receipt cost alone has not been measured in a real browser.
 
 For slice 0, use that evidence and measure only an unanswered question before changing publication. A possible generic fix is bounded progress with full items retained for the finished receipt, not a separate Activity projection. First inventory readers of unfinished `save.items`, including pending pills, derived Rights and label steps; preserve their behavior and decide whether counts-only live display is acceptable for large non-scalar saves. Use the existing `KUPUA_RECEIPT_SCALE=1` test for progress counts and final receipts. Selection hydration and range walks are separate, out-of-scope costs.
 

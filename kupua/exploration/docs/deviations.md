@@ -193,13 +193,15 @@ availability. Processing-error details remain explicitly expandable/copyable aft
 redaction. No queued receipt is retroactively acknowledged, and acknowledgement of
 an error does not cancel/retry an upload or delete a batch. Transport, bounded
 observation and attempt/canonical identity stay unchanged. [GRID-024](bug-backlog.md#grid-024)
-owns the deferred backend defect; no automatic replay or duplicate preflight follows.
+owns the deferred backend defect; there is no automatic replay.
 
 Signed uploads coalesce byte-identical files within one submission after hashing.
 Kupua keeps the first filename in transfer order instead of Kahuna's last selected
 filename. This avoids a second transfer without hashing the full batch up front,
 at the cost of not retaining a separate receipt for the later filename. A different
 batch and the direct loader path retain their existing behavior.
+
+Across submissions, Kupua labels an ordinary signed re-upload only if its authenticated exact-ID read has already verified the existing image when storage transfer starts. The label is informational: it does not skip the transfer, suppress follow-ups, or change permissions or warnings. On slower reads the label may be absent; Kupua accepts that uncertainty instead of delaying uploads. Deleted re-uploads retain their distinct lifecycle handling. See the [upload API contract](../../src/dal/grid-api/README.md#upload-transport-and-jobs) for evidence and retention rules.
 
 ### Laptop Satellite Transport
 
@@ -269,7 +271,7 @@ hover restricted to fine hover-capable pointers. Other controls retain their own
 sizing. Mobile presentation is integrated; new metadata/membership save operations
 remain disconnected, not a claim of complete desktop/mobile editing parity.
 
-The [selected editing UI](gradually-growing-teeth.editing-ui-decisions.md#4-mobile-editing-always-inline-pills)
+The [selected editing UI](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md#4-mobile-editing-always-inline-pills)
 uses always-inline 36px pill actions, without a field-task entry or pill editing
 mode. The smaller targets preserve reading density at the cost of less touch
 margin than the previous 44px actions. The synthetic studies were retired after
@@ -328,7 +330,7 @@ edits computed from the current value, which delayed the common case and did not
 protect overwrites. Photoshoot
 and Library batches go image by image, like Kahuna. The trade-off is bookkeeping
 cost per submit and a rare unreported-until-read-back wipe; the
-[supersede plan](editing-supersede-plan.md) owns the decisions and limits.
+[supersede plan](zz%20Archive/editing/editing-supersede-plan.md) owns the decisions and limits.
 
 ### Explicit Retry for an unconfirmed edit (29 November 2026)
 
@@ -379,7 +381,7 @@ permission withdrawal is independent of metadata age; captured grants are checke
 again at admission. Grouped same-slot publication preserves browsing geometry and
 selection membership. The trade-off is bounded prototype observation and explicit
 uncertainty, not production write capacity, cross-tab freshness or exact rank repair.
-Editing remains disconnected unless explicitly enabled. The [A3 checkpoint](gradually-growing-teeth.step-4-publication-plan.md#a3-checkpoint)
+Editing remains disconnected unless explicitly enabled. The [A3 checkpoint](zz%20Archive/editing/gradually-growing-teeth.step-4-publication-plan.md#a3-checkpoint)
 owns the simulated foundation; [Step 5](gradually-growing-teeth.kupua-edits-steps.md#step-5-give-one-label-operation-real-teeth)
 owns the connected scope and selected local-topology evidence.
 
@@ -561,7 +563,7 @@ selection while inspecting metadata. The joined blue action floaty dismisses on 
 input without consuming the tap, rather than stacking a blocking menu over the card.
 The trade-off is changing selection during inspection; actions capture current explicit
 targets and pending information cannot grant eligibility. New action controls remain
-disconnected; the [editing decisions](gradually-growing-teeth.editing-ui-decisions.md#search-and-detail-actions)
+disconnected; the [editing decisions](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md#search-and-detail-actions)
 own presentation and the plan owns later activation.
 
 Graphic thumbnails also offer a dedicated hold-to-reveal eye control instead of requiring

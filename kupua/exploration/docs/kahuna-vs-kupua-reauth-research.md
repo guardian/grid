@@ -1,5 +1,7 @@
 ## 0. Bottom line
 
+> **Archived 12 December 2026: historical comparison.** See the [reauth architecture](00%20Architecture%20and%20philosophy/reauth.md) for current behavior.
+
 Kahuna does have silent reauthentication: on `419`, it tries a hidden iframe and, if that appears to succeed, retries the failed request once. Kupua has no equivalent: selected `401`/`419` responses invalidate its session for the life of the page. The useful behavior to carry forward is **restore access without replacing the page**, not **automatically replay the request**. [Kahuna interceptor](kahuna/node_modules/pandular/src/heal.js#L14) · [Kahuna iframe](kahuna/node_modules/panda-session/src/session.js#L73) · [Kupua session state](kupua/src/lib/grid-api-instance.ts#L21)
 
 For O8, persist **which operation was interrupted, when and why, and what was actually sent**. Don’t persist `reloadRequired` as either the definition of the incident or the current state of authentication. O8 asks users to see what needs redoing **after** sign-in; the schema sketch still conflates that historical fact with today’s reload remedy. [O8](kupua/exploration/docs/editing-activity-ui-and-journal.md#L284) · [Schema sketch](kupua/exploration/docs/editing-activity-ui-and-journal.md#L289)

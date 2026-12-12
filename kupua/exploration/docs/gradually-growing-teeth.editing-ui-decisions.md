@@ -1,5 +1,7 @@
 # Editing UI Decisions and Deferred Badge Design
 
+> **Archived 12 December 2026: historical design decisions and trials.** See the [component reference](00%20Architecture%20and%20philosophy/component-detail.md#metadata-field-owners) for current interactions. Deferred proposals below are not an active backlog.
+
 **Implemented UI decisions, updated 12 November 2026.** The operator selected always-inline
 pills, rejecting the extra field-task entry as unfamiliar and too tap-heavy for
 browsing. Expanded [Step 7](gradually-growing-teeth.kupua-edits-steps.md#step-7-finish-labels-archive-and-collection-addition)

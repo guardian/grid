@@ -1,10 +1,20 @@
 # Editing Queue Design (28 November 2026)
 
-**Status:** design; the scheduler, per-image lanes, queue-jump and uncertainty windows are
-implemented (29 November 2026, see the
-[supersede plan](editing-supersede-plan.md#implementation-status-29-november-2026)); the
-stress sessions in §11 have not been run on the implementation. It owns the target architecture for
-Kupua's mutation scheduling. Evidence stays in the
+**Status:** design record with as-built decisions. Field-level supersede,
+per-image and per-family ordering, interactive lane promotion, journal and Rights
+permit release/reacquisition are implemented. The blanket uncertainty hold was
+removed; explicit eligible Retry shipped, attributable repair did not. Lease adds
+retain their replay lock. Freshness retains parent-side grant checks and selection
+hydration guards; these are not editor locks for this tab's own writes. Rights
+re-assertion is journaled per image and does not revive unsent or refused work.
+
+Crop remains on its own execution plane. The proposed universal observer was
+not selected; shared read budgets and Rights readback cover the selected scope.
+Section 11's complete stress programme has not run. Selected December overlap
+checks are [recorded separately](editing-performance-evidence.md#manual-batch-correctness-follow-up-8-december).
+Current persistence and ownership are described in the
+[mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md).
+Evidence stays in the
 [evidence ledger](editing-performance-evidence.md); feature scope and prerequisites
 stay in the [editing steps plan](gradually-growing-teeth.kupua-edits-steps.md).
 Read the [decision summary](editing-performance-evidence.md#decision-summary-matched-rights-bracket-28-november)

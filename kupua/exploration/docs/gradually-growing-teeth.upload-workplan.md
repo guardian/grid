@@ -1,21 +1,21 @@
 # Upload: Reusable Density and Local Working Sets
 
-**24 November 2026 — Upload works; editorial parity is not yet signed off.** This
-is the Upload part of the [editing roadmap](gradually-growing-teeth.kupua-edits-steps.md#current-status-and-shared-ownership), not a second set of editors.
+**12 December 2026: accepted at shipped scope (U8 closed).** The operator
+confirmed prior workflow acceptance; there was no new formal acceptance run.
+This is an implementation and parity reference, not a pending acceptance plan.
+The [editing roadmap](gradually-growing-teeth.kupua-edits-steps.md#current-status-and-shared-ownership)
+owns remaining feature work.
 
 - **Done:** picker/drop through processing to a readable image; retained local batches,
   recent uploads and navigation; ordinary Form saves, captured batch arrows, filename
   fallback and preset labels (U1–U5); Guardian Rights and derived metadata (U6a); manual Leases (U6b); pill fields, Photoshoot and collection membership, including their batch arrows (part of U7).
-- **Next:** connect or verify the remaining
-  [Upload actions](#u7-remaining-upload-editor-capabilities) individually. Reuse the
-  shared commands; a working Details control does not prove the Upload batch action.
-- **Acceptance still open (U8):** desktop, phone and an authorized target-deployment
-  journey from ingest to a usable edited image. A signed upload succeeded on deployed
-  TEST; that proves ingestion, not the whole workflow. Templates are deferred; URL
-  import and configured-domain editors are outside Upload scope.
+- **Historical scope:** the old [U7 action list](#u7-remaining-upload-editor-capabilities)
+  and U8 checklist below describe earlier gaps and witnesses. Soft Delete and
+  Undelete now ship; further crop work is separate. Templates remain deferred;
+  URL import and configured-domain editors are outside Upload scope.
 
-Use [Unit Status](#unit-status) for sequencing and [Current parity status](#current-parity-status)
-for the P01–P15 acceptance checklist. Neither grants permission for live writes or rollout.
+Use [Unit Status](#unit-status) and the [parity crosswalk](#current-parity-status)
+as historical reference. Neither grants permission for live writes or rollout.
 
 <details>
 <summary>U5 interaction notes and original planning remit</summary>
@@ -186,7 +186,7 @@ No application tests or performance campaigns were run to prepare this plan.
 | Completion UI polls processing status and then the image resource. It also supplies a missing description from the submitted filename and applies preset labels. | [upload-jobs.js](../../../kahuna/public/js/upload/jobs/upload-jobs.js#L41). A transferred file is not yet a complete editorial workflow. Automatic follow-up edits need independently reported outcomes. |
 | Current job rows are ordered by submitted filename. | [upload-jobs.html](../../../kahuna/public/js/upload/jobs/upload-jobs.html#L6). Do not accidentally replace this with HTTP-completion order or upload time. |
 | Upload editing includes rights, leases, templates, metadata, collections, labels, keywords, photoshoots and duplicate/deleted-image handling. | [image-editor.html](../../../kahuna/public/js/edits/image-editor.html), [image-editor.js](../../../kahuna/public/js/edits/image-editor.js), [required-metadata-editor.js](../../../kahuna/public/js/upload/jobs/required-metadata-editor.js#L25). Required capabilities must be accounted for separately, not hidden inside a layout task. |
-| Ordinary metadata editing in Kupua is prepared but disconnected; only label commands are currently admitted. | [grid-commands.ts](../../src/lib/grid-commands.ts#L17), [MetadataTextEditor](../../src/components/MetadataTextEditor.tsx#L149), [editing UI decisions](gradually-growing-teeth.editing-ui-decisions.md). The new form cannot simply wrap these controls and claim parity. Recheck current completion before implementing each family. |
+| Ordinary metadata editing in Kupua is prepared but disconnected; only label commands are currently admitted. | [grid-commands.ts](../../src/lib/grid-commands.ts#L17), [MetadataTextEditor](../../src/components/MetadataTextEditor.tsx#L149), [editing UI decisions](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md). The new form cannot simply wrap these controls and claim parity. Recheck current completion before implementing each family. |
 | The row layout API already has a variable-layout/window branch, but fixed-only call sites remain. | [scroll-geometry-ref.ts](../../src/lib/scroll-geometry-ref.ts#L44), [useScrollEffects](../../src/hooks/useScrollEffects.ts#L581). Forms need a real window geometry implementation, not a cast to fixed rows. |
 | Justified reuses ImageGrid's lifecycle, but its geometry is derived from image dimensions. | [JustifiedGrid](../../src/components/JustifiedGrid.tsx), [ImageGrid](../../src/components/ImageGrid.tsx#L826). DOM-measured forms add a different height-change problem. Existing virtualizer adjustment is deliberately disabled for Justified. |
 | Browsing consumers are coupled to `/search` and singleton state. | [search route](../../src/routes/search.tsx), [useScrollEffects](../../src/hooks/useScrollEffects.ts#L212), [ImageGrid](../../src/components/ImageGrid.tsx#L527), [ImageDetail](../../src/components/ImageDetail.tsx#L108), [URL sync](../../src/hooks/useUrlSearchSync.ts#L88). A separate route needs explicit admission/navigation adaptation, not two active engines sharing these globals. |
@@ -322,7 +322,8 @@ interaction demonstration is implied by that decision closure.
 
 ### Current parity status
 
-This is the current crosswalk, not final U8 acceptance. **Done locally** means the
+This is the historical crosswalk; references to pending U8 acceptance below
+are superseded. **Done locally** means the
 named implementation and recorded local/fixture witnesses exist; it is not a claim
 of physical-phone, all-deployment or end-to-end editorial acceptance. See the linked
 unit checkpoints for exact validation and live-trial limits.
@@ -589,7 +590,7 @@ implementation history belongs in the existing changelog.
 | U6b / Step 9 | Connected: manual lease editing, whole-set batch copy/clear and display after readback. |
 | U6c / Step 11 | **Deferred by operator:** templates are not a current acceptance gate. |
 | U7 | **Partial:** pill fields, Photoshoot and collection membership are connected, including batch arrows. Library archives/unarchives only the Form image. Crop creation and soft delete/authorized restore remain. |
-| U8 | **Open:** integrated acceptance against P01–P15, not a new implementation of work above. |
+| U8 | **Closed at shipped scope:** operator accepted the existing workflow. The original proposed sign-off matrix is not a record of a new formal run. |
 
 Select each remaining operation separately. Configured-domain editors are not an Upload dependency.
 

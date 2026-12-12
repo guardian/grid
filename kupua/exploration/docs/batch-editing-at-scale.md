@@ -1,5 +1,7 @@
 # Batch Editing and Deletion at Scale — Research and Recommendations
 
+> **Archived 12 December 2026: historical research.** Its proposed caps and backend phases are not current acceptance or authorized work. See the [publication plan](gradually-growing-teeth.step-4-publication-plan.md) for the live source, event, visibility and capacity boundaries.
+
 **Status:** research report, 31 October 2026. No code was changed. Nothing here authorizes
 implementation. Most infrastructure figures were read from Guardian PROD by the operator
 (section 12). Figures marked *estimate* are derived from source code, not measured.

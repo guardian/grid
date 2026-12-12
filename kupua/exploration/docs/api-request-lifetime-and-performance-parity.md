@@ -690,7 +690,7 @@ Constraints any envelope optimization must respect:
 | --- | --- |
 | Performance | **None.** Direct mode opens its PIT in parallel, off the critical path; it is not why direct is faster. A PIT adds open/close reads and retains segments on the cluster. |
 | Stability | **Small.** M1 found no visible PIT-less drift in the pinned core and totals off by a handful. The frozen-until cap already excludes new uploads. Remaining drift is other users' edits to resident images. |
-| Index migrations | Marginal. Pinning one index avoids rare duplicates; migrations occur about every two years and last about two days ([batch editing §10](batch-editing-at-scale.md#10-index-migration)). |
+| Index migrations | Marginal. Pinning one index avoids rare duplicates; migrations occur about every two years and last about two days ([batch editing §10](zz%20Archive/editing/batch-editing-at-scale.md#10-index-migration)). |
 | Future editing | **Negative.** A PIT hides the user's own writes until the next search, conflicting with patch-in-place after writes ([KUP-043](bug-backlog.md#kup-043)). |
 
 Keep the endpoints PIT-ready (build plan decision 4) at no cost. Revisit only if real users

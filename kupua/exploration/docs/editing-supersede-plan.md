@@ -1,5 +1,7 @@
 # Last edit wins: field-level supersede plan (draft, 29 November 2026)
 
+> **Archived 12 December 2026: implementation completed at selected scope.** The [queue design](editing-queue-design.md) owns as-built decisions. Selected December correctness checks do not complete the comparative stress or benchmark programme.
+
 Status: **implemented in the working tree (29 November 2026), checkpoints A-F done; see "Implementation status" below for what differs from this plan.** Originally written for independent challenge and detail-filling by other agents. The stress sessions in [editing-queue-design.md](editing-queue-design.md) §11 and the measurements in §8 still run after the implementation and have not been done. Grid's rules come from the code-cited [Kahuna editing inventory](01%20Research/01-kahuna-editing-inventory.md); Kahuna is the source of business rules, not of the mechanism. Evidence for the decisions is kept in Appendix A of this file.
 
 ## Implementation status (29 November 2026)

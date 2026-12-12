@@ -1,6 +1,72 @@
 # Editing Performance: Evidence and Policy Plan
 
-## Current Direction (27 November)
+## Current Direction (12 December)
+
+Keep observation and delivery separate; earlier latency results are not current
+acceptance gates. The [evidence ledger](editing-performance-evidence.md) owns
+measurements, and the [queue design](editing-queue-design.md) records as-built
+scheduling decisions. Relevant dispositions:
+
+- **Fixed, bounded:** [KUP-058](bug-backlog.md#kup-058) compacted and paged the
+  journal; its 5,000-target serialization cost fell sharply, but other long
+  tasks remained. [KUP-059](bug-backlog.md#kup-059) serialized the Rights/derived
+  race within one client; that is not a cross-client guarantee.
+- **Still open:** [KUP-060](bug-backlog.md#kup-060) has targeted repairs but the
+  separate peer-exclusion residual is unexplained. December overlap success
+  neither reproduced nor closed that residual.
+- **Not revalidated:** earlier Rights completion, U0 no-auto, label-add and
+  settled Credit timing gaps predate later changes. December overlap checks
+  are bounded correctness evidence, not a rerun of the comparative benchmarks
+  or full B1-B6 stress programme. Do not rerun them without a named decision.
+- **Selected:** ordinary signed duplicate detection does not deliberately wait.
+  The 12 December local probe supports that starting policy, not production
+  hit rate, throughput, or server-side savings from browser cancellation.
+
+## Candidate Follow-Up
+
+This is optional maintenance after acceptance, not a test mandate. Commission
+one question at a time, on disposable local Grid. Do not run shared-system
+mutations or treat an old single-machine timing as a production target.
+
+1. **Soft Delete and Undelete: first stress baseline.** Use fresh, equivalently
+  eligible cohorts on Kupua and Kahuna; compare only actions both expose with
+  the same semantics. Separate admission, last acknowledgement, independent
+  state confirmation and user-visible settlement. Check that protected images
+  remain untouched, acknowledgements are not mistaken for readback, and
+  navigation remains usable during a batch. Record request counts and peak
+  concurrency. Start small; expand only if the result would change pacing or
+  fix a correctness problem. This does not cover privileged removal or takedown.
+
+  **Correctness preflight, before timing:** extend the existing publication
+  geometry browser case to publish an explicit deletion marker for a selected,
+  visible resident image in a scrolling result set. Verify that the slot and
+  adjacent geometry stay put, the selected ID remains but cannot be acted on,
+  and traversal skips the slot. Existing cases separately cover compaction in a
+  fitting set, scrolling geometry for an unavailable slot, and deleted Detail
+  traversal. Do not substitute a missing read or 404 for a deletion marker.
+  A2's route choice is settled; Unit D's simulated publication gate does not
+  need rerunning to answer this narrower question.
+2. **Rights: best repeat candidate.** Reuse the [100-image matched bracket](editing-performance-evidence.md#phase-3-scheduler-matched-rights-bracket-28-november)
+  to ask whether the current scheduler still trades slower completion for
+  lower write pressure. Recover the cohort or match eligibility and starting
+  values; bracket current builds in one run. Retain the original UI completion
+  signals, but also report a common independently verified Rights/derived
+  boundary. Old results are context unless versions, topology, cohort, and
+  timing endpoints can be reproduced. Keep this separate from KUP-060.
+3. **Upload: conditional repeat.** The [17-file matched bracket](editing-performance-evidence.md#matched-large-file-upload-comparison-2-december)
+  has a reusable workload and endpoint. Rerun only to answer a transfer or
+  follow-up question, with equivalent bytes, formats, embedded Description mix,
+  unique fresh identities and paired arms. To assess duplicate lookup overhead,
+  use a separate local known-match/fresh cohort and measure request cost and
+  on-time hit rate alongside transfer progress; don't repeat the small bracket
+  or infer backend savings from browser abort.
+
+Keep bug-finding separate from timing. Report a reproducible user-visible case
+and its smallest witness in the backlog or visual ledger; don't reopen editing
+acceptance for every historical gap. The older sections below retain methodology
+and evidence context, not instructions to resume their execution sequence.
+
+## Historical Direction (27 November)
 
 The goal extends beyond Upload: one user should be able to browse smoothly from
 arbitrary positions, preserve position and focus, edit, and continue working

@@ -1,5 +1,7 @@
 # Step 4: Fresh Edits Without Losing Your Place
 
+> **Archived 12 December 2026: selected publication route implemented.** Unit D accepted simulated publication, not deployed writes or deletion performance. See the [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md#2-who-owns-the-work) for the current contract.
+
 **Implementation plan, 5 November 2026. The operator accepted Unit D and the
 Step-4 simulated foundation on 7 November after integrated validation and independent
 review. Units A-D are complete within the documented scope and limits. Step 5 and
@@ -1978,7 +1980,7 @@ Consult when a particular premise needs provenance:
 
 - [Completed API build decisions](03%20Ce%20n'est%20pas%20une%20pipe%20dream/api-build/api-build-00-plan.md): PIT-less API, mget versus singleton, AI and topology limits. Later explicit data-mode directives supersede historical development fallbacks.
 - [P23 timestamp provenance](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p23-query-mapping-s1.md#f4-identity-and-edited-date-provenance-are-now-joined) and [P33 write lifecycles](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md): historical source evidence, recheck controlling code.
-- [Batch editing](batch-editing-at-scale.md): source/event/projection and capacity distinctions; its older universal count/conflict/cap claims are not current acceptance.
+- [Historical batch research](zz%20Archive/editing/batch-editing-at-scale.md): source-write capacity, event propagation and indexed visibility are separate constraints. A successful capped run does not imply a universal count, conflict guarantee or safe production cap; reuse the existing capped runner before proposing a larger workflow.
 - [Archived Justified plan](zz%20Archive/justified-density-prototype-plan.md): geometry and density-continuity rationale only. Archived execution/review gates are not active instructions.
 
 These documents are the reading set, not a claim of line-by-line repository review.

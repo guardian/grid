@@ -1,5 +1,23 @@
 # Editing Performance: Evidence Ledger
 
+## Signed Re-upload Lookup Timing, 12 December
+
+Foreground Vite Kupua at `c859111f44`, using the disposable local Grid and signed transport. Used the real upload store and submission path with an in-memory fetch probe, not native picker timing or a shipped feature. The probe started one authenticated exact-ID read alongside preparation and scored only validated responses delivered before the storage PUT. The grace variant waited at most a nominal 25 ms after preparation if the read was pending, with a 250 ms batch budget; this was implemented at the prepare-response boundary, before any existing transfer-recovery work. Browser timers can overshoot. No transfer was skipped or replayed.
+
+Each arm used two known matches (187 KB and 51.3 MB JPEGs) and two distinct fresh controls (187 KB and 9.3 MB JPEGs) verified absent before submission. The small seed was generated in browser memory; the large files came from the cached large-reload cohort, with fresh variants made using JPEG comments. Six arms ran no-wait/grace/grace/no-wait at normal timing, then no-wait/grace with 40 ms injected only into delivery of the lookup result. A separate no-lookup/no-wait/no-wait/no-lookup bracket used equivalent files and fresh controls.
+
+| Condition | Known matches before transfer | Deliberate wait | First PUT / batch settled |
+|---|---:|---:|---|
+| Normal, no wait (including bracket) | 8/8 | 0 ms | Bracket: 75-85 ms / 9.20-9.93 s |
+| Normal, grace | 4/4 | 0 ms | 68-83 ms / 7.81-7.84 s |
+| Lookup delivery +40 ms, no wait | 0/2 | 0 ms | 60 ms / 8.98 s |
+| Lookup delivery +40 ms, grace | 2/2 | 86 ms summed | 122 ms / 9.23 s |
+| No-lookup control bracket | Not checked | 0 ms | 83-108 ms / 8.84-10.09 s |
+
+All 42 attempts including seeds had one HTTP-200 storage PUT, acknowledged queued notification, and a clean settled app outcome. Independent reads verified all 22 distinct identities. No fresh control was scored as a prior match. The probe blocked no requests and was removed. Batch settlement includes normal follow-ups; timing starts at store submission, not file selection, and does not measure paint.
+
+**Recommendation:** start with no deliberate wait if implementing the lookup. Grace added no coverage at normal local timing, but recovered both delayed positives in one controlled pair. The baseline bracket did not show a consistent slowdown; its sample cannot rule out contention at scale. Lookup-only delay is not whole-network throttling or a production latency profile. The 250 ms batch ceiling was not exercised; no production policy, scale benchmark, or UI implementation was validated by this probe.
+
 ## Hosted 500-File Kupua Repeat, 8 December
 
 One foreground hosted Kupua run on the disposable local Grid repeated the
@@ -57,14 +75,23 @@ the code change or treating this as a matched benchmark.
 
 ## Manual Batch Correctness Follow-Up, 8 December
 
-Three local manual-edit stress trials checked 40-image Description/Title/label
-overlap, 100-image Rights and derived metadata, and a fresh 99-image
-Description/Byline overlap. All expected writes returned 200 once, and source
-and indexed values matched; six local Thrall metrics warnings were recorded.
-An intervening 99-image setup was invalid because the driver appended to a
-prefilled field and its guard blocked the Byline requests. See the
-[stress evidence](editing-stress-B1.md#manual-batch-follow-up-8-december) for
-the exact overlap, preserved-field checks, invalid setup and limitations.
+Three disposable-local Search trials used real Details controls, with scripted
+overlap after the first Description acknowledgement. Independent source and
+index reads confirmed the intended values: 40/40 Description, Title and label;
+100/100 Rights, Byline, Credit and Image Type; and 99/99 Description and Byline
+on a fresh cohort. Each expected write returned 200 exactly once; checked
+unrelated fields and untouched controls stayed unchanged. Four label writes
+began before the final Description acknowledgement; the second metadata write
+family in both overlap trials began only after the first finished. The Rights
+trial reused the first cohort after the 40-image trial. Thrall logged six
+metrics warnings; no ERROR or FATAL headers were seen in the bounded service logs.
+
+An earlier 99-image setup was invalid: the driver appended to a prefilled Byline
+and its guard blocked all 99 Byline writes before dispatch. Do not combine it
+with the successful fresh repeat. These are correctness witnesses, not matched
+performance or physical-input measurements. They did not cover Stop, reload,
+leases, collections, photoshoot or cross-client edits, and do not close
+[KUP-060](bug-backlog.md#kup-060) or refute the equal-timestamp indexing defect.
 
 ## Matched Large-File Upload Comparison, 2 December
 

@@ -1246,7 +1246,7 @@ keyboard/touch needs it, without shrinking existing controls or adding re-render
 work to every scroll frame.
 
 Cross-density badge proposals and the selected always-inline editing model have a
-separate [UI decisions guide](gradually-growing-teeth.editing-ui-decisions.md).
+separate [UI decisions guide](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md).
 The field-task alternative was rejected; inline controls are integrated in Kupua,
 with new saves disconnected. Thumbnail badge proposals remain unimplemented and
 do not change the behavior inventoried here.

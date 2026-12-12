@@ -50,6 +50,24 @@ was subsequently implemented at its bounded label scope.
 
 ### Current status and shared ownership
 
+**Current disposition (12 December 2026): Editing and Upload are accepted at
+their shipped scope.** The operator accepts the existing workflow; this is not
+a claim that every original test was formally recorded. Soft Delete and Undelete
+are shipped, not remaining implementation. This disposition supersedes older
+acceptance and next-step wording in the detailed plans.
+
+**Remaining feature work:** crop, usage deletion and takedown. See
+[crop](#step-13-save-crops-create-full-frame-exports-and-browse-their-results),
+[privileged crop and usage removal](#step-18-privileged-crop-and-usage-removal)
+and [guided takedown](#step-19-guided-takedown-including-the-hard-delete-decision)
+for context, not authorization to implement or run destructive operations.
+Other historical parity proposals are not an active backlog.
+
+**Optional follow-up:** use the [bug backlog](bug-backlog.md) and
+[visual ledger](mutation-ui-visual-ledger.md#appendix-findings-and-gaps) for
+specific defects and UI evidence, and the [performance plan](editing-performance-plan.md#candidate-follow-up)
+for repeatable comparisons. These are improvement opportunities, not acceptance gates.
+
 **Selection and execution policy (26 November 2026):** selection owns the limit (`SELECTION_CAP`, configured with `VITE_SELECTION_CAP`, currently 5,000 by default). Ordinary selection edits, including Library and Photoshoot, must not impose a smaller per-action image limit. Capture the intended targets; process them in bounded groups (currently 100), retaining pacing, authority checks, partial outcomes and readback. Group size is not a selection limit. Share with URL may need a lower bound only if the encoded URL length cannot otherwise be accommodated; batch full-frame crop may be restricted for cropper workload. Any other exception needs measured infrastructure evidence and an explicit decision. Historical trial sizes below are not new admission rules.
 
 Library and Photoshoot capture one action across groups. Each group requires fresh targets before dispatch. A failed group preflight leaves earlier results intact and the remainder unsent. Client fixture results establish neither backend capacity nor rights propagation.
@@ -98,7 +116,7 @@ For bounded work in one tab, a save captures its target IDs; changing selection 
 
 These are client guarantees, not transactions. Two editors changing different fields on one image can still lose an edit ([GRID-020](bug-backlog.md#grid-020)). Syndication replacement checks the lease UUID the user approved, but cannot make the subsequent server replacement atomic ([GRID-027](bug-backlog.md#grid-027)). Label authorization remains a service-owner decision ([GRID-028](bug-backlog.md#grid-028)). [Soft Delete and Undelete](#step-17-soft-delete-and-restore) are connected. Grid now awaits the delete handoff before 202, but absence from search is not proof and cross-client lifecycle ordering remains open ([GRID-012](bug-backlog.md#grid-012), [GRID-010](bug-backlog.md#grid-010)).
 
-For the dated review and its companion ledgers, see the [23 November editing audit](zz%20Archive/2026-11-23-editing-audit/editing-trust-assessment.md). The [changelog](changelog.md) records the client repairs.
+For the dated review and its companion ledgers, see the [23 November editing audit](zz%20Archive/editing/2026-11-23-editing-audit/editing-trust-assessment.md). The [changelog](changelog.md) records the client repairs.
 
 ### Known recorded-work limits (28 November review)
 
@@ -457,7 +475,7 @@ browser-policy certification; no performance campaign or live write was performe
 **Historical Step-3 boundary:** mobile editing UX was deferred at this checkpoint.
 The separately selected Step-7 expansion subsequently integrated actual desktop/mobile
 metadata controls; see the [current implementation checkpoint](#current-implementation-checkpoint)
-and [UI decisions](gradually-growing-teeth.editing-ui-decisions.md). Physical-phone
+and [UI decisions](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md). Physical-phone
 keyboard/native-picker acceptance remains distinct from browser emulation. Direct-ES
 editing remains unavailable.
 
@@ -525,7 +543,7 @@ mobile UX is not a claim of mobile completion, and closeout does not enable savi
 
 **Depends on:** completed steps 1-3 and the bounded execution authority below.
 
-**Execution scope, 7 November:** the [implementation plan](gradually-growing-teeth.step-4-publication-plan.md)
+**Execution scope, 7 November:** the [implementation plan](zz%20Archive/editing/gradually-growing-teeth.step-4-publication-plan.md)
 owns accepted choices, rationale, freshness, performance and proof details. Units A-B
 have completed their checkpoints; separately authorized Unit C is implemented and
 validated at its operator checkpoint. Unit D was separately confirmed on 7 November
@@ -620,7 +638,7 @@ Do not add N concurrent singleton polling loops, and do not treat zero results a
 successful deletion or lost permission as successful convergence.
 
 The 5 November review found literal-label predicate and projection limits. The
-[detailed plan](gradually-growing-teeth.step-4-publication-plan.md#52-readback-documents-first-for-the-initial-label-proof)
+[detailed plan](zz%20Archive/editing/gradually-growing-teeth.step-4-publication-plan.md#52-readback-documents-first-for-the-initial-label-proof)
 records the accepted mget-first observation path for the initial label proof,
 with count remaining a separately justified optimization. Implementation follows
 the Unit-A session checkpoints above; this choice authorizes no backend repair
@@ -758,7 +776,7 @@ does not provide a general per-item retry workflow. Appending text, adding lease
 creating crops and collection appends must not be blindly replayed. Use batched convergence,
 bounded mget and coalesced publication; keep browsing responsive during progress updates.
 
-**Executor pointers:** [batch report section 0](batch-editing-at-scale.md#0-realistic-next-steps),
+**Executor pointers:** [batch report section 0](zz%20Archive/editing/batch-editing-at-scale.md#0-realistic-next-steps),
 [GRID-019](bug-backlog.md#grid-019), [tuning constants](../../src/constants/tuning.ts),
 [mget implementation](../../src/dal/grid-api-search-adapter.ts),
 [Kahuna batch reference](../../../kahuna/public/js/util/batch-tracking.js).
@@ -1037,7 +1055,7 @@ their operation implementations or authorizing activation.
 | 20: Share and drag | Captured-ID link preparation; original and saved-crop drag payloads with canonical grants. | Clipboard delivery and feedback, embedding and external consumer acceptance. |
 
 Other later-step families are unchanged by these UI batches. The
-[UI decisions](gradually-growing-teeth.editing-ui-decisions.md) own selected interactions
+[UI decisions](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md) own selected interactions
 and deferred badge ideas; the [Kahuna reference](gradually-growing-teeth.kahuna-editing-ui-reference.md)
 retains source/local observations useful for finishing the remaining families. Neither
 document authorizes a later command or live trial.
@@ -1623,14 +1641,10 @@ native Back to the originating list, with a surviving-neighbour refresh. A compl
 owned by its initiating route does not navigate. The additional deleted-image Detail styling
 and attribution treatment are separate design decisions.
 
-**Placement contract:** use the
-[contextual deletion policy](gradually-growing-teeth.step-4-publication-plan.md#56-unavailable-and-deleted-entries).
-Successful deliberate deletion should
-remove confirmed targets and close the gaps; unsolicited changes should not disturb
-visible browsing. Offscreen cleanup is permitted only when it leaves visible geometry,
-navigation and selection undisturbed. Removing confirmed images from the initiating selection
-does not change the operation's captured targets. There is no external-change delivery or
-offscreen-compaction engine in this step.
+**Placement contract:** see the [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md#2-who-owns-the-work).
+Confirmed deletion compacts a complete fitting result set; a scrolling set keeps
+the slot and traversal skips it. Omission is not deletion evidence. This does
+not add external-change delivery or offscreen compaction.
 
 Keep ordinary Delete strictly soft. Preview exact IDs/count, require deliberate confirmation,
 recheck per-image deletion capability and refuse protected images. Do not remove usages/crops
@@ -1785,7 +1799,7 @@ These are follow-on capabilities, not prerequisites for the first editing releas
    bounded result or refuse the incomplete resolution before writing, never silently use the
    first hit/page. [P26 Q4/C2](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p26-configuration-evidence.md#q4-existing-alamy-and-sample-uploader-read-contracts)
    records the existing script's first-page limitation; no script execution is needed to test this.
-   Reuse the capped operation runner first. Read [batch report section 7](batch-editing-at-scale.md#7-hand-run-scripts--can-kupua-replace-them).
+   Reuse the capped operation runner first. Read [batch report section 7](zz%20Archive/editing/batch-editing-at-scale.md#7-hand-run-scripts--can-kupua-replace-them).
 2. **Better conflict handling:** field-level/conditional mutations and meaningful conflict UI
    if concurrent editing requires more than the explicitly accepted fresh-read compromise.
    Before-value undo must refuse to overwrite a later third-party change; it is a new operation,
@@ -1808,7 +1822,7 @@ and [R32/R33](gradually-growing-teeth.upload-workplan.md#navigation-and-editing-
 cover durable batches, Form exposure/customization and explicit batch/selection handoffs.
 Do not silently fold them into U5 or claim local batch history is durable.
 
-**Executor pointers:** [batch recommendations and limits](batch-editing-at-scale.md#9-recommendations-in-detail),
+**Executor pointers:** [batch recommendations and limits](zz%20Archive/editing/batch-editing-at-scale.md#9-recommendations-in-detail),
 [selections versus operations](00%20Architecture%20and%20philosophy/05-selections.md#15-selections-vs-operations--separate-problems),
 [P33 source-of-truth lifecycle](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md).
 The older selection guide's speculative ES update-by-query wording must not override the newer

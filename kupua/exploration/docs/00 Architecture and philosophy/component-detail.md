@@ -780,7 +780,8 @@ cancelled on unmount. Clear and Home remain separate operations; Home resets the
 
 In the compact shell the CQL editor shows only the free-text part of the query
 (`splitFieldTerms` in `cql-query-edit.ts`); field terms live as chips in the Refine sheet and are
-merged back without duplicates. Clear keeps those chips. Compact always keeps the Refine button,
+merged back without duplicates. Search Clear removes the query, including its field chips,
+and AI text; it does not reset other filters. Compact always keeps the Refine button,
 including landscape; desktop replaces its inline free-to-use, date and sort controls with a
 filters dropdown below 760px. The badge shows the compact chip count, otherwise a dot for
 non-default filters. Phone Reset clears field chips and filter defaults in one discrete search
@@ -1443,9 +1444,14 @@ capacity, no-replay and original/override semantics.
 
 Shared field layout and Add/pill actions remain presentation helpers, not authorization
 or a generic command framework. [The roadmap's UI register](../gradually-growing-teeth.kupua-edits-steps.md#ordinary-metadata-ui-coverage)
-owns field coverage and remaining schema/save work; [UI decisions](../gradually-growing-teeth.editing-ui-decisions.md)
-owns selected interactions and deferred badge proposals. Source, Subjects, configured
-aliases without schema and system fields do not become writable by inference.
+owns field coverage. Source, configured aliases without schema and system fields
+do not become writable by inference.
+
+Compact selection editing keeps Labels and Keywords inline: value text searches,
+the close control removes, and partial values can offer Apply to all. Add opens
+the field input; there is no separate field editing screen or Save all. Shared
+Description prefills the draft; mixed Description starts blank in Overwrite mode.
+Blank Overwrite clears a populated or mixed value; blank Add before/after is a no-op.
 
 ## Multi-Image Metadata (`components/MultiImageMetadata.tsx`)
 
