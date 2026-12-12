@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { activityIssues } from "./activity-issues";
-import { countEntryGroups, summariseLive, summariseUploads, uploadProgressText } from "./activity-view";
+import { countEntryGroups, fullFrameCounts, summariseLive, summariseUploads, uploadProgressText } from "./activity-view";
 import { hasUploadReceipt, justUploaded, justUploadedVersion, noteUploadBatches, subscribeJustUploaded } from "./just-uploaded";
 import { metadataEditorStore } from "@/stores/metadata-editor-store";
 import { useImageActionStore } from "@/stores/image-action-store";
@@ -24,6 +24,10 @@ export interface ActivitySummary {
 }
 
 const EMPTY: ActivitySummary = { problems: 0, running: false, done: 0, total: 0, percent: 0, uploaded: 0, uploadedFiles: 0, uploadedKey: "", visible: false, label: "" };
+let detailSnapshot = EMPTY;
+let detailFrameId: number | undefined;
+const sameSummary = (left: ActivitySummary, right: ActivitySummary) =>
+  (Object.keys(left) as (keyof ActivitySummary)[]).every(key => left[key] === right[key]);
 
 let editor = metadataEditorStore;
 let snapshot = EMPTY;
@@ -71,18 +75,25 @@ function refresh(): boolean {
     const problems = uploads.problems + entryProblems;
     const uploading = uploads.running > 0;
     const lifecycle = useImageLifecycleStore.getState().active;
-    const saving = live.count > 0 || lifecycle !== null;
-    const total = (uploading ? uploads.total : 0) + live.total + (lifecycle?.ids.length ?? 0);
-    const done = (uploading ? uploads.done : 0) + live.done + (lifecycle?.confirmed ?? 0);
-    const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, uploading && uploadProgressText(uploads.done, uploads.total), saving && "saving",
-      !problems && !uploading && !saving && receiptCount && (rows.length < receiptCount ? "upload batches" :
-        rows.some(row => row.duplicates) ? `${uploadedFiles} ${uploadedFiles === 1 ? "file" : "files"} handled` : `${uploadedFiles} just uploaded`)].filter(Boolean).join(", ");
-    const running = uploading || saving;
-    const next: ActivitySummary = { problems, running, done: uploads.done, total: uploads.total, percent: total ? Math.floor(100 * done / total) : 0, uploaded: rows.length, uploadedFiles,
-      uploadedKey, visible: problems > 0 || running || receiptCount > 0, label };
-    const same = (Object.keys(next) as (keyof ActivitySummary)[]).every(key => next[key] === snapshot[key]);
-    if (!same) snapshot = next;
-    return !same;
+    const summarise = (excluded?: ReturnType<typeof fullFrameCounts>): ActivitySummary => {
+      const saving = live.count > (excluded ? 1 : 0) || lifecycle !== null;
+      const total = (uploading ? uploads.total : 0) + live.total + (lifecycle?.ids.length ?? 0) - (excluded?.total ?? 0);
+      const done = (uploading ? uploads.done : 0) + live.done + (lifecycle?.confirmed ?? 0) - (excluded?.confirmed ?? 0);
+      const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, uploading && uploadProgressText(uploads.done, uploads.total), saving && "saving",
+        !problems && !uploading && !saving && receiptCount && (rows.length < receiptCount ? "upload batches" :
+          rows.some(row => row.duplicates) ? `${uploadedFiles} ${uploadedFiles === 1 ? "file" : "files"} handled` : `${uploadedFiles} just uploaded`)].filter(Boolean).join(", ");
+      const running = uploading || saving;
+      return { problems, running, done: uploads.done, total: uploads.total, percent: total ? Math.floor(100 * done / total) : 0, uploaded: rows.length, uploadedFiles,
+        uploadedKey, visible: problems > 0 || running || receiptCount > 0, label };
+    };
+    const next = summarise();
+    const singleFrame = fullFrames.find(batch => batch.active && batch.receipts.length === 1);
+    const nextDetail = singleFrame ? summarise(fullFrameCounts(singleFrame)) : EMPTY;
+    const changed = !sameSummary(snapshot, next);
+    const detailChanged = detailFrameId !== singleFrame?.id || !sameSummary(detailSnapshot, nextDetail);
+    if (changed) snapshot = next;
+    if (detailChanged) { detailSnapshot = nextDetail; detailFrameId = singleFrame?.id; }
+    return changed || detailChanged;
   } finally { busy = false; }
 }
 
@@ -116,8 +127,12 @@ const getSnapshot = () => { if (!listeners.size) refresh(); return snapshot; };
 const idle = () => () => {};
 
 /** Only a host that can show Activity passes `enabled`; all of them share one scan. */
-export function useActivity(enabled = true): ActivitySummary {
-  return useSyncExternalStore(enabled ? subscribe : idle, enabled ? getSnapshot : () => EMPTY, () => EMPTY);
+export function useActivity(enabled = true, inlineFrameId?: number): ActivitySummary {
+  return useSyncExternalStore(enabled ? subscribe : idle, () => {
+    if (!enabled) return EMPTY;
+    const current = getSnapshot();
+    return inlineFrameId !== undefined && inlineFrameId === detailFrameId ? detailSnapshot : current;
+  }, () => EMPTY);
 }
 
 /** Only the key of the just-uploaded set, so a list re-renders for that and not for every change in the summary. */

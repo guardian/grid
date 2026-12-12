@@ -5,6 +5,7 @@ import { markUploadDuplicatesRestored } from "./upload-jobs-store";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
 import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { invalidateGridSession, resetGridSessionForTests, restoreGridSession } from "@/lib/grid-api-instance";
+import { uploadBatchFacts } from "@/lib/just-uploaded";
 
 it("reports owned followup transitions but not unrelated metadata activity", async () => {
   const { createMetadataEditorStore, reportUploadFollowups } = await import("./metadata-editor-store");
@@ -195,6 +196,38 @@ describe("route-independent upload jobs", () => {
     const attempts = useUploadJobsStore.getState().batches.find(batch => batch.id === id)?.attempts;
     expect(vi.mocked(submitGridUpload).mock.calls.map(([input]) => input.name)).toEqual(attempts?.map(attempt => attempt.name));
     expect(attempts?.map(attempt => attempt.name)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+  });
+
+  it("retains a dispatched match across interruption without admitting a failed upload to the batch", async () => {
+    vi.useFakeTimers();
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key),
+    });
+    const imageId = "a".repeat(40);
+    let failTransfer!: () => void;
+    vi.mocked(submitGridUpload).mockImplementationOnce(async (_file, progress) => {
+      progress("preparation", imageId);
+      progress("transfer", imageId, { uploadTime: "2026-12-01T12:00:00Z", uploadedBy: "original-uploader" });
+      await new Promise<void>(resolve => { failTransfer = resolve; });
+      return { outcome: "failed", stage: "transfer", imageId };
+    });
+    submitUploadFiles([file("duplicate.jpg")]);
+    await vi.advanceTimersByTimeAsync(1);
+    const interrupted = loadUploadBatches()[0].attempts[0];
+    expect(interrupted).toMatchObject({ phase: "interrupted", statusId: imageId, alreadyInGrid: true });
+    expect(interrupted.submission).toBeUndefined();
+    expect([...stored.values()].join("")).not.toContain("original-uploader");
+
+    failTransfer();
+    await vi.advanceTimersByTimeAsync(1);
+    const batch = useUploadJobsStore.getState().batches[0];
+    expect(uploadAttention(batch.attempts[0])).toBe(true);
+    const { copies, ordinaryMatches } = uploadBatchFacts(batch);
+    expect(copies).toEqual([batch.attempts[0]]);
+    expect(ordinaryMatches.has(imageId)).toBe(false);
   });
 
   it.each([false, true])("settles deleted duplicates without new-upload follow-ups (restored before readback: %s)", async restored => {

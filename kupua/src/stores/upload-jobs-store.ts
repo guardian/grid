@@ -3,7 +3,7 @@ import { UPLOAD_BATCH_MAX_AGE_MS } from "@/constants/tuning";
 import { uploadBatchMembership } from "@/lib/browsing-context";
 import { BATCH_STORAGE_PREFIX, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { mintKupuaKey } from "@/lib/orchestration/history-key";
-import { observeGridUpload, observeUploadedImage, submitGridUpload, type UploadSubmission } from "@/lib/upload-commands";
+import { observeGridUpload, observeUploadedImage, submitGridUpload, type AlreadyInGrid, type UploadSubmission } from "@/lib/upload-commands";
 import { getLastGridSessionLoss, isGridSessionInvalidated, subscribeGridSessionChange } from "@/lib/grid-api-instance";
 import { sessionCause } from "@/lib/operation-issues";
 import { redactUploadError } from "@/lib/upload-error";
@@ -24,6 +24,7 @@ export type UploadAttempt = {
   knownRestoredDuplicate?: true;
   interrupted?: boolean;
   submission?: UploadSubmission;
+  alreadyInGrid?: AlreadyInGrid | true;
   message?: string;
   notificationDismissed?: boolean;
   /** Preset labels captured at submission, kept until follow-ups are sent so a reload can still send them. */
@@ -336,11 +337,11 @@ async function transferNext(): Promise<void> {
             scheduleRecovery(imageId, until);
           }, TRANSFER_VISIBILITY_INTERVAL);
         };
-        const submission = await submitGridUpload(file, (stage, statusId) => {
+        const submission = await submitGridUpload(file, (stage, statusId, alreadyInGrid) => {
           if (controller.signal.aborted) return;
           if (statusId) flushSkippedCopies();
           update(id, { phase: stage === "preparation" ? "preparing" : stage === "transfer" ? "transferring" : "processing",
-            ...(statusId ? { statusId } : {}) }, !statusId || statusId === reportedStatusId);
+            ...(statusId ? { statusId } : {}), ...(alreadyInGrid && { alreadyInGrid }) }, !alreadyInGrid && (!statusId || statusId === reportedStatusId));
           if (statusId) reportedStatusId = statusId;
         }, controller.signal, { shouldCheck: () => canRecover() && canAdvance(),
           dispatched: statusId => scheduleRecovery(statusId, Date.now() + OBSERVE_FOR), settled: cancelRecovery }, imageId => {

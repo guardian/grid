@@ -20,6 +20,7 @@ const attemptSchema = z.object({
   phase: z.enum(["waiting", "preparing", "transferring", "processing", "visibility", "complete", "deleted-duplicate", "restored-duplicate", "failed", "blocked", "uncertain", "interrupted"]),
   processingComplete: z.boolean().optional(), notificationDismissed: z.boolean().optional(),
   knownRestoredDuplicate: z.literal(true).optional(),
+  alreadyInGrid: z.literal(true).optional(),
   recoveredByVisibility: z.literal(true).optional(),
   presets: z.array(z.string()).readonly().optional(), metadataNeedsAttention: z.literal(true).optional(),
   followupNeeds: z.array(z.object({
@@ -77,6 +78,7 @@ function encodeBatch(batch: UploadBatch, revision: number): z.input<typeof descr
     }
     if (attempt.processingComplete !== undefined) details.processingComplete = attempt.processingComplete;
     if (attempt.knownRestoredDuplicate) details.knownRestoredDuplicate = true;
+    if (attempt.alreadyInGrid) details.alreadyInGrid = true;
     if (attempt.recoveredByVisibility) details.recoveredByVisibility = true;
     if (attempt.notificationDismissed !== undefined) details.notificationDismissed = attempt.notificationDismissed;
     if (attempt.presets !== undefined) details.presets = attempt.presets;

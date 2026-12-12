@@ -365,7 +365,9 @@ it("keeps an open file focused when a newer receipt moves its batch to Earlier b
 });
 
 it("reveals a mixed batch behind the history chevron without repeating its files under Needs you", () => {
-  const older = { id: "local-mixed", createdAt: 1, attempts: [damaged("broken"),
+  const existingId = "b".repeat(40);
+  const older = { id: "local-mixed", createdAt: 1, attempts: [{ ...damaged("broken"),
+    statusId: existingId, alreadyInGrid: true as const },
     { id: "copy", name: "already-there.jpg", size: 1, phase: "deleted-duplicate" as const, statusId: "a".repeat(40) }] };
   const later = [2, 3, 4].map(createdAt => ({ id: `local-${createdAt}`, createdAt,
     attempts: [{ id: `attempt-${createdAt}`, name: `${createdAt}.jpg`, size: 1, phase: "processing" as const }] }));
@@ -381,6 +383,10 @@ it("reveals a mixed batch behind the history chevron without repeating its files
   expect(document.activeElement?.textContent).toContain("broken.jpg");
   expect(within(rowOf(panel, "uploaded:local-mixed")).getByText("Previously deleted")).toBeTruthy();
   expect(within(panel).getAllByText("already-there.jpg")).toHaveLength(1);
+  const file = within(document.activeElement as HTMLElement);
+  expect(file.getByText("Already in Grid")).toBeTruthy();
+  fireEvent.click(file.getByRole("button", { name: "Open image" }));
+  expect(router.navigate).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/search", search: expect.objectContaining({ image: existingId }) }));
 });
 
 it("refuses Select them above the selection cap and leaves the selection alone", () => {
@@ -457,6 +463,22 @@ it("shows a running save and a Full frame batch as In progress rows whose counts
     act(() => editor.setState({ saves: new Map([[1, { ...save, state: "finished" }]]) }));
     expect(screen.queryByRole("progressbar", { name: "Credit on 2 images" })).toBeNull();
   } finally { useImageActionStore.setState({ fullFrameBatches: [] }); editor.getState().dispose(); }
+});
+
+it("omits inline Full frame progress in Detail but keeps it after leaving Detail", () => {
+  const Detail = () => { useRegisterDetailHost(); return <UploadActivity detail inlineCropImageId="image" />; };
+  useImageActionStore.setState({ fullFrameBatches: [{ id: 4, active: true, receipts: [{ id: "image", status: "working" }] }] });
+  try {
+    const { rerender } = render(<><UploadActivity toolbar /><Detail /></>);
+    expect(screen.queryByRole("button", { name: /^Activity:/ })).toBeNull();
+    act(() => load([damaged("other")]));
+    expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you");
+    expect(within(openActivity()).queryByRole("progressbar", { name: "Full frame on 1 image" })).toBeNull();
+
+    rerender(<UploadActivity toolbar />);
+    expect(trigger().getAttribute("aria-label")).toBe("Activity: 1 needs you, saving");
+    expect(within(openActivity()).getByRole("progressbar", { name: "Full frame on 1 image" })).toBeTruthy();
+  } finally { useImageActionStore.setState({ fullFrameBatches: [] }); }
 });
 
 it("selects every image a save still names while this page holds it, not just the stored ones", () => {

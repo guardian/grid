@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 12 December 2026 - Detect ordinary signed re-uploads without delaying transfer
+
+After same-batch deduplication, a bounded authenticated exact-image lookup runs alongside signed preparation. Only a validated ordinary match available at storage PUT dispatch counts. Missing, failed and late reads leave the outcome unknown; the transfer and the separate recovery check are unchanged.
+
+Confirmed matches show Already in Grid below the batch thumbnail and in its Activity file list, distinct from new uploads and previously deleted files. The thumbnail shows original attribution only for batch members. Retained batch descriptors record only the match flag at dispatch, so interruption cannot erase it or imply successful transfer. Upload problems still appear independently and the existing image remains openable when a transfer fails.
+
 ### 12 December 2026 - Deduplicate signed uploads and group Activity by batch
 
 Within a signed submission, the first filename in upload order owns each hash and reports its real outcome. Later identical files do not prepare, transfer, or start metadata follow-ups; consecutive skips share one batch-record update. Separate batches and direct uploads are unchanged. No ordinary re-upload lookup is introduced.

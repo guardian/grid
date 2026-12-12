@@ -9,6 +9,7 @@ import { redactUploadError } from "./upload-error";
 export type UploadStage = "preparation" | "transfer" | "queued";
 export type UploadWriteOutcome = "acknowledged" | "blocked" | "rejected" | "uncertain";
 export type UploadFailureKind = "server" | "failed" | "size" | "session";
+export type AlreadyInGrid = { uploadTime: string; uploadedBy: string };
 export type UploadSubmission = {
   outcome: "accepted" | "blocked" | "failed" | "uncertain";
   stage: UploadStage;
@@ -31,6 +32,10 @@ type TransferRecovery = { shouldCheck: () => boolean; dispatched: (imageId: stri
 const imageIdPattern = /^[a-f0-9]{40}$/;
 const linksSchema = z.object({ links: z.array(z.object({ rel: z.string(), href: z.string() })) });
 const statusSchema = z.object({ data: z.object({ status: z.enum(["PREPARED", "QUEUED", "PROCESSING", "PENDING", "COMPLETED", "FAILED"]), errorMessage: z.string().nullish() }) });
+const existingImageSchema = z.object({ data: z.object({ id: z.string(),
+  uploadTime: z.string().refine(value => Number.isFinite(Date.parse(value))), uploadedBy: z.string().min(1),
+  softDeletedMetadata: z.null().optional(),
+}) });
 type Loader = { origin: string; prepare?: string; load?: string; status: string };
 let loaderRead: Promise<Loader | undefined> | undefined;
 
@@ -97,11 +102,27 @@ async function write(target: string, init: RequestInit, signal: AbortSignal, onS
   finally { onStorageSettled?.(); }
 }
 
-export async function submitGridUpload(file: File, progress: (stage: UploadStage, imageId?: string) => void,
+async function readExistingImage(imageId: string, signal: AbortSignal): Promise<AlreadyInGrid | undefined> {
+  try {
+    const response = await fetch(mediaApiUrl(`/images/${imageId}`), { credentials: "include", redirect: "error", signal });
+    if (response.status !== 200) {
+      void response.body?.cancel().catch(() => {});
+      return undefined;
+    }
+    const resource = existingImageSchema.safeParse(await response.json());
+    if (!signal.aborted && resource.success && resource.data.data.id === imageId) {
+      const { uploadTime, uploadedBy } = resource.data.data;
+      return { uploadTime, uploadedBy };
+    }
+  } catch { return undefined; }
+}
+
+export async function submitGridUpload(file: File, progress: (stage: UploadStage, imageId?: string, alreadyInGrid?: AlreadyInGrid) => void,
   signal: AbortSignal, recovery?: TransferRecovery, isRepeatedHash?: (imageId: string) => boolean): Promise<UploadSubmission> {
   let stage: UploadStage = "preparation";
   let imageId: string | undefined;
   let dispatched = false;
+  let lookup: AbortController | undefined;
   try {
     const reason = await admission();
     if (reason || signal.aborted) return { outcome: "blocked", stage, reason: reason ?? "Submission stopped.",
@@ -139,6 +160,10 @@ export async function submitGridUpload(file: File, progress: (stage: UploadStage
     if (!prepare || await admission() || signal.aborted) return { outcome: "blocked", stage, imageId };
     if (isRepeatedHash?.(imageId)) return { outcome: "blocked", stage, imageId };
     progress(stage, imageId);
+    lookup = new AbortController();
+    const lookupSignal = AbortSignal.any([signal, lookup.signal, AbortSignal.timeout(2_000)]);
+    let observedMatch: AlreadyInGrid | undefined;
+    void readExistingImage(imageId, lookupSignal).then(match => { observedMatch = match; });
     dispatched = true;
     const prepared = await fetch(prepare, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ [imageId]: file.name }), credentials: "include", redirect: "error",
@@ -163,7 +188,8 @@ export async function submitGridUpload(file: File, progress: (stage: UploadStage
     stage = "transfer";
     const statusId = imageId;
     const transferred = await write(target, { method: "PUT", body: file, headers: { "x-amz-meta-media-id": imageId } }, signal, () => {
-      progress("transfer", statusId);
+      lookup?.abort();
+      progress("transfer", statusId, observedMatch);
       if (wasMissing) recovery?.dispatched(statusId);
     }, recovery?.settled);
     if (transferred.outcome !== "acknowledged") return { outcome: transferred.outcome === "blocked" ? "blocked" : transferred.outcome === "rejected" ? "failed" : "uncertain", stage, imageId,
@@ -177,7 +203,7 @@ export async function submitGridUpload(file: File, progress: (stage: UploadStage
       ...(queued.httpStatus ? { httpStatus: queued.httpStatus } : {}), ...(queued.reason ? { reason: queued.reason } : {}) };
   } catch {
     return { outcome: dispatched ? "uncertain" : "failed", stage, imageId, reason: "Upload did not finish normally. No automatic retry was made." };
-  }
+  } finally { lookup?.abort(); }
 }
 
 export async function observeGridUpload(imageId: string, signal: AbortSignal): Promise<UploadObservation> {

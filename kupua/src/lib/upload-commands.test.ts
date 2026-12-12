@@ -122,6 +122,7 @@ describe("Grid upload transport", () => {
     signedConfig();
     const target = storage === "s3" ? storageTarget.href : storageTarget.href.replace(storageTarget.origin, "https://localstack.media.local.dev-gutools.co.uk");
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader())
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(Response.json({ [digest]: target }))
       .mockResolvedValueOnce(new Response(null, { status: 200 })).mockResolvedValueOnce(Response.json({ data: { status: "QUEUED" } }));
     vi.stubGlobal("fetch", transport);
@@ -136,24 +137,58 @@ describe("Grid upload transport", () => {
     };
     const result = await submitGridUpload(file, progress, signal, undefined, isRepeatedHash);
     expect(result).toEqual({ outcome: "accepted", stage: "queued", imageId: digest, queued: "acknowledged" });
-    expect(transport.mock.calls[3]).toEqual(["/grid-loader/prepare", expect.objectContaining({
+    expect(transport.mock.calls[4]).toEqual(["/grid-loader/prepare", expect.objectContaining({
       method: "POST", credentials: "include", redirect: "error", body: JSON.stringify({ [digest]: file.name }),
     })]);
-    expect(transport.mock.calls[4]).toEqual([target, expect.objectContaining({
+    expect(transport.mock.calls[5]).toEqual([target, expect.objectContaining({
       method: "PUT", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", body: file, headers: { "x-amz-meta-media-id": digest },
     })]);
-    expect(transport.mock.calls[4][1].signal).toBe(signal);
-    expect(transport.mock.calls[5]).toEqual([`/grid-loader/uploadStatus/${digest}`, expect.objectContaining({ method: "POST", body: '{"status":"QUEUED"}' })]);
+    expect(transport.mock.calls[5][1].signal).toBe(signal);
+    expect(transport.mock.calls[6]).toEqual([`/grid-loader/uploadStatus/${digest}`, expect.objectContaining({ method: "POST", body: '{"status":"QUEUED"}' })]);
     expect(JSON.stringify({ result, progress: progress.mock.calls })).not.toContain("X-Amz");
     const renamed = Object.assign(new Blob([file]), { name: "second filename.jpg" }) as File;
     await submitGridUpload(renamed, vi.fn(), signal, undefined, isRepeatedHash);
-    expect(transport).toHaveBeenCalledTimes(6);
+    expect(transport).toHaveBeenCalledTimes(7);
+  });
+
+  it.each(["early", "held", "wrong ID", "deleted", "failed read"])("uses only an exact ordinary match available at PUT dispatch (%s)", async timing => {
+    signedConfig();
+    const alreadyInGrid = { uploadTime: "2026-12-01T12:00:00Z", uploadedBy: "original-uploader" };
+    const match = () => Response.json({ data: { id: timing === "wrong ID" ? id : digest, ...alreadyInGrid,
+      ...(timing === "deleted" && { softDeletedMetadata: { deleteTime: alreadyInGrid.uploadTime, deletedBy: "reaper" } }),
+    } });
+    let releaseLookup!: (response: Response) => void;
+    let releasePut!: (response: Response) => void;
+    const lookup = vi.fn((_url: string, _init?: RequestInit) => timing === "held"
+      ? new Promise<Response>(resolve => { releaseLookup = resolve; })
+      : timing === "failed read" ? Promise.reject(new TypeError("fixture offline")) : Promise.resolve(match()));
+    const put = vi.fn(() => new Promise<Response>(resolve => { releasePut = resolve; }));
+    const bootstrap = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader());
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (url === `/api/images/${digest}`) return lookup(url, init);
+      if (url === "/grid-loader/prepare") return Promise.resolve(Response.json({ [digest]: storageTarget.href }));
+      if (url === storageTarget.href) return put();
+      if (url === `/grid-loader/uploadStatus/${digest}`) return Promise.resolve(new Response());
+      return bootstrap();
+    }));
+    const { submitGridUpload } = await import("./upload-commands");
+    const progress = vi.fn();
+    const pending = submitGridUpload(file, progress, new AbortController().signal);
+    await vi.waitFor(() => expect(put).toHaveBeenCalledOnce());
+    expect(progress).toHaveBeenCalledWith("transfer", digest, timing === "early" ? alreadyInGrid : undefined);
+    if (timing === "held") releaseLookup(match());
+    releasePut(new Response());
+    const result = await pending;
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(`/api/images/${digest}`, expect.objectContaining({ credentials: "include" }));
+    expect(result).toMatchObject({ outcome: "accepted", queued: "acknowledged" });
+    expect(progress.mock.calls.filter(([stage]) => stage === "transfer")).toHaveLength(1);
   });
 
   it.each([404, 200, 503])("arms recovery only for a missing image (baseline %s) and closes it before QUEUED", async status => {
     signedConfig();
     const recovery = { shouldCheck: () => true, dispatched: vi.fn(), settled: vi.fn() };
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader())
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(Response.json({ [digest]: storageTarget.href }))
       .mockResolvedValueOnce(new Response(null, { status }))
       .mockResolvedValueOnce(new Response(null, { status: 200 })).mockImplementationOnce(async () => {
@@ -163,7 +198,7 @@ describe("Grid upload transport", () => {
     vi.stubGlobal("fetch", transport);
     const { submitGridUpload } = await import("./upload-commands");
     expect(await submitGridUpload(file, vi.fn(), new AbortController().signal, recovery)).toMatchObject({ outcome: "accepted", queued: "acknowledged" });
-    expect(transport.mock.calls[4][0]).toBe(`/api/images/${digest}`);
+    expect(transport.mock.calls[5][0]).toBe(`/api/images/${digest}`);
     expect(recovery.dispatched.mock.calls).toEqual(status === 404 ? [[digest]] : []);
   });
 
@@ -175,6 +210,7 @@ describe("Grid upload transport", () => {
   ] as const)("keeps %s HTTP %s distinct without replay", async (failing, status, outcome, stage, queued, puts, queuedWrites) => {
     signedConfig();
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader())
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockResolvedValueOnce(failing === "prepare" ? new Response(null, { status }) : Response.json({ [digest]: storageTarget.href }))
       .mockResolvedValueOnce(new Response(null, { status: failing === "put" ? status : 200 }))
       .mockResolvedValueOnce(new Response(null, { status: failing === "queued" ? status : 200 }));
@@ -189,21 +225,23 @@ describe("Grid upload transport", () => {
     signedConfig();
     let release!: (response: Response) => void;
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader())
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }));
     vi.stubGlobal("fetch", transport);
     const { submitGridUpload } = await import("./upload-commands");
     const pending = submitGridUpload(file, vi.fn(), new AbortController().signal);
-    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(5));
     (await import("./grid-api-instance")).invalidateGridSession();
     release(Response.json({ [digest]: storageTarget.href }));
     expect(await pending).toMatchObject({ outcome: "blocked", stage: "transfer" });
     expect(await submitGridUpload(file, vi.fn(), new AbortController().signal)).toMatchObject({ outcome: "blocked" });
-    expect(transport).toHaveBeenCalledTimes(4);
+    expect(transport).toHaveBeenCalledTimes(5);
   });
 
   it("rejects foreign storage capabilities without sending bytes or exposing their contents", async () => {
     signedConfig();
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader())
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(Response.json({ [digest]: "https://foreign.example.test/secret-fixture-value" }));
     vi.stubGlobal("fetch", transport);
     const { submitGridUpload } = await import("./upload-commands");

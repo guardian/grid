@@ -244,6 +244,6 @@ export function UploadBatchSelector({ batch }: { batch?: string }) {
   </div>;
 }
 
-export function UploadActivity({ toolbar = false }: { toolbar?: boolean; detail?: boolean }) {
-  return <ActivityTrigger kind={toolbar ? "toolbar" : "detail"} />;
+export function UploadActivity({ toolbar = false, inlineCropImageId }: { toolbar?: boolean; detail?: boolean; inlineCropImageId?: string }) {
+  return <ActivityTrigger kind={toolbar ? "toolbar" : "detail"} inlineCropImageId={inlineCropImageId} />;
 }

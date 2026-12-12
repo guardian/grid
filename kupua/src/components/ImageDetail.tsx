@@ -983,6 +983,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
           {!isCompact && displayImage && <ImageActions context={actionContext} presentation="detail" actions={["share", "download", "delete", "library"]}
             onMoreLikeThis={moreLikeThisEnabled && displayImage.id === imageId ? openMoreLikeThis : undefined} />}
           {isCompact && moreLikeThisEnabled && displayImage?.id === imageId && <MoreLikeThisButton onClick={openMoreLikeThis} iconOnly />}
+          <UploadActivity detail inlineCropImageId={displayImage?.id === imageId && cropEnabled && cropSaving ? imageId : undefined} />
           {displayImage && cropEnabled && (
             <>
               <div className="w-px h-5 bg-grid-separator shrink-0" />
@@ -1006,7 +1007,6 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
               <div aria-hidden="true" className="w-px h-5 bg-grid-separator shrink-0" />
             </>
           )}
-          <UploadActivity detail />
           <div className="detail-settings shrink-0"><SettingsMenu /></div>
         </header>
       )}

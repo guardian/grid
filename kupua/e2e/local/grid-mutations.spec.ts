@@ -1,4 +1,5 @@
 import { expect, type Dialog, type JSHandle, type Locator, type Page, type Route } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { createServer as createHttpServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
@@ -1487,6 +1488,78 @@ test.describe("U3 isolated uploads", () => {
     await expect(page.getByText("My other uploads are unavailable. Reload after signing in.", { exact: true })).toBeVisible();
     expect(bodies).toEqual([]);
     expect(escaped).toEqual([]);
+  });
+
+  test("an ordinary signed duplicate transfers and stays visible in its batch and Activity", async ({ page }) => {
+    const bytes = Buffer.from("ordinary duplicate fixture");
+    const id = createHash("sha1").update(bytes).digest("hex");
+    const name = "signed-duplicate.jpg";
+    const storage = new URL("https://kupua-fixture.s3.eu-west-1.amazonaws.com/synthetic/duplicate.jpg");
+    storage.search = new URLSearchParams({ "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Signature": "synthetic",
+      "X-Amz-Credential": "synthetic", "X-Amz-Date": "20261212T000000Z", "X-Amz-Expires": "3600" }).toString();
+    let transfers = 0;
+    let queued = 0;
+    await page.addInitScript(() => localStorage.setItem("kupua-allow-uploads", "true"));
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.route(`${origin}/__continuation?density=table`, async route => {
+      const response = await route.fetch();
+      const html = await response.text();
+      expect(html).toContain('"transport":"direct"');
+      const headers = response.headers();
+      headers["content-security-policy"] = headers["content-security-policy"].replace("connect-src 'self'", `connect-src 'self' ${storage.origin}`);
+      return route.fulfill({ response, headers, body: html.replace('"transport":"direct"', '"transport":"signed"') });
+    });
+    await page.route(`${origin}/grid-loader/`, route => route.fulfill({ json: { links: [
+      { rel: "prepare", href: "https://loader.example.test/prepare" },
+      { rel: "uploadStatus", href: "https://loader.example.test/uploadStatus/{id}" },
+    ] } }));
+    await page.route((url: URL) => url.href === storage.href, async route => {
+      if (route.request().method() !== "OPTIONS") {
+        expect(route.request().method()).toBe("PUT");
+        expect(route.request().postDataBuffer()).toEqual(bytes);
+        transfers++;
+      }
+      await route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "PUT",
+        "Access-Control-Allow-Headers": "content-type,x-amz-meta-media-id" } });
+    });
+    await page.route(`${origin}/grid-loader/uploadStatus/${id}`, route => {
+      if (route.request().method() === "GET") return route.continue();
+      expect(route.request().postDataJSON()).toEqual({ status: "QUEUED" });
+      queued++;
+      return route.fulfill({ status: 200 });
+    });
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, status: "COMPLETED", visible: true, searchable: true,
+      members: [{ id, name }] } });
+    await page.goto(`${origin}/__continuation?density=table`);
+    await new KupuaHelpers(page).waitForResults();
+    const lookup = page.waitForResponse(response => response.url() === `${origin}/api/images/${id}`);
+    await page.route(`${origin}/grid-loader/prepare`, async route => {
+      expect(route.request().postDataJSON()).toEqual({ [id]: name });
+      const response = await lookup;
+      expect(response.ok()).toBe(true);
+      await response.finished();
+      return route.fulfill({ json: { [id]: storage.href } });
+    });
+    await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/jpeg", buffer: bytes });
+    const row = page.locator(`[data-measured-cell][data-image-id="${id}"]`);
+    const notice = row.locator('[title^="Originally uploaded on "]');
+    await expect(notice).toContainText("Already in Grid");
+    const attribution = /^Originally uploaded on .+\nby synthetic-fixture\.$/;
+    await expect(notice).toHaveAttribute("title", attribution);
+    const activity = page.getByRole("button", { name: "Activity: 1 file handled", exact: true });
+    await activity.click();
+    const panel = page.getByRole("region", { name: "Activity", exact: true });
+    await expect(panel.getByText("1 already in Grid", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Show files", exact: true }).click();
+    const file = panel.locator(".activity-batch-files li").filter({ hasText: name });
+    await expect(file.getByText("Already in Grid", { exact: true })).toBeVisible();
+    await file.getByRole("button", { name: "Open image", exact: true }).click();
+    await expect(page.locator(`[data-detail-image-id="${id}"]`)).toBeVisible();
+    await page.goBack();
+    await page.reload();
+    await expect(notice).toHaveAttribute("title", attribution);
+    expect(await page.evaluate(() => Object.values(sessionStorage).join("").includes("synthetic-fixture"))).toBe(false);
+    expect({ transfers, queued }).toEqual({ transfers: 1, queued: 1 });
   });
 
   test("a deleted duplicate joins its batch and can be restored from the Form", async ({ page }) => {

@@ -1,3 +1,5 @@
+import { uploadBatchFacts } from "@/lib/just-uploaded";
+import { useUploadJobsStore } from "@/stores/upload-jobs-store";
 /**
  * ImageMetadata -- shared metadata display for an image.
  *
@@ -232,6 +234,11 @@ interface ImageMetadataProps {
 
 export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditing, editingPending, formFields, renderForm, openUploadImage }: ImageMetadataProps) {
   const { recentUploadScope } = useBrowsingContext();
+  const batchKey = openUploadImage ? recentUploadScope?.batch?.key : undefined;
+  const alreadyInGrid = useUploadJobsStore(state => {
+    const batch = batchKey && state.batches.find(item => `upload:${item.id}` === batchKey);
+    return batch ? uploadBatchFacts(batch).ordinaryMatches.get(image.id) : undefined;
+  });
   const onSearch = useMetadataSearch();
   const categoryLabel = useCategoryLabel();
   const enriched = useEnrichedImage(image, overlay);
@@ -569,6 +576,8 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
   const lifecycleContext = { api: true, archive: null,
     targets: [{ id: image.id, image, overlay: enriched && { resource: enriched.resource, actions: enriched.actions }, pending: !!enriched?.metadataStale }] };
   const deletionAttribution = `Deleted on ${deleteTimeDisplay?.absolute.replace(", ", " ") ?? image.softDeletedMetadata?.deleteTime}\nby ${deletedByDisplay}.`;
+  const originalUpload = alreadyInGrid === true ? image : alreadyInGrid;
+  const uploadAttribution = originalUpload && `Originally uploaded on ${formatLeaseCreatedAt(originalUpload.uploadTime) ?? originalUpload.uploadTime}\nby ${originalUpload.uploadedBy}.`;
   return renderForm(<>{metadata}<div className="upload-lifecycle-control flex justify-end"><ImageActions actions={["delete"]} expanded uploadForm context={lifecycleContext} /></div></>,
   <>
   <div role="group" aria-label="Image status" className="upload-image-status" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
@@ -580,6 +589,11 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
     {!isDeleted && <ImageActions actions={["library"]} expanded iconOnly uploadForm context={{ api: true, archive: null, targets: [{ id: image.id, image,
       overlay: enriched && { resource: enriched.resource, actions: enriched.actions, persisted: enriched.persisted, valid: enriched.valid }, pending: !!enriched?.metadataStale }] }} />}
   </div>
+  {!isDeleted && uploadAttribution && <div tabIndex={0} title={uploadAttribution}
+    className="group relative mt-2 rounded border border-grid-success bg-[#173c23] px-2 py-1 text-sm text-[#e0f6e3]">
+    Already in Grid
+    <span aria-hidden="true" className="pointer-events-none absolute left-0 top-full z-20 hidden w-max max-w-56 whitespace-pre-line wrap-anywhere rounded bg-grid-bg p-2 text-grid-text shadow-lg group-focus-visible:block">{uploadAttribution}</span>
+  </div>}
   {deletedReupload && <div tabIndex={0} title={deletionAttribution} className="upload-deleted-notice group relative mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-grid-warning bg-[#563107] px-2 py-1 text-sm text-[#fff0d6]"
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
     <span className="min-w-0 wrap-anywhere">Already in Grid, but previously deleted.</span>

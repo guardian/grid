@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { activityIssues } from "@/lib/activity-issues";
 import { activityFile, confirmedOf, fullFrameCounts, liveProgressRows, projectActivity, uploadProgressText, type ActivityFile, type LiveRow, type NeedsRow, type ProgressRow } from "@/lib/activity-view";
 import { useActivity, useUploadedKey, type ActivitySummary } from "@/lib/activity-summary";
-import { dismissJustUploaded, hasUploadReceipt, uploadBatchFacts } from "@/lib/just-uploaded";
+import { dismissJustUploaded, hasUploadReceipt, uploadBatchFacts, uploadDuplicateLabel } from "@/lib/just-uploaded";
 import { formatRecentGridDate } from "@/lib/format-grid-date";
 import { Chevron } from "./Chevron";
 import { uploadBatchMembership } from "@/lib/browsing-context";
@@ -71,6 +71,8 @@ function useRowActions() {
   const pathname = useRouterState({ select: state => state.location.pathname });
   return {
     openBatch: (batchId: string) => pushNavigate(navigate, { to: "/upload", search: { batch: batchId }, state: { _uploadAddressed: true } }),
+    openKnownImage: (imageId: string) => pushNavigate(navigate, { to: "/search", search: { ...DEFAULT_SEARCH, image: imageId },
+      state: { _detailEntryImageId: imageId } }),
     openImage: (imageId: string, duplicateBatch?: string) => pushNavigate(navigate, { to: duplicateBatch || pathname === "/upload" ? "/upload" : "/search",
       search: ((previous: Record<string, unknown>) => {
         if (duplicateBatch) return { batch: duplicateBatch, image: imageId, section: "batch" };
@@ -255,10 +257,9 @@ function FullFrameProgressItem({ row }: { row: LiveRow }) {
 }
 
 type Batch = ReturnType<typeof useUploadJobsStore.getState>["batches"][number];
-const duplicate = (attempt: Batch["attempts"][number]) => attempt.phase === "deleted-duplicate" || attempt.phase === "restored-duplicate";
 
 function BatchItem({ batch, need, reveal, onOpened, onDismissed }: { batch: Batch; need?: NeedsRow; reveal?: { attemptId: string }; onOpened: () => void; onDismissed: () => void }) {
-  const { openBatch, openImage } = useRowActions();
+  const { openBatch, openImage, openKnownImage } = useRowActions();
   const [expanded, setExpanded] = useState(false);
   const [filePage, setFilePage] = useState(0);
   const disclosure = useRef<HTMLButtonElement>(null);
@@ -267,7 +268,7 @@ function BatchItem({ batch, need, reveal, onOpened, onDismissed }: { batch: Batc
   const problemIds = new Set(need?.attemptIds);
   const checkIds = new Set(need?.checkIds);
   const { count, copies } = uploadBatchFacts(batch);
-  const files = need ? batch.attempts.filter(attempt => duplicate(attempt) || problemIds.has(attempt.id)) : copies;
+  const files = need ? batch.attempts.filter(attempt => uploadDuplicateLabel(attempt) || problemIds.has(attempt.id)) : copies;
   const pageCount = Math.ceil(files.length / FILES_PER_PAGE);
   const page = Math.max(0, Math.min(filePage, pageCount - 1));
   const index = reveal ? files.findIndex(attempt => attempt.id === reveal.attemptId) : -1;
@@ -303,7 +304,8 @@ function BatchItem({ batch, need, reveal, onOpened, onDismissed }: { batch: Batc
         const file = activityFile(attempt);
         const problem = problemIds.has(attempt.id);
         const imageId = attempt.phase === "deleted-duplicate" ? attempt.statusId : attempt.phase === "complete" || attempt.phase === "restored-duplicate" ? attempt.imageId : undefined;
-        const duplicateLabel = attempt.phase === "deleted-duplicate" ? "Previously deleted" : duplicate(attempt) ? "Already in Grid" : undefined;
+        const existingId = attempt.alreadyInGrid ? attempt.statusId : undefined;
+        const duplicateLabel = uploadDuplicateLabel(attempt);
         return <li key={attempt.id} tabIndex={-1} ref={reveal?.attemptId === attempt.id ? target : undefined}>
           <div className="activity-file-summary">
             <span className="upload-filename" title={file.name}>{file.name}</span>
@@ -313,7 +315,11 @@ function BatchItem({ batch, need, reveal, onOpened, onDismissed }: { batch: Batc
           </div>
           <div className="activity-file-actions">
             {checkIds.has(attempt.id) && <button type="button" className="upload-link" onClick={() => checkUploadAttempts([attempt.id])}>Check upload</button>}
-            {imageId && <button type="button" className="upload-link" onClick={() => { openImage(imageId, batch.id); onOpened(); }}>Open image</button>}
+            {(imageId || existingId) && <button type="button" className="upload-link" onClick={() => {
+              if (imageId) openImage(imageId, batch.id);
+              else if (existingId) openKnownImage(existingId);
+              onOpened();
+            }}>Open image</button>}
             {problem ? <button type="button" className="upload-dismiss" title="Dismiss notice" aria-label={`Dismiss notice for ${file.name}`} onClick={() => {
               dismissUploadAttempts([file.id]);
               queueMicrotask(() => disclosure.current?.isConnected ? disclosure.current.focus() : onDismissed());
@@ -326,7 +332,8 @@ function BatchItem({ batch, need, reveal, onOpened, onDismissed }: { batch: Batc
 }
 
 /** The list shared by the toolbar popover and the compact sheet. It reads the stores only while mounted, that is while open. */
-export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { onEmpty: () => void; onDismissed: () => void; onOpened?: () => void }) {
+export function ActivityList({ onEmpty, onDismissed, onOpened = () => {}, inlineFrameId }: { onEmpty: () => void; onDismissed: () => void;
+  onOpened?: () => void; inlineFrameId?: number }) {
   const batches = useUploadJobsStore(state => state.batches);
   const entries = useStore(activityIssues, state => state.entries);
   const editor = useContext(MetadataEditorContext);
@@ -349,7 +356,8 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
   // The identities of running saves and Full frame batches; counts are read by each row.
   const runningKey = useStore(editor, state => state.panelSaves.filter(entry => { const save = state.saves.get(entry.id); return !!save && save.state !== "finished"; }).map(entry => entry.id).join());
   const frameKey = useImageActionStore(state => state.fullFrameBatches.filter(batch => batch.active).map(batch => batch.id).join());
-  const liveRows = useMemo(() => liveProgressRows(editor.getState().saves, editor.getState().panelSaves, useImageActionStore.getState().fullFrameBatches), [editor, runningKey, frameKey]);
+  const liveRows = useMemo(() => liveProgressRows(editor.getState().saves, editor.getState().panelSaves, useImageActionStore.getState().fullFrameBatches)
+    .filter(row => row.source === "save" || row.sourceId !== inlineFrameId), [editor, runningKey, frameKey, inlineFrameId]);
   const dismiss = (rows: readonly NeedsRow[]) => {
     const attempts = rows.flatMap(row => row.attemptIds);
     if (attempts.length) dismissUploadAttempts(attempts);
@@ -395,10 +403,12 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
   </>;
 }
 
-export function ActivityTrigger({ kind }: { kind: "toolbar" | "detail" }) {
+export function ActivityTrigger({ kind, inlineCropImageId }: { kind: "toolbar" | "detail"; inlineCropImageId?: string }) {
   const compact = useIsCompact();
   const hosted = useActivitySurface(kind);
-  const activity = useActivity(hosted && !compact);
+  const inlineFrameId = useImageActionStore(state => inlineCropImageId ? state.fullFrameBatches.find(batch =>
+    batch.active && batch.receipts.length === 1 && batch.receipts[0].id === inlineCropImageId)?.id : undefined);
+  const activity = useActivity(hosted && !compact, inlineFrameId);
   const href = useRouterState({ select: state => state.location.href });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -465,7 +475,7 @@ export function ActivityTrigger({ kind }: { kind: "toolbar" | "detail" }) {
       containPillActivation(event);
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"].includes(event.key)) event.stopPropagation();
     }}>
-      <ActivityList onEmpty={onEmpty} onDismissed={onDismissed} onOpened={onEmpty} />
+      <ActivityList onEmpty={onEmpty} onDismissed={onDismissed} onOpened={onEmpty} inlineFrameId={inlineFrameId} />
     </div>, triggerRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body)}
   </div>;
 }

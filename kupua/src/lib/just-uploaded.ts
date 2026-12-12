@@ -1,4 +1,4 @@
-import { availableWithUnconfirmedTransfer, uploadAttention, uploadPending, type UploadBatch } from "@/stores/upload-jobs-store";
+import { availableWithUnconfirmedTransfer, uploadAttention, uploadPending, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
 
 export interface UploadedRow { id: string; batchId: string; count: number; duplicates: number; at: number }
 
@@ -16,24 +16,34 @@ export function subscribeJustUploaded(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-const facts = new WeakMap<UploadBatch, { count: number; copies: UploadBatch["attempts"]; pending: boolean; needsAttention: boolean; clean: boolean }>();
+export function uploadDuplicateLabel(attempt: UploadAttempt): string | undefined {
+  if (attempt.phase === "deleted-duplicate") return "Previously deleted";
+  if (attempt.phase === "restored-duplicate" || attempt.alreadyInGrid) return "Already in Grid";
+}
+
+type OrdinaryMatch = NonNullable<UploadAttempt["alreadyInGrid"]>;
+const facts = new WeakMap<UploadBatch, { count: number; copies: UploadBatch["attempts"]; ordinaryMatches: ReadonlyMap<string, OrdinaryMatch>;
+  pending: boolean; needsAttention: boolean; clean: boolean }>();
 
 export function uploadBatchFacts(batch: UploadBatch) {
   const cached = facts.get(batch);
   if (cached) return cached;
   let count = 0, pending = false, needsAttention = false, clean = batch.attempts.length > 0;
   const copies: UploadBatch["attempts"][number][] = [];
+  const ordinaryMatches = new Map<string, OrdinaryMatch>();
   for (const attempt of batch.attempts) {
-    const copy = attempt.phase === "deleted-duplicate" || attempt.phase === "restored-duplicate";
+    const lifecycleDuplicate = attempt.phase === "deleted-duplicate" || attempt.phase === "restored-duplicate";
+    const copy = uploadDuplicateLabel(attempt) !== undefined;
     if (copy) copies.push(attempt);
-    if (attempt.phase === "complete" && !availableWithUnconfirmedTransfer(attempt)) count++;
+    if (!lifecycleDuplicate && attempt.alreadyInGrid && attempt.imageId) ordinaryMatches.set(attempt.imageId, attempt.alreadyInGrid);
+    if (!copy && attempt.phase === "complete" && !availableWithUnconfirmedTransfer(attempt)) count++;
     const active = uploadPending(attempt);
     const attention = uploadAttention(attempt);
     pending ||= active;
     needsAttention ||= attention && !attempt.notificationDismissed;
-    clean &&= (attempt.phase === "complete" || copy) && !active && !attention;
+    clean &&= (attempt.phase === "complete" || lifecycleDuplicate) && !active && !attention;
   }
-  const result = { count, copies, pending, needsAttention, clean };
+  const result = { count, copies, ordinaryMatches, pending, needsAttention, clean };
   facts.set(batch, result);
   return result;
 }
