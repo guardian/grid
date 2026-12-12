@@ -5,7 +5,6 @@ import { FIELDS_BY_ID } from "./field-registry";
 import { pillDisplayField } from "./metadata-pill-fields";
 import { formatRecentGridDate } from "./format-grid-date";
 import { MAY_HAVE_SAVED, NOT_CONFIRMED, NOT_SAVED, activityState, downloadState } from "./outcome-wording";
-import { justUploaded, type UploadedRow } from "./just-uploaded";
 import { uploadFailureLabel } from "./upload-error";
 import { attentionUploadPhases, availableWithUnconfirmedTransfer, uploadAttention, uploadPending, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
 
@@ -40,12 +39,10 @@ export interface ProgressRow {
   done: number;
   total: number;
   /** Paused work is waiting for the user, not running. */
-  paused: boolean;
-  checkIds: readonly string[];
   transferId?: string;
 }
 
-export interface ActivityView { needs: NeedsRow[]; progress: ProgressRow[]; uploaded: UploadedRow[] }
+export interface ActivityView { needs: NeedsRow[]; progress: ProgressRow[] }
 
 const followupKinds = { description: "Description", labels: "Labels" } as const;
 const visibleUnconfirmed = "Image available; transfer not confirmed";
@@ -165,19 +162,18 @@ export function uploadProgressText(done: number, total: number) {
 
 /** Light pass for the trigger: counts only, no rows. */
 export function summariseUploads(batches: readonly UploadBatch[]) {
-  let running = 0, done = 0, total = 0, paused = 0, problems = 0;
+  let running = 0, done = 0, total = 0, problems = 0;
   for (const batch of batches) {
     let pending = 0, confirmed = 0, needs = false;
     for (const attempt of batch.attempts) {
       if (uploadPending(attempt)) pending++;
-      else if (attempt.phase === "paused") paused++;
       if (uploadConfirmed(attempt)) confirmed++;
       needs ||= !attempt.notificationDismissed && uploadAttention(attempt);
     }
     if (needs) problems++;
     if (pending) { running += pending; total += batch.attempts.length; done += confirmed; }
   }
-  return { running, done, total, paused, problems };
+  return { running, done, total, problems };
 }
 
 /** Work Grid acknowledged is saved: a legacy "not visible" entry, or a Full frame batch with nothing but unseen crops, is not a problem. */
@@ -247,12 +243,11 @@ export function summariseLive(saves: ReadonlyMap<number, MetadataSave>, panelSav
   return { count, done, total };
 }
 
-export function projectActivity(batches: readonly UploadBatch[], entries: ReadonlyMap<string, ActivityEntry>, now = Date.now()): ActivityView {
+export function projectActivity(batches: readonly UploadBatch[], entries: ReadonlyMap<string, ActivityEntry>): ActivityView {
   const needs: NeedsRow[] = [];
   const progress: ProgressRow[] = [];
   for (const batch of [...batches].reverse()) {
     const pending: UploadAttempt[] = [];
-    const paused: string[] = [];
     let confirmed = 0;
     let transferId: string | undefined;
     const row: NeedsRow = { id: `upload:${batch.id}`, what: batchLabel(batch), state: "", count: 0, at: batch.createdAt, files: [], attemptIds: [], entryIds: [],
@@ -263,7 +258,6 @@ export function projectActivity(batches: readonly UploadBatch[], entries: Readon
         pending.push(attempt);
         if (attempt.phase === "transferring") transferId ??= attempt.id;
       }
-      if (attempt.phase === "paused") paused.push(attempt.id);
       if (attempt.notificationDismissed || !uploadAttention(attempt)) continue;
       row.count++;
       (row.attemptIds as string[]).push(attempt.id);
@@ -277,10 +271,8 @@ export function projectActivity(batches: readonly UploadBatch[], entries: Readon
     if (pending.length) {
       const what = pending.some(attempt => attempt.phase === "waiting" || attempt.phase === "transferring") ? "Uploading"
         : pending.some(attempt => attempt.phase !== "complete") ? "Processing uploads" : "Saving metadata";
-      progress.push({ id: `uploading:${batch.id}`, what, batchId: batch.id, done: confirmed, total: batch.attempts.length,
-        paused: false, checkIds: [], transferId });
+      progress.push({ id: `uploading:${batch.id}`, what, batchId: batch.id, done: confirmed, total: batch.attempts.length, transferId });
     }
-    if (paused.length) progress.push({ id: `paused:${batch.id}`, what: "Checks stopped", batchId: batch.id, done: 0, total: paused.length, paused: true, checkIds: paused });
   }
   const grouped = new Map<string, NeedsRow>();
   for (const entry of entries.values()) {
@@ -306,5 +298,5 @@ export function projectActivity(batches: readonly UploadBatch[], entries: Readon
     needs.push(row);
   }
   needs.sort((left, right) => right.at - left.at);
-  return { needs, progress, uploaded: justUploaded(batches, now) };
+  return { needs, progress };
 }

@@ -98,7 +98,7 @@ async function write(target: string, init: RequestInit, signal: AbortSignal, onS
 }
 
 export async function submitGridUpload(file: File, progress: (stage: UploadStage, imageId?: string) => void,
-  signal: AbortSignal, recovery?: TransferRecovery): Promise<UploadSubmission> {
+  signal: AbortSignal, recovery?: TransferRecovery, isRepeatedHash?: (imageId: string) => boolean): Promise<UploadSubmission> {
   let stage: UploadStage = "preparation";
   let imageId: string | undefined;
   let dispatched = false;
@@ -135,9 +135,10 @@ export async function submitGridUpload(file: File, progress: (stage: UploadStage
     progress(stage);
     const digest = await crypto.subtle.digest("SHA-1", await file.arrayBuffer());
     imageId = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    progress(stage, imageId);
     const prepare = gridServiceUrl("loader", service.prepare, "/prepare", service.origin);
     if (!prepare || await admission() || signal.aborted) return { outcome: "blocked", stage, imageId };
+    if (isRepeatedHash?.(imageId)) return { outcome: "blocked", stage, imageId };
+    progress(stage, imageId);
     dispatched = true;
     const prepared = await fetch(prepare, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ [imageId]: file.name }), credentials: "include", redirect: "error",

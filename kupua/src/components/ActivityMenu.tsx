@@ -5,7 +5,9 @@ import { useStore } from "zustand";
 import { activityIssues } from "@/lib/activity-issues";
 import { activityFile, confirmedOf, fullFrameCounts, liveProgressRows, projectActivity, uploadProgressText, type ActivityFile, type LiveRow, type NeedsRow, type ProgressRow } from "@/lib/activity-view";
 import { useActivity, useUploadedKey, type ActivitySummary } from "@/lib/activity-summary";
-import { dismissJustUploaded, type UploadedRow } from "@/lib/just-uploaded";
+import { dismissJustUploaded, hasUploadReceipt, uploadBatchFacts } from "@/lib/just-uploaded";
+import { formatRecentGridDate } from "@/lib/format-grid-date";
+import { Chevron } from "./Chevron";
 import { uploadBatchMembership } from "@/lib/browsing-context";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { redactUploadError } from "@/lib/upload-error";
@@ -170,18 +172,12 @@ function useSelectAffected(compact: boolean, onOpened: () => void) {
   };
 }
 
-function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; onDismiss: (rows: readonly NeedsRow[]) => void; onDismissed: () => void; onOpened: () => void }) {
+function NeedsItem({ row, onDismiss, onOpened, onShowProblem }: { row: NeedsRow; onDismiss: (rows: readonly NeedsRow[]) => void; onOpened: () => void; onShowProblem: (batchId: string, attemptId: string) => void }) {
   const editor = useContext(MetadataEditorContext);
   const retries = useStore(editor, state => state.retries);
   const { openImage } = useRowActions();
   const compact = useIsCompact();
   const selectAffected = useSelectAffected(compact, onOpened);
-  const [files, setFiles] = useState(false);
-  const [filePage, setFilePage] = useState(0);
-  const disclosure = useRef<HTMLButtonElement>(null);
-  const pagePicker = useRef<HTMLSelectElement>(null);
-  const pageCount = Math.ceil(row.files.length / FILES_PER_PAGE);
-  const page = Math.max(0, Math.min(filePage, pageCount - 1));
   const [, tick] = useState(0);
   const entryIds = useMemo(() => new Set(row.entryIds), [row.entryIds]);
   const live = row.retryField === undefined ? [] : [...retries.values()].filter(need => need.safe && entryIds.has(retryEntryId(need)));
@@ -197,7 +193,6 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
   const heldIds = useMemo(() => row.entryIds.length === 1 && row.retryField === undefined ? editor.getState().issueImageIds(row.entryIds[0]) : undefined, [editor, row]);
   const selectIds = useMemo(() => [...new Set(heldIds ?? row.imageIds)], [heldIds, row]);
   const canSelect = !row.batchId && (heldIds ? heldIds.length > 0 : row.selectable);
-  const checkIds = files ? new Set(row.checkIds) : undefined;
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line">
       <span className="activity-glyph"><OutlineWarningGlyph size={16} /></span>
@@ -208,42 +203,10 @@ function NeedsItem({ row, onDismiss, onDismissed, onOpened }: { row: NeedsRow; o
       {canSelect && <button type="button" className="upload-link" onClick={() => {
         void selectAffected(selectIds);
       }}>{selectIds.length === 1 ? "Select it" : "Select them"}</button>}
-      {row.files.length > 0 && <button ref={disclosure} type="button" className="upload-link" aria-expanded={files} onClick={() => setFiles(value => !value)}>{files ? "Hide files" : "Show files"}</button>}
+      {row.batchId && row.files[0] && <button type="button" className="upload-link" onClick={() => onShowProblem(row.batchId!, row.files[0].id)}>Show problem</button>}
       {row.openImage && <button type="button" className="upload-link" onClick={() => { openImage(row.openImage!); onOpened(); }}>Open</button>}
       <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss ${row.what}`} onClick={() => onDismiss([row])}><CloseGlyph /></button>
     </div>
-    {files && <div className="activity-files">
-      {row.checkIds.length > 1 && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>Check {row.checkIds.length.toLocaleString()} uploads</button>}
-      {pageCount > 1 && <label className="flex items-center gap-2">File page
-        <select ref={pagePicker} value={page} onChange={event => setFilePage(Number(event.target.value))}>
-          {Array.from({ length: pageCount }, (_, index) => <option key={index} value={index}>
-            {(index * FILES_PER_PAGE + 1).toLocaleString()}–{Math.min((index + 1) * FILES_PER_PAGE, row.files.length).toLocaleString()} of {row.files.length.toLocaleString()}
-          </option>)}
-        </select>
-      </label>}
-      <ul>
-        {row.files.slice(page * FILES_PER_PAGE, (page + 1) * FILES_PER_PAGE).map(attempt => {
-          const file = activityFile(attempt);
-          const imageId = attempt.phase === "deleted-duplicate" ? attempt.statusId : attempt.phase === "complete" || attempt.phase === "restored-duplicate" ? attempt.imageId : undefined;
-          return <li key={file.id}>
-            <div className="activity-file-summary">
-              <span className="upload-filename" title={file.name}>{file.name}</span>
-              {file.reason && <div>{file.reason}</div>}
-              {file.error && <FileError file={file} />}
-            </div>
-            <div className="activity-file-actions">
-              {checkIds?.has(file.id) && <button type="button" className="upload-link" onClick={() => checkUploadAttempts([file.id])}>Check upload</button>}
-              {imageId && <button type="button" className="upload-link" onClick={() => { openImage(imageId, attempt.phase === "deleted-duplicate" ? row.batchId : undefined); onOpened(); }}>Open image</button>}
-              <button type="button" className="upload-dismiss" title="Dismiss notice" aria-label={`Dismiss notice for ${file.name}`} onClick={() => {
-                dismissUploadAttempts([file.id]);
-                if (row.files.length === 1) onDismissed();
-                else queueMicrotask(() => (pagePicker.current ?? disclosure.current)?.focus());
-              }}><CloseGlyph /></button>
-            </div>
-          </li>;
-        })}
-      </ul>
-    </div>}
   </li>;
 }
 
@@ -252,17 +215,16 @@ function ProgressItem({ row }: { row: ProgressRow }) {
   const total = row.total.toLocaleString();
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line flex-wrap">
-      {row.paused ? <StatusIcon status="paused" /> : <ProgressGlyph className="upload-status-icon" />}
+      <ProgressGlyph className="upload-status-icon" />
       <span className="activity-what activity-upload-heading">
         <span className="activity-upload-label">{row.what}</span>
-        {!row.paused && <span className="activity-upload-count" data-max={`${total} of ${total}`} aria-hidden="true"><span>{row.done.toLocaleString()} of {total}</span></span>}
+        <span className="activity-upload-count" data-max={`${total} of ${total}`} aria-hidden="true"><span>{row.done.toLocaleString()} of {total}</span></span>
       </span>
       {row.transferId && <button type="button" className="upload-link" onClick={() => stopUploadTransfer(row.transferId!)}>Stop this file</button>}
-      {row.paused && row.checkIds.length > 0 && <button type="button" className="upload-link" onClick={() => checkUploadAttempts(row.checkIds)}>{row.checkIds.length === 1 ? "Check upload" : `Check ${row.checkIds.length.toLocaleString()} uploads`}</button>}
     </div>
-    {!row.paused && <div className="activity-upload-meter">
+    <div className="activity-upload-meter">
       <span className="activity-bar" role="progressbar" aria-label="Uploads confirmed" aria-valuemin={0} aria-valuemax={row.total} aria-valuenow={row.done} aria-valuetext={progress}><i style={{ width: `${row.total ? row.done / row.total * 100 : 0}%` }} /></span>
-    </div>}
+    </div>
   </li>;
 }
 
@@ -292,15 +254,74 @@ function FullFrameProgressItem({ row }: { row: LiveRow }) {
   return <LiveProgressLine row={row} done={done} />;
 }
 
-function UploadedItem({ row, onOpened }: { row: UploadedRow; onOpened: () => void }) {
-  const { openBatch } = useRowActions();
-  return <li className="activity-row" data-activity-row={row.id}>
-    <div className="activity-line">
-      <StatusIcon status="complete" />
-      <span className="activity-what">{row.count.toLocaleString()} uploaded</span>
-      <button type="button" className="upload-link" onClick={() => { dismissJustUploaded(row.batchId); openBatch(row.batchId); onOpened(); }}>Open batch</button>
-      <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss ${row.count.toLocaleString()} uploaded`} onClick={() => { dismissJustUploaded(row.batchId); }}><CloseGlyph /></button>
+type Batch = ReturnType<typeof useUploadJobsStore.getState>["batches"][number];
+const duplicate = (attempt: Batch["attempts"][number]) => attempt.phase === "deleted-duplicate" || attempt.phase === "restored-duplicate";
+
+function BatchItem({ batch, need, reveal, onOpened, onDismissed }: { batch: Batch; need?: NeedsRow; reveal?: { attemptId: string }; onOpened: () => void; onDismissed: () => void }) {
+  const { openBatch, openImage } = useRowActions();
+  const [expanded, setExpanded] = useState(false);
+  const [filePage, setFilePage] = useState(0);
+  const disclosure = useRef<HTMLButtonElement>(null);
+  const target = useRef<HTMLLIElement>(null);
+  const handledReveal = useRef<typeof reveal>(undefined);
+  const problemIds = new Set(need?.attemptIds);
+  const checkIds = new Set(need?.checkIds);
+  const { count, copies } = uploadBatchFacts(batch);
+  const files = need ? batch.attempts.filter(attempt => duplicate(attempt) || problemIds.has(attempt.id)) : copies;
+  const pageCount = Math.ceil(files.length / FILES_PER_PAGE);
+  const page = Math.max(0, Math.min(filePage, pageCount - 1));
+  const index = reveal ? files.findIndex(attempt => attempt.id === reveal.attemptId) : -1;
+  useLayoutEffect(() => {
+    if (!reveal || reveal === handledReveal.current || index < 0) return;
+    if (!expanded || page !== Math.floor(index / FILES_PER_PAGE)) {
+      setExpanded(true);
+      setFilePage(Math.floor(index / FILES_PER_PAGE));
+      return;
+    }
+    handledReveal.current = reveal;
+    target.current?.scrollIntoView?.({ block: "nearest" });
+    target.current?.focus({ preventScroll: true });
+  }, [expanded, index, page, reveal]);
+  const label = [count ? `${count.toLocaleString()} uploaded` : "", copies.length ? `${copies.length.toLocaleString()} already in Grid` : "",
+    need?.state].filter(Boolean).join(" \u00b7 ") || "No uploads confirmed";
+  const title = formatRecentGridDate(batch.createdAt);
+  return <li className="activity-row" data-activity-row={`uploaded:${batch.id}`}>
+    <div className="activity-line activity-batch-line">
+      <div className="activity-what activity-batch-summary"><div>{title}</div><div className="activity-state">{label}</div></div>
+      {files.length > 0 && <button ref={disclosure} type="button" className="upload-link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Hide files" : "Show files"}</button>}
+      <button type="button" className="upload-link" onClick={() => { openBatch(batch.id); onOpened(); }}>Open batch</button>
+      {need ? <span className="activity-dismiss-space" /> : <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss ${label}`} onClick={() => { dismissJustUploaded(batch.id); onDismissed(); }}><CloseGlyph /></button>}
     </div>
+    {expanded && files.length > 0 && <div className="activity-files activity-batch-files">
+      {checkIds.size > 1 && <button type="button" className="upload-link" onClick={() => checkUploadAttempts([...checkIds])}>Check {checkIds.size.toLocaleString()} uploads</button>}
+      {pageCount > 1 && <label className="flex items-center gap-2">File page
+        <select value={page} onChange={event => setFilePage(Number(event.target.value))}>
+          {Array.from({ length: pageCount }, (_, index) => <option key={index} value={index}>{index + 1} of {pageCount}</option>)}
+        </select>
+      </label>}
+      <ul>{files.slice(page * FILES_PER_PAGE, (page + 1) * FILES_PER_PAGE).map(attempt => {
+        const file = activityFile(attempt);
+        const problem = problemIds.has(attempt.id);
+        const imageId = attempt.phase === "deleted-duplicate" ? attempt.statusId : attempt.phase === "complete" || attempt.phase === "restored-duplicate" ? attempt.imageId : undefined;
+        const duplicateLabel = attempt.phase === "deleted-duplicate" ? "Previously deleted" : duplicate(attempt) ? "Already in Grid" : undefined;
+        return <li key={attempt.id} tabIndex={-1} ref={reveal?.attemptId === attempt.id ? target : undefined}>
+          <div className="activity-file-summary">
+            <span className="upload-filename" title={file.name}>{file.name}</span>
+            {duplicateLabel && <div>{duplicateLabel}</div>}
+            {problem && file.reason && <div>{file.reason}</div>}
+            {problem && file.error && <FileError file={file} />}
+          </div>
+          <div className="activity-file-actions">
+            {checkIds.has(attempt.id) && <button type="button" className="upload-link" onClick={() => checkUploadAttempts([attempt.id])}>Check upload</button>}
+            {imageId && <button type="button" className="upload-link" onClick={() => { openImage(imageId, batch.id); onOpened(); }}>Open image</button>}
+            {problem ? <button type="button" className="upload-dismiss" title="Dismiss notice" aria-label={`Dismiss notice for ${file.name}`} onClick={() => {
+              dismissUploadAttempts([file.id]);
+              queueMicrotask(() => disclosure.current?.isConnected ? disclosure.current.focus() : onDismissed());
+            }}><CloseGlyph /></button> : <span className="activity-dismiss-space" />}
+          </div>
+        </li>;
+      })}</ul>
+    </div>}
   </li>;
 }
 
@@ -310,7 +331,21 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
   const entries = useStore(activityIssues, state => state.entries);
   const editor = useContext(MetadataEditorContext);
   const uploadedKey = useUploadedKey();
-  const view = useMemo(() => projectActivity(batches, entries), [batches, entries, uploadedKey]);
+  const view = useMemo(() => projectActivity(batches, entries), [batches, entries]);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const [reveal, setReveal] = useState<{ batchId: string; attemptId: string }>();
+  const batchNeeds = useMemo(() => new Map(view.needs.filter(row => row.batchId).map(row => [row.batchId, row])), [view]);
+  const batchRows = useMemo(() => batches.filter(batch => hasUploadReceipt(batch.id) || batchNeeds.has(batch.id) || reveal?.batchId === batch.id)
+    .sort((left, right) => right.createdAt - left.createdAt), [batches, batchNeeds, reveal, uploadedKey]);
+  const renderBatch = (batch: Batch) => <BatchItem key={batch.id} batch={batch} need={batchNeeds.get(batch.id)}
+    reveal={reveal?.batchId === batch.id ? reveal : undefined} onOpened={onOpened} onDismissed={() => {
+      if (!hasUploadReceipt(batch.id) && reveal?.batchId === batch.id) setReveal(undefined);
+      onDismissed();
+    }} />;
+  const showProblem = (batchId: string, attemptId: string) => {
+    if (batchRows.findIndex(batch => batch.id === batchId) > 2) setShowEarlier(true);
+    setReveal({ batchId, attemptId });
+  };
   // The identities of running saves and Full frame batches; counts are read by each row.
   const runningKey = useStore(editor, state => state.panelSaves.filter(entry => { const save = state.saves.get(entry.id); return !!save && save.state !== "finished"; }).map(entry => entry.id).join());
   const frameKey = useImageActionStore(state => state.fullFrameBatches.filter(batch => batch.active).map(batch => batch.id).join());
@@ -324,11 +359,12 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
     onDismissed();
   };
   const lifecycle = useImageLifecycleStore(state => state.active);
-  useEffect(() => { if (!view.needs.length && !view.progress.length && !liveRows.length && !view.uploaded.length && !lifecycle) onEmpty(); }, [view, liveRows, lifecycle, onEmpty]);
+  const batchCount = batchRows.length;
+  useEffect(() => { if (!view.needs.length && !view.progress.length && !liveRows.length && !batchCount && !lifecycle) onEmpty(); }, [view, liveRows, batchCount, lifecycle, onEmpty]);
   return <>
     {view.needs.length > 0 && <section className="activity-section" aria-label="Needs you">
       <h3><span>Needs you · {view.needs.length.toLocaleString()}</span><button type="button" className="upload-link" onClick={() => dismiss(view.needs)}>Dismiss all</button></h3>
-      <ul>{view.needs.map(row => <NeedsItem key={row.id} row={row} onDismiss={dismiss} onDismissed={onDismissed} onOpened={onOpened} />)}</ul>
+      <ul className="activity-indented">{view.needs.map(row => <NeedsItem key={row.id} row={row} onDismiss={dismiss} onOpened={onOpened} onShowProblem={showProblem} />)}</ul>
     </section>}
     {(view.progress.length > 0 || liveRows.length > 0 || lifecycle) && <section className="activity-section" aria-label="In progress">
       <h3><span>In progress</span></h3>
@@ -339,9 +375,22 @@ export function ActivityList({ onEmpty, onDismissed, onOpened = () => {} }: { on
         {view.progress.map(row => <ProgressItem key={row.id} row={row} />)}
       </ul>
     </section>}
-    {view.uploaded.length > 0 && <section className="activity-section" aria-label="Just uploaded">
-      <h3><span>Just uploaded</span></h3>
-      <ul>{view.uploaded.map(row => <UploadedItem key={row.id} row={row} onOpened={onOpened} />)}</ul>
+    {batchCount > 0 && <section className="activity-section" aria-label="Upload batches">
+      <ul className="activity-batch-list">
+        {[
+        <li key="latest-heading"><h3>Latest batch</h3></li>,
+        renderBatch(batchRows[0]),
+        batchCount > 1 && <li key="earlier-heading"><h3 className="activity-earlier-heading">Earlier batches</h3></li>,
+        ...batchRows.slice(1, 3).map(renderBatch),
+        batchCount > 3 && <li key="history-disclosure">
+          <button type="button" className="activity-history-disclosure" aria-expanded={showEarlier} onClick={() => setShowEarlier(!showEarlier)}>
+            <Chevron direction={showEarlier ? "down" : "right"} />
+            {showEarlier ? "Hide older batches" : `Show ${(batchCount - 3).toLocaleString()} more ${batchCount === 4 ? "batch" : "batches"}`}
+          </button>
+        </li>,
+        ...(showEarlier ? batchRows.slice(3).map(renderBatch) : []),
+        ]}
+      </ul>
     </section>}
   </>;
 }
@@ -409,7 +458,7 @@ export function ActivityTrigger({ kind }: { kind: "toolbar" | "detail" }) {
       {activity.running && <><ProgressGlyph className="upload-status-icon" size={16} />
         <span className="activity-mini" aria-hidden="true"><i style={{ width: `${activity.percent}%` }} /></span></>}
       {activity.problems > 0 && <OutlineWarningGlyph size={16} />}
-      {idle && <StatusIcon status={activity.paused ? "paused" : "complete"} />}
+      {idle && (activity.uploaded ? <StatusIcon status="complete" /> : <Chevron direction="down" />)}
       <span aria-live="polite" className={activity.problems > 0 ? undefined : "sr-only"}>{activity.problems > 0 ? activity.problems : activity.label}</span>
     </button>
     {expanded && createPortal(<div ref={panelRef} className="upload-activity-popup" style={position} role="region" aria-label="Activity" onKeyDown={event => {

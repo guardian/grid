@@ -128,7 +128,13 @@ describe("Grid upload transport", () => {
     const { submitGridUpload } = await import("./upload-commands");
     const progress = vi.fn();
     const signal = new AbortController().signal;
-    const result = await submitGridUpload(file, progress, signal);
+    const hashes = new Set<string>();
+    const isRepeatedHash = (hash: string) => {
+      const repeated = hashes.has(hash);
+      hashes.add(hash);
+      return repeated;
+    };
+    const result = await submitGridUpload(file, progress, signal, undefined, isRepeatedHash);
     expect(result).toEqual({ outcome: "accepted", stage: "queued", imageId: digest, queued: "acknowledged" });
     expect(transport.mock.calls[3]).toEqual(["/grid-loader/prepare", expect.objectContaining({
       method: "POST", credentials: "include", redirect: "error", body: JSON.stringify({ [digest]: file.name }),
@@ -139,6 +145,9 @@ describe("Grid upload transport", () => {
     expect(transport.mock.calls[4][1].signal).toBe(signal);
     expect(transport.mock.calls[5]).toEqual([`/grid-loader/uploadStatus/${digest}`, expect.objectContaining({ method: "POST", body: '{"status":"QUEUED"}' })]);
     expect(JSON.stringify({ result, progress: progress.mock.calls })).not.toContain("X-Amz");
+    const renamed = Object.assign(new Blob([file]), { name: "second filename.jpg" }) as File;
+    await submitGridUpload(renamed, vi.fn(), signal, undefined, isRepeatedHash);
+    expect(transport).toHaveBeenCalledTimes(6);
   });
 
   it.each([404, 200, 503])("arms recovery only for a missing image (baseline %s) and closes it before QUEUED", async status => {

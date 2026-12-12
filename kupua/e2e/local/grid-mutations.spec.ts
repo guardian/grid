@@ -295,7 +295,7 @@ test.describe("U3 isolated uploads", () => {
       return useUploadJobsStore.getState().batches.find(item => item.id === batchId)?.attempts.filter(attempt => attempt.phase === "complete").length;
     }, batch)).toBe(3);
     await expect.poll(async () => Object.keys((await results()).labels).length).toBe(3);
-    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Activity: 3 just uploaded", exact: true })).toBeVisible();
     await expect.poll(async () => Object.values((await results()).metadata).map(value => value.description).sort())
       .toEqual(["u5 0.original", "u5 1.original", "u5 2.original"]);
     const ids = Object.keys((await results()).labels);
@@ -864,7 +864,7 @@ test.describe("U3 isolated uploads", () => {
     await page.locator('input[type="file"]').setInputFiles([{ name: "older.jpg", mimeType: "image/jpeg", buffer: Buffer.from("older upload") }]);
     const older = new URL(page.url()).searchParams.get("batch")!;
     await expect(page.getByRole("region", { name: "Image results form", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Activity: 1 just uploaded", exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window as CommandWindow).__kupua_store__.getState().uploadSections?.batch)).toBe(1);
     const olderId = await page.evaluate(() => (window as CommandWindow).__kupua_store__.getState().results.find(Boolean)!.id);
     await page.goBack();
@@ -1339,8 +1339,8 @@ test.describe("U3 isolated uploads", () => {
     const activityBounds = (await panel.boundingBox())!;
     expect(activityBounds.x).toBeGreaterThanOrEqual(0);
     expect(activityBounds.x + activityBounds.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-    await expect(panel.locator("[data-activity-row]")).toHaveCount(1);
-    await panel.getByRole("button", { name: "Show files", exact: true }).click();
+    await expect(panel.getByRole("region", { name: "Needs you" }).locator("[data-activity-row]")).toHaveCount(1);
+    await panel.getByRole("button", { name: "Show problem", exact: true }).click();
     expect(await panel.locator(".activity-files .upload-filename").allTextContents()).toEqual(["bad.jpg", "oversized.jpg"]);
     expect(await page.evaluate(async () => {
       const jobsPath = "/src/stores/upload-jobs-store.ts";
@@ -1543,7 +1543,7 @@ test.describe("U3 isolated uploads", () => {
     await expect(row.getByRole("button", { name: "View image", exact: true })).toHaveCSS("height", "24px");
     await expect(row.getByRole("group", { name: "Image status" }).locator(":scope > span")).toHaveCSS("height", "24px");
     await expect(page.getByRole("combobox", { name: "Upload batch" }).locator("option:checked")).toContainText("1 image");
-    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Activity: 1 file handled", exact: true })).toBeVisible();
     const sort = page.getByRole("button", { name: "Sort by: Filename" });
     await sort.click();
     const uploaded = page.getByRole("option", { name: "Uploaded" });
@@ -1577,8 +1577,7 @@ test.describe("U3 isolated uploads", () => {
     await expect.poll(async () => (await control()).statusReads).toBeGreaterThan(afterReload);
     await page.request.post(`${origin}/__upload-control`, { data: { status: "COMPLETED", visible: true, searchable: true } });
     await expect.poll(() => uploadsSettled(page)).toBe(true);
-    // The resumed batch is the one shown on Upload, so it offers no link to itself.
-    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Activity: 1 just uploaded", exact: true })).toBeVisible();
     expect((await control()).writes).toBe(1);
     const first = new URL(page.url()).searchParams.get("batch")!;
     await page.locator('input[type="file"]').setInputFiles({ name: "second.jpg", mimeType: "image/jpeg", buffer: Buffer.from("second") });
@@ -1586,8 +1585,9 @@ test.describe("U3 isolated uploads", () => {
     const second = new URL(page.url()).searchParams.get("batch")!;
     await expect.poll(() => uploadsSettled(page)).toBe(true);
     const panel = await openActivity(page);
+    await expect(panel.getByRole("region", { name: "Upload batches" }).locator(`[data-activity-row="uploaded:${second}"]`)).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Earlier batches" })).toBeVisible();
     await expect(panel.locator(`[data-activity-row="uploaded:${first}"]`)).toBeVisible();
-    await expect(panel.locator(`[data-activity-row="uploaded:${second}"]`)).toHaveCount(0);
     await page.keyboard.press("Escape");
     expect((await control()).writes).toBe(2);
     const restore = await page.evaluateHandle(() => {
@@ -1603,7 +1603,7 @@ test.describe("U3 isolated uploads", () => {
       const warning = page.getByText("Upload list couldn’t be saved; it may not survive reload", { exact: true });
       await expect(warning).toBeVisible();
       await expect.poll(() => uploadsSettled(page)).toBe(true);
-      await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Activity: 1 just uploaded", exact: true })).toBeVisible();
       await restore.evaluate(restoreStorage => restoreStorage());
       await page.evaluate(async () => {
         const jobsPath = "/src/stores/upload-jobs-store.ts";
@@ -1617,7 +1617,7 @@ test.describe("U3 isolated uploads", () => {
     } finally { await restore.evaluate(restoreStorage => restoreStorage()); await restore.dispose(); }
   });
 
-  test("KUP-062 legacy paused uploads can be checked after reload without resending", async ({ page }) => {
+  test("upload transfer controls do not change the progress bar width", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
       localStorage.setItem("kupua-allow-uploads", "true");
@@ -1626,7 +1626,7 @@ test.describe("U3 isolated uploads", () => {
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
     await page.goto(`${origin}/__continuation?density=table`);
     await new KupuaHelpers(page).waitForResults();
-    await page.locator('input[type="file"]').setInputFiles({ name: "paused.jpg", mimeType: "image/jpeg", buffer: Buffer.from("paused") });
+    await page.locator('input[type="file"]').setInputFiles({ name: "processing.jpg", mimeType: "image/jpeg", buffer: Buffer.from("processing") });
     const panel = await openActivity(page);
     const bar = panel.getByRole("progressbar", { name: "Uploads confirmed" });
     const stopChecking = panel.getByRole("button", { name: "Stop checking", exact: true });
@@ -1648,27 +1648,8 @@ test.describe("U3 isolated uploads", () => {
       widthDelta = Math.abs((await bar.boundingBox())!.width - originalBar.width);
     } finally { await toggleTransfer(false); }
     expect(widthDelta).toBeLessThan(1);
-    await page.evaluate(async () => {
-      const jobsPath = "/src/stores/upload-jobs-store.ts";
-      const { stopUploadChecksFor, useUploadJobsStore } = await import(jobsPath) as typeof import("../../src/stores/upload-jobs-store");
-      stopUploadChecksFor(useUploadJobsStore.getState().batches.flatMap(batch => batch.attempts.map(attempt => attempt.id)));
-    });
-    await expect(page.getByText("Checks stopped", { exact: true })).toBeVisible();
-
-    const control = async () => (await (await page.request.get(`${origin}/__upload-control`)).json());
-    const stoppedReads = (await control()).statusReads;
     await page.request.post(`${origin}/__upload-control`, { data: { status: "COMPLETED", visible: true, searchable: true } });
-    await page.reload();
-    await page.getByRole("button", { name: "Activity: checks stopped", exact: true }).click();
-    await expect(page.getByText("Checks stopped", { exact: true })).toBeVisible();
-    expect((await control()).statusReads).toBe(stoppedReads);
-    await page.getByRole("button", { name: "Check upload", exact: true }).click();
-    await expect(page.getByText("Checks stopped", { exact: true })).toHaveCount(0);
-    await expect.poll(async () => (await control()).statusReads).toBeGreaterThan(stoppedReads);
-    const result = await control();
-    expect(result.statusReads).toBeGreaterThan(stoppedReads);
-    expect(result.writes).toBe(1);
-    expect(result.metadataWrites).toEqual([]);
+    await expect.poll(() => uploadsSettled(page)).toBe(true);
   });
 
   test("KUP-063 live preset labels survive history failure without replay on reload", async ({ page }) => {
@@ -1776,7 +1757,7 @@ test.describe("U3 isolated uploads", () => {
     await expect.poll(async () => (await (await page.request.get(`${origin}/__upload-control`)).json()).writes).toBe(2);
     const batch = new URL(page.url()).searchParams.get("batch")!;
     await page.request.post(`${origin}/__upload-control`, { data: { status: "COMPLETED", visible: true, searchable: true } });
-    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Activity: 2 just uploaded", exact: true })).toBeVisible();
     await (await getDensityChangeButton(page, "table"))?.click();
     const table = page.getByRole("region", { name: "Image results table", exact: true });
     await expect(table.locator('[data-image-id]:not([data-image-id^="local-"])')).toHaveCount(2);
@@ -1943,7 +1924,7 @@ test.describe("U3 isolated uploads", () => {
       return (await import(contextPath)).uploadBatchMembership.getState().batches.get(batch!)!.ids;
     }, batch)).toEqual([]);
     await page.request.post(`${origin}/__upload-control`, { data: { searchable: true } });
-    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Activity: 1 just uploaded", exact: true })).toBeVisible();
     expect(await page.evaluate(async batchId => {
       const jobsPath = "/src/stores/upload-jobs-store.ts";
       return (await import(jobsPath)).useUploadJobsStore.getState().batches.find((item: any) => item.id === batchId)?.attempts[0].submission?.queued;
@@ -1955,7 +1936,7 @@ test.describe("U3 isolated uploads", () => {
     await page.getByRole("button", { name: /^Activity:/ }).click();
     await page.getByRole("region", { name: "Activity", exact: true }).getByRole("button", { name: "Open batch", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/upload\\?.*batch=${batch}`));
-    await expect(page.getByRole("button", { name: /^Activity:/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Activity: 1 just uploaded", exact: true })).toBeVisible();
     await expect(async () => {
       if (!/\/search/.test(page.url())) await page.goBack();
       expect(page.url()).toMatch(/\/search/);

@@ -9,7 +9,7 @@ import { sessionCause } from "@/lib/operation-issues";
 import { redactUploadError } from "@/lib/upload-error";
 import { claimWork, continuesRecordedWork, holdWork } from "@/lib/work-journal";
 
-export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "deleted-duplicate" | "restored-duplicate" | "failed" | "blocked" | "uncertain" | "interrupted" | "paused";
+export type UploadPhase = "waiting" | "preparing" | "transferring" | "processing" | "visibility" | "complete" | "deleted-duplicate" | "restored-duplicate" | "failed" | "blocked" | "uncertain" | "interrupted";
 export type UploadFollowup = { label: string; summary: string; pending: boolean; attention: boolean; kind?: FollowupNeed["kind"]; notSent?: true; count?: number };
 /** What a follow-up still owes the image, kept in the descriptor so a reload can say it; a copy only displays it. */
 export type FollowupNeed = { kind: "description" | "labels"; outcome: "not-sent" | "unconfirmed" | "interrupted"; count?: number; cause?: "editing-off" | "session-lost"; lostAt?: number };
@@ -68,7 +68,7 @@ export const uploadAttention = (attempt: UploadAttempt) => ((attempt.phase === "
   || attempt.followups?.some(result => result.attention) === true;
 /** Batches with unfinished or undismissed-problem work are never pruned. */
 export const outstandingBatch = (batch: UploadBatch) => batch.attempts.some(attempt => uploadPending(attempt)
-  || attempt.phase === "paused" || uploadAttention(attempt) && !attempt.notificationDismissed);
+  || uploadAttention(attempt) && !attempt.notificationDismissed);
 const expiredBatch = (batch: UploadBatch) => Date.now() - batch.createdAt > UPLOAD_BATCH_MAX_AGE_MS && !outstandingBatch(batch);
 
 function dropBatches(drop: (batch: UploadBatch) => boolean, removeDescriptors = true): void {
@@ -84,7 +84,23 @@ function dropBatches(drop: (batch: UploadBatch) => boolean, removeDescriptors = 
   useUploadJobsStore.setState(state => ({ batches: state.batches.filter(batch => !ids.has(batch.id)),
     activityAttemptIds: new Set([...state.activityAttemptIds].filter(id => !attemptIds.has(id))) }));
 }
-const files = new Map<string, File>();
+const files = new Map<string, { file: File; batchId: string; dispatchedHashes: Set<string> }>();
+const skippedCopies = new Map<string, Set<string>>();
+
+function flushSkippedCopies(): void {
+  if (!skippedCopies.size) return;
+  const skipped = new Map(skippedCopies);
+  skippedCopies.clear();
+  const skippedIds = new Set([...skipped.values()].flatMap(ids => [...ids]));
+  useUploadJobsStore.setState(state => ({
+    batches: state.batches.map(batch => {
+      const ids = skipped.get(batch.id);
+      return ids ? { ...batch, attempts: batch.attempts.filter(attempt => !ids.has(attempt.id)) } : batch;
+    }),
+    activityAttemptIds: new Set([...state.activityAttemptIds].filter(id => !skippedIds.has(id))),
+  }));
+  refreshLifecycle();
+}
 const ownedBatches = new Set<string>();
 const requests = new Map<string, AbortController>();
 const observation = new Map<string, { due: number; deadline?: number; unchanged?: number; last?: string }>();
@@ -264,9 +280,10 @@ export function submitUploadFiles(submitted: readonly File[]): string | undefine
   if (!submitted.length) return undefined;
   dropBatches(expiredBatch);
   const id = `local-${mintKupuaKey()}`;
+  const dispatchedHashes = new Set<string>();
   const attempts = [...submitted].sort((first, second) => first.name.localeCompare(second.name)).map(file => {
     const attemptId = mintKupuaKey();
-    files.set(attemptId, file);
+    files.set(attemptId, { file, batchId: id, dispatchedHashes });
     return { id: attemptId, name: file.name, size: file.size, phase: "waiting" as const, presets: [...useUploadPresets.getState().labels] };
   });
   holdWork(`upload:${id}`);
@@ -274,7 +291,7 @@ export function submitUploadFiles(submitted: readonly File[]): string | undefine
   useUploadJobsStore.setState(state => {
     const previous = state.batches.flatMap(batch => batch.attempts).filter(attempt => state.activityAttemptIds.has(attempt.id));
     const continuing = previous.some(uploadPending);
-    const retained = previous.filter(attempt => continuing || uploadAttention(attempt) || attempt.phase === "paused");
+    const retained = previous.filter(attempt => continuing || uploadAttention(attempt));
     return { batches: [...state.batches, { id, createdAt: Date.now(), attempts }],
       activityAttemptIds: new Set([...retained.map(attempt => attempt.id), ...attempts.map(attempt => attempt.id)]) };
   });
@@ -287,7 +304,7 @@ async function transferNext(): Promise<void> {
   if (transferring) return;
   transferring = true;
   try {
-    for (const [id, file] of files) {
+    for (const [id, { file, batchId, dispatchedHashes }] of files) {
       const controller = new AbortController();
       const recovery = new AbortController();
       const recoverySignal = AbortSignal.any([controller.signal, recovery.signal]);
@@ -298,11 +315,12 @@ async function transferNext(): Promise<void> {
       update(id, { phase: "preparing" }, true);
       try {
         let reportedStatusId: string | undefined;
+        let repeated = false;
         const startedAt = Date.now();
         const sessionLoss = getLastGridSessionLoss();
         let visibility: { imageId: string; hasDescription?: true } | undefined;
         const canRecover = () => !recoverySignal.aborted && !isGridSessionInvalidated() && getLastGridSessionLoss() === sessionLoss;
-        const canAdvance = () => files.size > 1 && ![...files].some(([otherId, queuedFile]) => otherId !== id && queuedFile.name === file.name);
+        const canAdvance = () => files.size > 1 && ![...files].some(([otherId, queued]) => otherId !== id && queued.file.name === file.name);
         const scheduleRecovery = (imageId: string, until: number) => {
           if (!canRecover() || Date.now() + TRANSFER_VISIBILITY_INTERVAL > until) return;
           recoveryTimer = setTimeout(async () => {
@@ -320,11 +338,23 @@ async function transferNext(): Promise<void> {
         };
         const submission = await submitGridUpload(file, (stage, statusId) => {
           if (controller.signal.aborted) return;
+          if (statusId) flushSkippedCopies();
           update(id, { phase: stage === "preparation" ? "preparing" : stage === "transfer" ? "transferring" : "processing",
             ...(statusId ? { statusId } : {}) }, !statusId || statusId === reportedStatusId);
           if (statusId) reportedStatusId = statusId;
         }, controller.signal, { shouldCheck: () => canRecover() && canAdvance(),
-          dispatched: statusId => scheduleRecovery(statusId, Date.now() + OBSERVE_FOR), settled: cancelRecovery });
+          dispatched: statusId => scheduleRecovery(statusId, Date.now() + OBSERVE_FOR), settled: cancelRecovery }, imageId => {
+          repeated = dispatchedHashes.has(imageId);
+          dispatchedHashes.add(imageId);
+          return repeated;
+        });
+        if (repeated) {
+          const skipped = skippedCopies.get(batchId) ?? new Set<string>();
+          skipped.add(id);
+          skippedCopies.set(batchId, skipped);
+          continue;
+        }
+        flushSkippedCopies();
         if (visibility && controller.signal.reason === "transfer-image-verified" && !attemptById(id)?.interrupted) {
           if (attemptById(id)?.knownRestoredDuplicate) {
             update(id, { phase: "restored-duplicate", imageId: visibility.imageId, statusId: visibility.imageId, submission, presets: undefined });
@@ -357,6 +387,7 @@ async function transferNext(): Promise<void> {
           scheduleObservation();
         }
       } catch {
+        flushSkippedCopies();
         update(id, { phase: "uncertain", message: "Upload was interrupted. No automatic retry was made." });
       } finally {
         cancelRecovery();
@@ -365,7 +396,7 @@ async function transferNext(): Promise<void> {
         requests.delete(id);
       }
     }
-  } finally { transferring = false; }
+  } finally { flushSkippedCopies(); transferring = false; }
 }
 
 export function stopUploadTransfer(id: string): void {
@@ -511,20 +542,12 @@ function patchAttempts(ids: ReadonlySet<string>, patch: (attempt: UploadAttempt)
   refreshLifecycle();
 }
 
-export function stopUploadChecksFor(ids: readonly string[]): void {
-  const stopping = new Set(ids.filter(id => observation.delete(id)));
-  if (!stopping.size) return;
-  for (const id of stopping) requests.get(id)?.abort();
-  patchAttempts(stopping, () => ({ phase: "paused", message: undefined }));
-  scheduleObservation();
-}
-
 export function checkUploadAttempts(ids: readonly string[]): void {
   const wanted = new Set(ids);
   const checking = new Map<string, UploadAttempt>();
   for (const batch of useUploadJobsStore.getState().batches) {
     for (const attempt of batch.attempts) {
-      if (wanted.has(attempt.id) && attempt.statusId && ["paused", "uncertain", "interrupted"].includes(attempt.phase) && !files.has(attempt.id) && !observation.has(attempt.id)) checking.set(attempt.id, attempt);
+      if (wanted.has(attempt.id) && attempt.statusId && ["uncertain", "interrupted"].includes(attempt.phase) && !files.has(attempt.id) && !observation.has(attempt.id)) checking.set(attempt.id, attempt);
     }
   }
   if (!checking.size) return;
@@ -533,10 +556,10 @@ export function checkUploadAttempts(ids: readonly string[]): void {
   scheduleObservation();
 }
 
-export const stopUploadChecks = (id: string) => stopUploadChecksFor([id]);
 export const checkUploadAttempt = (id: string) => checkUploadAttempts([id]);
 
 export function disposeUploadJobs(): void {
+  flushSkippedCopies();
   if (timer) clearTimeout(timer);
   timer = undefined;
   nextObservationStart = 0;
@@ -600,7 +623,7 @@ function publishUploadMembership(batch: UploadBatch, revision?: number) {
 }
 for (const batch of retainedBatches) publishUploadMembership(batch, batch.revision);
 useUploadJobsStore.setState({ batches: retainedBatches,
-  activityAttemptIds: new Set(retainedBatches.flatMap(batch => batch.attempts.filter(attempt => (uploadAttention(attempt) || attempt.phase === "paused") && !attempt.notificationDismissed).map(attempt => attempt.id))) });
+  activityAttemptIds: new Set(retainedBatches.flatMap(batch => batch.attempts.filter(attempt => uploadAttention(attempt) && !attempt.notificationDismissed).map(attempt => attempt.id))) });
 useUploadJobsStore.subscribe((state, previous) => {
   if (state.batches === previous.batches) return;
   for (const batch of state.batches) {

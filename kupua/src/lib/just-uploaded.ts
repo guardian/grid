@@ -1,15 +1,13 @@
-import { uploadAttention, uploadPending, type UploadBatch } from "@/stores/upload-jobs-store";
+import { availableWithUnconfirmedTransfer, uploadAttention, uploadPending, type UploadBatch } from "@/stores/upload-jobs-store";
 
-export const JUST_UPLOADED_MS = 10 * 60_000;
+export interface UploadedRow { id: string; batchId: string; count: number; duplicates: number; at: number }
 
-export interface UploadedRow { id: string; batchId: string; count: number; at: number }
-
-/** In memory only: a batch is "just uploaded" from the moment this page saw it finish without a problem. */
+/** Settled batch receipts are in memory only; upload problems remain on their retained batch. */
 const finishedAt = new Map<string, number>();
 const seenRunning = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
-/** Changes whenever a stamp is set, removed, or the shown batch changes; the cached rows are good until it does or one expires. */
+/** Changes whenever a completion stamp is set or removed. */
 export const justUploadedVersion = () => version;
 const notify = () => { version++; for (const listener of listeners) listener(); };
 
@@ -18,18 +16,40 @@ export function subscribeJustUploaded(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-/** Every attempt finished, with nothing pending and no follow-up that needs the user. */
-const clean = (batch: UploadBatch) => batch.attempts.length > 0 && batch.attempts.every(attempt => attempt.phase === "complete" && !uploadPending(attempt) && !uploadAttention(attempt));
+const facts = new WeakMap<UploadBatch, { count: number; copies: UploadBatch["attempts"]; pending: boolean; needsAttention: boolean; clean: boolean }>();
+
+export function uploadBatchFacts(batch: UploadBatch) {
+  const cached = facts.get(batch);
+  if (cached) return cached;
+  let count = 0, pending = false, needsAttention = false, clean = batch.attempts.length > 0;
+  const copies: UploadBatch["attempts"][number][] = [];
+  for (const attempt of batch.attempts) {
+    const copy = attempt.phase === "deleted-duplicate" || attempt.phase === "restored-duplicate";
+    if (copy) copies.push(attempt);
+    if (attempt.phase === "complete" && !availableWithUnconfirmedTransfer(attempt)) count++;
+    const active = uploadPending(attempt);
+    const attention = uploadAttention(attempt);
+    pending ||= active;
+    needsAttention ||= attention && !attempt.notificationDismissed;
+    clean &&= (attempt.phase === "complete" || copy) && !active && !attention;
+  }
+  const result = { count, copies, pending, needsAttention, clean };
+  facts.set(batch, result);
+  return result;
+}
 
 export function noteUploadBatches(batches: readonly UploadBatch[], now = Date.now()): boolean {
   let changed = false;
   const ids = new Set<string>();
   for (const batch of batches) {
     ids.add(batch.id);
-    if (batch.attempts.some(attempt => uploadPending(attempt))) { seenRunning.add(batch.id); continue; }
-    if (!seenRunning.delete(batch.id)) continue;
-    if (clean(batch)) { finishedAt.set(batch.id, now); changed = true; }
+    const { pending, needsAttention } = uploadBatchFacts(batch);
+    if (pending) { seenRunning.add(batch.id); continue; }
+    if (seenRunning.delete(batch.id) || (!finishedAt.has(batch.id) && needsAttention)) {
+      finishedAt.set(batch.id, now); changed = true;
+    }
   }
+  for (const id of seenRunning) if (!ids.has(id)) seenRunning.delete(id);
   for (const id of [...finishedAt.keys()]) if (!ids.has(id)) { finishedAt.delete(id); changed = true; }
   if (changed) notify();
   return changed;
@@ -41,29 +61,17 @@ export function dismissJustUploaded(batchId: string): boolean {
   return changed;
 }
 
-/** The batch currently shown on /upload; its row is hidden, not removed. */
-let shownBatch: string | undefined;
-export function setShownUploadBatch(batchId: string | undefined) {
-  if (shownBatch === batchId) return;
-  shownBatch = batchId;
-  notify();
-}
-
-export function justUploaded(batches: readonly UploadBatch[], now = Date.now()): UploadedRow[] {
+export function justUploaded(batches: readonly UploadBatch[]): UploadedRow[] {
   const rows: UploadedRow[] = [];
   for (const batch of batches) {
     const at = finishedAt.get(batch.id);
-    if (at === undefined || now - at >= JUST_UPLOADED_MS || batch.id === shownBatch || !clean(batch)) continue;
-    rows.push({ id: `uploaded:${batch.id}`, batchId: batch.id, count: batch.attempts.filter(attempt => attempt.phase === "complete").length, at });
+    if (at === undefined) continue;
+    const { clean, count, copies } = uploadBatchFacts(batch);
+    if (clean) rows.push({ id: `uploaded:${batch.id}`, batchId: batch.id, count, duplicates: copies.length, at });
   }
   return rows.sort((left, right) => right.at - left.at);
 }
 
-/** Time until the earliest just-uploaded row expires, if any. */
-export function nextJustUploadedExpiry(now = Date.now()): number | undefined {
-  let next: number | undefined;
-  for (const at of finishedAt.values()) if (now - at < JUST_UPLOADED_MS) next = Math.min(next ?? Infinity, at + JUST_UPLOADED_MS - now);
-  return next;
-}
+export function hasUploadReceipt(batchId: string): boolean { return finishedAt.has(batchId); }
 
-export function resetJustUploaded() { finishedAt.clear(); seenRunning.clear(); shownBatch = undefined; version++; }
+export function resetJustUploaded() { finishedAt.clear(); seenRunning.clear(); version++; }

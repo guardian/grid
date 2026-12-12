@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { activityFile, projectActivity, summariseUploads, countEntryGroups, liveProgressRows, summariseLive, confirmedOf } from "./activity-view";
-import { noteUploadBatches, justUploaded, nextJustUploadedExpiry, resetJustUploaded, setShownUploadBatch, JUST_UPLOADED_MS } from "./just-uploaded";
+import { hasUploadReceipt, noteUploadBatches, justUploaded, resetJustUploaded } from "./just-uploaded";
 import { createActivityStore } from "./activity-issues";
 import type { UploadAttempt, UploadBatch } from "@/stores/upload-jobs-store";
 import type { MetadataSave } from "@/stores/metadata-editor-store";
@@ -62,25 +62,23 @@ it.each([false, true])("keeps Just uploaded only for batches seen finishing with
   expect(noteUploadBatches([done], 0)).toBe(false);
   noteUploadBatches([running], 0);
   expect(noteUploadBatches([done], 100)).toBe(true);
-  expect(justUploaded([done], 200).map(row => row.count)).toEqual([1]);
-  expect(nextJustUploadedExpiry(200)).toBe(100 + JUST_UPLOADED_MS - 200);
-  expect(justUploaded([done], 100 + JUST_UPLOADED_MS)).toEqual([]);
+  expect(justUploaded([done]).map(row => row.count)).toEqual([1]);
   resetJustUploaded();
   noteUploadBatches([running], 0);
   const failed = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "failed" }]);
-  expect(noteUploadBatches([failed], 5)).toBe(false);
-  expect(justUploaded([failed], 6)).toEqual([]);
+  expect(noteUploadBatches([failed], 5)).toBe(true);
+  expect(justUploaded([failed])).toEqual([]);
+  expect(hasUploadReceipt(failed.id)).toBe(true);
+  noteUploadBatches([]);
+  expect(hasUploadReceipt(failed.id)).toBe(false);
 });
 
-it("hides the row only while its batch is the one shown on Upload, and navigating elsewhere keeps it", () => {
+it("records a clean deleted re-upload without counting it as newly uploaded", () => {
   const running = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "transferring" }]);
-  const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "complete" }]);
+  const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "deleted-duplicate" }]);
   noteUploadBatches([running], 0);
   noteUploadBatches([done], 1);
-  setShownUploadBatch("b1");
-  expect(justUploaded([done], 2)).toEqual([]);
-  setShownUploadBatch(undefined);
-  expect(justUploaded([done], 3)).toHaveLength(1);
+  expect(justUploaded([done])).toMatchObject([{ count: 0, duplicates: 1 }]);
 });
 
 it("withdraws a success row once a follow-up needs the user", () => {
@@ -88,15 +86,15 @@ it("withdraws a success row once a follow-up needs the user", () => {
   const done = batch("b1", [{ id: "a", name: "a.jpg", size: 1, phase: "complete" }]);
   noteUploadBatches([running], 0);
   noteUploadBatches([done], 1);
-  expect(justUploaded([done], 2)).toHaveLength(1);
+  expect(justUploaded([done])).toHaveLength(1);
   const late = batch("b1", [{ ...done.attempts[0], followups: [{ label: "Labels", summary: "Not saved", pending: false, attention: true, kind: "labels" }] }]);
-  expect(justUploaded([late], 3)).toEqual([]);
-  const [issue] = projectActivity([late], new Map(), 3).needs;
+  expect(justUploaded([late])).toEqual([]);
+  const [issue] = projectActivity([late], new Map()).needs;
   expect(issue.state).toBe("1 file needs attention");
   expect(activityFile(issue.files[0]).reason).toBe("Uploaded; Labels not saved");
   const pending = batch("b1", [{ ...done.attempts[0], followups: [{ label: "Labels", summary: "Saving", pending: true, attention: false }] }]);
   noteUploadBatches([pending], 4);
-  expect(justUploaded([pending], 5)).toEqual([]);
+  expect(justUploaded([pending])).toEqual([]);
 });
 
 it("words a save receipt by what went through: Rights apart from the fields it sets, label steps, and unconfirmed images", () => {

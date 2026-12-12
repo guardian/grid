@@ -179,7 +179,10 @@ selection handoff or U5's saves/arrows.
 Kahuna's job-editor list also serves as visible activity history. Kupua deliberately
 separates retained batches/receipts from a temporary activity round. The latter has
 one priority icon, attention-first disclosure and individual error acknowledgement;
-an all-success indicator clears on navigation and does not return after reload.
+an all-success indicator survives navigation and opening a batch, but does not return after reload.
+The latest batch has its own heading, with earlier batches listed below and excess
+history collapsed. Upload issue shortcuts reveal the batch's file list instead of
+duplicating it; unrelated edit and download notices retain their own grouping.
 Batch browsing keeps submitted-filename order independently of notification order.
 The trade-off is less historical status in the indicator in exchange for keeping it
 about current work; retained batch navigation remains available.
@@ -191,6 +194,12 @@ redaction. No queued receipt is retroactively acknowledged, and acknowledgement 
 an error does not cancel/retry an upload or delete a batch. Transport, bounded
 observation and attempt/canonical identity stay unchanged. [GRID-024](bug-backlog.md#grid-024)
 owns the deferred backend defect; no automatic replay or duplicate preflight follows.
+
+Signed uploads coalesce byte-identical files within one submission after hashing.
+Kupua keeps the first filename in transfer order instead of Kahuna's last selected
+filename. This avoids a second transfer without hashing the full batch up front,
+at the cost of not retaining a separate receipt for the later filename. A different
+batch and the direct loader path retain their existing behavior.
 
 ### Laptop Satellite Transport
 

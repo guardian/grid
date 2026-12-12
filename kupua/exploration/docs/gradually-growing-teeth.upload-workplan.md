@@ -2988,12 +2988,11 @@ the earlier 598-case full E2E gate predates this narrow correction and was not r
 
 ### Decide Whether Rare Duplicate Uploads Warrant an Existence Check
 
-**11 December follow-up:** Ordinary duplicate detection and neutral Activity treatment for both
-kinds of re-upload remain a separate slice. Reuse the current hash as each file becomes ready;
-do not wait for the batch to hash or add per-file checks without measuring their cost. Positive
-prior existence can support an in-row `Already in Grid` notice with original upload date and
-uploader, and neutral Activity entries with Open/Select. A miss or read failure is not proof of
-newness. Deleted re-uploads already use exact-ID reads for known members, not pre-upload detection.
+**11 December decision:** Deduplicate byte-identical files within a signed batch using the existing per-file hash, before contacting the loader for the repeated file. Keep the first attempt and its outcome; do not retry it automatically, retain extra filenames for collapsed copies, or treat a later submission as the same batch. Direct uploads are unchanged.
+
+**Deferred separately:** Detecting ordinary existing Grid images and skipping their transfer are distinct from same-batch deduplication. The existing transfer-recovery GET excludes some common cases, including single-file submissions, and serial hashing does not naturally fill grouped requests. No new lookup policy or transfer skip is selected. Compare a local shadow lookup alongside signed preparation against a bounded wait, measuring confirmed matches, misses, API work, and first/full usable completion. A miss or read failure must never fail an upload. Before skipping a confirmed existing image, settle preset-label semantics and verify batch visibility without relying on ingestion; do not change edit authorization, original attribution, or the existing deleted re-upload and Undelete flow.
+
+A confirmed ordinary match could support an in-row `Already in Grid` notice with the original upload date and uploader, and a neutral Activity entry with Open/Select. A miss or read failure is not proof of newness. Deleted re-uploads already use exact-ID reads for known members, not pre-upload detection.
 
 **Deferred operator decision, 14 November 2026; not an acceptance gate or
 implementation authorization.** The operator reports a rare but confusing Kahuna

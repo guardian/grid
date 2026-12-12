@@ -137,12 +137,14 @@ it("shows one row per batch with a combined state, checks what can be checked, a
   expect(within(panel).getByRole("progressbar", { name: "Uploads confirmed" }).getAttribute("aria-valuenow")).toBe("0");
   const row = rowOf(panel, "upload:local-fixture");
   expect(within(row).getByText("3 files need attention")).toBeTruthy();
-  expect(within(row).getAllByRole("button").map(button => button.textContent)).toEqual(["Show files", ""]);
+  expect(within(row).getAllByRole("button").map(button => button.textContent)).toEqual(["Show problem", ""]);
   expect(within(panel).queryByText("one.jpg")).toBeNull();
-  fireEvent.click(within(row).getByRole("button", { name: "Show files" }));
-  expect(within(row).getByText("two.jpg")).toBeTruthy();
-  expect(within(row).getByText("unknown.jpg").parentElement!.textContent).toContain("Not confirmed");
-  fireEvent.click(within(within(row).getByText("unknown.jpg").closest("li")!).getByRole("button", { name: "Check upload" }));
+  fireEvent.click(within(row).getByRole("button", { name: "Show problem" }));
+  const batch = rowOf(panel, "uploaded:local-fixture");
+  expect(document.activeElement?.textContent).toContain("one.jpg");
+  expect(within(batch).getByText("two.jpg")).toBeTruthy();
+  expect(within(batch).getByText("unknown.jpg").parentElement!.textContent).toContain("Not confirmed");
+  fireEvent.click(within(within(batch).getByText("unknown.jpg").closest("li")!).getByRole("button", { name: "Check upload" }));
   expect(checkUploadAttempts).toHaveBeenCalledExactlyOnceWith(["unknown"]);
   fireEvent.click(within(rowOf(panel, "upload:local-older")).getByRole("button", { name: /^Dismiss/ }));
   expect(useUploadJobsStore.getState().batches[1].attempts[0].notificationDismissed).toBe(true);
@@ -154,27 +156,13 @@ it("shows one row per batch with a combined state, checks what can be checked, a
   expect(stopUploadTransfer).not.toHaveBeenCalled();
 });
 
-it("does not offer to stop checking but can still check a previously paused upload", () => {
-  const attempt: UploadAttempt = { id: "late", name: "late.jpg", size: 2, phase: "processing", statusId: "a".repeat(40), submission: { outcome: "accepted", stage: "transfer" } };
-  load([attempt]);
-  render(<UploadActivity toolbar />);
-  expect(within(openActivity()).queryByRole("button", { name: "Stop checking" })).toBeNull();
-
-  act(() => load([{ ...attempt, phase: "paused" }]));
-  expect(trigger().getAttribute("aria-label")).toBe("Activity: checks stopped");
-  const panel = screen.getByRole("region", { name: "Activity" });
-  expect(within(panel).queryByText(/^Needs you/)).toBeNull();
-  fireEvent.click(within(panel).getByRole("button", { name: "Check upload" }));
-  expect(checkUploadAttempts).toHaveBeenCalledWith(["late"]);
-});
-
 it("reviews and dismisses individual files beyond the first page of an interrupted batch", () => {
   const attempts = Array.from({ length: 3_000 }, (_, index): UploadAttempt => ({ id: `attempt-${index}`, name: `file-${index}.jpg`, size: 1,
     phase: "interrupted", ...((index === 0 || index === 2_999) && { statusId: "a".repeat(40) }) }));
   load(attempts);
   render(<UploadActivity toolbar />);
   const panel = openActivity();
-  expect(within(panel).getByText("3,000 files need attention")).toBeTruthy();
+  expect(within(rowOf(panel, "upload:local-fixture")).getByText("3,000 files need attention")).toBeTruthy();
   expect(within(panel).queryByRole("button", { name: "Check 2 uploads" })).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
   fireEvent.click(within(panel).getByRole("button", { name: "Check 2 uploads" }));
@@ -200,7 +188,7 @@ it("keeps a visible image with an unconfirmed transfer out of recent successes",
   fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
   expect(within(panel).getByText("Image available; transfer not confirmed")).toBeTruthy();
   expect(within(panel).queryByRole("button", { name: "Check upload" })).toBeNull();
-  expect(within(panel).queryByText("Just uploaded")).toBeNull();
+  expect(within(rowOf(panel, "uploaded:local-fixture")).queryByText(/^1 uploaded/)).toBeNull();
 });
 
 it("explains preparation uncertainty in the file details without offering a retry", () => {
@@ -238,7 +226,7 @@ it("offers to open an uploaded image with unsaved metadata and keeps routine fol
   const destination = router.navigate.mock.lastCall?.[0];
   expect(destination?.to).toBe("/upload");
   expect(destination?.search(router.location.search)).toMatchObject({ batch: "local-fixture", section: "batch", image: "p".repeat(40) });
-  expect(destination?.search({ batch: "another" })).toMatchObject({ section: "other" });
+  expect(destination?.search({ batch: "another" })).toMatchObject({ batch: "local-fixture", section: "batch" });
 });
 
 it("expands names and redacted server details without letting the page react to keys", () => {
@@ -248,7 +236,7 @@ it("expands names and redacted server details without letting the page react to 
     { id: "no-id", name: "unknown.jpg", size: 1, phase: "interrupted" }]);
   render(<UploadActivity toolbar />);
   const panel = openActivity();
-  expect(within(panel).getByText("3 files need attention")).toBeTruthy();
+  expect(within(rowOf(panel, "upload:local-fixture")).getByText("3 files need attention")).toBeTruthy();
   fireEvent.click(within(panel).getByRole("button", { name: "Show files" }));
   expect(within(panel).getByText("Not uploaded: file too large (max 666 MB)")).toBeTruthy();
   expect(within(panel).getByText("Not confirmed; can't be checked")).toBeTruthy();
@@ -296,7 +284,37 @@ it("offers Just uploaded once for a batch that finished here, without counting i
   expect(within(panel).queryByText(/^Needs you/)).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: "Open batch" }));
   expect(router.navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/upload", search: { batch: "local-fixture" } }));
-  expect(screen.queryByRole("button", { name: /^Activity:/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Activity: 2 just uploaded" }).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("separates the latest success and opens a deleted re-upload from its recorded batch", () => {
+  const imageId = "a".repeat(40);
+  const first = { id: "local-older", createdAt: 1, attempts: [{ id: "a", name: "a.jpg", size: 1, phase: "processing" as const }] };
+  const second = { id: "local-latest", createdAt: 2, attempts: [{ id: "b", name: "b.jpg", size: 1, phase: "processing" as const }] };
+  useUploadJobsStore.setState({ batches: [first, second] });
+  render(<UploadActivity toolbar />);
+  const now = vi.spyOn(Date, "now");
+  try {
+    const completed = { ...first, attempts: [{ ...first.attempts[0], phase: "deleted-duplicate" as const, statusId: imageId }] };
+    now.mockReturnValue(10);
+    act(() => useUploadJobsStore.setState({ batches: [completed, second] }));
+    now.mockReturnValue(20);
+    act(() => useUploadJobsStore.setState({ batches: [completed, { ...second, attempts: [{ ...second.attempts[0], phase: "complete" }] }] }));
+    const panel = openActivity();
+    const batches = within(panel).getByRole("region", { name: "Upload batches" });
+    expect(within(batches).getByText("Latest batch")).toBeTruthy();
+    expect(within(batches).getByText("Earlier batches")).toBeTruthy();
+    expect(within(batches).queryByRole("button", { name: /Show \d+ more/ })).toBeNull();
+    const older = rowOf(batches, "uploaded:local-older");
+    expect(within(older).queryByText("a.jpg")).toBeNull();
+    fireEvent.click(within(older).getByRole("button", { name: "Show files" }));
+    expect(within(older).getByText("Previously deleted")).toBeTruthy();
+    fireEvent.click(within(older).getByRole("button", { name: "Open image" }));
+    const navigation = vi.mocked(router.navigate).mock.lastCall?.[0];
+    expect(navigation).toMatchObject({ to: "/upload" });
+    expect(navigation?.search).toEqual(expect.any(Function));
+    expect((navigation?.search as (previous: object) => unknown)({})).toEqual({ batch: first.id, image: imageId, section: "batch" });
+  } finally { now.mockRestore(); }
 });
 
 it("uses warning toasts only for upload-history failures, logs history-only problems and suppresses identical reports", () => {
@@ -323,8 +341,46 @@ it("moves focus to the next row after a dismissal and to the Upload button when 
   expect(rowOf(screen.getByRole("region", { name: "Activity" }), "upload:local-fixture").contains(document.activeElement)).toBe(true);
   fireEvent.click(within(rowOf(screen.getByRole("region", { name: "Activity" }), "upload:local-fixture")).getByRole("button", { name: /^Dismiss/ }));
   await act(async () => {});
+  expect(trigger().getAttribute("aria-label")).toBe("Activity: upload batches");
+  expect(document.activeElement?.textContent).toBe("Open batch");
+  fireEvent.click(within(panel).getAllByRole("button", { name: "Dismiss No uploads confirmed" })[0]);
+  fireEvent.click(within(panel).getByRole("button", { name: "Dismiss No uploads confirmed" }));
+  await act(async () => {});
   expect(screen.queryByRole("button", { name: /^Activity:/ })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Upload files" }));
+});
+
+it("keeps an open file focused when a newer receipt moves its batch to Earlier batches", () => {
+  const first = { id: "local-first", createdAt: 1, attempts: [damaged("broken")] };
+  const second = { id: "local-second", createdAt: 2, attempts: [{ id: "second", name: "second.jpg", size: 1, phase: "processing" as const }] };
+  useUploadJobsStore.setState({ batches: [first, second] });
+  render(<UploadActivity toolbar />);
+  const panel = openActivity();
+  fireEvent.click(within(rowOf(panel, "upload:local-first")).getByRole("button", { name: "Show problem" }));
+  const focused = document.activeElement;
+  expect(focused?.textContent).toContain("broken.jpg");
+  act(() => useUploadJobsStore.setState({ batches: [first, { ...second, attempts: [{ ...second.attempts[0], phase: "complete" }] }] }));
+  expect(document.activeElement).toBe(focused);
+  expect(within(rowOf(panel, "uploaded:local-first")).getByText("broken.jpg")).toBeTruthy();
+});
+
+it("reveals a mixed batch behind the history chevron without repeating its files under Needs you", () => {
+  const older = { id: "local-mixed", createdAt: 1, attempts: [damaged("broken"),
+    { id: "copy", name: "already-there.jpg", size: 1, phase: "deleted-duplicate" as const, statusId: "a".repeat(40) }] };
+  const later = [2, 3, 4].map(createdAt => ({ id: `local-${createdAt}`, createdAt,
+    attempts: [{ id: `attempt-${createdAt}`, name: `${createdAt}.jpg`, size: 1, phase: "processing" as const }] }));
+  useUploadJobsStore.setState({ batches: [older, ...later] });
+  render(<UploadActivity toolbar />);
+  act(() => useUploadJobsStore.setState({ batches: [older, ...later.map(batch => ({ ...batch,
+    attempts: batch.attempts.map(attempt => ({ ...attempt, phase: "complete" as const })) }))] }));
+  const panel = openActivity();
+  const more = within(panel).getByRole("button", { name: "Show 1 more batch" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(within(rowOf(panel, "upload:local-mixed")).getByRole("button", { name: "Show problem" }));
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement?.textContent).toContain("broken.jpg");
+  expect(within(rowOf(panel, "uploaded:local-mixed")).getByText("Previously deleted")).toBeTruthy();
+  expect(within(panel).getAllByText("already-there.jpg")).toHaveLength(1);
 });
 
 it("refuses Select them above the selection cap and leaves the selection alone", () => {

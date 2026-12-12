@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 12 December 2026 - Deduplicate signed uploads and group Activity by batch
+
+Within a signed submission, the first filename in upload order owns each hash and reports its real outcome. Later identical files do not prepare, transfer, or start metadata follow-ups; consecutive skips share one batch-record update. Separate batches and direct uploads are unchanged. No ordinary re-upload lookup is introduced.
+
+Activity keeps receipts across Search and Upload until dismissal or reload, subject to batch retention. Latest batch and Earlier batches hold one paged list per batch for re-uploads and upload problems. Deleted matches count as already in Grid, not newly uploaded. Needs you counts only problems and reveals the first affected file, expanding older history if needed. Dismissing a problem leaves the batch in place. The first two earlier batches are visible by default; extra history uses the shared chevron. Counts are reused for unchanged batches, and expanded rows retain focus when a new batch finishes.
+
+Batch actions align with the timestamp and file actions with their filenames. Remove the old upload pause state; active transfers can still be stopped, and uncertain attempts with a known image identity can be checked without resending.
+
 ### 11 December 2026 - Connect soft Delete, Undelete, and deleted re-upload recovery
 
 Search selections, Detail, and both Upload Form sections use Grid's soft lifecycle operations when editing is enabled. Search explains relevant ineligibility; Detail and Upload hide ineligible actions. Delete uses red confirmation, with a count only in Search. Undelete uses the restore-from-trash symbol and shares green confirmation styling with Full frame; counts appear only for multiple targets. Detail's Full frame chevron submits directly. Lifecycle progress uses same-size spinners and short tooltips, with natural button widths and no reserved empty Activity slot.

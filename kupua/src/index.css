@@ -40,8 +40,17 @@
 .activity-section:last-child { border-bottom: 0; }
 .activity-section h3 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--color-grid-text-muted); }
 .activity-section ul { margin: 0; padding: 0; list-style: none; }
+.activity-section > .activity-indented, .activity-batch-list > .activity-row { margin-inline-start: 10px; }
+.activity-section .activity-earlier-heading { margin-top: 12px; }
+.activity-history-disclosure { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--color-grid-text-muted); }
+.activity-history-disclosure:hover { color: var(--color-grid-text); }
+.activity-line .activity-batch-summary { flex: 1 1 auto; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+.activity-batch-summary .activity-state { margin-inline-start: 0; }
+.activity-dismiss-space { flex: 0 0 24px; }
 .activity-row { padding: 4px 0; }
 .activity-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.activity-line.activity-batch-line { align-items: flex-start; }
+.activity-batch-line > .upload-dismiss > svg { align-self: flex-start; margin-block-start: 2px; }
 .activity-what { min-width: 0; max-width: 240px; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-grid-text-bright, #fff); }
 .activity-state { flex: 1 1 auto; min-width: 0; color: var(--color-grid-text); }
 .activity-bar { flex: 1 1 60px; height: 6px; }
@@ -57,6 +66,7 @@
 .activity-line > .activity-what + .upload-link { margin-left: auto; }
 .activity-line > .activity-what + .upload-link ~ :is(.upload-link, .upload-dismiss) { margin-left: 0; }
 .activity-files { margin: 2px 0 6px 24px; padding: 0; list-style: none; font-size: 13px; color: var(--color-grid-text-muted); }
+.activity-files.activity-batch-files { margin-inline-start: 10px; }
 .activity-files > ul > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 4px 0; }
 .activity-file-summary { min-width: 0; overflow-wrap: anywhere; }
 .activity-file-summary > .upload-filename { display: block; }

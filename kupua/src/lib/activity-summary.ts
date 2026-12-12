@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { activityIssues } from "./activity-issues";
 import { countEntryGroups, summariseLive, summariseUploads, uploadProgressText } from "./activity-view";
-import { justUploaded, justUploadedVersion, nextJustUploadedExpiry, noteUploadBatches, subscribeJustUploaded } from "./just-uploaded";
+import { hasUploadReceipt, justUploaded, justUploadedVersion, noteUploadBatches, subscribeJustUploaded } from "./just-uploaded";
 import { metadataEditorStore } from "@/stores/metadata-editor-store";
 import { useImageActionStore } from "@/stores/image-action-store";
 import { useImageLifecycleStore } from "@/stores/image-lifecycle-store";
@@ -11,7 +11,6 @@ export interface ActivitySummary {
   problems: number;
   /** Uploads, metadata saves or Full frame batches are running. */
   running: boolean;
-  paused: boolean;
   done: number;
   total: number;
   /** Combined progress of everything running, a whole number so most ticks change nothing. */
@@ -24,7 +23,7 @@ export interface ActivitySummary {
   label: string;
 }
 
-const EMPTY: ActivitySummary = { problems: 0, running: false, paused: false, done: 0, total: 0, percent: 0, uploaded: 0, uploadedFiles: 0, uploadedKey: "", visible: false, label: "" };
+const EMPTY: ActivitySummary = { problems: 0, running: false, done: 0, total: 0, percent: 0, uploaded: 0, uploadedFiles: 0, uploadedKey: "", visible: false, label: "" };
 
 let editor = metadataEditorStore;
 let snapshot = EMPTY;
@@ -33,16 +32,15 @@ let lastEntries: unknown;
 let lastSaves: unknown;
 let lastPanelSaves: unknown;
 let lastFullFrames: unknown;
-let uploads = { running: 0, done: 0, total: 0, paused: 0, problems: 0 };
+let uploads = { running: 0, done: 0, total: 0, problems: 0 };
+let receiptCount = 0;
 let live = { count: 0, done: 0, total: 0 };
 let rowsBatches: unknown;
 let rowsVersion = -1;
-let rowsExpireAt = Infinity;
 let rows: ReturnType<typeof justUploaded> = [];
 let uploadedFiles = 0;
 let uploadedKey = "";
 let entryProblems = 0;
-let timer: ReturnType<typeof setTimeout> | undefined;
 let detach: (() => void) | undefined;
 let busy = false;
 const listeners = new Set<() => void>();
@@ -62,28 +60,26 @@ function refresh(): boolean {
       lastSaves = saves; lastPanelSaves = panelSaves; lastFullFrames = fullFrames;
       live = summariseLive(saves, panelSaves, fullFrames);
     }
-    // The just-uploaded rows depend on the upload store, the stamps and the clock, never on editor ticks.
-    const now = Date.now();
-    if (batches !== rowsBatches || justUploadedVersion() !== rowsVersion || now >= rowsExpireAt) {
+    if (batches !== rowsBatches || justUploadedVersion() !== rowsVersion) {
       rowsBatches = batches; rowsVersion = justUploadedVersion();
-      rows = justUploaded(batches, now);
-      const wait = nextJustUploadedExpiry(now);
-      rowsExpireAt = wait === undefined ? Infinity : now + wait;
-      uploadedFiles = rows.reduce((sum, row) => sum + row.count, 0);
-      uploadedKey = rows.map(row => row.id).join();
+      rows = justUploaded(batches);
+      uploadedFiles = rows.reduce((sum, row) => sum + row.count + row.duplicates, 0);
+      const receipts = batches.filter(batch => hasUploadReceipt(batch.id));
+      receiptCount = receipts.length;
+      uploadedKey = receipts.map(batch => batch.id).join();
     }
     const problems = uploads.problems + entryProblems;
     const uploading = uploads.running > 0;
     const lifecycle = useImageLifecycleStore.getState().active;
     const saving = live.count > 0 || lifecycle !== null;
-    const paused = uploads.paused > 0;
     const total = (uploading ? uploads.total : 0) + live.total + (lifecycle?.ids.length ?? 0);
     const done = (uploading ? uploads.done : 0) + live.done + (lifecycle?.confirmed ?? 0);
     const label = [problems && `${problems} ${problems === 1 ? "needs" : "need"} you`, uploading && uploadProgressText(uploads.done, uploads.total), saving && "saving",
-      paused && "checks stopped", !problems && !uploading && !saving && !paused && rows.length && `${uploadedFiles} just uploaded`].filter(Boolean).join(", ");
+      !problems && !uploading && !saving && receiptCount && (rows.length < receiptCount ? "upload batches" :
+        rows.some(row => row.duplicates) ? `${uploadedFiles} ${uploadedFiles === 1 ? "file" : "files"} handled` : `${uploadedFiles} just uploaded`)].filter(Boolean).join(", ");
     const running = uploading || saving;
-    const next: ActivitySummary = { problems, running, paused, done: uploads.done, total: uploads.total, percent: total ? Math.floor(100 * done / total) : 0, uploaded: rows.length, uploadedFiles,
-      uploadedKey, visible: problems > 0 || running || paused || rows.length > 0, label };
+    const next: ActivitySummary = { problems, running, done: uploads.done, total: uploads.total, percent: total ? Math.floor(100 * done / total) : 0, uploaded: rows.length, uploadedFiles,
+      uploadedKey, visible: problems > 0 || running || receiptCount > 0, label };
     const same = (Object.keys(next) as (keyof ActivitySummary)[]).every(key => next[key] === snapshot[key]);
     if (!same) snapshot = next;
     return !same;
@@ -91,11 +87,7 @@ function refresh(): boolean {
 }
 
 function settle() {
-  const changed = refresh();
-  if (timer) clearTimeout(timer);
-  const wait = listeners.size ? nextJustUploadedExpiry() : undefined;
-  timer = wait === undefined ? undefined : setTimeout(settle, wait + 50);
-  if (changed) for (const listener of listeners) listener();
+  if (refresh()) for (const listener of listeners) listener();
 }
 
 function attach() {
@@ -116,14 +108,14 @@ function subscribe(listener: () => void) {
   if (listeners.size === 1) attach();
   return () => {
     listeners.delete(listener);
-    if (!listeners.size) { detach?.(); detach = undefined; if (timer) clearTimeout(timer); timer = undefined; }
+    if (!listeners.size) { detach?.(); detach = undefined; }
   };
 }
 
 const getSnapshot = () => { if (!listeners.size) refresh(); return snapshot; };
 const idle = () => () => {};
 
-/** Only a host that can show Activity passes `enabled`; all of them share one scan and one expiry timer. */
+/** Only a host that can show Activity passes `enabled`; all of them share one scan. */
 export function useActivity(enabled = true): ActivitySummary {
   return useSyncExternalStore(enabled ? subscribe : idle, enabled ? getSnapshot : () => EMPTY, () => EMPTY);
 }

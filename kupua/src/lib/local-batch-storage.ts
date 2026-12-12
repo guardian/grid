@@ -17,7 +17,7 @@ export const useLocalPersistenceStore = create<{
 const imageId = z.string().regex(/^[a-f0-9]{40}$/);
 const attemptSchema = z.object({
   id: z.string().min(1), name: z.string(), size: z.number().int().nonnegative(),
-  phase: z.enum(["waiting", "preparing", "transferring", "processing", "visibility", "complete", "deleted-duplicate", "restored-duplicate", "failed", "blocked", "uncertain", "interrupted", "paused"]),
+  phase: z.enum(["waiting", "preparing", "transferring", "processing", "visibility", "complete", "deleted-duplicate", "restored-duplicate", "failed", "blocked", "uncertain", "interrupted"]),
   processingComplete: z.boolean().optional(), notificationDismissed: z.boolean().optional(),
   knownRestoredDuplicate: z.literal(true).optional(),
   recoveredByVisibility: z.literal(true).optional(),

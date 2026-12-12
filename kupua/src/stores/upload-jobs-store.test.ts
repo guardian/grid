@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadBatchMembership } from "@/lib/browsing-context";
-import { acknowledgeUploadNavigation, applyAttemptPatch, checkUploadAttempt, checkUploadAttempts, stopUploadChecksFor, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, outstandingBatch, retainUploadBatches, stopUploadChecks, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets, type UploadBatch } from "./upload-jobs-store";
+import { acknowledgeUploadNavigation, applyAttemptPatch, checkUploadAttempt, checkUploadAttempts, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, outstandingBatch, retainUploadBatches, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets, type UploadBatch } from "./upload-jobs-store";
 import { markUploadDuplicatesRestored } from "./upload-jobs-store";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
 import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
@@ -63,6 +63,23 @@ afterEach(async () => {
 });
 
 describe("route-independent upload jobs", () => {
+  it("submits one signed attempt per hash within a batch, keeping the first attempt's failure", async () => {
+    const { persist } = trackDescriptorWrites();
+    const hash = "a".repeat(40);
+    const prepared: string[] = [];
+    vi.mocked(submitGridUpload).mockImplementation(async (file, _progress, _signal, _recovery, isRepeatedHash) => {
+      if (isRepeatedHash?.(hash)) return { outcome: "blocked", stage: "preparation", imageId: hash };
+      prepared.push(file.name);
+      return { outcome: "failed", stage: "preparation", imageId: hash };
+    });
+    const batchId = submitUploadFiles([file("a.jpg", "same bytes"), ...Array.from({ length: 25 }, (_, index) => file(`copy-${index}.jpg`, "same bytes"))]);
+    submitUploadFiles([file("c.jpg", "same bytes")]);
+    await vi.waitFor(() => expect(useUploadJobsStore.getState().batches.map(batch => batch.attempts.map(attempt => [attempt.name, attempt.phase])))
+      .toEqual([[ ["a.jpg", "failed"] ], [ ["c.jpg", "failed"] ]]));
+    expect(prepared).toEqual(["a.jpg", "c.jpg"]);
+    expect(persist.mock.calls.filter(([key]) => key.endsWith(`:${batchId}`))).toHaveLength(3);
+  });
+
   it("retains a large batch and prior history under the descriptor budget", () => {
     const { stored } = trackDescriptorWrites();
     const attempts = Array.from({ length: 3_480 }, (_, index) => {
@@ -825,39 +842,6 @@ describe("route-independent upload jobs", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("stops only observation, ignores its late reply, and rechecks without resending", async () => {
-    vi.useFakeTimers();
-    const { persist } = trackDescriptorWrites();
-    const imageId = "d".repeat(40);
-    let release!: (result: { outcome: "visible" }) => void;
-    const held = new Promise<{ outcome: "visible" }>(resolve => { release = resolve; });
-    const followups = vi.fn<NonNullable<Parameters<typeof configureUploadFollowups>[0]>>();
-    configureUploadFollowups(followups);
-    vi.mocked(submitGridUpload).mockResolvedValue({ outcome: "accepted", stage: "transfer", imageId });
-    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
-    vi.mocked(observeUploadedImage).mockReturnValueOnce(held).mockResolvedValue({ outcome: "visible" });
-
-    submitUploadFiles([file("paused.jpg")]);
-    await vi.advanceTimersByTimeAsync(10);
-    const { id } = useUploadJobsStore.getState().batches[0].attempts[0];
-    stopUploadChecks(id);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe("paused");
-    expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ phase: "paused", statusId: imageId });
-    expect(outstandingBatch(loadUploadBatches()[0])).toBe(true);
-    expect(persist).toHaveBeenCalled();
-    expect(followups).not.toHaveBeenCalled();
-    expect(observeUploadedImage).toHaveBeenCalledOnce();
-
-    checkUploadAttempt(id);
-    release({ outcome: "visible" });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe("complete");
-    expect(followups).toHaveBeenCalledExactlyOnceWith(imageId, "paused.jpg", [], expect.any(Function));
-    expect(submitGridUpload).toHaveBeenCalledOnce();
-    vi.unstubAllGlobals();
-  });
-
   it("paces status and visibility reads for a 50-file queue without starving peers", async () => {
     vi.useFakeTimers();
     const inputs = Array.from({ length: 50 }, (_, index) => file(`${String(index).padStart(2, "0")}.jpg`));
@@ -922,9 +906,7 @@ describe("route-independent upload jobs", () => {
     const attempt = useUploadJobsStore.getState().batches[0].attempts[0];
     expect(attempt.phase).toBe("visibility");
     vi.mocked(observeUploadedImage).mockResolvedValue({ outcome: "visible" });
-    stopUploadChecks(attempt.id);
-    checkUploadAttempt(attempt.id);
-    await vi.advanceTimersByTimeAsync(2_100);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(useUploadJobsStore.getState().batches[0].attempts[0].imageId).toBe("c".repeat(40));
     expect(submitGridUpload).toHaveBeenCalledOnce();
   });
@@ -1032,7 +1014,7 @@ describe("route-independent upload jobs", () => {
 });
 
 describe("group actions and dismissal", () => {
-  it("checks and stops many attempts with one descriptor write and one observation timer each", () => {
+  it("checks many attempts with one descriptor write and one observation timer", () => {
     vi.useFakeTimers();
     const { persist } = trackDescriptorWrites();
     const attempts = Array.from({ length: 500 }, (_, index) => ({ id: `a${index}`, name: `f${index}.jpg`, size: 1, phase: "uncertain" as const, statusId: String(index).padStart(40, "0") }));
@@ -1043,11 +1025,6 @@ describe("group actions and dismissal", () => {
     expect(persist).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(1);
     expect(useUploadJobsStore.getState().batches[0].attempts.every(attempt => attempt.phase === "processing")).toBe(true);
-    persist.mockClear();
-    stopUploadChecksFor(ids);
-    expect(persist).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(useUploadJobsStore.getState().batches[0].attempts.every(attempt => attempt.phase === "paused")).toBe(true);
   });
 
   it("shows a dismissed attempt again only when it gains a need it did not have", () => {

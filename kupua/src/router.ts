@@ -11,7 +11,6 @@ import { plainParseSearch, plainStringifySearch } from "./lib/plain-search-seria
 import { discardCropDraftOutside } from "./lib/crop/crop-draft";
 import { captureBrowsingDeparture } from "./lib/browsing-navigation";
 import { acknowledgeUploadNavigation } from "./stores/upload-jobs-store";
-import { setShownUploadBatch } from "./lib/just-uploaded";
 
 const routeTree = rootRoute.addChildren([indexRoute, searchRoute, uploadRoute, imageRoute, imageCropRoute]);
 
@@ -28,7 +27,6 @@ router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
 });
 router.subscribe("onResolved", ({ toLocation }) => {
   discardCropDraftOutside(toLocation.searchStr);
-  setShownUploadBatch(toLocation.pathname === "/upload" ? (toLocation.search as { batch?: string }).batch : undefined);
 });
 
 // Register the router for type safety
