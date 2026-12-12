@@ -171,7 +171,7 @@ jobs:
     # Merge even when shards fail, so failures appear in the reports; only deploy on success.
     if: ${{ !cancelled() }}
     needs: test
-    timeout-minutes: 30
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     defaults:
       run:
