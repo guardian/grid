@@ -1,0 +1,2371 @@
+/** @vitest-environment jsdom */
+
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MockDataSource } from "@/dal/mock-data-source";
+import { RECONCILE_FIELDS } from "@/lib/field-registry";
+import { recomputeAll } from "@/lib/reconcile";
+import { gridConfig } from "@/lib/grid-config";
+import { BrowsingContext } from "@/lib/browsing-context";
+import { LOCATION_COMPONENTS, MetadataLocationEditor } from "./MetadataLocationEditor";
+import type { Image } from "@/types/image";
+import { MultiImageMetadata } from "./MultiImageMetadata";
+import { FORM_METADATA_FIELDS, ImageMetadata } from "./ImageMetadata";
+import { EditLifecycle, LabelEditor } from "./LabelEditor";
+import { ActivityList } from "./ActivityMenu";
+import { useCollectionStore } from "@/stores/collection-store";
+import { useSearchStore } from "@/stores/search-store";
+import { useLabelDrafts } from "@/stores/label-drafts-store";
+import { labelTargetKey } from "@/lib/target-key";
+import { BATCH_POLICY } from "@/lib/batch-execution";
+import { MetadataFormField, MetadataTextEditor } from "./MetadataTextEditor";
+import { DetailsDrafts } from "./DetailsDrafts";
+import { DRAFTS_KEY, detailsDrafts } from "@/lib/details-draft-persistence";
+import { FormBatchContext, MetadataBatchArrow, MetadataEditorContext } from "./MetadataEditing";
+import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
+import { useToastStore } from "@/stores/toast-store";
+import { createEditingCoordination, createMetadataEditorStore, metadataIntent, type MetadataSave } from "@/stores/metadata-editor-store";
+import { MetadataSuggestionInput } from "./MetadataSuggestionInput";
+import { CostBadge, CostBadgeFromCost } from "./CostBadge";
+import { useUsageRightsCatalogue } from "@/lib/usage-rights-catalogue";
+import * as typeahead from "@/lib/typeahead-fields";
+import * as gridSession from "@/lib/grid-api-instance";
+import type { GridCommandResult, LabelCommand } from "@/lib/grid-commands";
+import { acceptEnrichedImage, attachEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
+import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, isLabelAuthorityCurrent, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+
+const fixture = vi.hoisted(() => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({
+    matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  })));
+  return { updateSearch: vi.fn(), cancelDebounce: vi.fn(), reveal: vi.fn() };
+});
+vi.mock("@tanstack/react-router", () => ({ useSearch: () => ({ query: "credit:Reuters" }) }));
+vi.mock("@/hooks/useUrlSearchSync", () => ({ useUpdateSearchParams: () => fixture.updateSearch }));
+vi.mock("@/lib/orchestration/search", () => ({ cancelSearchDebounce: fixture.cancelDebounce, scrollFocusedIntoView: fixture.reveal }));
+
+const partialKeywords = Array.from({ length: 25 }, (_, i) => `partial-${i}`);
+const configuredImageTypes = [...gridConfig.imageTypes];
+let images: Image[];
+let frames: FrameRequestCallback[];
+
+function fieldRow(label: string) {
+  return screen.getByText(label, { selector: "dt" }).parentElement!;
+}
+
+beforeEach(async () => {
+  useToastStore.getState()._clearAll();
+  useMetadataDrafts.setState({ drafts: new Map() });
+  sessionStorage.clear();
+  detailsDrafts.getState().reset();
+  resetImageFreshnessForTests();
+  vi.clearAllMocks();
+  frames = [];
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+  const base = await new MockDataSource(2).getByIds(["img-0", "img-1"]);
+  images = base.map((image, i) => ({
+    ...image,
+    metadata: { ...image.metadata, keywords: i === 0 ? [...partialKeywords, "shared"] : ["shared"] },
+  }));
+  useEnrichmentStore.getState().setEnrichment(new Map(images.map(image => [image.id, {
+    resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] },
+    actions: [{ name: "add-collection", method: "POST", href: `/collections/images/${image.id}` }],
+  }])));
+});
+afterEach(() => {
+  cleanup();
+  gridConfig.imageTypes.splice(0, gridConfig.imageTypes.length, ...configuredImageTypes);
+  vi.unstubAllEnvs();
+  useEnrichmentStore.getState().setEnrichment(new Map());
+  useUsageRightsCatalogue.setState({ categories: null });
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("multi-image cost summary", () => {
+  it("uses Unknown for missing rights across summaries, detail and badges", () => {
+    const unknown = images.map(image => ({ ...image, usageRights: { category: "" } }));
+    render(<><MultiImageMetadata images={unknown} reconciledView={recomputeAll(unknown, RECONCILE_FIELDS)} total={2} />
+      <ImageMetadata image={unknown[0]} overlay={{ valid: false, invalidReasons: { no_rights: "Custom rights notice" } }} /><CostBadgeFromCost noRights cost="pay" size="md" />
+      <CostBadge variant="no-rights" tooltip="Specific warning" /></>);
+    expect(screen.getByText("2 Unknown")).toBeTruthy();
+    expect(screen.queryByText("Custom rights notice")).not.toBeNull();
+    expect(screen.queryByText("None")).toBeNull();
+    act(() => useUsageRightsCatalogue.setState({ categories: [{ value: "", name: "Unspecified rights" }] }));
+    expect(screen.getByText("2 Unknown")).toBeTruthy();
+    expect(screen.getAllByText("Unknown").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByTitle("Unknown")).toBeTruthy();
+    expect(screen.getByTitle("Specific warning")).toBeTruthy();
+  });
+
+  it("uses server cost read with selected images, below the current search's overlay", () => {
+    const [a, b] = images.map((image) => ({ ...image, usageRights: { category: "staff-photographer" } }));
+    attachEnrichment(a, { cost: "overquota" });
+    attachEnrichment(b, { cost: "free" });
+    useEnrichmentStore.getState().setEnrichment(new Map([[b.id, { cost: "conditional" }]]));
+    render(<MultiImageMetadata images={[a, b]} reconciledView={recomputeAll([a, b], RECONCILE_FIELDS)} total={2} />);
+    expect(screen.getByText("1 over quota")).toBeTruthy();
+    expect(screen.getByText("1 restricted")).toBeTruthy();
+    expect(screen.queryByText(/free/)).toBeNull();
+  });
+});
+
+describe("metadata field preparation", () => {
+  it("retains submitted Credit alongside selection progress without an inline receipt ledger", () => {
+    vi.useFakeTimers();
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_credit")!;
+    const targets = images.map(image => image.id);
+    try {
+      render(<MetadataEditorContext value={editor}><dl><MetadataTextEditor field={field} targetIds={targets} value="Old">Old</MetadataTextEditor></dl>
+        <ActivityList onEmpty={() => {}} onDismissed={() => {}} /><EditLifecycle /></MetadataEditorContext>);
+      fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+      fireEvent.change(screen.getByLabelText("Credit", { selector: "input" }), { target: { value: "Desk" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit Credit" }));
+      expect([...editor.getState().saves.values()].map(save => save.intent.targetIds)).toEqual([targets]);
+      expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
+      expect(within(fieldRow("Credit")).queryByRole("button", { name: "Saving Credit" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Commit Credit" }).matches(":disabled")).toBe(false);
+      expect(within(fieldRow("Credit")).queryByText(/Queued:|Saving:|Finished:/)).toBeNull();
+      expect(screen.queryByRole("complementary", { name: "Image activity" })).toBeNull();
+      expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+      act(() => vi.advanceTimersByTime(1500));
+      expect(within(fieldRow("Credit")).getByRole("button", { name: "Saving Credit" })).toBeTruthy();
+      const meter = screen.getByRole("progressbar", { name: "Credit on 2 images" });
+      expect(meter.getAttribute("aria-valuetext")).toBe("0 of 2 confirmed");
+      const save = [...editor.getState().saves.values()][0];
+      act(() => editor.setState({ saves: new Map([[save.id, { ...save, items: [
+        { imageId: targets[0], state: "unchanged", observation: "observed" },
+        { imageId: targets[1], state: "accepted-awaiting-visibility", observation: "pending" },
+      ] }]]) }));
+      expect(meter.getAttribute("aria-valuetext")).toBe("1 of 2 confirmed");
+      expect(meter.querySelector("button")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Stop remaining/ })).toBeNull();
+      act(() => editor.getState().stop(save.id));
+      expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+      expect(screen.queryByRole("progressbar", { name: "Credit on 2 images" })).toBeNull();
+      expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
+      fireEvent.click(within(fieldRow("Credit")).getByRole("button", { name: "Credit not confirmed" }));
+      fireEvent.click(within(fieldRow("Credit")).getByRole("button", { name: "Dismiss" }));
+      const retained = screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement;
+      expect(retained.matches(":disabled")).toBe(false);
+      expect(retained.value).toBe("Desk");
+      expect(editor.getState().saves.size).toBe(1);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("shows progress independently for both accepted batch arrows while they wait", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    render(<MetadataEditorContext value={editor}>
+      <EditLifecycle />
+      <FormBatchContext value={{ key: "batch", ids: ["source", "peer"] }}>
+        <MetadataBatchArrow imageId="source" fieldId="metadata_credit" label="Credit" value="" disabled={false} />
+        <MetadataBatchArrow imageId="source" fieldId="metadata_byline" label="Byline" value="Author" disabled={false} />
+      </FormBatchContext>
+    </MetadataEditorContext>);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Clear Credit on 1 other image" }));
+      expect(confirm).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Apply Byline to 1 other image" }));
+      expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+      for (const label of ["Credit", "Byline"]) {
+        const progress = screen.getByRole("button", { name: `Applying ${label} to 1 other image` });
+        expect(progress.querySelector("circle")).toBeNull();
+        expect(progress.getAttribute("title")).toBe(`Applying ${label} to 1 other image`);
+      }
+      expect(screen.queryByRole("button", { name: "Stop batch save" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Applying Credit to 1 other image" }));
+      expect(screen.queryByRole("button", { name: "Stop batch save" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Applying Credit to 1 other image" }).getAttribute("aria-expanded")).toBe("true");
+    } finally { confirm.mockRestore(); editor.getState().dispose(); }
+  });
+
+  it("opens uncertain batch arrow details without replay when the value was observed", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const execute = vi.fn().mockResolvedValue({ outcome: "unknown", expected: { credit: "Desk" } });
+    const editor = createMetadataEditorStore(execute, {
+      readImages: async () => {
+        const image = { ...images[0], metadata: { credit: "Desk" }, userMetadata: { lastModified: new Date(Date.now()).toISOString() } };
+        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] } };
+        stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+        return [image];
+      }, publishImages: vi.fn(),
+    });
+    try {
+      render(<MetadataEditorContext value={editor}>
+        <FormBatchContext value={{ key: "batch", ids: ["source", images[0].id] }}>
+          <MetadataBatchArrow imageId="source" fieldId="metadata_credit" label="Credit" value="Desk" disabled={false} />
+        </FormBatchContext>
+      </MetadataEditorContext>);
+      fireEvent.click(screen.getByRole("button", { name: "Apply Credit to 1 other image" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect([...editor.getState().saves.values()][0]).toMatchObject({ state: "finished", items: [{ state: "unknown", observation: "observed" }] });
+      fireEvent.click(screen.getByRole("button", { name: "Credit edit needs attention" }));
+      expect(screen.getByText("Credit not confirmed on 1 other image.")).toBeTruthy();
+      expect(editor.getState().saves.size).toBe(1);
+      expect(execute).toHaveBeenCalledOnce();
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("invalidates collection counts for a partial removal when observation fails without replay", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const paths = ["news", "sport"];
+    const image = { ...images[0], collections: paths.map(pathId => ({ pathId, path: [pathId] })) };
+    attachEnrichment(image, { resource: { links: [] }, removableCollections: new Set(paths) });
+    const result = { outcome: "partial", expected: { collections: ["sport"] }, labelSteps: { acknowledged: 1, rejected: 1, uncertain: 0, notSent: 0 } } as const;
+    const execute = vi.fn().mockResolvedValue(result);
+    const editor = createMetadataEditorStore(execute, {
+      readImages: vi.fn().mockResolvedValueOnce([image]).mockRejectedValue(new Error("Observation unavailable")), publishImages: vi.fn(),
+    });
+    const revision = useCollectionStore.getState().countRevision;
+    try {
+      const id = editor.getState().submit({ fieldId: "collections", action: "remove", value: paths, targetIds: [image.id] })!;
+      await vi.runAllTimersAsync();
+      expect(editor.getState().saves.get(id)).toMatchObject({ state: "finished", items: [{ observation: "unavailable", result }] });
+      expect(execute).toHaveBeenCalledOnce();
+      expect(useCollectionStore.getState().countRevision).toBe(revision + 1);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("runs independent saves together and disposes held reads without starting more work", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const ids = [images[0].id, images[1].id, "third-save"];
+    const written = new Set<string>();
+    const releases = new Map<string, () => void>();
+    const aborted: string[] = [];
+    const execute = vi.fn(async (command: { imageId: string }): Promise<GridCommandResult> => {
+      written.add(command.imageId);
+      return { outcome: "acknowledged", expected: { credit: command.imageId }, metadataWitness: command.imageId };
+    });
+    const readImages = vi.fn(async (requested: string[], signal: AbortSignal) => {
+      const result = requested.map(id => {
+        const image = { ...images[0], id, metadata: { credit: written.has(id) ? id : "Before" },
+          userMetadata: { lastModified: written.has(id) ? "2026-11-19T12:00:01Z" : "2026-11-19T12:00:00Z" } };
+        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+        stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+        return image;
+      });
+      const id = requested[0];
+      if (!written.has(id)) return result;
+      return new Promise<Image[]>((resolve, reject) => {
+        const abort = () => { aborted.push(id); reject(new DOMException("Stopped", "AbortError")); };
+        signal.addEventListener("abort", abort, { once: true });
+        releases.set(id, () => { signal.removeEventListener("abort", abort); resolve(result); });
+      });
+    });
+    const editor = createMetadataEditorStore(execute, { readImages, publishImages: vi.fn() });
+    try {
+      const saves: number[] = [];
+      for (const id of ids) {
+        saves.push(editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: id, targetIds: [id] })!);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(ids);
+      releases.get(ids[0])!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(editor.getState().saves.get(saves[0])?.items).toMatchObject([{ observation: "observed" }]);
+      const reads = readImages.mock.calls.length;
+      editor.getState().dispose();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(aborted).toEqual(ids.slice(1));
+      expect(readImages).toHaveBeenCalledTimes(reads);
+      expect(execute).toHaveBeenCalledTimes(3);
+    } finally { editor.getState().dispose(); for (const release of releases.values()) release(); vi.useRealTimers(); }
+  });
+
+  it("observes first edits of newly uploaded images while queued targets are displayed", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const descriptions = new Map<string, string>();
+    let visible = false;
+    const readImages = vi.fn(async (ids: string[]) => ids.map(id => {
+      const description = visible ? descriptions.get(id) : undefined;
+      const image = { ...images[0], id, metadata: description ? { description } : {},
+        userMetadata: description ? { lastModified: "2026-11-18T12:00:00Z" } : {} };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      attachEnrichment(image, overlay);
+      return image;
+    }));
+    const execute = vi.fn(async (command: { imageId: string; value?: unknown }): Promise<GridCommandResult> => {
+      if (!descriptions.size) {
+        for (const image of await readImages(images.map(image => image.id))) acceptEnrichedImage(image);
+      }
+      descriptions.set(command.imageId, String(command.value));
+      return { outcome: "acknowledged", expected: { description: String(command.value) } };
+    });
+    const publishImages = vi.fn();
+    const editor = createMetadataEditorStore(execute, { readImages, publishImages });
+    try {
+      for (const image of images) editor.getState().submit({ fieldId: "metadata_description", action: "if-empty",
+        value: `Uploaded ${image.id}`, targetIds: [image.id] });
+      await vi.advanceTimersByTimeAsync(BATCH_POLICY.speed.startIntervalMs * 2);
+      expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(images.map(image => image.id));
+      expect(publishImages).not.toHaveBeenCalled();
+      visible = true;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(images.map(image => image.id));
+      expect([...editor.getState().saves.values()].map(save => ({ state: save.state, excluded: save.excluded,
+        outcomes: save.items.map(item => item.observation) }))).toEqual(images.map(() => ({ state: "finished", excluded: 0,
+        outcomes: ["observed"] })));
+      expect(publishImages.mock.calls.flatMap(([published]) => published.map((image: Image) => image.id)))
+        .toEqual(images.map(image => image.id));
+      expect(readImages.mock.calls.some(([ids]) => ids.length === images.length)).toBe(true);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("stops only one grouped save and sends an overwrite at once after an uncertain same-image write", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const ids = [images[0].id, images[1].id, "independent-upload", "stopped-before-start"];
+    const values = new Map<string, string>();
+    const versions = new Map<string, number>();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const execute = vi.fn(async (command: { imageId: string; value?: unknown }, ...rest: unknown[]): Promise<GridCommandResult> => {
+      // The real executor reports the moment just before a write through canSend.
+      (rest[3] as (() => boolean) | undefined)?.();
+      await held;
+      values.set(command.imageId, String(command.value));
+      versions.set(command.imageId, (versions.get(command.imageId) ?? 0) + 1);
+      return { outcome: command.imageId === ids[0] ? "unknown" : "acknowledged", expected: { description: String(command.value) } };
+    });
+    const editor = createMetadataEditorStore(execute, {
+      readImages: async requested => requested.map(id => {
+        const image = { ...images[0], id, metadata: { description: values.get(id) ?? "" },
+          userMetadata: values.has(id) ? { lastModified: new Date(Date.UTC(2026, 10, 18, 12, 0, versions.get(id))).toISOString() } : {} };
+        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+        stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+        return image;
+      }), publishImages: vi.fn(),
+    }, createEditingCoordination({ permits: 3, reserved: 0 }));
+    try {
+      const saves = ids.map(id => editor.getState().submit({ fieldId: "metadata_description", action: "overwrite",
+        value: `Value ${id}`, targetIds: [id] })!);
+      await vi.advanceTimersByTimeAsync(0);
+      const successor = editor.getState().submit({ fieldId: "metadata_description", action: "overwrite",
+        value: "Later value", targetIds: [ids[0]] })!;
+      await vi.advanceTimersByTimeAsync(0);
+      editor.getState().stop(saves[3]);
+      await vi.advanceTimersByTimeAsync(BATCH_POLICY.speed.startIntervalMs * 2);
+      expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(ids.slice(0, 3));
+      expect(editor.getState().saves.get(successor)?.items.every(item => item.state === "queued")).toBe(true);
+      release();
+      // Well inside the 30 s uncertainty lock: the overwrite is not waiting for the lock to end.
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(execute).toHaveBeenCalledTimes(4);
+      // An add computed from the current value is not held by the uncertain write either.
+      editor.getState().submit({ fieldId: "metadata_keywords", action: "add", value: "Late", targetIds: [ids[0]] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(execute).toHaveBeenCalledTimes(5);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(editor.getState().saves.get(saves[0])?.items).toMatchObject([{ state: "unknown", observation: "observed" }]);
+      expect(editor.getState().saves.get(saves[3])?.items).toMatchObject([{ state: "stopped" }]);
+      expect(editor.getState().saves.get(saves[2])?.items).toMatchObject([{ result: { outcome: "acknowledged" }, observation: "observed" }]);
+      // No edit is held by an earlier uncertain write.
+      expect(editor.getState().saves.get(successor)?.items).toMatchObject([{ state: "unknown" }]);
+      expect(execute).toHaveBeenCalledTimes(5);
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("replaces an unsent Form revision after its group starts", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const values = new Map<string, string>();
+    const blockers = [images[0].id, "blocking-second", "blocking-third"];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const execute = vi.fn(async (command: { imageId: string; value?: unknown }): Promise<GridCommandResult> => {
+      if (blockers.includes(command.imageId)) await held;
+      values.set(command.imageId, String(command.value));
+      return { outcome: "acknowledged", expected: { credit: String(command.value) } };
+    });
+    const editor = createMetadataEditorStore(execute, {
+      readImages: async ids => ids.map(id => {
+        const image = { ...images[0], id, metadata: { credit: values.get(id) ?? "" },
+          userMetadata: values.has(id) ? { lastModified: "2026-11-18T12:00:00Z" } : {} };
+        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+        stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+        return image;
+      }), publishImages: vi.fn(),
+    }, createEditingCoordination({ permits: 3, reserved: 0 }));
+    try {
+      // Same-class blockers fill the pool first; interactive saves would otherwise overtake automatic ones.
+      for (const imageId of blockers) editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "First image", targetIds: [imageId] }, false, undefined, "user");
+      useMetadataDrafts.getState().setDraft(images[1].id, "metadata_credit", "", "Obsolete");
+      editor.getState().flush(images[1].id, "metadata_credit");
+      await vi.advanceTimersByTimeAsync(0);
+      useMetadataDrafts.getState().setDraft(images[1].id, "metadata_credit", "", "Latest");
+      editor.getState().flush(images[1].id, "metadata_credit");
+      release();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(execute.mock.calls.map(([command]) => [command.imageId, command.value]))
+        .toEqual([...blockers.map(imageId => [imageId, "First image"]), [images[1].id, "Latest"]]);
+      expect(useMetadataDrafts.getState().drafts.size).toBe(0);
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it.each(["unavailable", "reload-required", "readback"] as const)("scopes a grouped %s failure without replay", async reason => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const ids = [images[0].id, images[1].id, "third-active", "unsent-after-session-loss"];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const execute = vi.fn(async (command: { imageId: string }): Promise<GridCommandResult> => {
+      if (reason === "readback" && command.imageId !== ids[0]) await held;
+      return command.imageId === ids[0] && reason !== "readback"
+        ? { outcome: "blocked", reason } : { outcome: "unchanged", expected: { credit: "Ready" } };
+    });
+    const editor = createMetadataEditorStore(execute, {
+      readImages: async ids => {
+        if (reason === "readback" && ids.length === 1 && ids[0] === images[0].id) throw new Error("Readback unavailable");
+        return ids.map(id => {
+          const image = { ...images[0], id, metadata: { credit: "Ready" } };
+          const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+          stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+          return image;
+        });
+      }, publishImages: vi.fn(),
+    }, createEditingCoordination({ permits: 3, reserved: 0 }));
+    try {
+      const saves = ids.map(imageId => editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite",
+        value: "Ready", targetIds: [imageId] })!);
+      await vi.advanceTimersByTimeAsync(0);
+      release();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(execute.mock.calls.map(([command]) => command.imageId)).toEqual(reason !== "reload-required" ? ids : ids.slice(0, 3));
+      expect(editor.getState().saves.get(saves[0])?.items[0]).toMatchObject(reason === "readback"
+        ? { result: { outcome: "unchanged" }, observation: "unavailable" } : { result: { outcome: "blocked", reason } });
+      expect(editor.getState().saves.get(saves[3])?.items[0]).toMatchObject(reason !== "reload-required"
+        ? { state: "unchanged", observation: "observed" } : { state: "stopped" });
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("keeps an uncertain Form receipt and draft without resubmitting the same revision on blur", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const execute = vi.fn().mockResolvedValue({ outcome: "unknown", expected: { credit: "Uncertain credit" } });
+    const editor = createMetadataEditorStore(execute, {
+      readImages: async () => {
+        const image = { ...images[0], metadata: { credit: "Uncertain credit" }, userMetadata: { lastModified: new Date(Date.now()).toISOString() } };
+        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] } };
+        stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+        return [image];
+      }, publishImages: vi.fn(),
+    });
+    try {
+      useMetadataDrafts.getState().setDraft(images[0].id, "metadata_credit", "Original", "Uncertain credit");
+      editor.getState().flush(images[0].id, "metadata_credit");
+      await vi.advanceTimersByTimeAsync(0);
+      const receipt = [...editor.getState().saves.values()][0];
+      expect(receipt.items).toMatchObject([{ state: "unknown", observation: "observed" }]);
+      editor.getState().flush(images[0].id, "metadata_credit");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect([...editor.getState().saves.values()]).toEqual([receipt]);
+      expect(execute).toHaveBeenCalledOnce();
+      expect(useMetadataDrafts.getState().drafts.get(images[0].id)?.get("metadata_credit")?.value).toBe("Uncertain credit");
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("preserves a final arrow edit across a newer overlapping intent while coalescing an adjacent repeat", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const peers = images.slice(0, 2).map(image => image.id);
+    const credits = new Map<string, string>();
+    const versions = new Map<string, string>();
+    let revision = Date.now();
+    const originalVersion = new Date(revision - 1_000).toISOString();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const execute = vi.fn(async (command: { imageId: string; value?: unknown }): Promise<GridCommandResult> => {
+      await held;
+      const credit = String(command.value);
+      credits.set(command.imageId, credit);
+      versions.set(command.imageId, new Date(++revision).toISOString());
+      return { outcome: "acknowledged", expected: { credit }, metadataWitness: String(revision) };
+    });
+    const editor = createMetadataEditorStore(execute, {
+      readImages: async ids => ids.map(id => {
+        const image = { ...images[0], id, metadata: { credit: credits.get(id) ?? "Original" },
+          userMetadata: { lastModified: versions.get(id) ?? originalVersion } };
+        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+        stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+        return image;
+      }), publishImages: vi.fn(),
+    });
+    const click = (value: string, targetIds = peers) => {
+      editor.getState().submitArrow({ fieldId: "metadata_credit", action: "overwrite", value, targetIds }, "credit-arrow");
+      return editor.getState().arrowSaves.get("credit-arrow");
+    };
+    try {
+      const first = click("A");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(execute).toHaveBeenCalled();
+      expect(click("A")).toBe(first);
+      click("B", peers.slice(0, 1));
+      click("A");
+      release();
+      await vi.advanceTimersByTimeAsync(10_000);
+      // The unsent B is replaced by the later A, so only A is ever written.
+      expect(execute.mock.calls.some(([command]) => command.value === "B")).toBe(false);
+      expect(peers.map(id => credits.get(id))).toEqual(["A", "A"]);
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it.each(["renewed grant", "denied grant", "overtaken final reread", "older final body", "denied final grant", "failed final reread"] as const)("refreshes authority superseded by a pending Description observation before sending Byline (%s)", async scenario => {
+    const granted = scenario === "renewed grant" || scenario === "overtaken final reread";
+    const contend = scenario !== "renewed grant" && scenario !== "denied grant";
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const peers = images.map(image => image.id);
+    const [first, last] = peers;
+    const descriptions = new Set<string>();
+    const bylines = new Set<string>();
+    let releaseLast!: () => void;
+    const lastAck = new Promise<void>(resolve => { releaseLast = resolve; });
+    let releasePreflight: (() => void) | undefined;
+    let preflightResource: Parameters<typeof isLabelAuthorityCurrent>[1] | undefined;
+    let observationOvertookPreflight = false;
+    let tailPolls = 0;
+    let holdReread = false;
+    const heldRereads: (() => void)[] = [];
+    const execute = vi.fn(async (command: { imageId: string; fieldId?: string }): Promise<GridCommandResult> => {
+      const { imageId, fieldId } = command;
+      if (fieldId === "metadata_description") {
+        if (imageId === last) await lastAck;
+        descriptions.add(imageId);
+        return { outcome: "acknowledged", expected: { description: "New description" }, metadataWitness: "description" };
+      }
+      expect(descriptions.has(imageId)).toBe(true);
+      bylines.add(imageId);
+      return { outcome: "acknowledged", expected: { byline: "New byline" }, metadataWitness: "byline" };
+    });
+    const readImages = vi.fn(async (ids: string[]) => {
+      const issued = captureImageRead();
+      const bylinePreflight = !releasePreflight && ids.length === peers.length && descriptions.size === peers.length;
+      const tailRead = !!releasePreflight && ids.length === 1 && ids[0] === last;
+      const heldReread = contend && holdReread && tailRead;
+      const finalReread = heldReread && heldRereads.length === 1;
+      // The first tail polls reach an older index copy; the last poll sees the same body as preflight.
+      const oldPolls = contend ? 2 : 1;
+      const priorObservation = tailRead && !heldReread && tailPolls++ < oldPolls;
+      if (priorObservation) observationOvertookPreflight = true;
+      const copies = ids.map(id => {
+        const hasDescription = descriptions.has(id) && !(id === last && (priorObservation || finalReread && scenario === "older final body"));
+        const hasByline = bylines.has(id);
+        const image = { ...images[0], id, metadata: { description: hasDescription ? "New description" : "Before", byline: hasByline ? "New byline" : "Before" },
+          userMetadata: { lastModified: hasByline ? "2026-12-01T10:02:00Z" : hasDescription ? "2026-12-01T10:01:00Z" : "2026-12-01T10:00:00Z" } };
+        const denied = id === last && (scenario === "denied grant" && observationOvertookPreflight && !priorObservation
+          || finalReread && scenario === "denied final grant");
+        const overlay = { resource: { links: denied ? [] : [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+        stampImageRead(image, overlay, issued, "lean"); attachEnrichment(image, overlay);
+        if (bylinePreflight && id === last) preflightResource = overlay.resource;
+        return image;
+      });
+      if (bylinePreflight) await new Promise<void>(resolve => { releasePreflight = resolve; });
+      if (heldReread) await new Promise<void>(resolve => { heldRereads.push(resolve); });
+      if (finalReread && scenario === "failed final reread") throw new Error("Read failed");
+      return copies;
+    });
+    const editor = createMetadataEditorStore(execute, { readImages, publishImages: vi.fn() });
+    const state = editor.getState();
+    try {
+      state.submitArrow({ fieldId: "metadata_description", action: "overwrite", value: "New description", targetIds: peers }, "description-arrow");
+      await vi.advanceTimersByTimeAsync(100);
+      expect([...descriptions]).toEqual([first]);
+      state.submitArrow({ fieldId: "metadata_byline", action: "overwrite", value: "New byline", targetIds: peers }, "byline-arrow");
+      releaseLast();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(releasePreflight).toBeDefined();
+      expect(preflightResource && isLabelAuthorityCurrent(last, preflightResource)).toBe(true);
+      await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+      expect(observationOvertookPreflight).toBe(true);
+      expect(preflightResource && isLabelAuthorityCurrent(last, preflightResource)).toBe(false);
+      expect(bylines.size).toBe(0);
+      const beforeRelease = readImages.mock.calls.length;
+      holdReread = contend;
+      releasePreflight?.();
+      await vi.advanceTimersByTimeAsync(0);
+      holdReread = false;
+      expect(readImages.mock.calls[beforeRelease]?.[0]).toEqual([last]);
+      if (contend) {
+        expect(heldRereads).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+        expect(tailPolls).toBe(2);
+        holdReread = true;
+        heldRereads[0]();
+        await vi.advanceTimersByTimeAsync(0);
+        holdReread = false;
+        expect(heldRereads).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+        expect([...editor.getState().saves.values()][0].items.find(item => item.imageId === last)?.observation).toBe("observed");
+        heldRereads[1]();
+      }
+      await vi.runAllTimersAsync();
+      const saves = [...editor.getState().saves.values()];
+      expect(saves.map(save => [save.excluded, save.items.filter(item => item.observation === "observed").length])).toEqual([[0, 2], granted ? [0, 2] : [1, 1]]);
+      expect(execute.mock.calls.filter(([command]) => command.fieldId === "metadata_description").map(([command]) => command.imageId)).toEqual(peers);
+      expect(execute.mock.calls.filter(([command]) => command.fieldId === "metadata_byline").map(([command]) => command.imageId).sort()).toEqual((granted ? [...peers] : [first]).sort());
+    } finally { releaseLast(); releasePreflight?.(); heldRereads.forEach(release => release()); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it.each([["archived", true], ["archived", false], ["photoshoot", true], ["photoshoot", false], ["metadata_byline", false], ["metadata_byline", true]] as const)("accounts for every grouped target: %s, interrupted %s", async (fieldId, missing) => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const size = !missing && process.env.KUPUA_RECEIPT_SCALE === "1" ? 5000 : 201;
+    const ids = Array.from({ length: size }, (_, index) => `boundary-${index}`);
+    const ordinal = new Map(ids.map((id, index) => [id, index]));
+    const written = new Set<string>();
+    const readImages = vi.fn(async (requested: string[]) => {
+      if (missing && fieldId === "metadata_byline" && requested[0] === ids[100]) {
+        const batch: typeof images = [];
+        batch[Symbol.iterator] = () => { throw new Error("Preflight interrupted after read"); };
+        return batch;
+      }
+      return requested.filter(id => !missing || id !== ids[125]).map(id => {
+      const image = { ...images[0], id, metadata: { byline: written.has(id) ? "Desk" : "Before" }, userMetadata: { archived: written.has(id), ...(written.has(id) && { photoshoot: { title: "Desk" } }), lastModified: written.has(id) ? "2026-11-26T10:01:00Z" : "2026-11-26T10:00:00Z" } };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay); return image;
+      });
+    });
+    const editor = createMetadataEditorStore(async command => { written.add(command.imageId); return { outcome: "acknowledged", ...(fieldId === "metadata_byline" && { expected: { byline: "Desk" }, metadataWitness: "written" }) }; }, { readImages, publishImages: vi.fn() });
+    let activePeak = 0, priorConfirmed = 0, prefixSlots = 0, publications = 0;
+    const unsubscribe = editor.subscribe(state => {
+      for (const save of state.saves.values()) if (save.state === "saving") {
+        if (save.items.length) {
+          publications++;
+          const groupStart = Math.floor(ordinal.get(save.items.at(-1)!.imageId)! / BATCH_POLICY.maxTargets) * BATCH_POLICY.maxTargets;
+          prefixSlots += Math.max(0, groupStart - ordinal.get(save.items[0].imageId)!);
+        }
+        activePeak = Math.max(activePeak, save.items.length);
+        priorConfirmed = Math.max(priorConfirmed, save.settled?.confirmed ?? 0);
+      }
+    });
+    try {
+      const id = editor.getState().submit(fieldId === "archived" ? { fieldId, action: "overwrite", value: "archive", targetIds: ids } : { fieldId, action: "overwrite", value: "Desk", targetIds: ids })!;
+      await vi.runAllTimersAsync();
+      const save = editor.getState().saves.get(id)!;
+      const expected = missing ? 100 : ids.length;
+      // Photoshoot and Library go image by image: only the unreadable target is left out.
+      const perImage = fieldId === "archived" || fieldId === "photoshoot";
+      const sentIds = missing && perImage ? ids.filter(imageId => imageId !== ids[125]) : ids.slice(0, expected);
+      if (missing && fieldId === "metadata_byline") expect(save.message).toContain("no automatic retry");
+      // Chunks start in order but may overlap, so only the set of written targets is fixed.
+      expect([...written].sort()).toEqual([...sentIds].sort());
+      expect(save.items.map(item => item.imageId)).toEqual(ids);
+      const sent = new Set(sentIds);
+      expect(save.items.filter(item => sent.has(item.imageId)).every(item => item.observation === "observed")).toBe(true);
+      expect(save.items.filter(item => !sent.has(item.imageId)).every(item => perImage ? item.state === "stopped" : item.state === "not-started")).toBe(true);
+      if (size === 5000) console.info("receipt scale", { fieldId, publications, activePeak, prefixSlots, priorConfirmed });
+      expect(prefixSlots).toBe(0);
+      expect(activePeak).toBe(BATCH_POLICY.maxTargets);
+      // Chunks are queued ahead of observing the previous one, so only the first is guaranteed folded into the counts.
+      if (!missing) expect(priorConfirmed).toBeGreaterThanOrEqual(BATCH_POLICY.maxTargets);
+      expect(readImages.mock.calls.every(([requested]) => requested.length <= 100)).toBe(true);
+    } finally { unsubscribe(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it.each(["outside", "same image", "stop parent", "session expiry"])("lets independent edits proceed during a bulk save and orders same-image successors: %s", async scenario => {
+    let invalid = false;
+    vi.spyOn(gridSession, "isGridSessionInvalidated").mockImplementation(() => invalid);
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const ids = Array.from({ length: 101 }, (_, index) => `bulk-${index}`);
+    const order: string[] = [];
+    const written = new Map<string, Record<string, string>>();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const editor = createMetadataEditorStore(async input => {
+      const command = input as { imageId: string; fieldId?: string; value?: unknown };
+      order.push(`${command.fieldId}:${command.imageId}`);
+      if (command.fieldId === "metadata_byline") await held;
+      if (invalid) return { outcome: "blocked", reason: "reload-required" };
+      if (scenario === "session expiry" && command.imageId === ids[1]) { invalid = true; return { outcome: "blocked", reason: "reload-required" }; }
+      const field = command.fieldId === "metadata_byline" ? "byline" : "credit";
+      written.set(command.imageId, { ...written.get(command.imageId), [field]: String(command.value), version: new Date(Date.UTC(2026, 10, 28, 10, 0, order.length)).toISOString() });
+      return { outcome: "acknowledged", expected: { [field]: String(command.value) }, metadataWitness: `${command.imageId}-${order.length}` };
+    }, { readImages: async requested => requested.map(id => {
+      const { version, ...edits } = written.get(id) ?? {};
+      const image = { ...images[0], id, metadata: { byline: "Before", credit: "Before", ...edits },
+        userMetadata: { lastModified: version ?? "2026-11-28T09:00:00Z" } };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay); return image;
+    }), publishImages: vi.fn() });
+    try {
+      const state = editor.getState();
+      const bulk = state.submit({ fieldId: "metadata_byline", action: "overwrite", value: "Desk", targetIds: ids })!;
+      await vi.advanceTimersByTimeAsync(0);
+      const target = scenario === "same image" ? ids[0] : "outside";
+      const manual = state.submit({ fieldId: "metadata_credit", action: "overwrite", value: "Manual", targetIds: [target] }, false, undefined, "user")!;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(order.includes(`metadata_credit:${target}`)).toBe(scenario !== "same image");
+      if (scenario === "stop parent") state.stop(bulk);
+      release();
+      await vi.runAllTimersAsync();
+      const parent = editor.getState().saves.get(bulk)!;
+      if (scenario === "session expiry") {
+        expect(parent.items.at(-1)).toMatchObject({ imageId: ids[100], state: "not-started", result: { reason: "reload-required" } });
+        expect(order.filter(entry => entry.startsWith("metadata_byline")).length).toBeLessThan(BATCH_POLICY.maxTargets);
+        return;
+      }
+      expect(editor.getState().saves.get(manual)?.items[0].observation).toBe("observed");
+      expect(written.get(target)?.credit).toBe("Manual");
+      if (scenario === "stop parent") {
+        expect(parent.message).toMatch(/Stopped/);
+        expect(order.filter(entry => entry.startsWith("metadata_byline")).length).toBeLessThan(BATCH_POLICY.maxTargets);
+      } else expect(parent.items.filter(item => item.observation === "observed")).toHaveLength(ids.length);
+      if (scenario === "same image") {
+        // The edit follows its own image's bulk write but does not wait for the rest of the bulk.
+        const at = order.indexOf(`metadata_credit:${target}`);
+        expect(at).toBeGreaterThan(order.indexOf(`metadata_byline:${target}`));
+        expect(at).toBeLessThan(order.length - 1);
+        expect(written.get(target)).toMatchObject({ byline: "Desk", credit: "Manual" });
+      }
+    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("retains and coalesces Form intent behind shared work without clearing a newer draft", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const editing = createEditingCoordination();
+    const blocker = editing.gate.reserve([images[0].id], "metadata");
+    let credit = "Original";
+    let release!: () => void;
+    const execute = vi.fn(async (command: { imageId: string; value?: unknown }): Promise<GridCommandResult> => {
+      await new Promise<void>(resolve => { release = resolve; });
+      credit = String(command.value);
+      return { outcome: "acknowledged", expected: { credit } };
+    });
+    const editor = createMetadataEditorStore(execute, {
+      readImages: async () => {
+        const image = { ...images[0], metadata: { credit }, userMetadata: { lastModified: new Date(Date.now()).toISOString() } };
+        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] } };
+        stampImageRead(image, overlay, captureImageRead(), "lean");
+        attachEnrichment(image, overlay);
+        return [image];
+      }, publishImages: vi.fn(),
+    }, editing);
+    const change = (value: string) => {
+      useMetadataDrafts.getState().setDraft(images[0].id, "metadata_credit", "Original", value,
+        [...editor.getState().saves.values()].some(save => save.state !== "finished"));
+      editor.getState().schedule(images[0].id, "metadata_credit");
+    };
+    try {
+      change("First draft");
+      editor.getState().schedule(images[0].id, "metadata_credit");
+      await vi.advanceTimersByTimeAsync(550);
+      await vi.advanceTimersByTimeAsync(50);
+      change("Replacement draft");
+      editor.getState().flush(images[0].id, "metadata_credit");
+      expect(execute).not.toHaveBeenCalled();
+      blocker.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ value: "Replacement draft" }), undefined, undefined, undefined, expect.any(Function));
+      change("Original");
+      await vi.advanceTimersByTimeAsync(600);
+      change("Replacement draft");
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useMetadataDrafts.getState().drafts.get(images[0].id)?.get("metadata_credit")?.value).toBe("Replacement draft");
+      expect(execute).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(250);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(execute).toHaveBeenCalledTimes(3);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useMetadataDrafts.getState().drafts.size).toBe(0);
+    } finally { blocker.release(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it.each([["metadata_byline", "metadata_credit"], ["metadata_description", "metadata_byline"], ["metadata_byline", "metadata_description"]])("lets a manual edit on one image of a queued bulk save jump the queue without waiting for the rest: bulk %s, manual %s", async (bulkField, manualField) => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const ids = Array.from({ length: 250 }, (_, index) => `jump-${index}`);
+    const target = ids[150];
+    const order: string[] = [];
+    const written = new Map<string, Record<string, string>>();
+    const editor = createMetadataEditorStore(async input => {
+      const command = input as { imageId: string; fieldId?: string; value?: unknown };
+      order.push(`${command.fieldId}:${command.imageId}`);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const field = command.fieldId!.slice(9);
+      written.set(command.imageId, { ...written.get(command.imageId), [field]: String(command.value), version: new Date(Date.UTC(2026, 10, 28, 10, 0, order.length % 60, Math.floor(order.length / 60))).toISOString() });
+      return { outcome: "acknowledged", expected: { [field]: String(command.value) }, metadataWitness: `${command.imageId}-${order.length}` };
+    }, { readImages: async requested => requested.map(id => {
+      const { version, ...edits } = written.get(id) ?? {};
+      const image = { ...images[0], id, metadata: { byline: "Before", credit: "Before", ...edits }, userMetadata: { lastModified: version ?? "2026-11-28T09:00:00Z" } };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay); return image;
+    }), publishImages: vi.fn() }, createEditingCoordination({ permits: 2, reserved: 0 }));
+    try {
+      editor.getState().submit({ fieldId: bulkField as "metadata_byline", action: "overwrite", value: "Desk", targetIds: ids });
+      await vi.advanceTimersByTimeAsync(200);
+      editor.getState().submit({ fieldId: manualField as "metadata_credit", action: "overwrite", value: "Manual", targetIds: [target] }, false, undefined, "user");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(order).toContain(`${manualField}:${target}`);
+      expect(order.indexOf(`${manualField}:${target}`)).toBeGreaterThan(order.indexOf(`${bulkField}:${target}`));
+      expect(order.indexOf(`${bulkField}:${ids[249]}`)).toBe(-1);
+      await vi.runAllTimersAsync();
+      expect(written.get(target)).toMatchObject({ [bulkField.slice(9)]: "Desk", [manualField.slice(9)]: "Manual" });
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("puts Upload restrictions in the cost tooltip without repeating the banner", () => {
+    const image = { ...images[0], usageRights: { category: "pr-and-third-party", restrictions: "Print only" } };
+    const upload = (id: string) => <ImageMetadata image={{ ...image, id }} overlay={{ usageRights: image.usageRights }}
+      formFields={new Set()} openUploadImage={() => {}} renderForm={(metadata, status) => <>{status}{metadata}</>} />;
+    const mounted = render(upload(image.id));
+    expect(within(screen.getByRole("group", { name: "Image status" })).getByTitle("Restrictions: Print only").textContent).toBe("Restricted use");
+    expect(screen.queryByText("Restricted use:")).toBeNull();
+    const badge = screen.getByRole("button", { name: /Restricted use/i });
+    fireEvent.click(badge);
+    expect(screen.getByText("Restrictions: Print only")).toBeTruthy();
+    fireEvent.keyDown(badge, { key: "Escape" });
+    expect(screen.queryByText("Restrictions: Print only")).toBeNull();
+    fireEvent.click(badge);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByText("Restrictions: Print only")).toBeNull();
+    fireEvent.click(badge);
+    mounted.rerender(upload(images[1].id));
+    expect(screen.queryByText("Restrictions: Print only")).toBeNull();
+    mounted.rerender(<ImageMetadata image={image} overlay={{ usageRights: { category: "pr-and-third-party", restrictions: "Print only" } }} />);
+    expect(screen.getByText("Restricted use:").parentElement?.textContent).toContain("Print only");
+  });
+
+  it("uses Upload's editorial order and guidance without changing Details", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    gridConfig.imageTypes.splice(0, gridConfig.imageTypes.length, "Photograph");
+    const image: Image = { ...images[0],
+      uploadInfo: { ...images[0].uploadInfo, filename: "editorial-image.jpg" },
+      source: { ...images[0].source, mimeType: "image/jpeg", size: 1024, orientedDimensions: { width: 700, height: 500 } },
+      metadata: { ...images[0].metadata, title: "Retained title", description: "Short", byline: "Picture desk",
+        credit: "Desk", copyright: "Desk copyright", city: "London", dateTaken: "2026-11-18T12:00:00Z",
+        usageInstructions: "Supplied instructions", specialInstructions: "Further instructions",
+        subjects: ["News"], peopleInImage: ["A person"], keywords: ["Editorial"], source: "Wire source" },
+      userMetadata: { ...images[0].userMetadata, labels: ["Desk label"], photoshoot: { title: "Assignment" } },
+      collections: [{ pathId: "desk/news", path: ["desk", "news"] }],
+    };
+    const mounted = render(<ImageMetadata image={image} formFields={new Set(FORM_METADATA_FIELDS.map(field => field.id))} />);
+    expect([...mounted.container.querySelectorAll("[data-measured-field]")].map(element => element.getAttribute("data-measured-field"))).toEqual([
+      "metadata_imageType", "metadata_title", "metadata_description", "metadata_byline", "metadata_credit", "metadata_dateTaken", "location",
+      "location_subLocation", "location_state", "location_city", "location_country",
+      "metadata_copyright", "metadata_usageInstructions", "metadata_specialInstructions",
+      "collections", "labels", "people", "keywords", "subjects", "photoshoot", "uploadInfo_filename", "form_fileInfo",
+    ]);
+    expect(screen.getByLabelText("Byline").getAttribute("placeholder")).toBe("Author’s name ONLY, leave empty if unknown");
+    expect(screen.getByRole("textbox", { name: "Description", description: "Add context: who, what, where and when." })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /choose type/ }).textContent).toBe("───  choose type  ───");
+    expect(fieldRow("File info").textContent).toContain("jpeg, 700 × 500, 1 KB");
+    expect(screen.queryByText("File type", { selector: "dt" })).toBeNull();
+    expect(screen.queryByText("Dimensions", { selector: "dt" })).toBeNull();
+    for (const noun of ["collection", "label", "person", "keyword"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Add ${noun}` }));
+      fireEvent.change(screen.getByLabelText(`New ${noun}`), { target: { value: `Another ${noun}` } });
+      fireEvent.click(screen.getByRole("button", { name: `Commit new ${noun}` }));
+      expect(screen.queryByLabelText(`New ${noun}`)).toBeNull();
+      expect(screen.getByRole("button", { name: `Add ${noun}` })).toBe(document.activeElement);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Choose subjects" }));
+    expect(screen.getByRole("checkbox", { name: "sport" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "New subject" })).toBeNull();
+    for (const label of ["Uploaded", "Modified", "Uploader", "Additional metadata", "Syndication rights"]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+    expect(screen.getByLabelText("Special instructions").tagName).toBe("TEXTAREA");
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "An editorial description with enough context about this image." } });
+    expect(screen.queryByText(/Your description is too short/)).toBeNull();
+    for (const label of ["Description", "Credit"]) {
+      const input = screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: "" } });
+      expect(input.checkValidity()).toBe(false);
+      if (label === "Description") expect(screen.getByRole("textbox", { name: label, description: "Description is required." })).toBe(input);
+      else expect(screen.queryByText(`${label} is required.`)).toBeNull();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    act(() => useEnrichmentStore.getState().setEnrichment(new Map()));
+    expect(within(fieldRow("Labels")).queryByText("Empty")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Apply .* to all selected images/ })).toBeNull();
+    expect((screen.getByRole("button", { name: "Commit new label" }) as HTMLButtonElement).disabled).toBe(true);
+    mounted.rerender(<ImageMetadata image={image} />);
+    expect(fieldRow("By")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Additional metadata" })).toBeTruthy();
+    expect(screen.getByText("Syndication rights")).toBeTruthy();
+    expect(screen.queryByText("File type", { selector: "dt" })).toBeNull();
+    expect(screen.queryByText(/Your description is too short/)).toBeNull();
+  });
+
+  it("edits supplied and missing Form locations and dates directly with retained unsent drafts", () => {
+    const formFields = new Set(FORM_METADATA_FIELDS.map(field => field.id));
+    const image = { ...images[0], metadata: { ...images[0].metadata, subLocation: "Venue", state: "Region",
+      city: "London", country: "United Kingdom", dateTaken: "2026-11-18T12:00:00Z" } };
+    const mounted = render(<ImageMetadata image={image} formFields={formFields} />);
+    for (const label of ["Sublocation", "State", "City", "Country", "Taken on"]) {
+      expect(screen.getByLabelText(label)).toBeTruthy();
+      expect(document.activeElement).not.toBe(screen.getByLabelText(label));
+    }
+    for (const name of ["Edit Location", "Commit Location", "Cancel Location", "Edit Taken on", "Commit Taken on", "Cancel Taken on"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("London");
+    expect((screen.getByLabelText("Taken on") as HTMLInputElement).type).toBe("datetime-local");
+    expect((screen.getByLabelText("Taken on") as HTMLInputElement).value).not.toBe("");
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "Manchester" } });
+    fireEvent.change(screen.getByLabelText("Taken on"), { target: { value: "2026-11-19T13:15" } });
+    expect(useMetadataDrafts.getState().drafts.get(image.id)?.get("location_city")?.value).toBe("Manchester");
+    expect(useMetadataDrafts.getState().drafts.get(image.id)?.has("metadata_dateTaken")).toBe(true);
+    expect(screen.queryByText("Not saved")).toBeNull();
+    expect(image.metadata.city).toBe("London");
+    expect(image.metadata.dateTaken).toBe("2026-11-18T12:00:00Z");
+    mounted.unmount();
+    const restored = render(<ImageMetadata image={image} formFields={formFields} />);
+    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Manchester");
+    expect((screen.getByLabelText("Taken on") as HTMLInputElement).value).toBe("2026-11-19T13:15");
+    restored.unmount();
+    render(<ImageMetadata image={{ ...images[1], metadata: {} }} formFields={formFields} />);
+    for (const label of ["Sublocation", "State", "City", "Country", "Taken on"]) {
+      const input = screen.getByLabelText(label) as HTMLInputElement;
+      expect(input.value).toBe("");
+      expect(document.activeElement).not.toBe(input);
+    }
+    fireEvent.change(screen.getByLabelText("Country"), { target: { value: "France" } });
+    expect(useMetadataDrafts.getState().drafts.get(images[1].id)?.get("location_country")?.value).toBe("France");
+    act(() => useEnrichmentStore.getState().setEnrichment(new Map()));
+    expect((screen.getByLabelText("Country") as HTMLInputElement).readOnly).toBe(true);
+    expect((screen.getByLabelText("Taken on") as HTMLInputElement).readOnly).toBe(true);
+  });
+
+  it("keeps the Form calendar at whole seconds while preserving original fractions and typed wall-clock values", () => {
+    vi.stubEnv("TZ", "Europe/London");
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_dateTaken")!;
+    const original = "2026-10-25T01:30:33.123Z";
+    const editor = createMetadataEditorStore();
+    const submitArrow = vi.fn();
+    editor.setState({ connected: true, submitArrow, schedule: vi.fn() });
+    render(<MetadataEditorContext value={editor}><FormBatchContext value={{ key: "batch", ids: ["first", "peer"] }}>
+      <MetadataFormField imageId="first" field={field} value={original} editable />
+    </FormBatchContext></MetadataEditorContext>);
+    const input = screen.getByLabelText("Taken on") as HTMLInputElement;
+    const arrow = screen.getByRole("button", { name: "Apply Taken on to 1 other image" });
+    fireEvent.click(arrow);
+    expect(submitArrow.mock.lastCall?.[0]).toMatchObject({ value: original, targetIds: ["peer"] });
+    const originalSecond = input.value.slice(0, 19);
+    expect(input.step).toBe("1");
+    expect(input.getAttribute("value")).toBe(originalSecond);
+    fireEvent.change(input, { target: { value: "2026-11-12T10:20:30" } });
+    fireEvent.click(arrow);
+    expect(submitArrow.mock.lastCall?.[0]).toMatchObject({ value: "2026-11-12T10:20:30.000Z", targetIds: ["peer"] });
+    expect(useMetadataDrafts.getState().drafts.get("first")?.get(field.id)?.value).toBe("2026-11-12T10:20:30.000");
+    fireEvent.change(input, { target: { value: originalSecond } });
+    expect(useMetadataDrafts.getState().drafts.size).toBe(0);
+    fireEvent.change(input, { target: { value: "2026-03-29T01:30" } });
+    expect(input.value).toBe("2026-03-29T01:30");
+    expect(useMetadataDrafts.getState().drafts.get("first")?.get(field.id)?.value).toBe("2026-03-29T01:30:00.000");
+    fireEvent.change(input, { target: { value: "" } });
+    expect(useMetadataDrafts.getState().drafts.get("first")?.get(field.id)?.value).toBe("2026-03-29T01:30:00.000");
+    expect(input.value).toBe("2026-03-29T01:30");
+    const submit = vi.fn();
+    editor.setState({ hasPendingField: () => true, submit });
+    fireEvent.change(input, { target: { value: originalSecond } });
+    fireEvent.click(arrow);
+    editor.getState().flush("first", field.id);
+    expect(submitArrow.mock.lastCall?.[0]).toMatchObject({ value: original, targetIds: ["peer"] });
+    expect(submit.mock.lastCall?.[0]).toMatchObject({ value: original, targetIds: ["first"] });
+    editor.getState().dispose();
+  });
+
+  it("does not attach an earlier Upload receipt to a newer Credit draft", () => {
+    vi.useFakeTimers();
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_credit")!;
+    try {
+      render(<MetadataEditorContext value={editor}><MetadataFormField imageId="source" field={field} value="First" editable /></MetadataEditorContext>);
+      const input = screen.getByLabelText("Credit");
+      fireEvent.change(input, { target: { value: "Desk" } });
+      fireEvent.blur(input);
+      act(() => vi.advanceTimersByTime(150));
+      expect(screen.getByRole("button", { name: "Saving Credit" })).toBeTruthy();
+      fireEvent.change(input, { target: { value: "New caption credit" } });
+      const save = [...editor.getState().saves.values()][0];
+      act(() => editor.setState({ saves: new Map([[save.id, { ...save, state: "finished", items: [{ imageId: "source", state: "rejected" }] }]]) }));
+      expect(screen.queryByRole("button", { name: "Credit not saved" })).toBeNull();
+      expect(screen.queryByText("Not saved")).toBeNull();
+      expect((input as HTMLInputElement).value).toBe("New caption credit");
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("retains sparse form drafts across unmount and canonical changes without changing canonical metadata", () => {
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_description")!;
+    const view = (value: string, editable = true) => <MetadataFormField imageId="first" field={field} value={value} editable={editable} required />;
+    const mounted = render(view("Original"));
+    expect(useMetadataDrafts.getState().drafts.size).toBe(0);
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Retained draft" } });
+    mounted.unmount();
+    const next = render(view("New canonical", false));
+    const input = screen.getByLabelText("Description") as HTMLTextAreaElement;
+    expect(input.value).toBe("Retained draft");
+    expect(input.readOnly).toBe(true);
+    expect(screen.queryByText("Not saved")).toBeNull();
+    next.rerender(view("New canonical"));
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.checkValidity()).toBe(false);
+    expect(screen.queryByText("Description is required.")).toBeNull();
+    fireEvent.change(input, { target: { value: "Original" } });
+    expect(input.value).toBe("Original");
+    const warning = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(warning);
+    expect(warning.defaultPrevented).toBe(true);
+    fireEvent.change(input, { target: { value: "New canonical" } });
+    expect(useMetadataDrafts.getState().drafts.size).toBe(0);
+    expect(input.value).toBe("New canonical");
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+  });
+
+  it("shows the chosen collection spelling while passing its canonical ID to the editor", async () => {
+    const item = { value: "sport/uk news", label: "Sport/UK News" };
+    vi.spyOn(typeahead, "buildTypeaheadFields").mockReturnValue([{ fieldName: "collection", resolver: async () => [item] }]);
+    const onChange = vi.fn();
+    const entry = (value: string) => <MetadataSuggestionInput label="New collection" fieldKey="collection" value={value} onChange={onChange} />;
+    const view = render(entry("UK"));
+    fireEvent.click(await screen.findByRole("option", { name: item.label }));
+    expect(onChange).toHaveBeenCalledWith(item.value, true);
+    view.rerender(entry(item.value));
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    expect(input.value).toBe(item.label);
+    fireEvent.change(input, { target: { value: "Archive" } });
+    expect(onChange).toHaveBeenLastCalledWith("Archive");
+    view.rerender(entry("Archive"));
+    expect(input.value).toBe("Archive");
+  });
+
+  it("keeps inactive form fields from taking focus or requesting suggestions on arrival", async () => {
+    vi.useFakeTimers();
+    try {
+      const resolve = vi.fn(async () => [{ value: "Reuters" }]);
+      vi.spyOn(typeahead, "buildTypeaheadFields").mockReturnValue([{ fieldName: "credit", resolver: resolve }]);
+      render(<MetadataSuggestionInput label="Credit" fieldKey="credit" value="" onChange={() => {}} autoFocus={false} />);
+      const input = screen.getByLabelText("Credit");
+      expect(document.activeElement).not.toBe(input);
+      await act(() => vi.advanceTimersByTimeAsync(150));
+      expect(resolve).not.toHaveBeenCalled();
+      act(() => input.focus());
+      expect(document.activeElement).toBe(input);
+      await act(() => vi.advanceTimersByTimeAsync(150));
+      expect(resolve).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(["single", "multiple"])("keeps Source in collapsible additional metadata and Labels separate in %s panels", context => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const populated = images.map(image => ({ ...image, metadata: { ...image.metadata, source: "Wire source" },
+      userMetadata: { ...image.userMetadata, labels: ["fixture-label"], photoshoot: { title: "Fixture photoshoot" } } }));
+    render(context === "single" ? <ImageMetadata image={populated[0]} />
+      : <MultiImageMetadata images={populated} reconciledView={recomputeAll(populated, RECONCILE_FIELDS)} total={2} />);
+    const additional = screen.getByRole("region", { name: "Additional metadata" });
+    expect(within(additional).queryByRole("button", { name: "Wire source" })).toBeNull();
+    fireEvent.click(within(additional).getByRole("button", { name: "Show additional metadata" }));
+    expect(within(additional).getByRole("button", { name: "Wire source" })).toBeTruthy();
+    fireEvent.click(within(additional).getByRole("button", { name: "Hide additional metadata" }));
+    expect(within(additional).queryByRole("button", { name: "Wire source" })).toBeNull();
+    expect(fieldRow("Labels").parentElement?.contains(fieldRow("Photoshoot"))).toBe(false);
+  });
+
+  it.each(["single", "multiple"])("keeps important empty fields but hides optional empty fields for %s viewers", context => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    useEnrichmentStore.getState().setEnrichment(new Map());
+    gridConfig.imageTypes.splice(0, gridConfig.imageTypes.length, "Photograph");
+    const empty = images.map(image => ({ ...image, metadata: {}, collections: [], userMetadata: { labels: [] }, usageRights: { category: "" } }));
+    render(context === "single" ? <ImageMetadata image={empty[0]} />
+      : <MultiImageMetadata images={empty} reconciledView={recomputeAll(empty, RECONCILE_FIELDS)} total={2}
+        labelEditing={{ targetIds: empty.map(image => image.id), targets: new Map(empty.map(image => [image.id, { resource: { links: [] } }])) }} />);
+    for (const label of ["Image type", "Title", "Description", "Special instructions", "Taken on", "Credit"]) {
+      expect(within(fieldRow(label)).getByText("Unknown")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: `Edit ${label}` })).toBeNull();
+    }
+    if (context === "single") expect((within(fieldRow("Labels")).getByRole("button", { name: "Add label" }) as HTMLButtonElement).disabled).toBe(false);
+    else expect((screen.getByRole("button", { name: "Add label" }) as HTMLButtonElement).disabled).toBe(false);
+    for (const label of ["By", "Copyright", "Location", "People", "Subjects", "Keywords", "Collections"]) {
+      expect(screen.queryByText(label, { selector: "dt" })).toBeNull();
+    }
+  });
+
+  it("does not leave idle batch arrows beside hidden empty Form pills for a viewer", () => {
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const image = { ...images[0], metadata: {}, collections: [], userMetadata: { labels: [] } };
+    try {
+      render(<MetadataEditorContext value={editor}><FormBatchContext value={{ key: "batch", ids: [image.id, "peer"] }}>
+        <ImageMetadata image={image} overlay={{ resource: { links: [] } }} formFields={new Set(["subjects", "people", "labels", "keywords", "collections"])} />
+      </FormBatchContext></MetadataEditorContext>);
+      expect(within(fieldRow("Labels")).getByRole("button", { name: "Add label" })).toBeTruthy();
+      for (const label of ["Subjects", "People", "Keywords", "Collections"]) {
+        expect(screen.queryByText(label, { selector: "dt" })).toBeNull();
+        expect(screen.queryByRole("button", { name: `Clear ${label.toLowerCase()} on 1 other image` })).toBeNull();
+      }
+    } finally { editor.getState().dispose(); }
+  });
+
+  it.each(["single", "multiple"])("explains editable empty values and further instructions in %s metadata", context => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const empty = images.map(image => ({ ...image, metadata: { usageInstructions: "Upstream restrictions" } }));
+    render(context === "single" ? <ImageMetadata image={empty[0]} />
+      : <MultiImageMetadata images={empty} reconciledView={recomputeAll(empty, RECONCILE_FIELDS)} total={2} />);
+    expect(fieldRow("Title").textContent).toContain("Unknown (click ");
+    expect(fieldRow("Special instructions").textContent).toContain("add further instructions");
+    expect(fieldRow("Special instructions").textContent).not.toContain("Unknown");
+    expect(fieldRow("Location").textContent).toContain("Unknown (click ");
+    fireEvent.click(within(fieldRow("Title")).getByRole("button", { name: "Add Title" }));
+    expect(screen.getByLabelText("Title")).toBeTruthy();
+  });
+
+  it.each(["single", "multiple", "form"])("retains populated metadata when %s edit authority is withdrawn", context => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const populated = images.map(image => ({ ...image, metadata: { credit: "Picture desk", city: "London", peopleInImage: ["A person"], subjects: ["sport"], keywords: ["Match day"] } }));
+    render(context === "multiple" ? <MultiImageMetadata images={populated} reconciledView={recomputeAll(populated, RECONCILE_FIELDS)} total={2} />
+      : <ImageMetadata image={populated[0]} formFields={context === "form" ? new Set(["subjects", "people", "keywords"]) : undefined} />);
+    expect(screen.getByRole("button", { name: "Add keyword" })).toBeTruthy();
+    if (context !== "form") expect(screen.getByRole("button", { name: "Edit Credit" })).toBeTruthy();
+    act(() => useEnrichmentStore.getState().upsertEnrichment(new Map([[populated[0].id, { resource: { links: [] } }]])));
+    expect(screen.queryByRole("button", { name: "Edit Credit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add person" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose subjects" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add keyword" })).toBeNull();
+    for (const value of ["A person", "sport", "Match day", ...(context === "form" ? [] : ["Picture desk", "London"])]) expect(screen.getByText(value)).toBeTruthy();
+  });
+
+  it.each([
+    { open: "Edit Description", input: "Description", commit: "Commit Description" },
+    { open: "Edit Location", input: "City", commit: "Commit Location" },
+    { open: "Add keyword", input: "New keyword", commit: "Commit new keyword" },
+    { open: "Add collection", input: "New collection", commit: "Commit new collection" },
+  ])("retains the $input draft while selected edit authority is withheld", ({ open, input, commit }) => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    render(<MultiImageMetadata images={images} reconciledView={recomputeAll(images, RECONCILE_FIELDS)} total={2} />);
+    fireEvent.click(screen.getByRole("button", { name: open }));
+    const control = screen.getByLabelText(input) as HTMLInputElement | HTMLTextAreaElement;
+    fireEvent.change(control, { target: { value: "Unsent draft" } });
+    const permitted = useEnrichmentStore.getState().data.get(images[0].id)!;
+    act(() => useEnrichmentStore.getState().upsertEnrichment(new Map([[images[0].id, { resource: { links: [] } }]])));
+    expect(screen.getByLabelText(input)).toBe(control);
+    expect(control.value).toBe("Unsent draft");
+    expect(screen.getByRole("button", { name: commit }).hasAttribute("disabled")).toBe(true);
+    act(() => useEnrichmentStore.getState().upsertEnrichment(new Map([[images[0].id, permitted]])));
+    expect(screen.getByLabelText(input)).toBe(control);
+    expect(screen.getByRole("button", { name: commit }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("explains mixed scalar editing without describing unresolved metadata as empty", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const selected = images.map((image, index) => ({ ...image, metadata: { title: index ? "Second title" : "First title" } }));
+    const context = { targetIds: selected.map(image => image.id), targets: new Map() };
+    const { rerender } = render(<MultiImageMetadata images={selected} total={2} labelEditing={context}
+      reconciledView={recomputeAll(selected, RECONCILE_FIELDS)} />);
+    expect(fieldRow("Title").textContent).toContain("Multiple titles (click ");
+    expect(within(fieldRow("Title")).getByText("all", { selector: "strong" })).toBeTruthy();
+    rerender(<MultiImageMetadata images={selected} total={2} labelEditing={{ ...context, pending: true }} reconciledView={null} />);
+    expect(fieldRow("Title").textContent).not.toContain("Unknown");
+    expect(screen.getByRole("button", { name: "Edit Title" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("applies a partially selected Subject without replacing the selection's other subjects", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const selected = images.map((image, index) => ({ ...image, metadata: { subjects: index ? ["arts"] : ["news"] } }));
+    const ids = selected.map(image => image.id);
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    try {
+      render(<MetadataEditorContext value={editor}><MultiImageMetadata images={selected} total={ids.length}
+        labelEditing={{ targetIds: ids, targets: new Map() }} reconciledView={recomputeAll(selected, RECONCILE_FIELDS)} /></MetadataEditorContext>);
+      fireEvent.click(screen.getByRole("button", { name: "Choose subjects" }));
+      const news = screen.getByRole("checkbox", { name: "news" }) as HTMLInputElement;
+      expect(news.indeterminate).toBe(true);
+      fireEvent.click(news);
+      expect(editor.getState().saves.size).toBe(0);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel subject changes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Choose subjects" }));
+      const reopened = screen.getByRole("checkbox", { name: "news" }) as HTMLInputElement;
+      expect(reopened.indeterminate).toBe(true);
+      fireEvent.click(reopened);
+      fireEvent.click(screen.getByRole("button", { name: "Commit subject changes" }));
+      expect([...editor.getState().saves.values()].at(-1)?.intent).toMatchObject({ fieldId: "metadata_subjects", action: "add", value: ["news"], targetIds: ids });
+    } finally { editor.getState().dispose(); }
+  });
+
+  it("does not propagate legacy subjects or mistake a legacy-only source for a batch clear", () => {
+    const from = (values: string[]) => metadataIntent("subjects", "overwrite", values, ["peer"]);
+    expect(from(["legacy", "news"])).toMatchObject({ action: "add", value: ["news"] });
+    expect(from(["legacy"])).toMatchObject({ action: "add", value: [] });
+    expect(from([])).toMatchObject({ action: "overwrite", value: [] });
+  });
+
+  it("retains mixed field readings without edit authority while a deselection reconciles", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const selected = ["North", "South", "South"].map((city, index) => ({ ...images[0], id: `stable-${index}`, metadata: { city, credit: city, keywords: ["shared", ...(index ? ["two"] : [])] }, userMetadata: { labels: ["shared", ...(index ? ["two"] : [])] } }));
+    const grants = new Map(selected.map(image => [image.id, { resource: { links: [{ rel: "edits", href: `/metadata/${image.id}` }] } }]));
+    const panel = (displayed: typeof selected, live: typeof selected, pending = false) => <MultiImageMetadata images={displayed} total={displayed.length}
+      reconciledView={recomputeAll(displayed, RECONCILE_FIELDS)} retainedSnapshot={pending} labelEditing={{ targetIds: live.map(image => image.id), targets: grants, pending }} />;
+    const { rerender } = render(panel(selected, selected));
+    const reading = () => ["Credit", "Location"].map(field => fieldRow(field).textContent);
+    const initial = reading(), remaining = selected.slice(1);
+    rerender(panel(selected, remaining, true));
+    expect(reading()).toEqual(initial);
+    expect(fieldRow("People").querySelector('.metadata-add-tool:disabled')).toBeTruthy();
+    for (const field of ["Keywords", "Labels"]) {
+      const pills = fieldRow(field).querySelectorAll("[data-editable-pill]");
+      expect([...pills].map(pill => pill.getAttribute("data-coverage"))).toEqual(["all", "partial"]);
+      expect(fieldRow(field).querySelector('button[aria-label^="Apply shared"]')).toBeNull();
+      expect(fieldRow(field).querySelector('.metadata-add-tool:disabled') !== null).toBe(true);
+    }
+    for (const field of ["Credit", "Location"]) expect(screen.getByRole("button", { name: `Edit ${field}` }).matches(":disabled")).toBe(true);
+    rerender(panel(remaining, remaining));
+    expect(reading()).not.toEqual(initial);
+    expect(fieldRow("Location").textContent).toContain("South");
+  });
+
+  it("keeps selected field rows and their reading content through a pending Credit publication", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const selected = images.map((image, index) => ({ ...image, metadata: { description: "A longer caption", credit: "Old", keywords: index ? [] : ["City"] } }));
+    const ids = selected.map(image => image.id);
+    const reconciled = recomputeAll(selected, RECONCILE_FIELDS);
+    reconciled.set("labels", { kind: "chip-array", total: ids.length, chips: [{ value: "News", count: 1 }, { value: "Shared", count: 2 }] });
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const view = (pending: boolean, targetIds = ids, revoked = false) => <MetadataEditorContext value={editor}><MultiImageMetadata images={selected} total={2}
+      labelEditing={{ targetIds, targets: revoked ? new Map([[ids[0], { resource: { links: [] } }]]) : new Map(), pending }} reconciledView={reconciled} /></MetadataEditorContext>;
+    try {
+      const { container, rerender } = render(view(false));
+      const headings = () => [...container.querySelectorAll("dt")].map(node => node.textContent);
+      const before = headings();
+      const addKeyword = screen.getByRole("button", { name: "Add keyword" });
+      const city = screen.getByRole("button", { name: "Remove City from all selected images" });
+      const label = screen.getByRole("button", { name: "Remove News from all selected images" });
+      const shared = screen.getByRole("button", { name: "Remove Shared from all selected images" }).closest("[data-editable-pill]")!;
+      const reading = () => ["People", "Collections", "Keywords", "Location"].map(label => fieldRow(label).textContent);
+      const initialReading = reading();
+      fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+      fireEvent.change(screen.getByLabelText("Credit", { selector: "input" }), { target: { value: "New" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit Credit" }));
+      act(() => useEnrichmentStore.getState().setEnrichment(new Map()));
+      rerender(view(true));
+      expect(headings()).toEqual(before);
+      expect(fieldRow("Credit").querySelector('form[data-field-state="Saving…"]')).toBeTruthy();
+      const submitted = screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement;
+      expect(submitted.value).toBe("New");
+      expect(submitted.matches(":disabled")).toBe(false);
+      expect(reading()).toEqual(initialReading);
+      expect(fieldRow("Description").textContent).toContain("A longer caption");
+      expect(screen.getByRole("button", { name: "Edit Description" }).hasAttribute("disabled")).toBe(true);
+      expect(screen.getByRole("button", { name: "Add keyword" }).hasAttribute("disabled")).toBe(false);
+      expect(screen.getByRole("button", { name: "Remove City from all selected images" }).hasAttribute("disabled")).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Apply City to all selected images" }));
+      expect([...editor.getState().saves.values()].at(-1)?.intent).toMatchObject({ fieldId: "metadata_keywords", action: "add", value: "City", targetIds: ids });
+      expect(screen.getByRole("button", { name: "Add label" }).hasAttribute("disabled")).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Apply News to all selected images" }));
+      expect([...editor.getState().saves.values()].at(-1)?.intent).toMatchObject({ fieldId: "labels", action: "add", value: "News", targetIds: ids });
+      const save = [...editor.getState().saves.values()][0];
+      act(() => editor.setState(state => ({ saves: new Map(state.saves).set(save.id, { ...save, state: "finished", items: ids.map(imageId => ({ imageId, state: "accepted-awaiting-visibility", observation: "observed" })) }) })));
+      expect(fieldRow("Credit").textContent).toContain("New");
+      expect(screen.queryByLabelText("Credit", { selector: "input" })).toBeNull();
+      expect(headings()).toEqual(before);
+      act(() => editor.setState({ panelSaves: [] }));
+      rerender(view(true));
+      expect(addKeyword.isConnected).toBe(true);
+      expect(addKeyword.matches(":disabled")).toBe(true);
+      expect(city.isConnected && city.matches(":disabled")).toBe(true);
+      expect(label.isConnected && label.matches(":disabled")).toBe(true);
+      expect(shared.isConnected && shared.getAttribute("data-coverage")).toBe("all");
+      expect(addKeyword.closest("[data-retained-reading]")).not.toBeNull();
+      expect(reading()).toEqual(initialReading);
+      rerender(view(true, ids, true));
+      expect(screen.queryByRole("button", { name: "Add keyword" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add label" })).not.toBeNull();
+      rerender(view(true, [ids[0], "different-image"]));
+      expect(screen.queryByText("City")).toBeNull();
+      expect(screen.getByRole("button", { name: "News" }).title).not.toContain("1/2");
+    } finally { editor.getState().dispose(); }
+  });
+
+  it("preserves the original offset when editing the repeated local hour", () => {
+    vi.stubEnv("TZ", "Europe/London");
+    expect(new Date("2026-10-25T01:31").getTimezoneOffset()).toBe(-60);
+    const prepare = vi.fn();
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_dateTaken")!;
+    render(<dl><MetadataTextEditor field={field} targetIds={["first"]} value="2026-10-25T01:30:00Z" onPrepare={prepare}>Taken on</MetadataTextEditor></dl>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Taken on" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Minutes" }), { target: { value: "31" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ value: "2026-10-25T01:31:00.000Z" }));
+  });
+
+  it.each(["single", "multiple"])("keeps upstream usage instructions read-only in %s metadata", context => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const populated = images.map(image => ({ ...image, metadata: { ...image.metadata, usageInstructions: "Upstream restrictions", specialInstructions: "" } }));
+    render(context === "single" ? <ImageMetadata image={populated[0]} />
+      : <MultiImageMetadata images={populated} reconciledView={recomputeAll(populated, RECONCILE_FIELDS)} total={2} />);
+    expect(screen.queryByText("Upstream restrictions")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit Usage instructions" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Special instructions" }));
+    expect((screen.getByLabelText("Special instructions") as HTMLTextAreaElement).value).toBe("");
+    expect(screen.getByText("Upstream restrictions")).toBeTruthy();
+  });
+
+  it("places metadata suggestions outside the heading and action row in either direction", () => {
+    vi.spyOn(typeahead, "buildTypeaheadFields").mockReturnValue([{ fieldName: "credit", resolver: ["Reuters"] }]);
+    let editorBounds = new DOMRect(100, 80, 260, 160);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("data-metadata-field")) return editorBounds;
+      if (this instanceof HTMLInputElement) return new DOMRect(180, editorBounds.top + 30, 150, 30);
+      return new DOMRect();
+    });
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_credit")!;
+    render(<dl><MetadataTextEditor field={field} targetIds={["first"]} value="">Empty</MetadataTextEditor></dl>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+    const list = screen.getByRole("listbox", { name: "Suggestions for Credit" });
+    expect(Number.parseFloat(list.style.top)).toBe(editorBounds.bottom + 6);
+    expect(list.style.transform).toBe("");
+    editorBounds = new DOMRect(100, window.innerHeight - 140, 260, 120);
+    fireEvent(window, new Event("resize"));
+    expect(Number.parseFloat(list.style.top)).toBe(editorBounds.top - 6);
+    expect(list.style.transform).toBe("translateY(-100%)");
+    editorBounds = new DOMRect(100, -100, 260, window.innerHeight + 200);
+    fireEvent(window, new Event("resize"));
+    const input = screen.getByLabelText("Credit") as HTMLInputElement;
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("");
+    expect(input.getAttribute("aria-activedescendant")).toBeNull();
+  });
+
+  it("dismisses scalar suggestions before cancelling and leaves modified Enter to the editor", () => {
+    vi.spyOn(typeahead, "buildTypeaheadFields").mockReturnValue([{ fieldName: "credit", resolver: ["BBC", "Reuters"] }]);
+    const prepare = vi.fn();
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_credit")!;
+    render(<dl><MetadataTextEditor field={field} targetIds={["first"]} value="Original credit" onPrepare={prepare}>Original credit</MetadataTextEditor></dl>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+    const input = screen.getByLabelText("Credit") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "R" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByLabelText("Credit")).not.toBeNull();
+    expect(input.value).toBe("R");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(input, { target: { value: "Re" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ fieldId: "metadata_credit", value: "Re" }));
+  });
+
+  it("normalizes Photoshoot before deciding whether a commit changes anything", () => {
+    const prepare = vi.fn();
+    const field = RECONCILE_FIELDS.find(field => field.id === "photoshoot")!;
+    render(<dl><MetadataTextEditor field={field} targetIds={["first"]} value="Assignment" onPrepare={prepare}>Assignment</MetadataTextEditor></dl>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Photoshoot" }));
+    fireEvent.change(screen.getByLabelText("Photoshoot"), { target: { value: " Assignment " } });
+    expect(screen.getByRole("button", { name: "Commit Photoshoot" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText("Photoshoot"), { target: { value: " Another assignment " } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit Photoshoot" }));
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ fieldId: "photoshoot", value: "Another assignment" }));
+  });
+
+  it("distinguishes mixed image types from explicitly clearing their override", () => {
+    const types = [...gridConfig.imageTypes];
+    gridConfig.imageTypes.splice(0, gridConfig.imageTypes.length, "Photograph", "Illustration");
+    try {
+      const prepare = vi.fn();
+      const field = RECONCILE_FIELDS.find(field => field.id === "metadata_imageType")!;
+      render(<dl><MetadataTextEditor field={field} targetIds={["first", "second"]} value="" mixed onPrepare={prepare}>Multiple image types</MetadataTextEditor></dl>);
+      fireEvent.click(screen.getByRole("button", { name: "Edit Image type" }));
+      const input = screen.getByLabelText("Image type") as HTMLSelectElement;
+      expect(within(input).queryByRole("option", { name: "Multiple image types" })).not.toBeNull();
+      const unknown = within(input).getByRole("option", { name: "Unknown" }) as HTMLOptionElement;
+      fireEvent.change(input, { target: { value: unknown.value } });
+      expect(screen.getByRole("button", { name: "Commit Image type" }).hasAttribute("disabled")).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Commit Image type" }));
+      expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ fieldId: "metadata_imageType", value: "" }));
+    } finally { gridConfig.imageTypes.splice(0, gridConfig.imageTypes.length, ...types); }
+  });
+
+  it("keeps explicit scalar and component clears when passing through mixed values", () => {
+    const prepare = vi.fn();
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_credit")!;
+    const view = (ids: string[], value: string) => <DetailsDrafts><dl key={ids.join()}>
+      <MetadataTextEditor field={field} targetIds={ids} value={value} mixed={ids.length > 1} onPrepare={prepare}>Credit</MetadataTextEditor>
+      <MetadataLocationEditor fields={LOCATION_COMPONENTS.map(part => ({ ...part, value: part.key === "city" ? value : "", mixed: part.key === "city" && ids.length > 1 }))}
+        targetIds={ids} available onPrepare={prepare}>Location</MetadataLocationEditor></dl></DetailsDrafts>;
+    const { rerender } = render(view(["first"], "First"));
+    for (const name of ["Credit", "Location"]) fireEvent.click(screen.getByRole("button", { name: `Edit ${name}` }));
+    for (const name of ["Credit", "City"]) fireEvent.change(screen.getByLabelText(name), { target: { value: "" } });
+    rerender(view(["first", "second"], ""));
+    rerender(view(["second"], "Second"));
+    for (const name of ["Credit", "Location"]) fireEvent.click(screen.getByRole("button", { name: `Commit ${name}` }));
+    expect(prepare.mock.calls.map(([intent]) => [intent.targetIds, intent.value])).toEqual([[["second"], ""], [["second"], { city: "" }]]);
+  });
+
+  it("keeps Location input while selected metadata is temporarily pending", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const selected = images.map((image, index) => ({ ...image, metadata: { ...image.metadata, city: index ? "Paris" : "London", country: "United Kingdom" } }));
+    const view = (pending: boolean) => <MultiImageMetadata images={selected} total={2}
+      reconciledView={pending ? null : recomputeAll(selected, RECONCILE_FIELDS)}
+      labelEditing={{ targetIds: selected.map(image => image.id), targets: new Map(), pending }} />;
+    const { rerender } = render(view(false));
+    expect(within(fieldRow("Location")).getByRole("button", { name: "Edit all Location" })).toBeTruthy();
+    expect(within(fieldRow("Location")).getByText("all", { selector: "strong" })).toBeTruthy();
+    fireEvent.click(within(fieldRow("Location")).getByRole("button", { name: "United Kingdom" }));
+    expect(screen.queryByLabelText("City")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Location" }));
+    expect(screen.getByLabelText("Sublocation").getAttribute("placeholder")).toBe("or place");
+    expect(screen.getByLabelText("State").getAttribute("placeholder")).toBe("or region");
+    expect(screen.getByLabelText("City").getAttribute("placeholder")).toBe("Multiple cities");
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "Draft city" } });
+    rerender(view(true));
+    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Draft city");
+    expect(screen.getByRole("button", { name: "Commit Location" }).hasAttribute("disabled")).toBe(true);
+    rerender(view(false));
+    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Draft city");
+  });
+
+  it("prepares only changed Location components, preserving untouched shared and mixed values", () => {
+    const prepare = vi.fn();
+    const fields = LOCATION_COMPONENTS.map(field => ({ ...field, value: field.key === "subLocation" ? "Picture desk" : field.key === "country" ? "United Kingdom" : "", mixed: field.key === "city" || field.key === "state" }));
+    render(<dl><MetadataLocationEditor fields={fields} targetIds={["first", "second"]} available onPrepare={prepare}>Multiple cities</MetadataLocationEditor></dl>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Location" }));
+    const first = screen.getByLabelText("Sublocation") as HTMLInputElement;
+    expect(first.selectionStart).toBe(first.value.length);
+    expect(screen.queryByRole("button", { name: "Clear Location" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Commit Location" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "London" } });
+    fireEvent.keyDown(screen.getByLabelText("City"), { key: "Enter" });
+    expect(prepare).toHaveBeenCalledWith({ fieldId: "location", action: "overwrite", value: { city: "London" }, targetIds: ["first", "second"] });
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Location change prepared for 2 images.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Location" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Location" }));
+    expect(screen.queryByRole("button", { name: "Clear City" })).not.toBeNull();
+    const clearCity = screen.getByRole("button", { name: "Clear City" });
+    prepare.mockClear();
+    expect(fireEvent.keyDown(clearCity, { key: "Enter" })).toBe(true);
+    expect(prepare).not.toHaveBeenCalled();
+    fireEvent.click(clearCity);
+    expect(screen.getByLabelText("City").getAttribute("placeholder")).toBeNull();
+    expect(screen.getByLabelText("State").getAttribute("placeholder")).toBe("Multiple states");
+    fireEvent.click(screen.getByRole("button", { name: "Commit Location" }));
+    expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ fieldId: "location", value: { city: "" } }));
+  });
+
+  it("uses configured image types and date segments without changing the stored instant on entry", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const types = [...gridConfig.imageTypes];
+    gridConfig.imageTypes.splice(0, gridConfig.imageTypes.length, "Photograph", "Illustration");
+    try {
+      const dateTaken = "2026-11-10T11:22:33.123Z";
+      const populated = images.map(image => ({ ...image, metadata: { ...image.metadata, dateTaken, imageType: "Photograph" },
+        userMetadata: { ...image.userMetadata, photoshoot: { title: "Assignment" } } }));
+      render(<MultiImageMetadata images={populated} reconciledView={recomputeAll(populated, RECONCILE_FIELDS)} total={2} />);
+      fireEvent.click(screen.getByRole("button", { name: "Edit Image type" }));
+      expect((within(screen.getByLabelText("Image type")).getByRole("option", { name: "Photograph" }) as HTMLOptionElement).selected).toBe(true);
+      expect(screen.getByRole("button", { name: "Commit Image type" }).hasAttribute("disabled")).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Edit Taken on" }));
+      const input = screen.getByRole("group", { name: "Taken on" });
+      expect((screen.getByRole("textbox", { name: "Milliseconds" }) as HTMLInputElement).value).toBe("123");
+      expect(screen.getByRole("button", { name: "Commit Taken on" }).hasAttribute("disabled")).toBe(true);
+      fireEvent.change(screen.getByRole("textbox", { name: "Day" }), { target: { value: "32" } });
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(screen.getByRole("alert").textContent).toContain("date and time");
+      fireEvent.click(screen.getByRole("button", { name: "Edit Photoshoot" }));
+      expect((screen.getByLabelText("Photoshoot") as HTMLInputElement).value).toBe("Assignment");
+      expect(screen.getByRole("button", { name: "Add person" })).toBeTruthy();
+    } finally { gridConfig.imageTypes.splice(0, gridConfig.imageTypes.length, ...types); }
+  });
+
+  it("prepares date changes and fractions but refuses button, calendar and keyboard clearing", () => {
+    const prepare = vi.fn();
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_dateTaken")!;
+    const original = "2026-11-10T11:22:33.123Z";
+    render(<dl><MetadataTextEditor field={field} targetIds={["first"]} value={original} onPrepare={prepare}>10 Nov 2026 11:22</MetadataTextEditor></dl>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Taken on" }));
+    const calendar = screen.getByLabelText("Taken on calendar") as HTMLInputElement;
+    expect(calendar.step).toBe("1");
+    expect(new Date(calendar.value).getMilliseconds()).toBe(0);
+    const expected = new Date(original);
+    expected.setDate(expected.getDate() + 1); expected.setMilliseconds(0);
+    fireEvent.change(screen.getByRole("textbox", { name: "Day" }), { target: { value: String(expected.getDate()) } });
+    expect((screen.getByRole("textbox", { name: "Milliseconds" }) as HTMLInputElement).value).toBe("000");
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ value: expected.toISOString() }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Milliseconds" }), { target: { value: "456" } });
+    expected.setMilliseconds(456);
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ value: expected.toISOString() }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Year" }), { target: { value: "2" } });
+    expect(screen.getByRole("button", { name: "Commit Taken on" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Clear Taken on" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Clear Taken on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).toHaveBeenCalledTimes(2);
+    fireEvent.change(calendar, { target: { value: "2026-11-12T10:20:30" } });
+    expect((screen.getByRole("textbox", { name: "Milliseconds" }) as HTMLInputElement).value).toBe("000");
+    fireEvent.change(calendar, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ value: new Date("2026-11-12T10:20:30").toISOString() }));
+    fireEvent.change(calendar, { target: { value: "2026-11-12T10:20:30" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Day" }), { key: "a", ctrlKey: true });
+    const minutes = screen.getByRole("textbox", { name: "Minutes" });
+    fireEvent.pointerDown(minutes);
+    fireEvent.focus(minutes);
+    fireEvent.keyDown(minutes, { key: "Backspace" });
+    expect((screen.getByRole("textbox", { name: "Year" }) as HTMLInputElement).value).toBe("2026");
+    fireEvent.keyDown(minutes, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(minutes, { key: "Backspace" });
+    expect((screen.getByRole("textbox", { name: "Year" }) as HTMLInputElement).value).toBe("2026");
+    for (const label of ["Day", "Month", "Year", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+      fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: "" } });
+    }
+    expect(screen.getByRole("button", { name: "Commit Taken on" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Taken on" }));
+    expect(screen.getByText("10 Nov 2026 11:22")).toBeTruthy();
+  });
+
+  it("keeps mixed date segments through pending reads without treating partial input as clearing", () => {
+    const prepare = vi.fn();
+    const field = RECONCILE_FIELDS.find(field => field.id === "metadata_dateTaken")!;
+    const view = (available: boolean) => <dl><MetadataTextEditor field={field} targetIds={["first", "second"]} value="" mixed available={available} onPrepare={prepare}>Multiple dates</MetadataTextEditor></dl>;
+    const { rerender } = render(view(true));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Taken on" }));
+    expect(screen.getByRole("group", { name: "Taken on" }).textContent).toContain("Multiple dates");
+    expect(screen.queryByRole("textbox", { name: "Day" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear Taken on" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Clear Taken on" }));
+    expect(screen.getByRole("group", { name: "Taken on" }).textContent).toContain("Multiple dates");
+    expect(screen.getByRole("button", { name: "Commit Taken on" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Taken on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Taken on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Multiple dates" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Day" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Day" }), { target: { value: "1" } });
+    expect(screen.getByRole("group", { name: "Taken on" }).textContent).not.toContain("Multiple dates");
+    rerender(view(false));
+    expect((screen.getByRole("textbox", { name: "Day" }) as HTMLInputElement).value).toBe("1");
+    rerender(view(true));
+    expect(screen.getByRole("button", { name: "Commit Taken on" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Clear Taken on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Commit Taken on" }));
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it("offers ordinary editable text fields without making Source editable", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const populated = images.map(image => ({ ...image, metadata: { ...image.metadata,
+      byline: "Picture desk", specialInstructions: "Handle with care", copyright: "Picture desk", source: "Imported" } }));
+    render(<MultiImageMetadata images={populated} reconciledView={recomputeAll(populated, RECONCILE_FIELDS)} total={2} />);
+    for (const name of ["By", "Special instructions", "Copyright"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Edit ${name}` }));
+      const input = screen.getByLabelText(name) as HTMLInputElement | HTMLTextAreaElement;
+      expect(input.getAttribute("role")).toBeNull();
+      expect(input.selectionStart).toBe(input.value.length);
+      expect(input.selectionEnd).toBe(input.value.length);
+      fireEvent.click(screen.getByRole("button", { name: `Cancel ${name}` }));
+    }
+    expect(screen.queryByRole("button", { name: "Edit Source" })).toBeNull();
+  });
+
+  it("keeps empty Title disabled but permits blank mixed Description overwrite, not empty additions", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const mixed = images.map((image, index) => ({ ...image, metadata: { ...image.metadata, title: "", description: `Description ${index}`, byline: `Byline ${index}` } }));
+    render(<MultiImageMetadata images={mixed} reconciledView={recomputeAll(mixed, RECONCILE_FIELDS)} total={2} />);
+    expect(screen.getByRole("button", { name: "Edit Title" }).closest("dt")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Title" }));
+    expect(screen.getByRole("button", { name: "Commit Title" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("textbox", { name: "Title" }).getAttribute("placeholder")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit By" }));
+    expect(screen.getByRole("textbox", { name: "By" }).getAttribute("placeholder")).toBe("Multiple bylines");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
+    expect((screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement).value).toBe("");
+    expect(screen.getByRole("textbox", { name: "Description" }).getAttribute("placeholder")).toBe("Multiple descriptions");
+    expect((screen.getByRole("radio", { name: "Overwrite" }) as HTMLInputElement).checked).toBe(true);
+    const commit = screen.getByRole("button", { name: "Commit Description" });
+    expect(commit.hasAttribute("disabled")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Clear Description" })).toBeNull();
+    for (const name of ["Add before", "Add after"]) {
+      fireEvent.click(screen.getByRole("radio", { name }));
+      expect(commit.hasAttribute("disabled")).toBe(true);
+      expect(screen.getByRole("textbox", { name: "Description" }).getAttribute("placeholder")).toBeNull();
+    }
+    fireEvent.click(screen.getByRole("radio", { name: "Overwrite" }));
+    fireEvent.click(commit);
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Description change prepared for 2 images.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Description" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "New description" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Description" }), { key: "Enter" });
+    expect(useToastStore.getState().queue).toHaveLength(1);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Description" }), { key: "Enter", metaKey: true });
+    expect(useToastStore.getState().queue).toHaveLength(2);
+  });
+
+  it.each(["single", "multiple", "form"])("uses the image's collection action, independently of edits, in %s metadata", context => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const selected = images.map(image => ({ ...image, collections: [] }));
+    const publish = (add: boolean) => useEnrichmentStore.getState().setEnrichment(new Map(selected.map(image => {
+      const overlay = { resource: { links: add ? [] : [{ rel: "edits", href: "/metadata/fixture" }] },
+        actions: add ? [{ name: "add-collection", method: "POST" as const, href: "/collections/fixture" }] : [] };
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      attachEnrichment(image, overlay);
+      return [image.id, overlay];
+    })));
+    publish(true);
+    const mounted = render(context === "multiple" ? <MultiImageMetadata images={selected} total={selected.length} reconciledView={recomputeAll(selected, RECONCILE_FIELDS)} /> :
+      <ImageMetadata image={selected[0]} formFields={context === "form" ? new Set(["collections"]) : undefined} />);
+    const plus = screen.getByRole("button", { name: "Add collection" }) as HTMLButtonElement;
+    expect(plus.disabled).toBe(false);
+    if (context !== "form") {
+      expect(typeof admitLabelObservation(selected.map(image => image.id))).toBe("number");
+      mounted.rerender(context === "single" ? <ImageMetadata image={selected[0]} /> : <MultiImageMetadata images={selected} total={2} reconciledView={recomputeAll(selected, RECONCILE_FIELDS)} />);
+      expect(plus.isConnected && plus.disabled).toBe(true);
+      expect(screen.queryByRole("button", { name: "Edit Credit" })).toBeNull();
+    }
+    if (context === "multiple") {
+      mounted.rerender(<MultiImageMetadata images={selected} total={selected.length} reconciledView={recomputeAll(selected, RECONCILE_FIELDS)}
+        labelEditing={{ targetIds: selected.map(image => image.id), targets: new Map(), pending: true }} />);
+      expect(plus.isConnected && plus.disabled).toBe(true);
+      expect(plus.closest("[data-retained-reading]")).not.toBeNull();
+    }
+    act(() => publish(false));
+    expect(screen.queryByText("Collections", { selector: "dt" })).toBeNull();
+    if (context === "multiple") {
+      mounted.rerender(<MultiImageMetadata images={selected} total={selected.length} reconciledView={null}
+        labelEditing={{ targetIds: selected.map(image => image.id), targets: new Map(), pending: true }} />);
+      expect(screen.queryByText("Collections", { selector: "dt" })).toBeNull();
+    }
+  });
+
+  it("prepares collection removal without changing canonical memberships", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const selected = images.map((image, index) => ({ ...image, collections: index ? [] : [{ pathId: "editorial/news", path: ["Editorial", "News"] }] }));
+    act(() => useEnrichmentStore.getState().upsertEnrichment(new Map([[selected[0].id, {
+      ...useEnrichmentStore.getState().data.get(selected[0].id), removableCollections: new Set(["editorial/news"]),
+    }]])));
+    render(<MultiImageMetadata images={selected} reconciledView={recomputeAll(selected, RECONCILE_FIELDS)} total={2} />);
+    const row = fieldRow("Collections");
+    expect(within(row).getByRole("button", { name: "Add collection" }).closest("dt")).not.toBeNull();
+    expect(row.querySelector("dd")?.contains(within(row).getByRole("button", { name: "Remove editorial/news from all selected images" }))).toBe(true);
+    expect(within(row).getByText("Editorial")).toBeTruthy();
+    expect(within(row).getByText("News")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Remove editorial/news from all selected images" }));
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Remove collection prepared for 1 image.");
+    expect(selected[0].collections).toHaveLength(1);
+    expect(within(row).getByRole("button", { name: "Apply editorial/news to all selected images" }).title).toContain("all 2 images");
+    const overlay = useEnrichmentStore.getState().data.get(selected[0].id)!;
+    act(() => useEnrichmentStore.getState().upsertEnrichment(new Map([[selected[0].id, { ...overlay, actions: [], removableCollections: undefined }]])));
+    const inRow = within(fieldRow("Collections"));
+    expect((inRow.getByRole("button", { name: "Add collection" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((inRow.getByRole("button", { name: "Remove editorial/news from all selected images" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((inRow.getByRole("button", { name: "Apply editorial/news to all selected images" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(inRow.getByRole("button", { name: "Apply editorial/news to all selected images" }));
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Add collection prepared for 1 image.");
+    fireEvent.click(screen.getByRole("button", { name: "Add keyword" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "New keyword" }), { target: { value: "shared" } });
+    expect(screen.getByRole("button", { name: "Commit new keyword" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel new keyword" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add keyword" }));
+  });
+
+  it("keeps Description mode drafts separate and permits clearing shared text without sending", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const shared = images.map(image => ({ ...image, metadata: { ...image.metadata, description: "Shared description" } }));
+    const renderView = (pending = false, selected = shared) => <DetailsDrafts><MultiImageMetadata images={selected} reconciledView={recomputeAll(selected, RECONCILE_FIELDS)} total={selected.length}
+      labelEditing={{ targetIds: selected.map(image => image.id), targets: new Map(), pending }} /></DetailsDrafts>;
+    const { rerender } = render(renderView());
+    fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
+    let input = screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement;
+    const unloadAllowed = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(unloadAllowed()).toBe(true);
+    expect(input.value).toBe("Shared description");
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(screen.queryByRole("radio", { name: "Overwrite" })).toBeNull();
+    let commit = screen.getByRole("button", { name: "Commit Description" });
+    expect(commit.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Add before" }));
+    expect(input.value).toBe("");
+    expect(commit.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(input, { target: { value: "Prefix" } });
+    expect(unloadAllowed()).toBe(false);
+    rerender(<DetailsDrafts><ImageMetadata image={shared[1]} /></DetailsDrafts>);
+    expect((screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement).value).toBe("Prefix");
+    expect(screen.getByRole("button", { name: "Add before" }).getAttribute("aria-pressed")).toBe("true");
+    rerender(renderView(false, [shared[1], { ...shared[0], id: "third" }]));
+    expect((screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement).value).toBe("Prefix");
+    rerender(renderView(true));
+    input = screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement;
+    commit = screen.getByRole("button", { name: "Commit Description" });
+    expect((screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement).value).toBe("Prefix");
+    expect(commit.hasAttribute("disabled")).toBe(true);
+    rerender(renderView());
+    fireEvent.click(screen.getByRole("button", { name: "Add after" }));
+    expect(input.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Add before" }));
+    expect(input.value).toBe("Prefix");
+    fireEvent.click(screen.getByRole("button", { name: "Add before" }));
+    expect(input.value).toBe("Shared description");
+    fireEvent.change(input, { target: { value: "" } });
+    expect(commit.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(commit);
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Description change prepared for 2 images.");
+    expect(shared.every(image => image.metadata.description === "Shared description")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Description" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit Description" }));
+    expect(unloadAllowed()).toBe(true);
+  });
+});
+
+describe("Details drafts after a reload", () => {
+  const credit = RECONCILE_FIELDS.find(field => field.id === "metadata_credit")!;
+  const makeEditor = () => createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+  const view = (editor: ReturnType<typeof makeEditor>, value: string, ids = ["first"]) => <MetadataEditorContext value={editor}>
+    <DetailsDrafts><dl><MetadataTextEditor field={credit} targetIds={ids} value={value}>{value}</MetadataTextEditor></dl></DetailsDrafts></MetadataEditorContext>;
+  const typeDraft = (text: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+    fireEvent.change(screen.getByLabelText("Credit", { selector: "input" }), { target: { value: text } });
+  };
+  const reload = () => {
+    act(() => { detailsDrafts.getState().flush(); });
+    cleanup();
+    act(() => { detailsDrafts.getState().reset(); detailsDrafts.getState().restore(); });
+  };
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("brings an unsent edit back after a reload and saves it only when the user commits", () => {
+    const editor = makeEditor();
+    render(view(editor, "Old"));
+    typeDraft("Desk");
+    reload();
+    render(view(editor, "Old"));
+    expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
+    expect(document.activeElement).not.toBe(screen.getByLabelText("Credit", { selector: "input" }));
+    expect(screen.getByRole("button", { name: "Commit Credit" }).matches(":disabled")).toBe(false);
+    expect(document.querySelector("[data-changed-since]")).toBeNull();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(editor.getState().saves.size).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Commit Credit" }));
+    expect(editor.getState().saves.size).toBe(1);
+    editor.getState().dispose();
+  });
+
+  it("keeps a restored draft unfocused and clears its stored text when the panel is remounted for other images", () => {
+    const editor = makeEditor();
+    render(view(editor, "Old"));
+    typeDraft("Desk");
+    reload();
+    const remounting = (ids: string[]) => <MetadataEditorContext value={editor}><DetailsDrafts><dl key={ids.join()}>
+      <MetadataTextEditor field={credit} targetIds={ids} value="Old">Old</MetadataTextEditor></dl></DetailsDrafts></MetadataEditorContext>;
+    const { rerender } = render(remounting(["first"]));
+    rerender(remounting(["first", "second"]));
+    const input = screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement;
+    expect(input.value).toBe("Desk");
+    expect(document.activeElement).not.toBe(input);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Credit" }));
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    editor.getState().dispose();
+  });
+
+  it("marks a restored draft as changed since the user started, and drops one the image now already holds", () => {
+    const editor = makeEditor();
+    render(view(editor, "Old"));
+    typeDraft("Desk");
+    reload();
+    render(view(editor, "Other"));
+    expect((screen.getByLabelText("Credit", { selector: "input" }) as HTMLInputElement).value).toBe("Desk");
+    expect(document.querySelector("[data-changed-since]")).not.toBeNull();
+    expect(editor.getState().saves.size).toBe(0);
+    reload();
+    render(view(editor, "Desk"));
+    expect(screen.queryByLabelText("Credit", { selector: "input" })).toBeNull();
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    editor.getState().dispose();
+  });
+
+  it("writes once after typing stops and nothing for a batch edit, a cancelled edit or a confirmed save", () => {
+    const editor = makeEditor();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    render(view(editor, "Old"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Credit" }));
+    for (const text of ["D", "De", "Des", "Desk"]) fireEvent.change(screen.getByLabelText("Credit", { selector: "input" }), { target: { value: text } });
+    act(() => vi.advanceTimersByTime(900));
+    expect(setItem).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(200));
+    expect(setItem).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Credit" }));
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    typeDraft("Desk");
+    fireEvent.click(screen.getByRole("button", { name: "Commit Credit" }));
+    const save = [...editor.getState().saves.values()][0];
+    act(() => editor.setState({ saves: new Map([[save.id, { ...save, state: "finished", items: [{ imageId: "first", state: "unchanged", observation: "observed" }] }]]) }));
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    cleanup();
+    render(view(editor, "Old", ["first", "second"]));
+    typeDraft("Batch");
+    act(() => detailsDrafts.getState().flush());
+    expect(sessionStorage.getItem(DRAFTS_KEY)).toBeNull();
+    editor.getState().dispose();
+  });
+});
+
+describe("label editing", () => {
+  it("does not cancel label input when Escape dismisses an IME candidate", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const targetIds = ["first"];
+    render(<dl><MetadataEditorContext value={createMetadataEditorStore()}><LabelEditor context={{ targetIds, targets: new Map() }} values={[]} onSearch={vi.fn()} /></MetadataEditorContext></dl>);
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    const input = screen.getByRole("combobox", { name: "Add label" });
+    fireEvent.change(input, { target: { value: "IME draft" } });
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(useLabelDrafts.getState().drafts.get(labelTargetKey(targetIds))?.value).toBe("IME draft");
+    useLabelDrafts.getState().setDraft(targetIds, "");
+  });
+
+  it("submits typed labels through the ordinary save path and keeps unsent input across remounts", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] };
+    const executor = vi.fn().mockResolvedValue({ outcome: "rejected", status: 403, errorKey: "permission-denied" });
+    const readImages = async (ids: string[]) => ids.map(id => { const image = { ...images[0], id }; attachEnrichment(image, { resource }); return image; });
+    const editor = createMetadataEditorStore(executor, { readImages, publishImages: vi.fn() });
+    const view = () => <MetadataEditorContext value={editor}><ImageMetadata image={images[0]} overlay={{ resource }} /><EditLifecycle /></MetadataEditorContext>;
+    const first = render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    let input = screen.getByRole("combobox", { name: "Add label" });
+    fireEvent.submit(input.closest("form")!);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(input, { target: { value: "new label" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
+    expect(useLabelDrafts.getState().drafts.size).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    input = screen.getByRole("combobox", { name: "Add label" });
+    fireEvent.change(input, { target: { value: "first label, second label" } });
+    first.unmount();
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    input = screen.getByRole("combobox", { name: "Add label" });
+    expect((input as HTMLInputElement).value).toBe("first label, second label");
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    await act(async () => { fireEvent.submit(input.closest("form")!); });
+    await vi.waitFor(() => expect(executor).toHaveBeenCalledTimes(1));
+    expect(executor.mock.calls[0][0]).toMatchObject({ operation: "add-labels", imageId: images[0].id, labels: ["first label", "second label"] });
+    expect(screen.queryByRole("combobox", { name: "Add label" })).toBeNull();
+    expect(useLabelDrafts.getState().drafts.size).toBe(0);
+    editor.getState().dispose();
+  });
+
+  it("reports a refused label change in the same words as other edits when nothing is connected", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const overlay = { resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] } };
+    render(<MetadataEditorContext value={createMetadataEditorStore()}><ImageMetadata image={images[0]} overlay={overlay} /></MetadataEditorContext>);
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    const input = screen.getByRole("combobox", { name: "Add label" });
+    fireEvent.change(input, { target: { value: "new label" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(useToastStore.getState().queue.at(-1)?.message).toBe("Label change not sent");
+  });
+
+  it("observes every target of a label edit larger than one group", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.useFakeTimers();
+    const ids = Array.from({ length: 101 }, (_, index) => `label-${index}`);
+    const resource = { links: [{ rel: "edits", href: "/metadata/x" }] };
+    const execute = vi.fn(async (_command: LabelCommand): Promise<GridCommandResult> => ({ outcome: "acknowledged" }));
+    const readImages = vi.fn(async (requested: string[]) => requested.map(id => { const image = { ...images[0], id, userMetadata: { labels: [] } }; attachEnrichment(image, { resource }); return image; }));
+    const editor = createMetadataEditorStore(execute as never, { readImages, publishImages: vi.fn() });
+    try {
+      const id = editor.getState().submit({ fieldId: "labels", action: "remove", value: "news", targetIds: ids });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(execute.mock.calls.map(([command]) => command.imageId).sort()).toEqual([...ids].sort());
+      expect(editor.getState().saves.get(id!)?.items.map(item => item.observation)).toEqual(ids.map(() => "observed"));
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it.each([1, 2])("holds the existing Details controls across a collection fence for %i images", async count => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.spyOn(await import("@/lib/usage-rights-catalogue"), "readRightsEditorCatalogue").mockResolvedValue([
+      { value: "", name: "Unknown Rights", description: "", properties: [] },
+      { value: "publisher-photography", name: "Photography", description: "", properties: [] },
+    ]);
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const selected = images.slice(0, count).map(image => ({ ...image, leases: { leases: [] } }));
+    const ids = selected.map(image => image.id);
+    const publish = (grant: boolean) => useEnrichmentStore.getState().setEnrichment(new Map(selected.map(image => {
+      const overlay = { resource: { links: grant ? [{ rel: "edits", href: `/metadata/${image.id}` }] : [] }, actions: grant ? [{ name: "add-lease", href: "/leases/example", method: "POST" as const }] : [] };
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      attachEnrichment(image, overlay);
+      acceptImageOverlay(image.id, overlay);
+      return [image.id, overlay];
+    })));
+    const panel = () => <MetadataEditorContext value={editor}>{count === 1 ? <ImageMetadata image={selected[0]} /> :
+      <MultiImageMetadata images={selected} total={count} reconciledView={recomputeAll(selected, RECONCILE_FIELDS)} />}</MetadataEditorContext>;
+    try {
+      publish(true);
+      const view = render(panel());
+      const lease = screen.getByRole("button", { name: "Add lease" });
+      const credit = screen.getByRole("button", { name: "Edit Credit" });
+      const rights = await screen.findByRole("button", { name: "Edit Rights & restrictions" });
+      expect(lease.matches(":enabled") && credit.matches(":enabled")).toBe(true);
+      expect(typeof admitLabelObservation(ids)).toBe("number");
+      view.rerender(panel());
+      // Only the fields with work of their own are locked while this tab's operation withholds the grant.
+      expect(lease.isConnected && lease.matches(":enabled")).toBe(true);
+      expect(credit.isConnected && credit.matches(":enabled")).toBe(true);
+      expect(rights.isConnected && rights.matches(":enabled")).toBe(true);
+      act(() => { editor.getState().submit({ fieldId: "metadata_credit", action: "overwrite", value: "Pending", targetIds: ids }); });
+      // A pending save never disables its own field: a later edit supersedes or follows it.
+      expect((screen.getByRole("button", { name: "Edit Credit" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByRole("button", { name: "Edit Rights & restrictions" }).matches(":enabled")).toBe(true);
+      expect(screen.getByRole("button", { name: "Add lease" }).matches(":enabled")).toBe(true);
+      act(() => publish(false));
+      expect(screen.queryByRole("button", { name: "Add lease" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Edit Credit" })).toBeNull();
+    } finally { editor.getState().dispose(); }
+  });
+
+  it("keeps a pending Rights save's own fields editable while it withholds the image's grant", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.spyOn(await import("@/lib/usage-rights-catalogue"), "readRightsEditorCatalogue").mockResolvedValue([
+      { value: "", name: "Unknown Rights", description: "", properties: [] },
+      { value: "publisher-photography", name: "Photography", description: "", properties: [] },
+    ]);
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const image = { ...images[0], leases: { leases: [] } };
+    const overlay = { resource: { links: [{ rel: "edits", href: `/metadata/${image.id}` }] }, actions: [] };
+    stampImageRead(image, overlay, captureImageRead(), "lean");
+    attachEnrichment(image, overlay);
+    useEnrichmentStore.getState().setEnrichment(new Map([[image.id, overlay]]));
+    const panel = () => <MetadataEditorContext value={editor}><ImageMetadata image={image} /></MetadataEditorContext>;
+    try {
+      const view = render(panel());
+      await screen.findByRole("button", { name: "Edit Rights & restrictions" });
+      act(() => { editor.getState().submit(metadataIntent("usageRights_category", "overwrite", { category: "publisher-photography", creator: "Creator", publication: "Publication" }, [image.id])!); });
+      expect(typeof admitLabelObservation([image.id])).toBe("number");
+      view.rerender(panel());
+      const enabled = (name: string) => (screen.queryByRole("button", { name }) as HTMLButtonElement | null)?.disabled === false;
+      expect(enabled("Edit Description")).toBe(true);
+      expect(enabled("Edit Credit")).toBe(true);
+      expect(enabled("Edit Rights & restrictions")).toBe(true);
+    } finally { editor.getState().dispose(); }
+  });
+
+  it("reports pending fields only for the targets and fields that have work", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const hang = () => new Promise<never>(() => {});
+    const editor = createMetadataEditorStore(vi.fn(hang), { readImages: vi.fn(hang), publishImages: vi.fn() });
+    try {
+      editor.getState().submit(metadataIntent("metadata_description", "overwrite", "x", ["a", "b"])!);
+      const { hasPendingFields } = editor.getState();
+      expect(hasPendingFields(["a"], ["metadata_description"])).toBe(true);
+      expect(hasPendingFields(["c", "a", "d", "e"], ["metadata_byline", "metadata_description"])).toBe(true);
+      expect(hasPendingFields(["c", "d", "e"], ["metadata_description"])).toBe(false);
+      expect(hasPendingFields(["a", "b"], ["metadata_byline"])).toBe(false);
+      const second = editor.getState().submit(metadataIntent("metadata_description", "overwrite", "y", ["a"])!, true, undefined, "details-scalar")!;
+      const { pendingEdit } = editor.getState();1
+      expect(pendingEdit("a", "metadata_description")).toMatchObject({ count: 1, latest: { id: second, origin: "details-scalar", intent: { value: "y" } } });
+      expect(pendingEdit("b", "metadata_description")).toMatchObject({ count: 1, latest: { intent: { value: "x" } } });
+      expect(pendingEdit("a", "metadata_byline")).toEqual({ count: 0 });
+    } finally { editor.getState().dispose(); }
+  });
+
+  it("keeps a buffered neighbour's lease and keyword layout when it becomes current", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const image = { ...images[0], metadata: { keywords: ["City"] }, leases: { leases: [] } };
+    const overlay = { resource: { links: [{ rel: "edits", href: "/metadata/example" }] }, actions: [{ name: "add-lease", href: "/leases/example", method: "POST" as const }] };
+    const card = (inactive: boolean) => <MetadataEditorContext value={editor}><ImageMetadata image={image} overlay={overlay} editingPending={inactive} /></MetadataEditorContext>;
+    const view = render(card(true));
+    const add = () => screen.getByRole("button", { name: "Add lease" }) as HTMLButtonElement;
+    expect(add().matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Remove City" }).matches(":disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Apply City to all selected images" })).toBeNull();
+    view.rerender(card(false));
+    expect(add().matches(":disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Remove City" }).matches(":disabled")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Apply City to all selected images" })).toBeNull();
+  });
+
+  it("keeps affected pills visible through batch removal and publication beyond the disclosure limit", async () => {
+    const { visibleEditorPills } = await import("./SearchPill");
+    const values = Array.from({ length: 21 }, (_, index) => ({ value: String(index), count: 1 }));
+    const changes = [{ action: "add", value: ["20", "new"], removed: ["0"] }];
+    const busy = visibleEditorPills(values, false, changes).filter(item => item.pending);
+    expect(busy.map(item => item.value)).toEqual(["0", "20", "new"]);
+    expect(visibleEditorPills(values, false, [{ action: "overwrite", value: [] }]).every(item => item.pending)).toBe(true);
+  });
+
+  it("marks only pending pills across label queues and clears them on settlement", () => {
+    const editor = createMetadataEditorStore();
+    const targetIds = [images[0].id], targetKey = labelTargetKey(targetIds);
+    const incoming: MetadataSave = { id: 1, intent: { fieldId: "labels", targetIds, action: "add", value: "incoming" }, state: "saving", excluded: 0, items: [] };
+    const outgoing: MetadataSave = { ...incoming, id: 2, intent: { fieldId: "labels", targetIds, action: "remove", value: "outgoing" } };
+    editor.setState({ panelSaves: [{ id: 1, targetKey }, { id: 2, targetKey }], saves: new Map([[1, incoming], [2, outgoing]]) });
+    const { container } = render(<MetadataEditorContext value={editor}>
+      <LabelEditor context={{ targetIds, targets: new Map() }} values={[{ value: "outgoing", count: 1 }, { value: "untouched", count: 1 }]} onSearch={vi.fn()} />
+    </MetadataEditorContext>);
+    const busy = () => Array.from(container.querySelectorAll('[data-editable-pill][aria-busy="true"]'), pill => pill.textContent);
+    expect(busy().sort()).toEqual(["incoming", "outgoing"]);
+    expect(screen.queryByRole("button", { name: "Apply incoming to all selected images" })).toBeNull();
+    expect(screen.queryByText("Saving…")).toBeNull();
+    act(() => editor.setState(state => ({ saves: new Map(state.saves).set(2, { ...outgoing, state: "finished" }) })));
+    expect(busy()).toEqual(["incoming"]);
+    act(() => editor.setState({ panelSaves: [] }));
+    expect(busy()).toEqual([]);
+    expect(screen.queryByText("incoming")).toBeNull();
+  });
+
+  it("keeps the upload Rights form in place while edit authority is pending", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.spyOn(await import("@/lib/usage-rights-catalogue"), "readRightsEditorCatalogue").mockResolvedValue([
+      { value: "", name: "Unknown Rights", description: "", properties: [] },
+      { value: "publisher-photography", name: "Photography", description: "", properties: [] },
+    ]);
+    const image = { ...images[0], usageRights: { category: "" }, metadata: { description: "" } };
+    const granted = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] },
+      actions: [{ name: "add-collection", method: "POST" as const, href: `/collections/images/${image.id}` }] };
+    stampImageRead(image, granted, captureImageRead(), "lean");
+    useEnrichmentStore.getState().setEnrichment(new Map([[image.id, granted]]));
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const view = () => <BrowsingContext value={{ path: "/upload" }}><MetadataEditorContext value={editor}>
+      <ImageMetadata image={image} formFields={new Set(["metadata_description", "keywords", "people", "subjects", "collections", "photoshoot"])} />
+    </MetadataEditorContext></BrowsingContext>;
+    try {
+      const mounted = render(view());
+      await screen.findByRole("form", { name: "Image usage rights" });
+      expect((screen.getByLabelText("Rights category") as HTMLSelectElement).disabled).toBe(false);
+      expect((screen.getByRole("button", { name: "Add keyword" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByText("Changing a photoshoot can change inherited syndication rights on other images.")).toBeTruthy();
+      const operation = admitLabelObservation([image.id]);
+      if (typeof operation !== "number") throw new Error(operation);
+      mounted.rerender(view());
+      expect(screen.getByRole("form", { name: "Image usage rights" })).toBeTruthy();
+      // No field has work of its own, so only photoshoot (a cross-image barrier) stays fenced.
+      expect((screen.getByLabelText("Rights category") as HTMLSelectElement).closest("fieldset")?.disabled).toBe(false);
+      expect((screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement).readOnly).toBe(false);
+      expect((screen.getByRole("button", { name: "Add keyword" }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole("button", { name: "Add person" }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole("button", { name: "Choose subjects" }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole("button", { name: "Add collection" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByText("Changing a photoshoot can change inherited syndication rights on other images.")).toBeTruthy();
+      mounted.unmount();
+      render(view());
+      expect((screen.getByRole("button", { name: "Add keyword" }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole("button", { name: "Add collection" }) as HTMLButtonElement).disabled).toBe(false);
+      const denied = { resource: { links: [] } };
+      stampImageRead({ ...image }, denied, captureImageRead(), "lean");
+      act(() => useEnrichmentStore.getState().setEnrichment(new Map([[image.id, denied]])));
+      expect(screen.queryByRole("form", { name: "Image usage rights" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add keyword" })).toBeNull();
+    } finally { editor.getState().dispose(); }
+  });
+
+  it("retains the focused Form after an older membership response, but honours a fresh withdrawal", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.spyOn(await import("@/lib/usage-rights-catalogue"), "readRightsEditorCatalogue").mockResolvedValue([
+      { value: "", name: "Unknown Rights", description: "", properties: [] },
+      { value: "publisher-photography", name: "Photography", description: "", properties: [] },
+    ]);
+    const previous = useSearchStore.getState();
+    const id = images[0].id;
+    const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
+    const schedule = vi.spyOn(editor.getState(), "schedule");
+    const response = (description: string, version: number, granted: boolean) => {
+      const image = { ...images[0], usageRights: { category: "" }, metadata: { description }, userMetadata: { metadata: { description }, lastModified: new Date(version).toISOString() } };
+      const reasons = { no_rights: "Server rights notice", no_credit: "Server credit notice" };
+      const overlay = { invalidReasons: version === 1000 ? reasons : Object.fromEntries(Object.entries(reasons).reverse()), resource: { links: granted ? [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] : [] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      attachEnrichment(image, overlay);
+      return { image, overlay };
+    };
+    const publish = ({ image, overlay }: ReturnType<typeof response>) => {
+      useEnrichmentStore.getState().setEnrichment(new Map([[id, overlay]]));
+      useSearchStore.setState({ results: [image], bufferOffset: 0, imagePositions: new Map([[id, 0]]) });
+    };
+    function ResidentForm() {
+      const image = useSearchStore(state => state.results[0]);
+      return image ? <MetadataEditorContext value={editor}><FormBatchContext value={{ key: "batch", ids: [id, images[1].id] }}>
+        <ImageMetadata image={image} formFields={new Set(["metadata_description", "metadata_dateTaken"])} />
+      </FormBatchContext></MetadataEditorContext> : null;
+    }
+    try {
+      publish(response("Before", 1000, true));
+      const held = response("Before", 1000, true);
+      const mounted = render(<ResidentForm />, { wrapper: ({ children }) => <BrowsingContext value={{ path: "/upload" }}>{children}</BrowsingContext> });
+      const arrowName = { name: "Clear Rights & restrictions on 1 other image", exact: true };
+      const rights = await screen.findByRole("form", { name: "Image usage rights" });
+      fireEvent.click(within(rights).getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit Rights & restrictions" }));
+      fireEvent.keyDown(screen.getByLabelText("Rights category"), { key: "Escape" });
+      expect(useMetadataDrafts.getState().drafts.get(id)?.has("usageRights_category")).not.toBe(true);
+      expect(editor.getState().saves.size).toBe(0);
+      expect(((await screen.findByRole("button", arrowName)) as HTMLButtonElement).disabled).toBe(false);
+      const field = screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement;
+      const date = screen.getByLabelText("Taken on") as HTMLInputElement;
+      const warningOrder = () => screen.getAllByText(/^Server .* notice$/).map(item => item.textContent);
+      const initialOrder = warningOrder();
+      field.focus();
+      const operation = admitLabelObservation([id]);
+      if (typeof operation !== "number") throw new Error(operation);
+      act(() => publish(held));
+      mounted.rerender(<ResidentForm />);
+      expect(field.readOnly).toBe(false);
+      expect(document.activeElement).toBe(field);
+      expect(date.readOnly).toBe(false);
+      expect(date.closest("[inert]")).toBeNull();
+      expect(warningOrder()).toEqual(initialOrder);
+      expect((screen.queryByRole("button", arrowName) as HTMLButtonElement | null)?.disabled).toBe(false);
+      act(() => publish(response("Before", 1000, true)));
+      const unconfirmed = response("Before", 1000, true);
+      acceptImageOverlay(id, unconfirmed.overlay);
+      mounted.rerender(<ResidentForm />);
+      expect(document.activeElement).toBe(field);
+      expect(field.readOnly).toBe(false);
+      expect((screen.queryByRole("button", arrowName) as HTMLButtonElement | null)?.disabled).toBe(false);
+      fireEvent.change(field, { target: { value: "Still typing" } });
+      expect(schedule).toHaveBeenCalledExactlyOnceWith(id, "metadata_description");
+      schedule.mockClear();
+      mounted.unmount();
+      const saved = response("After", 2000, true);
+      expect(acceptObservedImages([saved.image], operation)).toEqual([saved.image]);
+      act(() => publish(saved));
+      act(() => publish(held));
+      const remounted = render(<ResidentForm />);
+      const restored = screen.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement;
+      expect(restored.value).toBe("Still typing");
+      expect(restored.readOnly).toBe(false);
+      expect(warningOrder()).toEqual(initialOrder);
+      expect(schedule).not.toHaveBeenCalled();
+      restored.focus();
+      acceptImageOverlay(id, response("After", 2000, false).overlay);
+      remounted.rerender(<ResidentForm />);
+      expect(restored.readOnly).toBe(true);
+      act(() => publish(response("After", 2000, false)));
+      expect(document.activeElement).toBe(restored);
+      expect(restored.value).toBe("Still typing");
+      expect(restored.readOnly).toBe(true);
+      expect(screen.queryByRole("button", arrowName)).toBeNull();
+      expect((screen.getByLabelText("Taken on") as HTMLInputElement).readOnly).toBe(true);
+    } finally { cleanup(); editor.getState().dispose(); useSearchStore.setState(previous); }
+  });
+
+  it("keeps a single image's keyword fill while its edit grant refreshes", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const image = { ...images[0], metadata: { keywords: ["unchanged keyword"] } };
+    const overlay = { resource: { links: [{ rel: "edits", href: "https://metadata.example.test/metadata/img-0" }] } };
+    const view = (pending: boolean) => <ImageMetadata image={image} overlay={overlay} labelEditing={{ targetIds: [image.id], targets: new Map([[image.id, overlay]]), pending }} />;
+    const { rerender } = render(view(false));
+    const remove = screen.getByRole("button", { name: "Remove unchanged keyword" });
+    const pill = remove.closest("[data-editable-pill]")!;
+    expect(pill.getAttribute("data-coverage")).toBe("all");
+    rerender(view(true));
+    expect(remove.matches(":disabled")).toBe(true);
+    expect(pill.getAttribute("data-coverage")).toBe("all");
+    rerender(view(false));
+    expect(remove.matches(":enabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Remove unchanged keyword" })).toBe(remove);
+  });
+
+  it("offers separate search, apply-to-all and remove controls, blocking unresolved selected IDs", () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const view = recomputeAll(images, RECONCILE_FIELDS);
+    view.set("labels", { kind: "chip-array", total: 2, chips: [{ value: "news", count: 1 }] });
+    const editing = {
+      targetIds: [...images.map(image => image.id), "unloaded"],
+      targets: new Map(images.map(image => [image.id, { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] } }])),
+    };
+    const { rerender } = render(<MultiImageMetadata images={images} reconciledView={view} total={2} labelEditing={editing} />);
+    const row = within(fieldRow("Labels"));
+    expect(row.getByRole("button", { name: "Apply news to all selected images" }).hasAttribute("disabled")).toBe(true);
+    expect(row.queryByText(/selected:.*eligible/)).toBeNull();
+    fireEvent.click(row.getByRole("button", { name: "news" }), { shiftKey: true });
+    expect(fixture.updateSearch).toHaveBeenLastCalledWith({ query: "credit:Reuters label:news", image: undefined });
+    view.set("labels", { kind: "chip-array", total: 5, chips: [{ value: "news", count: 5 }] });
+    rerender(<MultiImageMetadata images={images} reconciledView={view} total={5}
+      labelEditing={{ ...editing, targetIds: [images[0].id], pending: true }} />);
+    expect(row.getByRole("button", { name: "Remove news" }).hasAttribute("disabled")).toBe(true);
+    expect(row.getByRole("button", { name: "news" }).getAttribute("title")).not.toContain("5/1");
+    expect(row.getByRole("button", { name: "Add label" }).hasAttribute("disabled")).toBe(true);
+    expect(row.queryByRole("combobox", { name: "Add label" })).toBeNull();
+  });
+});
+
+describe("multi-image Location punctuation", () => {
+  it("keeps commas with preceding values outside search links and omits empty segments", () => {
+    const view = recomputeAll(images, RECONCILE_FIELDS);
+    view.set("location_subLocation", { kind: "all-same", value: "Venue", count: 2 });
+    view.set("location_city", { kind: "all-same", value: "City", count: 2 });
+    view.set("location_state", { kind: "all-empty", count: 2 });
+    view.set("location_country", { kind: "all-same", value: "Country", count: 2 });
+    render(<MultiImageMetadata images={images} reconciledView={view} total={2} />);
+    const row = fieldRow("Location");
+    const groups = row.querySelectorAll(".inline-flex");
+    expect(row.querySelector("dd")?.textContent).toBe("Venue, City, Country");
+    expect(Array.from(groups, group => group.textContent)).toEqual(["Venue,", "City,", "Country"]);
+    expect(within(row).getAllByRole("button").map(button => button.textContent)).toEqual(["Venue", "City", "Country"]);
+    expect(groups[0].nextSibling?.textContent).toBe(" ");
+  });
+});
+
+describe("multi-image chip disclosure", () => {
+  it("mounts only the first 20 frequency-ordered values, not CSS-hidden remainder", () => {
+    const view = recomputeAll(images, RECONCILE_FIELDS);
+    render(<MultiImageMetadata images={images} reconciledView={view} total={2} />);
+    const row = within(fieldRow("Keywords"));
+    const pills = row.getAllByRole("button").filter(button => button.hasAttribute("title"));
+    expect(pills).toHaveLength(20);
+    expect(pills.map(button => button.textContent)).toEqual(["shared", ...partialKeywords.slice(0, 19)]);
+    expect(row.queryByRole("button", { name: "partial-19" })).toBeNull();
+    expect(row.getByRole("button", { name: "shared" }).getAttribute("title")).toContain("2/2");
+    expect(row.getByRole("button", { name: "partial-0" }).getAttribute("title")).toContain("1/2");
+    expect(view.get("keywords")).toMatchObject({ kind: "chip-array", total: 2, chips: expect.arrayContaining([{ value: "partial-24", count: 1 }]) });
+  });
+
+  it("reveals the exact complete union and full-selection counts, then unmounts the remainder without requests", () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    render(<MultiImageMetadata images={images} reconciledView={recomputeAll(images, RECONCILE_FIELDS)} total={2} />);
+    const row = within(fieldRow("Keywords"));
+    const toggle = row.getByRole("button", { name: "Show more…" });
+    const values = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle.textContent).toBe("Show fewer");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(toggle);
+    const pills = within(values).getAllByRole("button");
+    expect(pills.map(button => button.textContent)).toEqual(["shared", ...partialKeywords]);
+    expect(pills[0].hasAttribute("data-partial")).toBe(false);
+    expect(pills[0].className).toContain("bg-[#222]");
+    for (const pill of pills.slice(1)) {
+      expect(pill.getAttribute("data-partial")).toBe("true");
+      expect(pill.getAttribute("title")).toContain("1/2");
+    }
+    fireEvent.click(toggle);
+    frames.splice(0).forEach(callback => callback(0));
+    expect(within(values).getAllByRole("button")).toHaveLength(20);
+    expect(toggle.textContent).toBe("Show more…");
+    expect(document.activeElement).toBe(toggle);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps fields independent and complete lists of 20 or fewer control-free", () => {
+    const view = recomputeAll(images, RECONCILE_FIELDS);
+    view.set("subjects", { kind: "chip-array", total: 2, chips: Array.from({ length: 20 }, (_, i) => ({ value: `subject-${i}`, count: 2 })) });
+    view.set("people", { kind: "chip-array", total: 2, chips: Array.from({ length: 21 }, (_, i) => ({ value: `person-${i}`, count: 1 })) });
+    view.set("labels", { kind: "chip-array", total: 2, chips: [{ value: "shared-label", count: 2 }, { value: "partial-label", count: 1 }] });
+    render(<MultiImageMetadata images={images} reconciledView={view} total={2} />);
+    const subjects = within(fieldRow("Subjects"));
+    const people = within(fieldRow("People"));
+    const keywords = within(fieldRow("Keywords"));
+    expect(subjects.getAllByRole("button")).toHaveLength(20);
+    expect(subjects.queryByRole("button", { name: "Show more…" })).toBeNull();
+    expect(within(fieldRow("Labels")).getByRole("button", { name: "shared-label" }).className).toContain("bg-grid-accent");
+    expect(within(fieldRow("Labels")).queryByRole("button", { name: "Show more…" })).toBeNull();
+    fireEvent.click(keywords.getByRole("button", { name: "Show more…" }));
+    expect(keywords.getAllByRole("button").filter(button => button.hasAttribute("title"))).toHaveLength(26);
+    expect(people.queryByRole("button", { name: "person-20" })).toBeNull();
+    fireEvent.click(people.getByRole("button", { name: "Show more…" }));
+    fireEvent.click(keywords.getByRole("button", { name: "Show fewer" }));
+    expect(people.getByRole("button", { name: "person-20" })).toBeTruthy();
+    expect(people.getByRole("button", { name: "Show fewer" })).toBeTruthy();
+    expect(keywords.queryByRole("button", { name: "partial-24" })).toBeNull();
+  });
+
+  it("retains per-field expansion through refreshed and pending views with stable frequency ties", () => {
+    const view = recomputeAll(images, RECONCILE_FIELDS);
+    const { rerender } = render(<MultiImageMetadata images={images} reconciledView={view} total={2} />);
+    fireEvent.click(within(fieldRow("Keywords")).getByRole("button", { name: "Show more…" }));
+    const pending = new Map(view);
+    pending.set("keywords", { kind: "dirty" });
+    rerender(<MultiImageMetadata images={images} reconciledView={pending} total={2} />);
+    expect(within(fieldRow("Keywords")).queryByRole("button")).toBeNull();
+    const empty = new Map(view);
+    empty.set("keywords", { kind: "chip-array", chips: [], total: 2 });
+    rerender(<MultiImageMetadata images={images} reconciledView={empty} total={2} />);
+    expect(screen.queryByText("Keywords", { selector: "dt" })).toBeNull();
+    expect(Array.from(document.querySelectorAll("dl > .border-b")).every(section => section.childElementCount > 0)).toBe(true);
+    const refreshed = new Map(view);
+    const chips = [{ value: "tie-first", count: 2 }, { value: "frequent", count: 3 }, { value: "tie-second", count: 2 }, ...partialKeywords.map(value => ({ value, count: 1 }))];
+    refreshed.set("keywords", { kind: "chip-array", total: 3, chips });
+    rerender(<MultiImageMetadata images={images} reconciledView={refreshed} total={3} />);
+    const row = within(fieldRow("Keywords"));
+    expect(row.getByRole("button", { name: "Show fewer" })).toBeTruthy();
+    const pills = row.getAllByRole("button").filter(button => button.hasAttribute("title"));
+    expect(pills.map(button => button.textContent)).toEqual(["frequent", "tie-first", "tie-second", ...partialKeywords]);
+    expect(pills[0].getAttribute("title")).toContain("3/3");
+    expect(pills[1].getAttribute("title")).toContain("2/3");
+    expect(chips.slice(0, 3).map(chip => chip.value)).toEqual(["tie-first", "frequent", "tie-second"]);
+  });
+
+  it("preserves plain, Shift and Alt searches on values revealed by expansion", () => {
+    render(<MultiImageMetadata images={images} reconciledView={recomputeAll(images, RECONCILE_FIELDS)} total={2} />);
+    const row = within(fieldRow("Keywords"));
+    fireEvent.click(row.getByRole("button", { name: "Show more…" }));
+    const tail = row.getByRole("button", { name: "partial-24" });
+    fireEvent.click(tail);
+    expect(fixture.updateSearch).toHaveBeenLastCalledWith({ query: "keyword:partial-24", image: undefined });
+    fireEvent.click(tail, { shiftKey: true });
+    expect(fixture.updateSearch).toHaveBeenLastCalledWith({ query: "credit:Reuters keyword:partial-24", image: undefined });
+    fireEvent.click(tail, { altKey: true });
+    expect(fixture.updateSearch).toHaveBeenLastCalledWith({ query: "credit:Reuters -keyword:partial-24", image: undefined });
+  });
+
+  it.each(["retained control", "removed control"] as const)("preserves newer focus before the collapse frame with a %s", (lifetime) => {
+    const view = recomputeAll(images, RECONCILE_FIELDS);
+    const { rerender } = render(<MultiImageMetadata images={images} reconciledView={view} total={2} />);
+    fireEvent.click(within(fieldRow("Keywords")).getByRole("button", { name: "Show more…" }));
+    if (lifetime === "removed control") {
+      const short = new Map(view);
+      short.set("keywords", { kind: "chip-array", total: 2, chips: [{ value: "shared", count: 2 }] });
+      rerender(<MultiImageMetadata images={images} reconciledView={short} total={2} />);
+    }
+    const row = within(fieldRow("Keywords"));
+    const toggle = row.getByRole("button", { name: "Show fewer" });
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle.isConnected).toBe(lifetime === "retained control");
+    const newerTarget = row.getByRole("button", { name: "shared" });
+    newerTarget.focus();
+    frames.splice(0).forEach(callback => callback(0));
+    expect(document.activeElement).toBe(newerTarget);
+  });
+
+  it("anchors collapse after commit and preserves focus when a refreshed short list removes the control", () => {
+    const view = recomputeAll(images, RECONCILE_FIELDS);
+    const { rerender } = render(<div style={{ overflowY: "auto" }}><MultiImageMetadata images={images} reconciledView={view} total={2} /></div>);
+    fireEvent.click(within(fieldRow("Keywords")).getByRole("button", { name: "Show more…" }));
+    const short = new Map(view);
+    short.set("keywords", { kind: "chip-array", total: 2, chips: [{ value: "shared", count: 2 }] });
+    rerender(<div style={{ overflowY: "auto" }}><MultiImageMetadata images={images} reconciledView={short} total={2} /></div>);
+    const header = fieldRow("Keywords");
+    const scroller = header.closest("dl")!.parentElement!;
+    scroller.scrollTop = 100;
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ top: 10 } as DOMRect);
+    vi.spyOn(header, "getBoundingClientRect").mockReturnValue({ top: 40 } as DOMRect);
+    const toggle = within(header).getByRole("button", { name: "Show fewer" });
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle.isConnected).toBe(false);
+    expect(scroller.scrollTop).toBe(100);
+    frames.splice(0).forEach(callback => callback(0));
+    expect(scroller.scrollTop).toBe(130);
+    expect(document.activeElement).toBe(header);
+    expect(within(header).getAllByRole("button")).toHaveLength(1);
+  });
+});

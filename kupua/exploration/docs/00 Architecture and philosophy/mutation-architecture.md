@@ -1,0 +1,91 @@
+# Mutation architecture
+
+Current implementation reference, updated 7 December 2026 for the single Activity surface. Read this for ownership, delivery, and recovery; see the [combined UI inventory and visual ledger](../mutation-ui-visual-ledger.md) for what people see, current captures and uncovered states. The [original Activity plan](../editing-activity-ui-and-journal.md) retains decisions, implementation history and controlled observations; its earlier tables and executor prompt are not current implementation instructions.
+
+## 1. The picture
+
+```mermaid
+flowchart LR
+  subgraph Input
+    D[Details and selection]
+    F[Manual edits on Upload]
+    U[Files and captured presets]
+    C[Manual crop]
+    B[Full frame]
+    T[Collection tree administration]
+    X[Image Delete: preview only]
+  end
+  subgraph Execution
+    M[Metadata editor: ordered per-image edits]
+    UP[Upload jobs: transfer and observe]
+    MC[Manual crop save and observation]
+    FF[Full frame batch and observation]
+    TC[Collection command and Browse reread]
+    A[Grid commands and eligible session-aware requests]
+    S[Signed storage transfer]
+    P[Image publication and read freshness]
+  end
+  subgraph Records
+    J[(Unfinished work journal)]
+    K[(Crop draft, pending crop and locks)]
+    H[(Upload batch descriptors)]
+    I[(Shared terminal Activity issues)]
+    DR[(Details text drafts)]
+  end
+  subgraph Surface
+    ED[Field and arrow feedback]
+    AC[Activity: batches, entries, live saves]
+    N[Toasts and session notice]
+  end
+  D --> M & DR
+  F --> M
+  U --> UP
+  UP --> S
+  UP -->|Live owned batch: automatic caption and labels| M
+  C --> MC
+  B --> FF
+  T --> TC
+  M & UP & MC & FF & TC --> A
+  M & UP & MC & FF --> P
+  M & FF --> J
+  J -->|Recovery issues| I
+  MC --> K
+  UP --> H
+  M & MC & FF & TC --> I
+  DN[Download failures] --> I
+  M --> ED
+  H & UP & I & M & FF --> AC
+  MC & TC & X & DN --> N
+  A -->|When quiet renewal fails| N
+```
+
+**The important distinction:** Upload is a page and a transfer workflow. Manual metadata on that page uses the **same** editor as Search and Details. Live upload-generated Description and preset labels also use that editor, but their parent attempt and follow-up summary belong to Upload. The file transfer, metadata queue, manual crop and Full frame are **not** one queue. Shared session handling and a shared issue recorder are not shared execution, and the latter is projected, with upload batches and live saves, by the one Activity surface (`ActivityMenu`, `activity-view`, `activity-summary`). Owners push terminal entries; Activity does not copy descriptors or run work. The selection bar shows only the count and Deselect; progress and issues live in Activity. Grid acknowledgement means saved, and search-index lag is not a user-facing state. User wording comes from [`outcome-wording.ts`](../../../src/lib/outcome-wording.ts), not from internal status text.
+
+## 2. Who owns the work
+
+| Owner | What it runs and how it knows the result |
+|---|---|
+| [Metadata editor](../../../src/stores/metadata-editor-store.ts#L727), [execution](../../../src/lib/metadata-edit-execution.ts), [queue reference](../editing-queue-design.md) | Scalar text and date, location, pill fields, labels, usage rights and derived fields, leases, Library, photoshoot and collection membership. Captures intent and targets, checks fresh data and authority, orders conflicting writes within this client, and observes readback. Rights can include a separate derived write and later re-assertion of a newer explicit edit. Neither client ordering nor a read-before-write gives atomicity across independent clients. Retry is an explicit new edit, with current authority and eligibility, not replay of a stored HTTP request. **A Grid acknowledgement means saved.** Readback afterwards is a quiet correction that lets the value show; a readback that has not seen the write when its short window ends is not a user-facing state: no retry need, issue or "not confirmed", and no upload follow-up attention. Only sent-but-unknown, rejected and not-sent outcomes are reported. |
+| [Upload jobs](../../../src/stores/upload-jobs-store.ts#L234), [commands](../../../src/lib/upload-commands.ts), [follow-up wiring](../../../src/main.tsx#L99) | Owns file queue, preparation/identity, signed transfer, notification and loader/image observation. A storage response, loader status and a visible image are separate milestones. Live observation can overlap later file transfers. Once visible, an owning live attempt can submit an if-empty filename Description and captured preset labels through the metadata editor. A follow-up can report into the upload descriptor **and** emit a generic metadata issue/retry: two representations of the same underlying edit are possible, but a duplicate shared UI has not shipped. |
+| [Manual crop](../../../src/stores/crop-save-store.ts#L108) and [Full frame](../../../src/stores/image-action-store.ts#L123) | Separate controllers. Manual sends the editor frame for one image; Full frame queues per-image work, including skip/unchanged cases. Crop acknowledgement is followed by readback because the user needs the crop to appear: a manual crop stays saving (spinner, session record, lock) until it shows or two minutes pass, then says "Crop saved, but Grid isn't showing it yet" with a read-only Check again for that attempt. A Full frame crop acknowledged but unseen when its poll ends is saved. Uncertainty can lock further crop submission rather than permitting a second write. Both record applicable terminal issues; a later successful manual crop clears that image's manual-crop issue, not a Full frame batch issue. |
+| [Collection membership](../../../src/components/CollectionTree.tsx#L68) versus [tree commands](../../../src/lib/collection-tree-command.ts#L42) | Membership is a metadata edit, whether triggered from a pill, selection action or drop. Creating or deleting the collection node is a separate command with capability checks and Browse verification; it records dispatched failures/uncertainty, not every local refusal. This is **not** the disconnected image Delete. |
+| [Image actions](../../../src/stores/image-action-store.ts#L205) and [downloads](../../../src/lib/image-download.ts#L185) | Image Delete is permission-shaped and confirmed but not dispatched. Download is adjacent read/packaging work, not a Grid mutation; failures record in shared Activity. Share is clipboard/URL work, not a mutation. |
+
+[Grid commands](../../../src/lib/grid-commands.ts), the [API contract](../../../src/dal/grid-api/README.md) and [mutation policy](../../../src/lib/grid-mutation-policy.ts) own transport and admission. [Image publication](../../../src/lib/image-publication.ts) and [read freshness](../../../src/lib/image-read-freshness.ts#L417) reconcile reads and cached views without treating stale bodies/grants as current. Delivery and observation are different dimensions: **never sent**, **rejected**, **send outcome unknown**, **acknowledged**, **observed**, **unchanged**, **superseded**, and **skipped/excluded** are not interchangeable. An observed value can make a repair unnecessary without retroactively confirming delivery of a lost response. A bulk operation can combine several outcomes, including within one image (e.g. Rights and its derived fields).
+
+## 3. What is remembered, and where
+
+| State | Lifetime and recovery contract |
+|---|---|
+| Live metadata saves, panel/arrow bindings, retries, Full frame receipts, upload observers, crop callbacks, freshness facts, toasts | In memory. The page loses these instances on unload. Some work and safe retry context are reconstructed from the stores below, not by persisting the live UI. Finished metadata receipt history is not recreated. |
+| [Unfinished-work journal](../../../src/lib/work-journal.ts#L372) | Per-tab session storage for metadata and Full frame. Real reload and Web Lock claim gate continuation; copied/non-reload startup discards these records. Metadata can continue provably unsent work and the separately guarded derived step; potentially sent work is not blindly repeated. Full frame preserves uncertainty/locks. Closing a journal is not acknowledging the terminal issue. [Recovery issues](../../../src/lib/recovery-issues.ts) report noteworthy write failures, unavailable recovery and unsafe/unknown discards, not every discard. |
+| [Crop save, locks](../../../src/stores/crop-save-store.ts#L148) and [frame draft](../../../src/lib/crop/crop-draft.ts) | Separate session keys. Startup with editing enabled can recheck a pending crop without resending; it does not use the journal's reload-only Web Lock gate. Recovery terminal issues are recorded only on real reload. Draft geometry is not a receipt. |
+| [Upload descriptors](../../../src/lib/local-batch-storage.ts) | Per-tab `kupua:uploadBatch:v2:<id>` records phases, identities when known, submission evidence, presets, typed follow-up needs and dismissal. No file bytes. 2 MiB budget; old batches ordinarily age out after 24 hours unless outstanding work or undismissed problems protect them. Failed saves can leave a stale descriptor while transfers continue. Same-tab reload automatically rechecks eligible accepted uploads with known status IDs under ownership rules. Copied tabs do not inherit live follow-up authority. Restored upload checks are read-only, including an explicit recheck without original live ownership. Never automatically resend a file or infer nothing was sent from a missing saved ID. Automatic follow-up edits record no metadata Activity entry (Upload owns them); if the descriptor cannot be stored and the page then reloads, that follow-up outcome is lost, an accepted limit. |
+| [Collection tree administration](../../../src/lib/collection-tree-command.ts) | After an acknowledged change Browse is re-read immediately and twice more (about 3 s and 10 s), dropping any read older than one already shown. Acknowledged is saved: there is no not-visible issue or lag message. Rejected and uncertain feedback is unchanged. |
+| [Terminal Activity issues](../../../src/lib/activity-issues.ts) | Separate bounded, coalesced `kupua:activity:v1` session record (24 hours, 200 entries, serialized string length capped at 256 × 1024, up to 500 stored image IDs per entry with true count). Idle restore after real reload, not copied-tab continuation. Owners push terminal facts; producers include metadata retry and batch issues, recovery, crop, Full frame, collection administration and download. No successful-work ledger. Metadata [reconstructs eligible retry needs](../../../src/stores/metadata-editor-store.ts#L322) under synthetic save IDs, but existing presentation commonly joins against live saves; restore is **not** evidence of a visible Retry control. A later confirmed edit of the same field and action removes its images from earlier live metadata batch issues (not those restored after a reload). Upload transfer and automatic follow-up records remain owned by Upload. |
+| [Details text drafts](../../../src/lib/details-draft-persistence.ts), [selection](../../../src/stores/selection-store.ts#L749) | Separate session records. Supported single-image overwrite drafts reopen unsent after real reload (not Date Taken, prepend/append, labels, batch or Upload autosave drafts). Changed baseline and unrestorable states are known but not shown. Selection restores IDs and anchor, not image bodies or grants. |
+| [Session handling](reauth.md) | Quiet renewal first (also re-checked quietly when the tab regains focus while the notice shows); eligible auth-refused in-flight Grid requests can be held and resent after verified same-account sign-in. Metadata/Full frame work halted before send on session loss is not automatically replayed on sign-in; this is different from ordinary journal continuation on reload. An already-dispatched signed storage transfer is outside this resend path. Historical cause/time on a receipt is not the live session state; never turn it into a permanent Reload instruction. The short local-storage quiet-renewal cooldown is not work or credential storage. |
+
+An upload status ID identifies the image, not a transfer receipt. Manual rechecks can find an image without clearing its uncertain-transfer notice. Live signed-queue recovery is narrower: verified availability lets the queue continue without a transfer warning, while retaining the uncertain receipt internally. The original live session can start the usual metadata follow-ups. Pending follow-ups are published with image completion, before Activity can show success. On reload, unsent recovered follow-ups stay unsent; dispatched work may be checked without resending. Dismissal changes presentation, not the recorded outcome or permission to resend.
+
+Here **after reload** means in the originating browser tab, including after same-account reauthentication where applicable. It does not promise survival across closing the tab, a different tab or device, or a different account. Browser restoration is not a product-wide history contract. Payloads are not an audit log: never retain credentials, signed URLs, cached grants or replayable requests for Activity. Do not put persistence, broad subscriptions or per-item issue aggregation in scroll/render hot paths.
