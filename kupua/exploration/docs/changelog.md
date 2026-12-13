@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Update small library dependencies
+
+Update React type definitions, fast-check, the local AWS SDK packages, and client-zip.
+Move the exact HOCON parser pin to 1.3.2 for its prototype-pollution hardening;
+keep the existing restrictions on configuration parsing.
+
 ### 13 December 2026 - Use CQL's fixed search-input quoting
 
 Upgrade to CQL 1.8.8 and use its corrected query-change text instead of reserializing
