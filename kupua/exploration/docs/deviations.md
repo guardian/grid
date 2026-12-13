@@ -1788,9 +1788,8 @@ contribute suggestions. This is separate from the fixed search-input bug.
 contract behind entries 6, 12 and 14 in this section. Caret restoration remains upstream
 (1.8.7); incomplete-chip filtering and the compact chip-deletion focus guard
 still belong to Kupua. CQL 1.8.8 also stops wrapping text inside the input and
-chips. CQL 2.0.0 changes the theme structure; migrate Kupua's custom theme and
-check long text, placeholder alignment and suggestion styling on wide and compact
-screens when adopting it.
+chips. Kupua now uses the nested CQL 2.0.0 theme to retain its placeholder and
+chip styling, with no change to suggestion scope.
 
 
 ### 14. Typeahead resolver removes its own field using AST source spans (missing CQL context)

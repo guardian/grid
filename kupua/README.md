@@ -81,7 +81,7 @@ All image access is read-only and uses your existing developer AWS credentials. 
 ### Local mode (everyone)
 
 - **Docker** (with Compose) – `brew install --cask docker` or [Docker Desktop](https://www.docker.com/products/docker-desktop/). Both Compose v2 (`docker compose`) and v1 (`docker-compose`) are supported.
-- **Node.js** `^20.19.0` or `≥22.12.0` – `brew install node` or use `nvm use` (`.nvmrc` provided)
+- **Node.js** `^20.19.0`, `^22.13.0` or `≥24.0.0` – `brew install node` or use `nvm use` (Grid's `.nvmrc` is provided)
 - **Python 3** – used by the sample data loader. macOS includes it; check with `python3 --version`
 - **Sample data** – `kupua/exploration/mock/sample-data.ndjson` (115MB, not in git). Ask a team member or check S3.
 
@@ -97,7 +97,7 @@ All image access is read-only and uses your existing developer AWS credentials. 
 ### Quick dependency check
 
 ```bash
-node -v                         # ^20.19.0 || >=22.12.0
+node -v                         # ^20.19.0 || ^22.13.0 || >=24.0.0
 docker compose version          # v2.x
 python3 --version               # 3.x
 aws --version                   # (TEST mode only)

@@ -40,7 +40,10 @@ test("preserves a quoted plain phrase and a quoted chip across load and reload",
     const cqlInput = kupua.page.locator("cql-input");
     await expect(cqlInput).toBeVisible();
     await expect(cqlInput.locator(".ProseMirror.Cql__ContentEditable")).toContainText(quotedPhrase);
-    await expect(cqlInput.locator(".Cql__ChipWrapperContent")).toHaveCount(1);
+    const chip = cqlInput.locator(".Cql__ChipWrapperContent");
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toHaveCSS("padding-top", "2px");
+    await expect(cqlInput.locator("chip-wrapper")).toHaveCSS("background-color", "rgb(42, 42, 42)");
     const chipText = await cqlInput.evaluate(
       (el) => el.shadowRoot?.querySelector(".Cql__ChipWrapperContent")?.textContent ?? ""
     );

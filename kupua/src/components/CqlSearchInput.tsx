@@ -33,24 +33,23 @@ import { deriveEffectiveQuery } from "@/lib/cql-effective-query";
 const theme = {
   baseFontSize: "13px",
   input: {
-    // Use single-value padding so the placeholder's calc(input.padding + chipContent.padding) works.
+    // Use single-value padding so the placeholder's CSS calc() works.
     // Multi-value shorthand (e.g. "2px 6px") breaks CSS calc() inside the CQL shadow DOM.
     layout: { padding: "4px" },
-    color: { background: "transparent" },
-  },
-  placeholder: {
-    color: { text: "#8a8a8a" }, // matches --color-grid-text-dim
-  },
-  chipWrapper: {
-    color: { background: "#2a2a2a" },
-  },
-  chipContent: {
-    layout: { padding: "2px" },
-  },
-  chipHandle: {
-    color: {
-      background: "none",
-      border: "#444",
+    placeholder: {
+      color: { text: "#8a8a8a" }, // matches --color-grid-text-dim
+    },
+    chipWrapper: {
+      color: { background: "#2a2a2a" },
+      chipContent: {
+        layout: { padding: "2px" },
+      },
+      chipHandle: {
+        color: {
+          background: "none",
+          border: "#444",
+        },
+      },
     },
   },
   typeahead: {
@@ -72,7 +71,7 @@ const theme = {
       },
     },
   },
-};
+} satisfies NonNullable<Parameters<typeof createCqlInput>[1]>["theme"];
 
 // CQL parser settings — same as kahuna
 const cqlParserSettings = {

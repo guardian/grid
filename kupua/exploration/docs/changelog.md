@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Migrate the search input to CQL 2.0
+
+Upgrade to CQL 2.0.0 and move the existing chip and placeholder overrides into
+its nested theme. Live suggestion scoping remains unchanged. Align Kupua's
+declared Node support with its locked dependencies without changing Grid's pin.
+
 ### 13 December 2026 - Keep column width writes out of table render
 
 Use persisted column widths as the table's sizing state. Drag and auto-fit now update
