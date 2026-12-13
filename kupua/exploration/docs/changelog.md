@@ -24,6 +24,11 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Update TanStack Router
+
+Upgrade TanStack Router to 1.171.0 without changing Kupua's route definitions,
+search URL format, or history restoration logic.
+
 ### 13 December 2026 - Update Kupua browser test tooling
 
 Upgrade Kupua's Playwright to 1.66.0 with its matching Chromium revision. Keep
