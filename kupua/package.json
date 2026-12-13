@@ -54,7 +54,7 @@
     "test:editing-baseline": "vitest run --config e2e-perf/research/vitest.editing-baseline.config.ts"
   },
   "dependencies": {
-    "@guardian/cql": "^1.8.7",
+    "@guardian/cql": "^1.8.8",
     "@immich/justified-layout-wasm": "0.4.5",
     "@tanstack/react-router": "^1.170.41",
     "@tanstack/react-table": "^8.21.3",

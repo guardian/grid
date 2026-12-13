@@ -450,9 +450,9 @@ removal excludes only the requested field, preserving quoted literals and unrela
 input without rewriting the editor. `getHasFieldPath` resolves configured aliases before static
 shorthands and raw paths; `has:` means indexed-leaf existence, not boolean truthiness.
 
-Direct ES translates CQL locally; API mode lets Grid interpret it. `cql-ast-serialize.ts`
-preserves quoting that the library serializer can lose; check the installed version and
-[deviations](../deviations.md) before retiring the workaround. The custom element stays registered
+Direct ES translates CQL locally; API mode lets Grid interpret it. The editor uses CQL's
+quote-preserving `queryChange` text. `cql-ast-serialize.ts` is used only for live suggestion
+scope because CQL supplies an AST, not text, to suggestion providers. The custom element stays registered
 once but forwards to the mounted typeahead owner. Retired owners and intermediate programmatic
 value replacements cannot admit suggestions; cancelling a pass aborts only reads with no remaining
 consumers. This does not introduce a user-facing runtime datasource-switching workflow.
@@ -933,7 +933,8 @@ agency sub-counts. These pool counts must not be confused with loaded-AI-set fac
 Wraps the `<cql-input>` Web Component from `@guardian/cql`. `LazyTypeahead` supplies non-blocking
 suggestions. `cql-effective-query.ts` strips unfinished chip expressions from the query reported
 to SearchBar without erasing the richer editor state or field-like text inside quoted content.
-AST serialization preserves quoting;
+self-caused updates do not echo a stripped value back into the editor. External query revisions
+self-caused updates do not echo a stripped value back into the editor. External query revisions
 self-caused updates do not echo a stripped value back into the editor. External query revisions
 allow Clear/Home/history to replace it deliberately. `cql-chip-delete.ts` distinguishes chip
 deletion events. Autofocus is skipped in the compact model and an already-open detail overlay.

@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Use CQL's fixed search-input quoting
+
+Upgrade to CQL 1.8.8 and use its corrected query-change text instead of reserializing
+the editor AST. Keep the local serializer only for live suggestion scope: the
+provider gets an AST but no query text, including in CQL 2.0.0.
+
 ### 13 December 2026 - Clear observed lifecycle warnings
 
 Activity retires acknowledged Delete and Undelete warnings when a fresh exact image read shows the requested state. Select it can recheck a cached image without replaying the write. Unknown outcomes and newer overlapping actions remain protected.

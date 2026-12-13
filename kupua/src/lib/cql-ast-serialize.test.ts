@@ -1,4 +1,6 @@
-import { createParser } from "@guardian/cql";
+// @vitest-environment jsdom
+
+import { createCqlInput, createParser, Typeahead } from "@guardian/cql";
 import { describe, expect, it } from "vitest";
 import { queryStrFromAst } from "./cql-ast-serialize";
 
@@ -58,4 +60,20 @@ describe("queryStrFromAst", () => {
   it("returns an empty string for an empty query", () => {
     expect(roundTrip("")).toBe("");
   });
+});
+
+it("reports a quoted plain phrase through the CQL input event", () => {
+  customElements.define("test-cql-input", createCqlInput(new Typeahead([])));
+  const input = document.createElement("test-cql-input");
+  const emitted: string[] = [];
+  input.addEventListener("queryChange", (event) => {
+    emitted.push((event as CustomEvent).detail.queryStr);
+  });
+  input.setAttribute("value", '"hello:world"');
+  document.body.append(input);
+  try {
+    expect(emitted.at(-1)).toBe('"hello:world"');
+  } finally {
+    input.remove();
+  }
 });

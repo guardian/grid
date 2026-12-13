@@ -3,7 +3,8 @@
  * must survive the CQL editor's initial parse -> re-serialize -> onChange
  * cycle unchanged, including across a reload.
  *
- * Regression test for a bug where a field KEY containing a reserved char
+ * Covers plain phrases containing reserved characters and the earlier bug
+ * where a field KEY containing a reserved char
  * (e.g. `fileMetadata.xmp.dc:creator`, quoted by @guardian/cql because of
  * the colon) had its quotes incorrectly stripped by CqlSearchInput's
  * "effective query" derivation, corrupting the chip and the URL.
@@ -15,9 +16,10 @@
 import { test, expect } from "../shared/helpers";
 import type { Page } from "@playwright/test";
 
-const rawQuery = '"fileMetadata.xmp.dc:creator":"Alicia Canter"';
+const quotedPhrase = '"hello:world"';
+const rawQuery = `${quotedPhrase} "fileMetadata.xmp.dc:creator":"Alicia Canter"`;
 
-test("preserves a quoted key:value chip (key contains a colon) across load and reload", async ({ kupua }) => {
+test("preserves a quoted plain phrase and a quoted chip across load and reload", async ({ kupua }) => {
   await kupua.page.goto(`/search?nonFree=true&query=${encodeURIComponent(rawQuery)}`);
   await kupua.page.waitForFunction(() => {
     const store = (window as any).__kupua_store__;
@@ -37,6 +39,8 @@ test("preserves a quoted key:value chip (key contains a colon) across load and r
 
     const cqlInput = kupua.page.locator("cql-input");
     await expect(cqlInput).toBeVisible();
+    await expect(cqlInput.locator(".ProseMirror.Cql__ContentEditable")).toContainText(quotedPhrase);
+    await expect(cqlInput.locator(".Cql__ChipWrapperContent")).toHaveCount(1);
     const chipText = await cqlInput.evaluate(
       (el) => el.shadowRoot?.querySelector(".Cql__ChipWrapperContent")?.textContent ?? ""
     );

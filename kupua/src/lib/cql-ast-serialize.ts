@@ -1,21 +1,7 @@
 /**
- * Workaround for a bug in @guardian/cql (present as of 1.8.7): its own
- * AST→string serialiser (`interpreter.ts`'s `cqlQueryStrFromQueryAst`, used
- * to compute `queryChange`'s `detail.queryStr`) only re-quotes a plain
- * phrase (`CqlStr`) when it contains whitespace — it never checks for `:`,
- * `(`, `)`, or `"`, unlike its own chip key/value serialiser, which
- * correctly checks all of those. So a phrase like `"hello:world"` loses its
- * quotes the moment the widget reports it, and gets mis-parsed as a
- * `key:value` chip the next time that text is read. Chip keys/values
- * (`credit:"Getty Images"`) are NOT affected — only bare quoted phrases.
- *
- * This file is a corrected, drop-in reimplementation of the same
- * AST→string logic, using the same public `@guardian/cql` AST types.
- * `CqlSearchInput.tsx` uses this instead of trusting `detail.queryStr`.
- *
- * Delete once @guardian/cql ships a fix and kupua upgrades past it — see
- * kupua/exploration/docs/deviations.md ("From library defaults /
- * conventions") for the upstream PR reference once filed.
+ * Serializes the live AST supplied to suggestions. CQL's queryChange text
+ * preserves quotes since 1.8.8, but getSuggestions receives only an AST
+ * and CQL does not export its AST serializer.
  */
 import type {
   CqlBinary,
@@ -26,10 +12,6 @@ import type {
   CqlStr,
 } from "@guardian/cql";
 
-// Mirrors @guardian/cql's `shouldQuoteFieldValue` (hasWhitespace ||
-// hasReservedChar, reserved = `:()"`) — the predicate its chip key/value
-// serialiser already uses correctly. The fix is applying this same
-// predicate to plain phrases too, instead of a whitespace-only check.
 const NEEDS_QUOTING = /[\s:()"]/;
 
 export function queryStrFromAst(query: CqlQuery): string {

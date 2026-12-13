@@ -25,7 +25,6 @@ import { useIsCompact } from "@/hooks/useShell";
 import { isCqlChipDeleteEvent } from "@/lib/cql-chip-delete";
 import { beginTraceInteraction } from "@/lib/perceived-trace";
 import { deriveEffectiveQuery } from "@/lib/cql-effective-query";
-import { queryStrFromAst } from "@/lib/cql-ast-serialize";
 
 // ---------------------------------------------------------------------------
 // Theme — matches kupua's dark palette
@@ -251,13 +250,7 @@ export function CqlSearchInput({
         // Always update the content indicator (drives the clear button)
         onHasContentRef.current?.(detail.queryStr.trim().length > 0);
 
-        // Re-derive the query string from the AST ourselves rather than
-        // trusting detail.queryStr — @guardian/cql's own serialiser has a
-        // quoting bug for plain phrases containing reserved chars (e.g.
-        // `"hello:world"` loses its quotes). See cql-ast-serialize.ts.
-        const queryStr = detail.queryAst
-          ? queryStrFromAst(detail.queryAst)
-          : detail.queryStr;
+        const queryStr = detail.queryStr;
 
         // Strip incomplete CQL chip expressions (key: with no value) before
         // reporting to parent. These appear while composing a new chip —

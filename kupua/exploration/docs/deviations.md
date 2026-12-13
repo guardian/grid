@@ -1771,55 +1771,26 @@ reverting the URL.  This part is unrelated to the remount and still applies
 to every external-update caller.
 
 
-### 14a. `cql-ast-serialize.ts` reimplements @guardian/cql's AST→string serialiser (quoting bug workaround)
+### 14a. CQL quoting workaround removed from the search input (1.8.8)
 
-**What:** A plain quoted phrase containing a reserved char with no
-whitespace — e.g. `"hello:world"`, or a raw ES field path used as a phrase
-like `"fileMetadata.xmp.dc:subject"` — loses its quotes the moment the
-`<cql-input>` widget reports it via `queryChange`, then gets mis-parsed as
-a `key:value` chip the next time that text is read (e.g. on the very next
-keystroke, or merely focusing the field). Reproduces with zero kupua code
-involved — a bare `document.createElement("cql-input")` with `value` set
-once shows the same corruption on its first `queryChange` event.
+**What changed:** In 1.8.7, the editor's `queryChange` could report `"hello:world"`
+as `hello:world`, turning a plain phrase into a field chip on the next parse.
+[Upstream PR #138](https://github.com/guardian/cql/pull/138) fixed this in 1.8.8.
+`CqlSearchInput.tsx` now uses `detail.queryStr` directly.
 
-**Root cause (confirmed against @guardian/cql's real source, not just the
-minified bundle):** `interpreter.ts`'s `strFromExpr`, in the `CqlStr` case,
-only re-quotes when `hasWhitespace(searchExpr)` is true. Its own chip
-key/value serialiser (`strFromField`, a few lines below) correctly checks
-`shouldQuoteFieldValue` = `hasWhitespace || hasReservedChar` (reserved =
-`:()"`). The two should use the same predicate — a bare colon is exactly
-as dangerous in a plain phrase as in a chip value, since the scanner
-treats an unquoted colon as chip syntax everywhere. No test or design note
-anywhere documents this as intentional; `interpreter.spec.ts` has a test
-titled "should escape reserved characters in quoted strings" that only
-covers escaped embedded quote chars, not colons — a gap, not a decision.
+**What remains:** `LazyTypeahead` still uses `cql-ast-serialize.ts` to get text
+for the exact live suggestion pass, before a query change has necessarily been
+reported. Neither 1.8.8 nor 2.0.0 gives `getSuggestions` that text or exports the
+AST serializer. Using the last committed query instead can change which images
+contribute suggestions. This is separate from the fixed search-input bug.
 
-**Workaround:** `kupua/src/lib/cql-ast-serialize.ts` — a corrected,
-drop-in reimplementation of the same AST→string logic (same public
-`@guardian/cql` AST types: `CqlQuery`/`CqlBinary`/`CqlExpr`/`CqlGroup`/
-`CqlField`/`CqlStr`), with the one predicate fixed. `CqlSearchInput.tsx`
-uses `queryStrFromAst(detail.queryAst)` in place of trusting
-`detail.queryStr` directly (falling back to `detail.queryStr` only when
-`queryAst` is absent, e.g. a parse-error state).
-
-**Why kahuna doesn't hit this:** kahuna never trusts `queryStr` either —
-it builds its own `StructuredQuery` model from `queryAst`, using each
-string token's raw `.lexeme` (verbatim original text, quotes included)
-rather than re-deriving from `searchExpr`. Kupua's fix takes the same
-"don't trust the library's own re-serialisation" lesson without adopting
-kahuna's `StructuredQuery` array model, which kupua's string-based
-downstream code (facets, typeahead, `cql-query-edit.ts`) doesn't need.
-
-**Upstream fix proposed:** one-line change in `@guardian/cql`'s
-`interpreter.ts` — use `shouldQuoteFieldValue` instead of `hasWhitespace`
-for the `CqlStr` case. PR not yet opened as of this writing; once merged
-and kupua upgrades past the fixed version, delete `cql-ast-serialize.ts`
-and its test, and revert `CqlSearchInput.tsx` to reading `detail.queryStr`
-directly.
-
-**Status:** Still present in the 1.8.7 release source; retain the serializer and
-its tests in both the input wrapper and live-AST typeahead scope. Upstream fix
-remains planned.
+**Other CQL integration:** Neither release changes the suggestion provider
+contract behind entries 6, 12 and 14 in this section. Caret restoration remains upstream
+(1.8.7); incomplete-chip filtering and the compact chip-deletion focus guard
+still belong to Kupua. CQL 1.8.8 also stops wrapping text inside the input and
+chips. CQL 2.0.0 changes the theme structure; migrate Kupua's custom theme and
+check long text, placeholder alignment and suggestion styling on wide and compact
+screens when adopting it.
 
 
 ### 14. Typeahead resolver removes its own field using AST source spans (missing CQL context)
