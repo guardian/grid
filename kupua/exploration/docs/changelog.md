@@ -24,6 +24,11 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Update Kupua browser test tooling
+
+Upgrade Kupua's Playwright to 1.66.0 with its matching Chromium revision. Keep
+the existing runner, fixture ports, and separate Grid test dependency unchanged.
+
 ### 13 December 2026 - Update Vite and its React plugin
 
 Upgrade Vite to 8.4.2 and its React plugin to 6.3.1 together. Keep the existing
