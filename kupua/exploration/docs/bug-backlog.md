@@ -78,7 +78,6 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
 | [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Open residual; reproduced in a mounted-store receipt after the bounded authority repair | Editing correctness; original UI exclusions remain unattributed |
 | [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
-| [KUP-071](#kup-071) | Activity retains an unseen-restore warning after the restored image is loaded | Reproduced with a synthetic restored receipt and real local reads | Lifecycle Activity reconciliation; no lifecycle write was sent |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
 
@@ -181,7 +180,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-039](#grid-039) | More Like This can offer a dead-end action and rejects bare-text filters | Parked; source-confirmed, not reproduced live | Shared follow-up; does not block Kahuna-parity MLT in Kupua |
 
 <details>
-<summary>Completed bounded repairs and verification: 65 IDs</summary>
+<summary>Completed bounded repairs and verification: 66 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -219,6 +218,7 @@ legacy-category expansion remains accepted lag.
 | Rejected collection-create retry and lease issue wording | [KUP-069](#kup-069), [KUP-070](#kup-070) |
 | Same-page partial label repair and Activity counts | [KUP-066](#kup-066), [KUP-067](#kup-067) |
 | Preset label warning after a read-only upload recheck | [KUP-068](#kup-068) |
+| Lifecycle warnings reconcile with fresh exact reads | [KUP-071](#kup-071) |
 | Accepted uploads that finish beyond the old observation window | [KUP-062](#kup-062) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
@@ -1113,7 +1113,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 **A restored image can be loaded while Activity still says it is not yet visible.**
 - **Controlled local witness:** a real image was independently confirmed not deleted and archived. A synthetic persisted `undelete / not-visible` lifecycle receipt for that image was injected, then the application was reloaded. Activity said `1 accepted by Grid, not yet visible`. Its `Select it` action selected the exact image, and the mounted selection cache held that image as not deleted and archived; reopening Activity still showed the same warning. The synthetic receipt was dismissed and its removal verified. No lifecycle mutation was sent; this does not establish natural frequency or reproduce the initial delayed acknowledgement.
 - **Mechanism:** [lifecycle execution](../../src/stores/image-lifecycle-store.ts#L68) records a not-visible issue after its bounded checks, [reload restores Activity entries](../../src/main.tsx#L132), and [Activity](../../src/lib/activity-view.ts#L137) presents the persisted lifecycle entry as not yet visible. The lifecycle store has no subsequent issue reconciliation when the image is loaded.
-- **Expected / disposition:** OPEN. Reconcile a lifecycle warning only against a sufficiently fresh matching action-specific state; preserve genuinely unresolved, uncertain, deleted-again and newer-operation cases. Do not automatically replay a lifecycle write.
+- **Disposition: DONE locally (13 December).** An accepted exact selection or hydration read reconciles matching acknowledged-but-unseen images. Activity's Select it checks stale warnings even with a warm cache, coalescing behind existing selection reads. Unknown writes, nonmatching images and newer overlapping actions remain protected. The [lifecycle tests](../../src/stores/image-lifecycle-store.test.ts) cover split observations and actions; the [browser journey](../../e2e/local/grid-mutations.spec.ts#L3082) clears a restored warning after an exact read, leaves unknown/nonmatching warnings and sends no extra write. Omitted IDs in truncated historical receipts cannot be recovered from the stored row.
 
 #### KUP-070
 **A failed lease edit is identified only as Metadata in Activity.**

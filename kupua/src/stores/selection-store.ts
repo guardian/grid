@@ -24,6 +24,8 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import type { Image } from "@/types/image";
 import type { ImageDataSource } from "@/dal/types";
 import { appDataSource } from "@/dal";
+import { ApiDataSource } from "@/dal/api-data-source";
+import { activityIssues } from "@/lib/activity-issues";
 import { RECONCILE_FIELDS } from "@/lib/field-registry";
 import type { FieldDefinition } from "@/lib/field-registry";
 import {
@@ -43,6 +45,7 @@ import { setRetainedCursorAnchor } from "@/lib/image-offset-cache";
 import { canRepairSelectionRead, captureImageRead, hasImageFence, markSelectionReadRepairAttempted, needsImageRead, protectsImageOmission, selectionRepairBlockers } from "@/lib/image-read-freshness";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { acceptEnrichedImage } from "@/stores/enrichment-store";
+import { captureLifecycleIssueRead } from "@/stores/image-lifecycle-store";
 
 // ---------------------------------------------------------------------------
 // LRU cache — colocated because it's an implementation detail of this store
@@ -324,7 +327,7 @@ export interface SelectionState {
    * Fetch metadata for the given IDs (deduped against cache and in-flight
    * requests), populate `metadataCache`, then enqueue reconciliation.
    */
-  ensureMetadata(ids: string[], recoveryRepair?: boolean): Promise<void>;
+  ensureMetadata(ids: string[], recoveryRepair?: boolean, refreshLifecycle?: boolean): Promise<void>;
   publishSelectedMetadata(images: readonly Image[]): void;
   /**
    * Run on mount: batch-fetch metadata for any IDs already in `selectedIds`
@@ -339,6 +342,19 @@ export interface SelectionState {
 // ---------------------------------------------------------------------------
 
 let hydrating = 0;
+const queuedLifecycleRefresh = new Set<string>();
+
+function drainLifecycleRefresh(): void {
+  if (hydrating || !queuedLifecycleRefresh.size) return;
+  const { ensureMetadata, pendingFetchIds, selectedIds } = useSelectionStore.getState();
+  const ready: string[] = [];
+  for (const id of queuedLifecycleRefresh) {
+    if (pendingFetchIds.has(id)) continue;
+    queuedLifecycleRefresh.delete(id);
+    if (selectedIds.has(id)) ready.push(id);
+  }
+  if (ready.length) void ensureMetadata(ready, false, true);
+}
 let repairScheduled = false;
 const recoveryGaps = new Set<string>();
 const repairWaiters = new Set<Promise<void>>();
@@ -601,11 +617,18 @@ export const useSelectionStore = create<SelectionState>()(
         }
       },
 
-      async ensureMetadata(ids: string[], recoveryRepair = false): Promise<void> {
+      async ensureMetadata(ids: string[], recoveryRepair = false, refreshLifecycle = false): Promise<void> {
         const { metadataCache, pendingFetchIds, dataSource } = get();
+        if (refreshLifecycle && !(dataSource instanceof ApiDataSource)) return;
+        if (refreshLifecycle) for (const id of ids) {
+          if (hydrating || pendingFetchIds.has(id)) queuedLifecycleRefresh.add(id);
+        }
         const needed = ids.filter(id => !pendingFetchIds.has(id)
-          && (!metadataCache.has(id) || hasImageFence(id) && needsImageRead(metadataCache.get(id)!)));
+          && !(hydrating && queuedLifecycleRefresh.has(id))
+          && (refreshLifecycle || !metadataCache.has(id) || hasImageFence(id) && needsImageRead(metadataCache.get(id)!)));
         if (needed.length === 0) return;
+        const reconcileLifecycle = dataSource instanceof ApiDataSource ? captureLifecycleIssueRead(needed) : undefined;
+        if (refreshLifecycle && !reconcileLifecycle) return;
         if (recoveryRepair) needed.forEach(markSelectionReadRepairAttempted);
 
         // Mark as in-flight.
@@ -628,11 +651,15 @@ export const useSelectionStore = create<SelectionState>()(
         // Populate cache and clear in-flight markers.
         const { metadataCache: cache } = get();
         let metadataChanged = false;
+        const lifecycleImages = reconcileLifecycle ? [] as Image[] : undefined;
         for (const img of images) {
           const accepted = hasImageFence(img.id) ? acceptEnrichedImage(img, cache.get(img.id), issued) : img;
+          if (accepted === img) lifecycleImages?.push(img);
           if (accepted && cache.set(img.id, accepted)) metadataChanged = true;
           if (!accepted && !recoveryRepair) repairRejectedSelectionImage(img);
         }
+        if (lifecycleImages && get().dataSource === dataSource) reconcileLifecycle?.(lifecycleImages);
+        else reconcileLifecycle?.([]);
 
         set((s) => {
           const newPending = new Set(s.pendingFetchIds);
@@ -643,6 +670,7 @@ export const useSelectionStore = create<SelectionState>()(
             metadataRevision: s.metadataRevision + (metadataChanged ? 1 : 0),
           };
         });
+        drainLifecycleRefresh();
 
         // Auto-reconcile: if any fetched ID is currently selected, trigger
         // a full recompute so chip counts reflect the newly-available metadata.
@@ -686,14 +714,18 @@ export const useSelectionStore = create<SelectionState>()(
         const ids = Array.from(selectedIds);
         let images: Image[] = [];
         const issued = captureImageRead();
+        if (dataSource instanceof ApiDataSource) activityIssues.getState().restoreIfPending();
+        const reconcileLifecycle = dataSource instanceof ApiDataSource ? captureLifecycleIssueRead(ids) : undefined;
         hydrating++;
         try {
           images = await dataSource.getByIds(ids);
         } catch {
+          reconcileLifecycle?.([]);
           return; // Leave selection intact on network error.
         } finally {
           hydrating--;
           scheduleSelectionRepair();
+          if (queuedLifecycleRefresh.size) queueMicrotask(drainLifecycleRefresh);
         }
 
         const fetchedIds = new Set(images.map((img) => img.id));
@@ -702,11 +734,15 @@ export const useSelectionStore = create<SelectionState>()(
         // Populate cache.
         const { metadataCache: cache } = get();
         let metadataChanged = false;
+        const lifecycleImages = reconcileLifecycle ? [] as Image[] : undefined;
         for (const img of images) {
           const accepted = hasImageFence(img.id) ? acceptEnrichedImage(img, cache.get(img.id), issued) : img;
+          if (accepted === img) lifecycleImages?.push(img);
           if (accepted && cache.set(img.id, accepted)) metadataChanged = true;
           if (!accepted) repairRejectedSelectionImage(img);
         }
+        if (lifecycleImages && get().dataSource === dataSource) reconcileLifecycle?.(lifecycleImages);
+        else reconcileLifecycle?.([]);
 
         const ownsSelection = get().selectedIds === selectedIds && get().anchorId === anchorId;
         if (ownsSelection && missingIds.length > 0) {

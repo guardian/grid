@@ -87,9 +87,10 @@ function useRowActions() {
 const MAX_GROUP_RETRY = 10;
 const FILES_PER_PAGE = 25;
 
-function replaceSelection(ids: readonly string[]) {
+function replaceSelection(ids: readonly string[], refreshLifecycle: boolean) {
   const selection = useSelectionStore.getState();
   selection.clear();
+  if (refreshLifecycle) void selection.ensureMetadata([...ids], false, true);
   return selection.add([...ids]) !== false;
 }
 
@@ -115,7 +116,7 @@ function useSelectAffected(compact: boolean, onOpened: () => void) {
   const navigate = useNavigate();
   const { history } = useRouter();
   const location = useRouterState({ select: state => state.location });
-  return async (ids: readonly string[]) => {
+  return async (ids: readonly string[], refreshLifecycle: boolean) => {
     if (ids.length > SELECTION_CAP) { refuseSelectionOverflow(); return; }
     let entryKey = getCurrentKupuaKey();
     let arrival: Promise<void> | undefined;
@@ -130,7 +131,7 @@ function useSelectAffected(compact: boolean, onOpened: () => void) {
       const allowed = allowDetailsDeparture("Discard edit");
       if (allowed !== true && (!await allowed || getCurrentKupuaKey() !== entryKey)) return;
     }
-    if (!replaceSelection(ids)) return;
+    if (!replaceSelection(ids, refreshLifecycle)) return;
     const selected = useSelectionStore.getState().selectedIds;
     const ownsSelection = () => getCurrentKupuaKey() === entryKey && useSelectionStore.getState().selectedIds === selected;
     onOpened();
@@ -203,7 +204,11 @@ function NeedsItem({ row, onDismiss, onOpened, onShowProblem }: { row: NeedsRow;
       {canRetry && <button type="button" className="upload-link" disabled={!ready.length} title={ready.length ? undefined : "Available shortly"}
         onClick={() => { for (const need of ready) editor.getState().retry(need.saveId, need.imageId); }}>Retry</button>}
       {canSelect && <button type="button" className="upload-link" onClick={() => {
-        void selectAffected(selectIds);
+        const entries = activityIssues.getState().entries;
+        void selectAffected(selectIds, row.entryIds.some(id => {
+          const entry = entries.get(id);
+          return entry?.plane === "image-lifecycle" && entry.outcomeClass === "not-visible";
+        }));
       }}>{selectIds.length === 1 ? "Select it" : "Select them"}</button>}
       {row.batchId && row.files[0] && <button type="button" className="upload-link" onClick={() => onShowProblem(row.batchId!, row.files[0].id)}>Show problem</button>}
       {row.openImage && <button type="button" className="upload-link" onClick={() => { openImage(row.openImage!); onOpened(); }}>Open</button>}

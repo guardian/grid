@@ -227,15 +227,31 @@ test.describe("U3 isolated uploads", () => {
   });
 
   test("reload during a batch shows the same progress and sends only the images not yet written", async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
+    await page.addInitScript(() => {
+      localStorage.setItem("kupua-allow-editing", "true");
+      const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      if (navigation?.type === "reload") return;
+      const fetchSource = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await fetchSource.call(window, input, init);
+        const url = new URL(input instanceof Request ? input.url : input, location.href);
+        const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+        if (url.origin !== location.origin || url.pathname !== "/grid-metadata/metadata/local-2" || method !== "GET" || !response.ok) return response;
+        document.documentElement.dataset.heldBatchSource = "true";
+        return new Promise<Response>(() => {});
+      };
+    });
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
     await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 10 } });
     const writes = async () => ((await (await page.request.get(`${origin}/__upload-control`)).json()).metadataWrites as { id: string }[]).map(write => write.id).sort();
-    // local-2 is still reading its source when the page reloads, so it was provably never sent.
-    const held: Route[] = [];
-    let holding = true;
-    await page.route("**/grid-metadata/metadata/local-2", route => {
-      if (holding && route.request().method() === "GET") held.push(route); else return route.continue();
+    // Gate response delivery before reload, not the browser request: Chromium can cancel a routed GET before pagehide.
+    let held = false;
+    let holding = false;
+    let release!: () => void;
+    const released = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/grid-metadata/metadata/local-2", async route => {
+      if (holding && route.request().method() === "GET") { held = true; await released; }
+      await route.continue();
     });
     page.on("dialog", dialog => dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss());
     await page.goto(`${origin}/__readback?density=grid`);
@@ -244,24 +260,41 @@ test.describe("U3 isolated uploads", () => {
     await page.getByRole("textbox", { name: "Description", exact: true }).fill("Reloaded batch");
     await page.getByRole("button", { name: "Commit Description", exact: true }).click();
     await expect.poll(writes).toEqual(["local-0", "local-1"]);
-    await expect.poll(() => held.length).toBe(1);
+    await expect(page.locator("html")).toHaveAttribute("data-held-batch-source", "true");
     // The save's progress lives in Activity: the trigger shows it, and the In progress row names the field and its three images.
     const trigger = page.getByRole("button", { name: /^Activity: saving/ });
     const progress = page.getByRole("region", { name: "Activity", exact: true }).getByRole("progressbar", { name: "Description on 3 images" });
-    const witnessProgress = async () => {
+    const witnessProgress = async (minimumConfirmed: number) => {
       await expect(trigger).toBeVisible();
       await trigger.click();
       await expect(progress).toBeVisible();
       await expect(progress).toHaveAttribute("aria-valuemax", "3");
+      const confirmed = async () => Number(await progress.getAttribute("aria-valuenow"));
+      await expect.poll(confirmed).toBeGreaterThanOrEqual(minimumConfirmed);
+      const count = await confirmed();
+      expect(count).toBeLessThan(3);
       await page.keyboard.press("Escape");
+      return count;
     };
-    await witnessProgress();
-    await page.reload();
-    await expect.poll(() => held.length).toBe(2);
-    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1", "local-2"]));
-    await witnessProgress();
-    holding = false;
-    await held[1].continue();
+    const beforeReload = await witnessProgress(1);
+    const journalStates = () => page.evaluate(async () => {
+      const path = "/src/lib/work-journal.ts";
+      const { readJournals } = await import(path);
+      return readJournals("metadata").map((record: { items: Record<string, { s: string }> }) =>
+        Object.fromEntries(Object.entries(record.items).map(([id, item]) => [id, item.s])));
+    });
+    expect(await journalStates()).toMatchObject([{ "local-2": "unsent" }]);
+    holding = true;
+    try {
+      await page.reload();
+      await expect.poll(() => held).toBe(true);
+      await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1", "local-2"]));
+      await witnessProgress(beforeReload);
+      expect(await writes()).toEqual(["local-0", "local-1"]);
+    } finally {
+      holding = false;
+      release();
+    }
     await expect.poll(writes).toEqual(["local-0", "local-1", "local-2"]);
     await expect(trigger).toHaveCount(0);
     expect(await writes()).toEqual(["local-0", "local-1", "local-2"]);
@@ -3086,6 +3119,7 @@ test.describe("Unit B isolated continuation", () => {
     let writes = 0;
     let projected = false;
     let restored = false;
+    let reportArchived = true;
     const actions = [{ name: "delete", method: "DELETE", href: uri }];
     const archived = { archived: { data: true }, lastModified: "2026-11-26T12:35:00Z" };
     await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
@@ -3121,8 +3155,8 @@ test.describe("Unit B isolated continuation", () => {
       }
       for (const entity of body.data) if (entity.data.id === imageId) {
         entity.actions = projected ? [] : actions;
-        if (restored) Object.assign(entity.data.userMetadata.data, archived);
-        else if (projected) entity.data.softDeletedMetadata = marker;
+        if (restored && reportArchived) Object.assign(entity.data.userMetadata.data, archived);
+        else if (!restored && projected) entity.data.softDeletedMetadata = marker;
       }
       return route.fulfill({ response, json: body });
     });
@@ -3170,6 +3204,42 @@ test.describe("Unit B isolated continuation", () => {
     await confirmRestore.click();
     await expect(detail.getByRole("button", { name: "Undelete", exact: true })).toHaveCount(0);
     await expect(detail.getByText("Image deleted", { exact: true })).toHaveCount(0);
+    expect(writes).toBe(2);
+    await page.evaluate(imageId => {
+      const now = Date.now();
+      const earlier = {
+        id: "earlier-restore", kind: "undelete", plane: "image-lifecycle", outcomeClass: "not-visible",
+        createdAt: now, expiresAt: now + 60_000, imageIds: [imageId], count: 1,
+      };
+      sessionStorage.setItem("kupua:activity:v1", JSON.stringify({ v: 1, dropped: 0, entries: [earlier,
+        { ...earlier, id: "unknown-restore", outcomeClass: "uncertain" },
+        { ...earlier, id: "unseen-delete", kind: "delete" },
+      ] }));
+    }, imageId);
+    await page.reload();
+    await expect(page.getByRole("button", { name: /^Activity:/ })).toBeVisible();
+    const activity = await openActivity(page);
+    const unseen = activity.locator('[data-activity-row="earlier-restore"]');
+    await expect(unseen).toContainText("accepted by Grid, not yet visible");
+    reportArchived = false;
+    const cachedArchive = await page.evaluate(async id => {
+      const modulePath = "/src/stores/selection-store.ts";
+      const { useSelectionStore } = await import(modulePath);
+      await useSelectionStore.getState().ensureMetadata([id]);
+      const image = useSelectionStore.getState().metadataCache.get(id);
+      return image ? image.userMetadata?.archived === true : null;
+    }, imageId);
+    expect(cachedArchive).toBe(false);
+    reportArchived = true;
+    const selectionRead = page.waitForResponse(response => response.url().endsWith("/images/mget") &&
+      response.request().postDataJSON()?.ids?.includes(imageId));
+    await unseen.getByRole("button", { name: "Select it", exact: true }).click();
+    expect((await selectionRead).ok()).toBe(true);
+    await expect.poll(() => page.evaluate(() => !JSON.parse(sessionStorage.getItem("kupua:activity:v1") ?? "{}").entries?.some(
+      (entry: { id: string }) => entry.id === "earlier-restore"))).toBe(true);
+    const remaining = await page.evaluate(() => (JSON.parse(sessionStorage.getItem("kupua:activity:v1") ?? "{}").entries ?? [])
+      .map((entry: { id: string }) => entry.id));
+    expect(remaining).toEqual(expect.arrayContaining(["unknown-restore", "unseen-delete"]));
     expect(writes).toBe(2);
   });
 

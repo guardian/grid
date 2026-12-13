@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Clear observed lifecycle warnings
+
+Activity retires acknowledged Delete and Undelete warnings when a fresh exact image read shows the requested state. Select it can recheck a cached image without replaying the write. Unknown outcomes and newer overlapping actions remain protected.
+
 ### 13 December 2026 - Report unconfirmed upload presets after recheck
 
 A read-only upload recheck can find the image without confirming transfer or preset labels. Activity reports both uncertainties when no label result was retained, without replaying the upload or metadata work.

@@ -21,6 +21,8 @@ import { useSelectionStore, _resetReconcileQueue, _resetDebounceState, _resetMet
 import { useToastStore } from "./toast-store";
 import { useSearchStore } from "./search-store";
 import { MockDataSource } from "@/dal/mock-data-source";
+import { ApiDataSource } from "@/dal/api-data-source";
+import { activityIssues } from "@/lib/activity-issues";
 import { apiGetByIds } from "@/dal/grid-api-search-adapter";
 import { buildSearchKey, getRetainedSortValues, retainSortValues, setRetainedCursorAnchor } from "@/lib/image-offset-cache";
 import { BATCH_POLICY, BUFFER_CAPACITY, SELECTION_CAP, SELECTION_PERSIST_DEBOUNCE_MS } from "@/constants/tuning";
@@ -494,6 +496,31 @@ describe("setAnchor", () => {
 // ---------------------------------------------------------------------------
 
 describe("ensureMetadata", () => {
+  it.each(["selection", "hydration"])("queues a lifecycle check behind an in-flight %s read", async earlier => {
+    const store = useSelectionStore.getState();
+    const dataSource = new ApiDataSource();
+    const [original] = await store.dataSource.getByIds(["img-0"]);
+    let release!: (images: Image[]) => void;
+    const read = vi.spyOn(dataSource, "getByIds").mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+      .mockResolvedValue([{ ...original, userMetadata: { ...original.userMetadata, archived: true } }]);
+    useSelectionStore.setState({ dataSource, selectedIds: new Set([original.id]) });
+    const issueId = `pending-lifecycle-${earlier}`;
+    try {
+      const pending = earlier === "hydration" ? store.hydrate() : store.ensureMetadata([original.id]);
+      activityIssues.getState().recordIssue({ id: issueId, kind: "undelete", plane: "image-lifecycle", outcomeClass: "not-visible", imageIds: [original.id] });
+      await store.ensureMetadata([original.id], false, true);
+      await store.ensureMetadata([original.id], false, true);
+      expect(read).toHaveBeenCalledTimes(1);
+      release([original]);
+      await pending;
+      await vi.waitFor(() => expect(activityIssues.getState().entries.has(issueId)).toBe(false));
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      activityIssues.getState().resolveIssue(issueId);
+      activityIssues.getState().flush();
+    }
+  });
+
   it("publishes one metadata revision per changed batch without replacing the cache", async () => {
     const before = useSelectionStore.getState();
     await before.ensureMetadata(["img-0", "img-1"]);
