@@ -1147,8 +1147,42 @@ test.describe("Sort dropdown", () => {
 });
 
 // ===========================================================================
-// Sort — table column header click (primary + secondary)
+// Table column headers — resizing and sorting
 // ===========================================================================
+
+test("resizing a table column persists its width without a render warning", async ({ kupua, page }) => {
+  const renderWarnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("while rendering a different component")) {
+      renderWarnings.push(message.text());
+    }
+  });
+
+  await kupua.startSearch();
+  await kupua.switchToTable();
+  const header = page.getByRole("columnheader", { name: /Credit/ });
+  const handle = header.getByRole("separator", { name: "Resize Credit column" });
+  await handle.scrollIntoViewIfNeeded();
+  const position = (await handle.boundingBox())!;
+  const width = () => header.evaluate((element) => element.getBoundingClientRect().width);
+  const original = await width();
+  const startX = position.x + position.width / 2;
+  const startY = position.y + position.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 40, startY, { steps: 4 });
+  await page.mouse.up();
+
+  await expect.poll(width).toBeGreaterThan(original + 20);
+  const resized = await width();
+  await header.dblclick();
+  await expect.poll(width).not.toBe(resized);
+  await header.dblclick();
+  await expect.poll(width).toBe(resized);
+  await page.reload();
+  await expect.poll(width).toBe(resized);
+  expect(renderWarnings).toEqual([]);
+});
 
 test.describe("Table column header sort", () => {
   test("clicking a sortable column header changes the primary sort", async ({ kupua }) => {

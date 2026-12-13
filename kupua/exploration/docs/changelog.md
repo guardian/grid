@@ -24,6 +24,11 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Keep column width writes out of table render
+
+Use persisted column widths as the table's sizing state. Drag and auto-fit now update
+that store from the resize callback rather than from inside a React state updater.
+
 ### 13 December 2026 - Update small library dependencies
 
 Update React type definitions, fast-check, the local AWS SDK packages, and client-zip.

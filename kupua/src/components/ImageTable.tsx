@@ -623,18 +623,6 @@ export function ImageTable({ handleRange }: ImageTableProps = {}) {
     [config.hidden]
   );
 
-  // Build initial column sizing from store (persisted widths override defaults)
-  const initialColumnSizing = useMemo(() => {
-    const sizing: Record<string, number> = {};
-    for (const col of allColumns) {
-      const id = getColumnId(col);
-      if (config.widths[id] !== undefined) {
-        sizing[id] = config.widths[id];
-      }
-    }
-    return sizing;
-  }, []); // Only on mount — runtime changes go through table.setColumnSizing
-
   // ---------------------------------------------------------------------------
   // Virtualizer — created BEFORE the table so we can use the visible range
   // to determine which images to feed TanStack Table.
@@ -759,20 +747,12 @@ export function ImageTable({ handleRange }: ImageTableProps = {}) {
     getRowId: image => image.id,
     getCoreRowModel: getCoreRowModel(),
     columnResizeMode: "onChange",
-    initialState: {
-      columnSizing: initialColumnSizing,
+    state: {
+      columnSizing: config.widths,
     },
     onColumnSizingChange: (updater) => {
-      // Let TanStack apply the update first
-      table.setState((prev) => {
-        const next =
-          typeof updater === "function"
-            ? updater(prev.columnSizing)
-            : updater;
-        // Persist to store
-        setWidths(next);
-        return { ...prev, columnSizing: next };
-      });
+      const widths = useColumnStore.getState().config.widths;
+      setWidths(typeof updater === "function" ? updater(widths) : updater);
     },
   });
 
