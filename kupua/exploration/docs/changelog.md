@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Identify lease issues and clear rejected collection retries
+
+Activity names failed lease edits as Leases. Grid's acknowledgement of an explicit collection create clears older rejected creates for that exact path, including on reload, without waiting for Browse or dismissing uncertain writes.
+
 ### 12 December 2026 - Detect ordinary signed re-uploads without delaying transfer
 
 After same-batch deduplication, a bounded authenticated exact-image lookup runs alongside signed preparation. Only a validated ordinary match available at storage PUT dispatch counts. Missing, failed and late reads leave the outcome unknown; the transfer and the separate recovery check are unchanged.

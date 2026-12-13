@@ -3713,6 +3713,7 @@ test.describe("Unit B isolated continuation", () => {
       const region = page.getByRole("region", { name: `Image results ${density}`, exact: true });
       const target = region.locator('[data-cell-id="local-1"]');
       await expect(target.locator("img")).toBeVisible();
+      if (density === "grid") await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-1"]));
       expect(await region.evaluate(region => region.scrollHeight > region.clientHeight)).toBe(true);
       const beforeReads = await counts(page);
       const boxes = await region.evaluate(region => {
@@ -3728,8 +3729,8 @@ test.describe("Unit B isolated continuation", () => {
         expect(Math.abs((await target.boundingBox())!.x - original.x)).toBeGreaterThan(1);
         await target.evaluate(target => { target.style.transform = ""; });
       }
-      await page.evaluate(() => (window as CommandWindow).editorFixture.publishUnavailable("local-1", "unavailable"));
-      await expect(target).toContainText("Image unavailable");
+      await page.evaluate(density => (window as CommandWindow).editorFixture.publishUnavailable("local-1", density === "grid" ? "deleted" : "unavailable"), density);
+      await expect(target).toContainText(density === "grid" ? "Image deleted" : "Image unavailable");
       await expect(target.locator("img, button, input, [data-loading-placeholder]")).toHaveCount(0);
       for (const retained of boxes) {
         const actual = (await region.locator(`[data-cell-id="${retained.id}"]`).boundingBox())!;
@@ -3740,6 +3741,21 @@ test.describe("Unit B isolated continuation", () => {
         return { total: state.total, length: state.results.length, position: state.imagePositions.get("local-1") };
       })).toEqual({ total: 120, length: 120, position: 1 });
       expect(await counts(page)).toEqual(beforeReads);
+      if (density === "grid") {
+        expect(await page.evaluate(() => [...(window as CommandWindow).__kupua_selection_store__.getState().selectedIds])).toEqual(["local-1"]);
+        expect(await page.evaluate(async () => {
+          const path = "/src/lib/image-actions.ts";
+          const { describeImageAction, prepareImageAction, selectionImageActionContext } = await import(path);
+          const context = selectionImageActionContext(null);
+          return { reason: describeImageAction("library", context).reason,
+            blocked: ["delete", "download", "library", "full-frame"].map(action => prepareImageAction(action, context) === undefined) };
+        })).toEqual({ reason: "This image is unavailable or deleted", blocked: [true, true, true, true] });
+        await region.locator('[data-cell-id="local-0"] div[title^="Original "]').dblclick();
+        const detail = page.locator("[data-detail-image-id]");
+        await expect(detail).toHaveAttribute("data-detail-image-id", "local-0");
+        await page.getByRole("button", { name: "Next image", exact: true }).click();
+        await expect(detail).toHaveAttribute("data-detail-image-id", "local-2");
+      }
     });
   }
 

@@ -91,3 +91,15 @@ export function recordCollectionIssue(info: { operation: "create" | "delete"; pa
     ...sessionCause(info.outcome, info.sentAt, info.status),
     sentAt: info.sentAt, payload: { operation: info.operation, depth: info.path.length, ...(named && { path: [...info.path] }) } });
 }
+
+export function reconcileCollectionCreate(path: readonly string[], sentAt: number, activity: Activity = activityIssues): void {
+  activity.getState().restoreIfPending();
+  const { entries, resolveIssue } = activity.getState();
+  for (const entry of entries.values()) {
+    if (entry.kind !== "collection" || entry.outcomeClass !== "rejected" || entry.sentAt === undefined || entry.sentAt >= sentAt) continue;
+    const payload = entry.payload as { operation?: unknown; path?: unknown } | undefined;
+    const previousPath = payload?.path;
+    if (payload?.operation === "create" && Array.isArray(previousPath) && previousPath.length === path.length
+      && path.every((segment, index) => segment === previousPath[index])) resolveIssue(entry.id);
+  }
+}

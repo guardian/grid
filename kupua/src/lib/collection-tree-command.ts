@@ -3,7 +3,7 @@ import { fetchCollectionTree, useCollectionStore, type CollectionNode } from "@/
 import { editingAllowedAtStartup } from "./editing-preference";
 import { getGridServiceOrigin, getGridSessionPermissions, invalidateGridSession, isGridSessionInvalidated, serviceLink } from "./grid-api-instance";
 import { collectionNameError, isCollectionTreeWrite } from "./collection-tree-policy";
-import { recordCollectionIssue } from "./operation-issues";
+import { reconcileCollectionCreate, recordCollectionIssue } from "./operation-issues";
 import { NOT_CONFIRMED, NOT_SAVED, NO_PERMISSION, SESSION_EXPIRED } from "./outcome-wording";
 
 const UNCERTAIN = `${NOT_CONFIRMED}. Check Browse before trying again.`;
@@ -102,6 +102,7 @@ export async function changeCollectionTree(path: readonly string[], name: string
     }
     acknowledged = true;
     const actualPath = name === null ? path : [...path, name.trim()];
+    if (!deleting) reconcileCollectionCreate(actualPath, sentAt);
     shown = tree => {
       const parent = locate(tree, actualPath.slice(0, -1));
       return deleting ? !!parent && !parent.data.children.some(child => child.data.basename.toLowerCase() === actualPath.at(-1)?.toLowerCase()) : !!locate(tree, actualPath);

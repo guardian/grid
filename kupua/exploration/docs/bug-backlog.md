@@ -17,7 +17,7 @@ synthetic direct-TEST reproduction and verification passed, but natural-workflow
 
 ## At a Glance
 
-**Latest intake: 8 December 2026.** Existing entries retain their cited verification dates.
+**Latest intake: 12 December 2026.** Existing entries retain their cited verification dates.
 The tables below list open defects,
 approval/integration/review tasks or explicit residuals; completed bounded repairs and verification are listed separately.
 A remaining task does not undo a completed sub-fix. Source-only findings still need their proposed
@@ -78,8 +78,32 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
 | [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Open residual; reproduced in a mounted-store receipt after the bounded authority repair | Editing correctness; original UI exclusions remain unattributed |
 | [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
+| [KUP-066](#kup-066) | Activity retains stale step totals after partial repair | Reproduced locally with a controlled label-add refusal | Activity accuracy; separate from label data integrity |
+| [KUP-067](#kup-067) | Activity retains a resolved multi-step label issue | Reproduced locally after an ordinary Details repair | Activity accuracy; separate from KUP-066's stale totals |
+| [KUP-068](#kup-068) | Rechecked uncertain upload can omit its preset-label warning | Reproduced with a restored-descriptor control and real local reads | Upload recovery and Activity accuracy; no automatic replay |
+| [KUP-071](#kup-071) | Activity retains an unseen-restore warning after the restored image is loaded | Reproduced with a synthetic restored receipt and real local reads | Lifecycle Activity reconciliation; no lifecycle write was sent |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
+
+### Legacy Comparison Findings
+
+| ID | Topic | Current status | Scope |
+| --- | --- | --- | --- |
+| [KAH-001](#kah-001) | Late uploads exhaust polling and miss filename Descriptions | Reproduced twice on disposable local Grid | Kahuna legacy behavior; not a Kupua defect or measured universal size limit |
+| [KAH-002](#kah-002) | Library batch changes repeatedly refresh every selected image's leases | Reproduced at 10 and 100 targets; bounded counterfactual measured | Kahuna legacy performance; preserve lease freshness in any repair |
+
+#### KAH-002
+**Kahuna Library batches can trigger quadratic lease-refresh reads.**
+- **Observed locally:** a 10-image add produced ten image-update events, ten full ten-image lease refresh calls and 120 selected-image GETs. A normal 100-image removal produced 100 update events, 100 full 100-image lease refreshes and 10,130 selected-image GETs; its batch event took 31.024s. In a separate temporary no-lease counterfactual on the same targets, reusing already refreshed lease values for those 100 calls left 130 selected-image GETs and the add event took 7.615s. Both independently preserved the checked data and control. [Measurements and limitations](editing-performance-evidence.md#library-add-and-remove-1510-image-corpus).
+- **Large-selection consequence:** deselecting one image from 1,500 selected initiated one refresh of 1,499 images; 149 target GETs failed with status zero and the refresh rejected, with browser resource-exhaustion errors. A positive-controlled read-only guard observed no mutation. An incorrect visible lease summary was not established.
+- **Mechanism:** [archive operations](../../../kahuna/public/js/services/archive.js#L11) emit an image update per successful item; [search results](../../../kahuna/public/js/search/results.js#L831) republish the updated selection. The [lease editor's selection watcher](../../../kahuna/public/js/leases/leases.js#L299) refreshes leases, and [that service](../../../kahuna/public/js/services/api/leases.js#L31) fetches every supplied image. The in-page attribution counted these calls; it did not trace every GET to a stack.
+- **Disposition:** OPEN legacy performance finding. Coalesce or scope refresh work only with verified lease freshness and concurrent-change behavior. The counterfactual used an already checked empty-lease cohort and is not a shippable cache, a production incidence estimate or an approved code change.
+
+#### KAH-001
+**Kahuna abandons slow upload observation and skips filename Descriptions.**
+- **Observed:** in a fresh 34-file mixed-format local upload, all storage and queued-status requests returned 200, but 14 jobs reported polling exhaustion and remained in error. All 34 images later became readable and their loader statuses COMPLETED; 13 of the errored jobs still lacked their expected filename Descriptions, while the other errored image retained its embedded Description. A separate earlier 34-file trial saw nine polling errors and nine missing filename Descriptions. No uncertain upload or metadata write was replayed. [Detailed comparison and limits](editing-performance-evidence.md#mixed-upload-34-files-12-december).
+- **Mechanism:** [bounded `apiPoll`](../../../kahuna/public/js/util/async.js#L56) eventually rejects continued nonterminal responses. [Upload job handling](../../../kahuna/public/js/upload/jobs/upload-jobs.js#L61) records an error on that rejection; the filename Description write is inside the later successful image-read branch. Slow processing can therefore leave a successfully ingested image without that follow-up.
+- **Disposition:** OPEN legacy finding. Preserve the distinction between an uncertain/late upload and a failed transfer; do not blindly replay a write. This is two local witnesses, not production incidence or proof of a fixed file-count threshold.
 
 Usage Rights compatibility (30 October): Kupua now reads Grid's configured categories
 from metadata-editor, with a refreshed local fallback for direct-ES/laptop modes. Its additive
@@ -160,7 +184,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-039](#grid-039) | More Like This can offer a dead-end action and rejects bare-text filters | Parked; source-confirmed, not reproduced live | Shared follow-up; does not block Kahuna-parity MLT in Kupua |
 
 <details>
-<summary>Completed bounded repairs and verification: 60 IDs</summary>
+<summary>Completed bounded repairs and verification: 62 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -195,6 +219,7 @@ legacy-category expansion remains accepted lag.
 | Bounded reread for superseded edit authority during overlapping Upload arrows | [KUP-060](#kup-060) |
 | Manual metadata write and Rights derived write serialised per image | [KUP-059](#kup-059) |
 | Work journal write volume (header, state string, detail pages) | [KUP-058](#kup-058) |
+| Rejected collection-create retry and lease issue wording | [KUP-069](#kup-069), [KUP-070](#kup-070) |
 | Accepted uploads that finish beyond the old observation window | [KUP-062](#kup-062) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
@@ -1085,6 +1110,44 @@ and browse-only repair direction; they do not approve wider API implementation o
 
 ### Independent Backlog: Parked
 
+#### KUP-071
+**A restored image can be loaded while Activity still says it is not yet visible.**
+- **Controlled local witness:** a real image was independently confirmed not deleted and archived. A synthetic persisted `undelete / not-visible` lifecycle receipt for that image was injected, then the application was reloaded. Activity said `1 accepted by Grid, not yet visible`. Its `Select it` action selected the exact image, and the mounted selection cache held that image as not deleted and archived; reopening Activity still showed the same warning. The synthetic receipt was dismissed and its removal verified. No lifecycle mutation was sent; this does not establish natural frequency or reproduce the initial delayed acknowledgement.
+- **Mechanism:** [lifecycle execution](../../src/stores/image-lifecycle-store.ts#L68) records a not-visible issue after its bounded checks, [reload restores Activity entries](../../src/main.tsx#L132), and [Activity](../../src/lib/activity-view.ts#L137) presents the persisted lifecycle entry as not yet visible. The lifecycle store has no subsequent issue reconciliation when the image is loaded.
+- **Expected / disposition:** OPEN. Reconcile a lifecycle warning only against a sufficiently fresh matching action-specific state; preserve genuinely unresolved, uncertain, deleted-again and newer-operation cases. Do not automatically replay a lifecycle write.
+
+#### KUP-070
+**A failed lease edit is identified only as Metadata in Activity.**
+- **Local witness:** while the local lease service returned 500 for both a target and a known control, an attempted Allow use lease closed its form without sending a lease mutation. Activity showed `Metadata` and `Not saved on 1`; `Select it` selected the exact intended image. The failure state and selection were useful, but the row did not identify the lease operation. A positive-controlled guard recorded no dispatched mutation. This is a local service-failure witness, not a production incidence claim.
+- **Disposition: DONE locally (13 December).** [Activity field labelling](../../src/lib/activity-view.ts#L94) now names `leases` without changing outcome or selection. The [projection regression](../../src/lib/activity-view.test.ts) failed on `Metadata` before the fix; no new live lease failure was induced.
+
+#### KUP-069
+**A confirmed collection creation can leave its old failure under Needs you.**
+- **Controlled local witness:** a synthetic pre-dispatch 422 refused creation of a new, absent root collection. Activity showed `Collection create ... Not saved`. The user-facing root form was reopened and the same name was explicitly submitted again; the real POST returned 200, the form said `Created`, and an independent collection-service read showed the root. Activity still showed the earlier `Not saved` row under Needs you ([panel capture](mutation-ui-screenshots-current/collection-repair-stale.png)). No uncertain write was replayed. The first guard expired after its completed refusal; a separately controlled local-only guard covered the successful retry and was removed. The disposable root remains as a witness.
+- **Mechanism:** [collection issue recording](../../src/lib/operation-issues.ts#L87) creates a timestamp-keyed issue, while [confirmed tree changes](../../src/lib/collection-tree-command.ts#L103) return success without reconciling an earlier issue for the same operation and path. This is separate from metadata's KUP-066/067.
+- **Disposition: DONE locally for receipts with a retained path (13 December).** An acknowledged create clears older rejected creates with the same exact path, even when Browse lags or the idle Activity restore has not run yet. The [command regressions](../../src/lib/collection-tree-command.test.ts) preserve unrelated paths, deletes, uncertain outcomes and equal timestamps. Receipts whose paths were omitted under the existing storage limits still need manual dismissal; there is no safe match for them. No automatic replay, new Browse request, or new live reproduction.
+
+#### KUP-068
+**An uncertain upload recheck can leave an unapplied preset label unreported.**
+- **Controlled local witness:** an existing image had an embedded Description and lacked a synthetic preset label. A restored, unowned interrupted-upload descriptor was injected with that image's ID, an uncertain transfer receipt and the captured preset. The real Activity `Check upload` action read the local loader and image, found the image available, and displayed `Image available; transfer not confirmed`. The preset remained captured, but no label follow-up need or label-specific Activity notice appeared; an independent read confirmed the label was absent. Positively controlled fetch/XHR guards blocked no actual mutation during the recheck. The synthetic descriptor and its storage/membership entries were removed afterward. This is a controlled restored-state witness, not a natural transfer failure or a claim of production incidence.
+- **Mechanism:** [recheck reconciliation](../../src/stores/upload-jobs-store.ts#L481) creates a missing-label need only for an interrupted owned session; an unowned uncertain transfer with captured presets takes neither that path nor the automatic follow-up path. [The existing restored-attempt test](../../src/stores/upload-jobs-store.test.ts#L997) covers a visible described image with presets but currently expects no follow-up need.
+- **Expected / disposition:** OPEN. Tell the user the preset-label outcome needs checking when the transfer is uncertain and follow-ups were not owned; do not resend the upload or label automatically, and do not imply a confirmed failure when it may already have been applied. Keep this distinct from KUP-064's Description-specific reporting.
+
+#### KUP-067
+**A completed label repair can leave an obsolete Activity issue.**
+- **Trigger / observed:** following the controlled two-peer label-arrow failure in [KUP-066](#kup-066), one peer was repaired through a synthetic same-intent store submission. The operator-facing `Select it` action selected the remaining peer. Adding its missing new label through the normal Details control was acknowledged and observed; independent reads showed the old label absent and new label present on all three images. Activity still showed `2 saved, 2 not saved` and `Select it` for that now-repaired peer.
+- **Mechanism:** [scope construction and issue indexing](../../src/stores/metadata-editor-store.ts#L179) retain every original add/remove scope for each partially failed image, even if its removal step succeeded. The later user add resolves the add scope but cannot clear the already-completed removal scope. This is distinct from [KUP-066](#kup-066): even accurate step totals would not remove the obsolete issue.
+- **Expected:** a later confirmed repair of the failed step clears the issue when the original other step was already acknowledged, without clearing unresolved or uncertain work. Preserve per-image and per-scope distinctions and do not automatically resend writes.
+- **Disposition:** OPEN; controlled local failure plus a real Details repair, not a natural-incidence or metadata-loss claim. Fix and focused regression coverage belong in a separate session.
+
+#### KUP-066
+**Activity overstates failed label steps after one image is repaired.**
+- **Trigger:** a multi-image label operation has step-level failures, then a later confirmed operation resolves the failed scope for only some affected images.
+- **Observed, 12 December:** in a three-image Upload batch, the source's label arrow removed an old label and added a new one on two peers. A controlled pre-dispatch 422 refused each peer's add after both removals returned 200. Activity displayed `2 saved, 2 not saved`. The actual mounted editor then explicitly reapplied the same intent to one peer, with the refusal removed; the save was acknowledged and observed. Independent reads found the new label on that peer but not the other. Activity still displayed `2 saved, 2 not saved`, although `Select it` selected only the unrepaired peer. The repair was a synthetic mounted-store submission, not a second UI arrow. No uncertain write was replayed.
+- **Mechanism:** [receipt reconciliation](../../src/stores/metadata-editor-store.ts#L858) removes the resolved image but [rewrites the original step aggregate](../../src/stores/metadata-editor-store.ts#L869) unchanged. [Activity wording](../../src/lib/activity-view.ts#L117) prefers those stale step counts over the updated image counts.
+- **Expected:** retain a truthful issue for the remaining peer without claiming that both failed steps remain unresolved. Update step totals only when supported by per-image evidence, or fall back to accurate unresolved-image wording; do not erase another peer's issue or change retry semantics.
+- **Disposition:** OPEN; controlled local UI witness and source mechanism, not a measured natural incidence or a metadata-loss claim. Fix and regression coverage belong in a separate session.
+
 #### KUP-065
 **Skip the transfer of an exact image already available in Grid.**
 - **Evidence:** two signed uploads of identical bytes under different names each sent a PUT, but [the disposable-local library kept one image and its original filename](zz%20Archive/editing/upload-activity-regression-evidence.md#acknowledged-same-hash-duplicate). Kupua calculates the signed hash before preparation. The direct path does not provide that identity upfront in the client.
@@ -1570,6 +1633,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 **Replacing leases can discard restrictions and change attribution on retained leases**
 - **Owner:** Grid leases service. [Syndication add](../../../leases/app/controllers/MediaLeaseController.scala#L71) also takes the replacement path, even for a single image.
 - **Consequence:** [replacement](../../../leases/app/controllers/MediaLeaseController.scala#L93) assigns new identities and `leasedBy`, clears existing leases, then stores the new set. Failure between clear and put can leave prior restrictions missing; successful replacement can reattribute ordinary leases whose terms did not change. Source finding, not a reproduced outage.
+- **Local success witness, 12 December:** sequential confirmed syndication replacements through Kupua and Kahuna each changed an unrelated allow-use lease's ID while preserving its checked terms; the actor stayed the same in this single-user trial. See the [lease witness](editing-performance-evidence.md#leases-cross-client-replacement-witness-12-december). This did not induce a failure or demonstrate reattribution.
 - **Next check:** fail the owning store after clear and inspect the durable set; on success compare identity and author of an untouched ordinary lease. Kupua checking the approved syndication UUID before POST narrows the race, but neither protects the interval after that check nor makes a rollback safe.
 
 #### GRID-028

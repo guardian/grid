@@ -105,7 +105,9 @@ it("words a save receipt by what went through: Rights apart from the fields it s
   record("labels", "labels", "partial", 3, { rejected: 1, steps: { saved: 1, notSaved: 1, uncertain: 2 } });
   record("large", "metadata_credit", "uncertain", 3_000, { uncertain: 3_000, total: 3_000 });
   record("mixed", "metadata_byline", "partial", 5, { rejected: 2, uncertain: 3 });
+  record("lease", "leases", "rejected", 1, { rejected: 1, total: 1 });
   const rows = new Map(projectActivity([], store.getState().entries).needs.map(row => [row.id, [row.what, row.state]]));
+  expect(rows.get("lease")).toEqual(["Leases", "Not saved on 1"]);
   expect(rows.get("rights")).toEqual(["Rights", "Rights saved · fields set by Rights not saved on 3"]);
   expect(rows.get("labels")).toEqual(["Labels", "1 saved, 1 not saved, 2 not confirmed"]);
   expect(rows.get("large")).toEqual(["Credit", "Not confirmed on 3,000"]);

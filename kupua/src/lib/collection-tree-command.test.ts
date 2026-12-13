@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CollectionNode } from "@/stores/collection-store";
-import { activityIssues } from "./activity-issues";
-import { recordCollectionIssue } from "./operation-issues";
+import { activityIssues, createActivityStore } from "./activity-issues";
+import { reconcileCollectionCreate, recordCollectionIssue } from "./operation-issues";
 
 const origin = "https://collections.example.test";
 const mocks = vi.hoisted(() => ({ fetchTree: vi.fn(), setState: vi.fn(), loss: null as { lostAt: number; status?: number } | null }));
@@ -37,14 +37,18 @@ it("remembers a refused or lost collection change, and nothing for one that is a
   expect(issues()).toMatchObject([{ outcomeClass: "uncertain" }]);
   expect(JSON.stringify(issues())).not.toContain("private-host");
 
-  activityIssues.setState({ entries: new Map() });
   vi.useFakeTimers();
+  const now = Date.now();
+  recordCollectionIssue({ operation: "create", path: ["Desk", "Pictures"], outcome: "rejected", sentAt: now - 100 });
+  recordCollectionIssue({ operation: "create", path: ["Desk", "Other"], outcome: "rejected", sentAt: now - 99 });
+  recordCollectionIssue({ operation: "delete", path: ["Desk", "Pictures"], outcome: "rejected", sentAt: now - 98 });
+  const retained = issues().filter(entry => entry.sentAt !== now - 100);
   mocks.fetchTree.mockResolvedValueOnce(before).mockResolvedValue(tree([desk]));
   vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 200 })));
   // Acknowledged is saved: Browse not showing it yet is refreshed quietly and is never a problem.
   expect(await create()).toMatchObject({ observed: false, lagging: true });
   await vi.advanceTimersByTimeAsync(20_000);
-  expect(issues()).toEqual([]);
+  expect(issues()).toEqual(retained);
   vi.useRealTimers();
 
   activityIssues.setState({ entries: new Map() });
@@ -57,6 +61,25 @@ it("keeps a collection path only when every segment is short and printable", () 
   recordCollectionIssue({ operation: "delete", path: ["Desk", "x".repeat(101)], outcome: "uncertain", sentAt: 1 });
   recordCollectionIssue({ operation: "delete", path: ["Desk", "bad\u0000name"], outcome: "uncertain", sentAt: 2 });
   expect(issues().map(entry => entry.payload)).toEqual([{ operation: "delete", depth: 2 }, { operation: "delete", depth: 2 }]);
+});
+
+it("reconciles an earlier rejected create before scheduled reload restoration", () => {
+  let stored: string | null = null;
+  const storage = (): Storage => ({ length: stored === null ? 0 : 1, key: () => null,
+    getItem: () => stored, setItem: (_key, value) => { stored = value; },
+    clear: () => { stored = null; }, removeItem: () => { stored = null; } });
+  const original = createActivityStore({ storage });
+  const path = ["Desk", "Pictures"];
+  recordCollectionIssue({ operation: "create", path, outcome: "rejected", sentAt: 1 }, original);
+  recordCollectionIssue({ operation: "create", path, outcome: "rejected", sentAt: 2 }, original);
+  recordCollectionIssue({ operation: "create", path: ["Desk", "PICTURES"], outcome: "rejected", sentAt: 3 }, original);
+  original.getState().flush();
+  const reloaded = createActivityStore({ storage });
+  reloaded.getState().expectRestore();
+  reconcileCollectionCreate(path, 2, reloaded);
+  reloaded.getState().restore();
+  expect([...reloaded.getState().entries.values()].map(entry => entry.sentAt)).toEqual([2, 3]);
+  reloaded.getState().flush();
 });
 
 it("records the session loss as the cause only for a change refused as unauthenticated or lost after the loss", async () => {

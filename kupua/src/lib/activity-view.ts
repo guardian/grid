@@ -92,6 +92,7 @@ const checkable = (attempt: UploadAttempt) => !!attempt.statusId && (attempt.pha
 const payloadOf = (entry: ActivityEntry) => (entry.payload ?? {}) as Record<string, unknown>;
 
 export function fieldLabel(fieldId: string) {
+  if (fieldId === "leases") return "Leases";
   return fieldId === "archived" ? "Library" : fieldId === "location" ? "Location" : fieldId === "metadata_byline" ? "Byline"
     : FIELDS_BY_ID.get(pillDisplayField(fieldId))?.label ?? "Metadata";
 }

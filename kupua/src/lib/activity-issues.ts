@@ -60,6 +60,7 @@ export interface ActivityState {
   restore: () => ActivityEntry[];
   /** After a real reload, a write that comes before `restore` first merges what is stored instead of replacing it. */
   expectRestore: () => void;
+  restoreIfPending: () => void;
   flush: () => void;
 }
 
@@ -97,7 +98,7 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
 
   function write() {
     timer = undefined;
-    if (expecting && !restored) unclaimed = store.getState().restore();
+    store.getState().restoreIfPending();
     const target = storage();
     const state = store.getState();
     if (!target) { if (state.entries.size && !state.unsaved) store.setState({ unsaved: true }); return; }
@@ -159,6 +160,7 @@ export function createActivityStore(options: { storage?: () => Storage | undefin
       return restoredEntries;
     },
     expectRestore() { expecting = true; },
+    restoreIfPending() { if (expecting && !restored) unclaimed = get().restore(); },
     flush() { const pending = timer !== undefined; if (pending) clearTimeout(timer); if (pending || get().unsaved) write(); },
   }));
   return store;

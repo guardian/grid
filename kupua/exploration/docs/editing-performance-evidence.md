@@ -1,5 +1,885 @@
 # Editing Performance: Evidence Ledger
 
+## Investigation Coverage: 12 December
+
+This is a working map, not a claim of exhaustive coverage. The [visual ledger](mutation-ui-visual-ledger.md)
+owns UI-state inventory, the [Kahuna inventory](01%20Research/01-kahuna-editing-inventory.md)
+maps legacy behavior, and individual evidence below qualifies what was checked.
+The remaining questions are not evidence that prior work never examined them.
+
+| Workflow | Evidence available | Current investigation gap |
+| --- | --- | --- |
+| Activity and recovery | KUP-066/067 label repair, KUP-068 upload recheck, KUP-069 collection retry, KUP-070 lease identification, and KUP-071 restored lifecycle receipt; visual ledger. | Other operation-specific issues and recovery states; controlled receipts are not natural-incidence estimates. |
+| Scalar, date and location metadata | Earlier metadata comparisons and command tests. | Current overwrite versus Description append/prepend/if-empty, source versus peer targets and raw-override preservation. |
+| Keywords, people, subjects and labels | Local label pair below; existing list and label tests. | Removal, multi-value/partial outcomes and other list families in current local comparison. |
+| Rights and derived metadata | Current same-category 100-target bracket, independent derived-value and unrelated-field checks below; earlier overlap studies. | Other categories, cohort sizes and failure/recovery states. |
+| Leases | Cross-client syndication replacement and individual-removal witnesses, and large-selection read failure below. | Other terms, batch writes, and whether a failed refresh produces a visibly wrong summary; local lease service subsequently unavailable. |
+| Upload | Current 17-file bracket, 20/100/500 JPEG series, mixed 34-file failure and recovery controls below; earlier studies. | Broader workloads and unfinished failure/recovery states. |
+| Delete and Undelete | Five- and ten-image pairs below, plus deletion publication fixture. | Common settlement boundary, larger cohorts and navigation during work. |
+| Library and archive | Current 10/100-target add/remove comparisons and bounded lease-refresh attribution below; existing command tests. | Other eligibility and larger-cohort behavior. |
+| Photoshoot | Existing command tests and legacy inventory. | Set/clear behavior and effects on sibling images' inferred rights. |
+| Manual Crop and Full frame | Cross-client manual crop and Full frame witnesses and controlled crop refusal below; existing owner tests. | Other failure/recovery states and any meaningful speed comparison. |
+| Collection membership and tree commands | Local lifecycle witness below; existing collection tests and earlier membership pressure study. | Kahuna write comparison and current failure states. |
+| Download and Share | Existing focused logic tests and visual inventory. | Current interactive outcomes and partial failures. |
+
+**Graph boundaries:** target count, selected search-result corpus and total
+indexed corpus are distinct. The label series holds the search corpus fixed
+for 10 through 1,000 targets; the 1,500-target observation uses a different
+corpus. No current series isolates total indexed corpus size while holding the
+operation and cohort constant. Upload points vary bytes and starting corpus.
+Plot independent checks separately from app-specific completion signals; do
+not plot the mixed-upload error time as successful completion or infer a hard
+capacity threshold from these local single observations.
+
+## Label Add: 1,500 Targets, 12 December
+
+On a 1,510-result local search, both apps selected the same 1,500 IDs using
+the warm scripted Shift-range described below. Each then added a distinct label
+through its real control; Kupua hydrated the targets after Kahuna's write.
+
+| App | Last label POST ACK | App completion | Independent check | Correct labels / preserved fields | Save-window gaps over 100ms / maximum |
+| --- | ---: | ---: | ---: | --- | --- |
+| Kahuna | 34.309s | 50.528s | 75.205s | 1,500/1,500 | 465 / 167ms |
+| Kupua | 34.266s | 35.503s | 36.386s | 1,500/1,500 | 51 / 222ms |
+
+Each arm recorded 1,500 successful label POSTs; Kupua's receipt reported all
+1,500 acknowledged and observed, zero excluded. Separate reads matched the
+exact accumulated labels, checked unrelated effective/raw metadata, Rights,
+crop and lease counts on all targets, and the untouched control. Kahuna's
+capture also recorded 99 other XHR GETs ending with status zero; the browser
+console reported 99 `ERR_INSUFFICIENT_RESOURCES` errors in the same broad
+window, but individual requests were not attributed. Neither observation is a
+failed label write. The app signals and fetch/XHR boundaries differ; independent
+checks start after each signal. Samples are not physical-input or paint timing.
+This is a single local pair on a different corpus from the 1,162-result series.
+Guards and observers were removed.
+
+## Warm Shift-Range Selection Scale, 12 December
+
+Scripted first-item selection and Shift-click on the last item used the real
+selection controls. Both apps selected the exact intended IDs. Search results
+and target metadata were already at least partly warm; Kahuna loaded every
+target resource before the action. Scrolling and loading are excluded. Kupua's
+boundary includes completed range walking and metadata reconciliation;
+Kahuna's is its selected-image stream plus visible count.
+
+| Search corpus | Selected targets | Kahuna ready | Kupua ready | Kahuna maximum sampled gap | Kupua maximum sampled gap | Exact membership |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1,162 | 1,000 | 4.476s | 0.248s | Not captured | 125ms | Both 1,000/1,000 |
+| 1,510 | 1,500 | 12.960s | 1.230s | 12.957s | 132ms | Both 1,500/1,500 |
+
+At 1,500 the Kahuna callback sample recorded one gap over 100ms and Kupua two;
+these are not physical-input or paint measurements. The 1,000 and 1,500 points
+use different corpora and cache histories. Both actions succeeded: neither
+establishes a maximum supported selection size. The separate model-selection
+and label-save series below uses a fixed 1,162-image corpus.
+
+## Library Add and Remove: 1,510-Image Corpus
+
+One hundred identical local targets started unarchived and not otherwise kept
+in Library: no labels, crops, leases or metadata overrides keeping them
+persisted. A separate cropped control was not selected. The sequence was
+Kahuna add, Kupua remove, Kupua add, Kahuna remove; target resources were
+refreshed across clients before each relevant arm. Times are from the real
+Library action; the independent 100-ID check starts after the app signal.
+
+| Targets | Operation | App | Last archive PUT ACK | App completion | Independent check | Peak browser-outstanding archive PUTs | Correct / preserved |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
+| 10 | Add | Kahuna | 0.235s | 0.954s | 1.253s | 10 | 10/10 |
+| 10 | Add | Kupua | 0.388s | 1.939s | 2.164s | 10 | 10/10 |
+| 10 | Remove | Kupua | 0.451s | 1.517s | 1.617s | 10 | 10/10 |
+| 10 | Remove | Kahuna | 0.212s | 1.135s | 1.899s | 10 | 10/10 |
+| 100 | Add | Kahuna | 24.543s | 30.437s | 32.616s | 30 | 100/100 |
+| 100 | Add | Kupua | 3.091s | 4.443s | 4.790s | 20 | 100/100 |
+| 100 | Remove | Kupua | 2.679s | 4.465s | 4.784s | 20 | 100/100 |
+| 100 | Remove | Kahuna | 27.556s | 30.702s | 32.824s | 30 | 100/100 |
+
+Each arm had one successful archive PUT per target. Separate reads verified the requested
+archive state, checked metadata, raw overrides, Rights, labels, crop and lease
+counts on all targets and the untouched control. Kupua's receipts reported
+100 acknowledged and observed with zero excluded. Kahuna's final removal also
+made 10,128 successful singleton image GETs during the action; that route count
+was not attributed in the first arm. Guards and collectors passed controls and
+were removed. App completion is Kahuna's batch event versus Kupua's editor
+receipt; fetch and XHR boundaries differ. These are single local observations,
+not shared-service capacity measurements. In the 10-target Kahuna add, an
+in-memory attribution wrapper observed ten `images-updated` events and ten
+`leaseService.getLeases` calls, each with ten images; 120 selected-image
+singleton GETs completed during that action. The service's implementation
+fetches each supplied image.
+
+**Lease-refresh counterfactual.** On the same 100 targets, all independently
+known to have no leases, a temporary in-page wrapper returned lease values from
+the already refreshed image resources only during the next Kahuna add. It
+intercepted 100 full-selection refreshes after 100 image-update events, with no
+fallback; 130 selected-image singleton GETs remained. The app event was at
+7.615s and the independent check at 8.115s. A subsequent normal removal, with
+the wrapper restored, observed 100 update events, 100 lease refresh calls of 100
+images, and 10,130 selected-image singleton GETs; its app event was at 31.024s
+and independent check at 33.704s. Both arms made 100 successful archive PUTs
+and preserved the checked fields and control. The earlier unmodified 100-target
+add/remove were 30.437s/30.702s. This is one sequential no-lease counterfactual,
+not a safe general caching design: concurrent lease changes were not tested.
+It supports the read-amplification mechanism recorded as [KAH-002](bug-backlog.md#kah-002),
+not a production-capacity or universal speedup claim. All wrappers were removed.
+
+**Large-selection refresh diagnostic.** With 1,500 images selected, deselecting
+one triggered a single lease refresh for the remaining 1,499. A positive-controlled
+read-only guard prevented mutations; the refresh wrapper and browser observer
+recorded the following, excluding the separate positive-control GET:
+
+| Selected after action | Target image GETs successful | Target GETs status zero / error | Lease refreshes rejected | Peak browser XHRs |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,499 | 1,350 | 149 | 1 | 1,499 |
+
+The console separately reported 149 resource-exhaustion errors. No incorrect
+lease summary was demonstrated. A subsequent planned stale-summary witness was
+blocked when the local lease service returned 500 even for a known control;
+its logs pointed to an authentication-settings dependency failure, without
+establishing why it occurred or whether it was related to the diagnostic. No
+lease mutation was sent, and no service was restarted. This is a single local
+read-only observation, not a general maximum selection size or capacity limit.
+
+## Label Add Scale: 1,162-Image Corpus, 12 December
+
+Both apps used the same ordered targets from a 1,162-result empty-query local
+search. The first 1,000 had edit grants and no labels at baseline; a separate
+image was an untouched control. Kahuna loaded target resources before scripted
+selection through its selection model; Kupua used its selection store. Selection
+readiness means the exact target membership and visible selected count, plus
+Kupua's metadata reconciliation. This is synthetic setup, not a physical
+shift-selection or an end-to-end selection limit. Cache warmth and differing
+selection implementations are not controlled.
+
+| Targets | App | Selection ready | Last label POST ACK | App completion | Independent check | Correct labels / preserved fields |
+| ---: | --- | ---: | ---: | ---: | ---: | --- |
+| 10 | Kahuna | 0.108s | 0.397s | 0.944s | 1.560s | 10/10 |
+| 10 | Kupua | 0.088s | 0.477s | 1.988s | 2.046s | 10/10 |
+| 100 | Kahuna | 0.156s | 2.667s | 3.316s | 4.676s | 100/100 |
+| 100 | Kupua | 0.643s | 2.611s | 4.331s | 4.651s | 100/100 |
+| 300 | Kahuna | 0.539s | 5.972s | 6.640s | 8.017s | 300/300 |
+| 300 | Kupua | 0.990s | 6.042s | 6.901s | 7.259s | 300/300 |
+| 500 | Kahuna | 1.168s | 8.397s | 9.926s | 12.300s | 500/500 |
+| 500 | Kupua | 0.963s | 10.704s | 11.910s | 12.330s | 500/500 |
+| 1,000 | Kahuna | 4.523s | 17.560s | 24.386s | 34.076s | 1,000/1,000 |
+| 1,000 | Kupua | 0.976s | 19.714s | 21.317s | 21.943s | 1,000/1,000 |
+
+Each arm used a distinct label through the real Add label control, so later
+arms encountered labels added by earlier arms. Selection times exclude target
+loading and were sampled separately from saves. Kahuna's first 10-target save
+was correct, but a verifier bookkeeping error invalidated its timed readback;
+the table uses a second explicit, different label save and the first selection
+measurement. All table rows returned the expected number of successful label
+POSTs. Independent reads matched exact accumulated label sets, checked
+unrelated metadata and Rights, and the control. App completion is Kahuna's
+batch event versus Kupua's observed editor receipt; independent checks begin
+after those signals and retry at 500ms when needed. Guards and collectors
+passed controls and were removed. These are single local observations, not
+balanced benchmarks. At 300 targets,
+the selection sampler saw one Kahuna gap over 100ms (maximum 539ms) and none
+for Kupua (maximum 80ms). During saves it saw 23 such Kahuna gaps (maximum
+108ms) and two Kupua gaps (maximum 114ms). These are callback samples, not
+physical-input latency. At 500, Kahuna's model-selection sample had one gap
+over 100ms (1.168s), versus none for Kupua (maximum 90ms). Save-window samples
+had 60 such Kahuna gaps (maximum 110ms) and three Kupua gaps (maximum 133ms).
+At 1,000, model selection produced a 4.523s Kahuna callback gap versus a 137ms
+maximum for Kupua. The save-window samples had 218 Kahuna gaps over 100ms
+(maximum 127ms) and four Kupua gaps (maximum 159ms).
+
+**Shift-range control at 1,000.** After loading all target resources and the
+model-selection measurement, a scripted first-checkbox click and Shift-click on
+the last target selected exactly the same 1,000 images in Kahuna; its action and
+selected-count check took 4.476s. After the label saves, a scripted first-tick
+and Shift-tick selected the same 1,000 in Kupua and reached reconciled readiness
+in 0.248s, with one sampled gap over 100ms (maximum 125ms). Both paths were warm:
+Kahuna had loaded the full range and Kupua had previously selected and hydrated
+it. Neither observation measures physical input, cold range loading or a
+maximum supported selection size.
+
+## Mixed Upload: 34 Files, 12 December
+
+This distinct mixed-format workload reexamines the earlier 34-file Kahuna
+polling failure. Two fresh variants use the same 20 JPEGs, 13 TIFFs and one
+PNG, with synthetic short names and distinct XMP labels. Email-bearing fields
+were removed from the copies; all corresponding descriptions, actual file
+dimensions and orientation matched the originals. One source required
+ExifTool's malformed-EXIF tolerance; its checked fields still matched. Originals
+were not modified. The browser tool supplied local files directly to each real
+input; native picker UI time is excluded and the earlier hashing preflight
+warmed the filesystem cache. This is not the preloaded JPEG workload below.
+
+| Boundary | Vite Kupua | Kahuna |
+| --- | ---: | ---: |
+| Files / bytes | 34 / 816,319,038 | 34 / 816,319,071 |
+| App-search corpus before arm | 1,442 | 1,476 |
+| Last storage PUT acknowledgement | 25.285s | 14.964s |
+| Last first-observed COMPLETED status | 237.775s / 34 | 105.538s / 20; 14 not observed by app |
+| Last filename Description PUT acknowledgement | 238.277s / 29 | 104.258s / 16 |
+| Application outcome | 34 complete at 239.346s | 20 uploaded, 14 polling errors at 119.203s |
+| Correct independently read Descriptions | 34/34 | 21/34; 13 missing |
+
+All Kupua identities were absent from local loader and media-api with positive
+controls. It recorded 34 successful prepare, storage and queued-status requests,
+735 successful status GETs and 29 filename PUTs; the editor had no attention or
+pending follow-ups. Independent reads matched five embedded and 29 generated
+Descriptions. The guard and collector passed controls and were removed; 18
+other-route POSTs ended with status zero without captured causes. Frame samples
+included 37 gaps over 100ms, maximum 411ms; these are not physical-input or
+paint measurements.
+
+The Kahuna identities were also absent from both services with positive
+controls. Its bulk prepare, 34 storage PUTs and 34 queued-status POSTs returned
+200. Fourteen jobs exhausted polling; the first error was sampled at 116.472s
+and all jobs were terminal at 119.203s. The app observed 20 COMPLETED statuses
+and sent 16 filename PUTs before its polling errors stopped those workflows.
+An independent read after at least 186s found all 34 images: all 20 non-error
+jobs had correct Descriptions, one errored job retained its embedded
+Description, and 13 errored jobs lacked their expected filename Descriptions.
+A later loader read showed all 34 COMPLETED, including all 14 errored jobs;
+a later image read still found the same 13 Descriptions missing. No transfer
+or edit was replayed. The 14 error states remained in Kahuna's job manager;
+13 error messages were rendered in the inspected DOM. XHR, fetch and local-only
+guard controls passed, no guard block occurred, and observers were removed.
+
+This reproduces the earlier late-processing failure as [KAH-001](bug-backlog.md#kah-001),
+not a Kupua failure or a universal 34-file threshold. Kahuna's failed outcome
+must not be graphed as a successful completion time. The two arms are one serial
+local pair with different corpus sizes and uncontrolled backend load.
+
+## Upload Scale Series: 20, 100 and 500 Files, 12 December
+
+The following single serial pairs use evenly sampled JPEG subsets from the
+same 500-file source workload, with 80% embedded Descriptions in each cohort.
+All files were preloaded before a synthetic change on each app's real input;
+each fresh identity was absent from local loader and media-api with positive
+controls. File counts and bytes are both necessary axes: these points do not
+represent the separate 17-file mixed-format workload below.
+
+| Files | App | Bytes | Search corpus before | Last status or filename ACK | App completion | Verified Descriptions |
+| ---: | --- | ---: | ---: | ---: | ---: | --- |
+| 20 | Kupua | 4,987,943 | 1,182 | 7.792s | 9.974s | 20/20 |
+| 20 | Kahuna | 4,987,943 | 1,202 | 8.071s | 8.185s | 20/20 |
+| 100 | Kupua | 26,677,071 | 1,222 | 33.863s | 33.967s | 100/100 |
+| 100 | Kahuna | 26,677,171 | 1,322 | 36.427s | 36.742s | 100/100 |
+| 500 | Kupua | 136,374,778 | 162 | 167.813s | 167.961s | 500/500 |
+| 500 | Kahuna | 136,375,278 | 662 | 159.086s | 519.114s | 500/500 |
+
+The common acknowledgement column is the later of the last app-observed
+COMPLETED status and the last filename-Description PUT acknowledgement; it is
+not an independently timed index-read boundary. Kupua's app completion includes
+follow-ups; Kahuna's sampled uploaded state does not. Independent reads after
+each arm matched every embedded and generated Description. The 20/100 arms
+started with Kupua's selection cleared and Kahuna in a new upload tab. The 500
+Kupua arm retained an earlier 100-image selection while Kahuna used a fresh tab.
+The corpus grew between arms, and app/browser state and backend load were not
+fully controlled. Do not fit a production throughput curve or infer a failure
+threshold from these individual local pairs.
+
+| Files | App | Sampled frame gaps over 100ms | Maximum gap | Long tasks over 100ms / maximum |
+| ---: | --- | ---: | ---: | --- |
+| 20 | Kupua | 14 | 500ms | 14 / 486ms |
+| 20 | Kahuna | 21 | 636ms | 3 / 628ms |
+| 100 | Kupua | 41 | 573ms | 35 / 559ms |
+| 100 | Kahuna | 209 | 861ms | 4 / 626ms |
+| 500 | Kupua | 187 | 401ms | 170 / 384ms |
+| 500 | Kahuna | 1,258 | 15,179ms | 424 / 518ms |
+
+Sampling stopped at each app's completion signal; these callbacks and long
+tasks are not physical-input or paint measurements. All guards and observers
+passed controls and were removed. A preliminary 20-file Kupua arm retained a
+1,000-image selection; it completed correctly in 9.722s with 13 sampled gaps
+over 100ms (maximum 651ms), and is excluded from the cleared-selection table.
+
+**Status-zero diagnostic.** A separate fresh 20-file Kupua run, with selection
+cleared and a positively controlled failure classifier, completed in 9.214s and
+independently matched all 20 Descriptions. Its 14 status-zero fetches were
+`AbortError` with their browser signals aborted: 12 count-class POSTs, one image
+mget and one other API POST. The route class does not identify the caller, and
+this sample cannot classify the earlier arms' status-zero requests. Browser
+abort is not proof of upstream cancellation; [KUP-041](bug-backlog.md#kup-041)
+tracks that separate boundary. The diagnostic also sampled ten frame gaps over
+100ms, maximum 467ms, but did not identify their cause. Both wrappers were
+removed in reverse order.
+
+### 500-File Detail
+
+Two fresh 500-JPEG cohorts were generated from the same source files, with
+distinct synthetic XMP labels. Each has 400 embedded Descriptions and 100
+without; corresponding descriptions and dimensions were checked, and no
+email-like metadata was detected. The files were preloaded as browser `File`
+objects and delivered to the real input by a synthetic change event; native
+picker and cold disk time are excluded. Before the first arm, all 500 hashes
+were absent from local media-api and loader status, with positive controls.
+
+| Boundary | Vite Kupua | Kahuna |
+| --- | ---: | ---: |
+| Files / bytes | 500 / 136,374,778 | 500 / 136,375,278 |
+| App-search corpus before arm | 162 | 662 |
+| Last storage PUT acknowledgement | 83.790s | 14.747s |
+| Last first-observed COMPLETED status | 167.813s | 159.086s |
+| Last filename Description PUT acknowledgement | 44.268s | 83.499s |
+| App completion | 167.961s | 519.114s |
+| Correct independently read Descriptions | 500/500 | 500/500 |
+| Sampled frame gaps over 100ms / maximum | 187 / 401ms | 1,258 / 15,179ms |
+| Sampled long tasks over 100ms / maximum | 170 / 384ms | 424 / 518ms |
+
+The Kupua arm recorded 500 successful prepare, storage and queued-status
+requests, 1,465 successful status GETs and 100 successful filename PUTs.
+The upload store showed no pending or attention items and Activity displayed
+`500 uploaded`. Independent reads matched all 400 embedded and 100 generated
+Descriptions. The foreground sample recorded 170 long tasks over 100ms,
+maximum 384ms, and no visibility change. Frame callbacks and long tasks are
+not physical-input or paint measurements. The collector and local-only guard
+passed controls, blocked no request and were removed. Another 447 POSTs ended
+with status zero; their route and error causes were not retained, so they
+cannot be attributed or classified as cancellations.
+
+The subsequent Kahuna cohort was also independently absent from both services
+with positive controls. A local cross-tab bridge passed a File SHA-1 control,
+then supplied all 500 files to the real Kahuna input. It recorded one bulk
+prepare, 500 successful storage PUTs and queued-status POSTs, 2,271 successful
+status GETs and 100 successful filename PUTs. All 500 loader completions were
+observed, and the upload manager was sampled with all 500 uploaded at 519.114s;
+its sampled completion does not itself await filename follow-ups. Independent
+reads matched all 400 embedded and 100 generated Descriptions. The XHR, fetch
+and local-only guard controls passed, no guard block occurred, and the
+observers and temporary bridge tab were removed. No visibility change was
+recorded. The manager sample was scheduled every 250ms, but a busy page can
+delay it; callback gaps are not proof of physical input or paint latency.
+
+Both apps completed and preserved the checked data in this one serial pair;
+Kahuna's sampled UI completion was about 351s later, after its loader statuses
+and filename writes had already completed. The index grew between arms to
+1,162 app-search results and backend load was uncontrolled. The app completion
+contracts differ, frame-sampling overhead is present, and the user agents are
+not a balanced bracket. This is a current local scale witness, not a universal
+failure threshold, production-capacity result or proof of the jank source.
+
+## Rights Parity: Local Comparison, 12 December
+
+A fresh 100-image cohort had empty starting Rights, explicit edit grants, no
+crops and no leases; a separate cropped image was retained as an untouched
+control. Both apps computed the same ordered cohort fingerprint. Kahuna loaded
+all target resources before synthetic selection; its real Rights form submitted
+a synthetic creator. Its first arm recorded 100 successful Rights PUTs and 100
+derived metadata POSTs, last acknowledgements at 4.808s and 5.698s, peak 51
+browser-outstanding combined writes, and the Rights batch-complete event at
+6.268s. Independent reads confirmed all 100 intended Rights and derived values,
+preserved checked unrelated effective and raw override fields, labels, crop and
+lease counts, and the separate control. XHR, fetch and local-only guard controls
+passed; observers were removed.
+
+The following Kupua arm is **invalid for the intended matched comparison**:
+the browser driver appended the new Creator text to the existing text instead
+of replacing it, and the combined value was submitted. The mounted editor
+reported all 100 acknowledged and observed; independent reads confirmed all
+100 Rights and bylines contained that actual combined value and preserved the
+same checked unrelated fields and control. Its observer was removed. This is a
+driver error, not evidence that Kupua appended a value submitted as replacement.
+Do not use this arm's timing in the comparison. A future explicit attempt must
+verify the actual input value before Save; no uncertain write is replayed.
+
+Two subsequent Kupua saves used explicitly selected input text and verified
+the exact Creator value before submission. Their 100 Rights PUTs and 100
+derived POSTs all returned 200 in each arm, with peak 20 browser-outstanding
+combined writes. Mounted editor receipts finished at 8.295s and 7.464s with
+100 acknowledged and observed, zero excluded. Independent reads after each
+matched every intended Rights and derived value, the checked unrelated raw and
+effective fields, labels, crop and lease counts, and the separate control.
+The final Kahuna arm reloaded its selected resources, verified all 100 current
+values, and saved the other creator. Its 100 Rights and 100 derived writes
+returned 200, peak combined writes were 51, and its batch event was at 5.653s;
+the same independent checks passed. All relevant observers and guards were
+removed. The first Kahuna arm changed the cohort from Unknown Rights, while
+the later arms changed a creator within the same category. The independent reads
+in this preliminary sequence were after the app signals, not timed to a common
+readback boundary.
+
+**Same-category bracket.** A subsequent Kahuna / Kupua / Kupua / Kahuna
+sequence used the same 100 targets, alternating two verified synthetic Creator
+values within GNM Photography. The selected values and exact memberships were
+checked before each Save; Kahuna reloaded its target resources after the other
+client's edits. After each app's completion signal, an identical read-only
+100-ID media-api mget checked Rights, Byline, Credit and Image Type; when needed
+it repeated after 500ms. Times are from Save, in seconds.
+
+| Boundary | Kahuna first | Kupua first | Kupua second | Kahuna second |
+| --- | ---: | ---: | ---: | ---: |
+| Last Rights PUT acknowledgement | 4.682 | 4.641 | 4.362 | 3.703 |
+| Last derived POST acknowledgement | 5.483 | 8.128 | 7.591 | 4.455 |
+| App completion signal | 6.046 | 9.337 | 8.763 | 5.018 |
+| All 100 independently verified | 7.409 | 9.726 | 9.124 | 6.253 |
+| Verification reads | 2 | 1 | 1 | 2 |
+| Peak browser-outstanding combined writes | 47 | 20 | 20 | 60 |
+
+All four arms recorded 100 successful Rights PUTs and 100 derived POSTs.
+Kupua's mounted receipts reported all 100 acknowledged and observed, with zero
+excluded. Separate post-arm reads confirmed the checked unrelated effective
+and raw override metadata, labels, crop and lease counts on all 100, and the
+untouched control. Collectors and local-only guards passed positive controls,
+reported no failures or overflow, and were removed. App signals differ:
+Kahuna broadcasts batch completion; Kupua waits for its editor receipt.
+The independent reads begin only after those signals and include response and
+500ms retry timing; they are comparable checks, not exact backend transition
+times. Fetch and XHR response boundaries also differ. This is one local bracket,
+not a production or shared-service capacity result.
+
+At this point the direct GET with omitted `q` returned 170 images, while the
+default empty-query searches returned 162; the eight extra direct-GET hits had
+soft-deletion markers. Omitted and empty `q` have intentionally different legacy
+GET defaults ([deviations](deviations.md)); both app searches used the latter.
+All 100 selected targets were present in Kahuna's loaded results. Report 162 as
+the app-search corpus, not 170, for this comparison.
+
+## Upload Parity: Local Bracket, 12 December
+
+The first arm of a planned Kupua / Kahuna / Kahuna / Kupua comparison used a
+new 17-file cohort: ten JPEGs, six TIFFs and one PNG, 371,486,799 bytes.
+It is based on the later 7 December workload; the exact 2 December source
+manifest is not available, so this is not an exact rerun. Distinct XMP labels
+create fresh identities and two email-bearing XMP fields were removed from all
+variants. ExifTool checks found no email-like metadata and the same three
+embedded descriptions and dimensions across each set. Browser input used local
+files after preflight reading, not a cold native picker.
+
+Before submission, all 17 first-arm identities were absent from both local
+media-api and loader; a known image was a positive control for each. A loader
+control then returned 502 before any files were submitted. Following the
+operator's restart after laptop sleep, the Grid JVM was connected to loopback
+Elasticsearch, five loader controls returned 200, and the full absence and
+positive checks passed again. Sleep is a possible explanation, not an
+established cause of the 502.
+
+The first Vite Kupua arm recorded 17 successful prepare requests, storage PUTs
+and queued-status POSTs, 17 first-observed COMPLETED identities and 14 successful
+filename-Description PUTs. From the actual input change, the last storage
+acknowledgement was 14.188s, the last first-observed COMPLETED status 106.194s,
+the last filename PUT acknowledgement 106.469s, and the matching upload store
+settled with no follow-up attention at 107.584s. Activity displayed `17 uploaded`.
+Independent media-api reads matched all 17 identities and all 17 expected
+Descriptions, including three embedded originals. A collector and local-only
+guard passed positive controls, recorded no guard blocks or overflow, and were
+removed. One other-route POST ended as a browser failure/abort without
+attribution; no cause or downstream effect was established.
+
+The following Kahuna arm used 17 distinct identities, independently absent from
+the same services with positive controls; it contained 371,486,814 bytes. Its
+real file input admitted all 17. The XHR and fetch collectors and local-only
+guard each passed controls and were removed. Kahuna made one successful bulk
+prepare, 17 storage PUTs, 17 queued-status POSTs, 483 successful status GETs
+and 14 filename-Description PUTs. All 17 distinct statuses were observed
+COMPLETED. From input change, the last storage acknowledgement was 9.801s,
+last first-observed COMPLETED status 98.704s, and last filename PUT
+acknowledgement 98.929s. Its matching upload-manager job was sampled with all
+17 marked uploaded at 98.923s; unlike Kupua's store settlement this signal
+does not itself await filename follow-ups. Independent media-api reads matched
+all 17 identities and descriptions, including the three embedded originals.
+There were no guard blocks or collector overflow.
+
+The second Kahuna arm used another independently absent, disjoint cohort of
+371,486,814 bytes. It recorded one successful bulk prepare, 17 successful
+storage PUTs and queued-status POSTs, 17 COMPLETED identities, 466 successful
+status GETs and 14 filename PUTs. Last storage, first-observed COMPLETED and
+filename acknowledgements were 7.272s, 98.490s and 98.754s; the manager
+sampled all 17 uploaded at 98.746s. Independent reads matched every image and
+Description. XHR, fetch and guard controls passed; no guard block or overflow
+was recorded, and observers were removed.
+
+The final Kupua arm used a fourth independently absent, disjoint cohort of
+371,486,799 bytes. It recorded 17 successful prepare requests, storage PUTs and
+queued-status POSTs, 17 COMPLETED identities, 160 successful status GETs and
+14 filename PUTs. Its last storage, first-observed COMPLETED and filename
+acknowledgements were 14.612s, 105.978s and 106.395s; the matching upload store
+settled without follow-up attention at 107.491s. Activity displayed `17 uploaded`.
+Independent reads matched every image and Description. The collector and guard
+controls passed; no guard block or overflow occurred and the observer was
+removed. One other-route POST had status zero without a captured reason.
+
+| Boundary, seconds | Kupua first | Kahuna first | Kahuna second | Kupua second |
+| --- | ---: | ---: | ---: | ---: |
+| Last storage PUT acknowledgement | 14.188 | 9.801 | 7.272 | 14.612 |
+| Last first-observed COMPLETED status | 106.194 | 98.704 | 98.490 | 105.978 |
+| Last filename PUT acknowledgement | 106.469 | 98.929 | 98.754 | 106.395 |
+| App completion | 107.584 | 98.923 | 98.746 | 107.491 |
+
+At the common later-of-status-or-filename-acknowledgement boundary, Kupua was
+7.540s and 7.641s later than the adjacent Kahuna arms, about 7.1% of Kupua's
+time. Each arm independently matched all 17 images and Descriptions. Kahuna's
+sampled uploaded state does not await filename follow-ups; Kupua's store
+settlement does. Fetch response headers and XHR `loadend` are different
+boundaries, and visibility was not continuously recorded. The index grew and
+backend load was uncontrolled. Local logs in the broader 16:48–17:05 window
+contained ten loader and three media-api metrics-related error headers, no
+other ERROR/FATAL headers in those services, and none in metadata-editor or
+Thrall; no causal attribution was established.
+
+This bracket repeats the direction of the [2 December comparison](#matched-large-file-upload-comparison-2-december),
+but does not isolate transfer scheduling, backend processing or polling. The
+earlier bounded-polling candidate remains an investigation opportunity, not an
+approved change: extra reads can affect service load. No general production
+parity or shared-capacity claim follows. Checkout HEAD was `244fc916898e`;
+`kupua/src` and Vite config had no reported Git changes, but served module
+contents were not independently hashed.
+
+## Manual Crop: Controlled Refusal and Activity, 12 December
+
+On the same local image, the real crop editor selected a new landscape crop.
+A browser interceptor returned a synthetic 422 before the crop POST could reach
+the service; it recorded one refusal and zero forwarded crop POSTs. Independent
+readback retained all three existing exports. The editor stayed open and Activity
+showed `Crop` / `Not saved`. After returning to Detail and clearing the existing
+selection, `Select it` returned to Search and selected the intended image alone.
+The local-only mutation guard passed a positive control and blocked no real
+request; the interceptor was removed. This is a controlled rejection, not a
+natural service failure, uncertain write, retry or acknowledged-but-unseen test.
+
+## Full Frame: Local Save and Repeat, 12 December
+
+The previously cropped disposable image was selected in Kupua. Its real
+two-step Full frame action made one crop POST, HTTP 200. Independent media-api
+readback showed the expected full-frame export at `(0, 0, 1280, 853)` alongside
+both prior crops, with checked metadata, Rights and labels unchanged and no
+collection membership. Once settled, the control reported `Already has a full
+frame`; activating it again made no additional crop POST in the observed window.
+Kahuna showed the full frame and loaded its thumbnail after reload. The local-only
+guard passed a positive control, blocked no real request and was removed. This
+is a single successful Kupua action and a cross-client read, not a Kahuna write,
+failure/recovery or timing comparison.
+
+## Collections: Local Membership and Tree Witness, 12 December
+
+The disposable local tree was initially empty, so Kupua's authorized root
+admin created a unique root, and its Browse tree created a child. Both create
+POSTs returned 200 and independent collection-service reads showed the nodes.
+With one explicitly selected image, the Browse action added the child path;
+its POST returned 200. The collection service and media-api both showed that
+exact membership, and Kahuna displayed it after reload. Before the add, the
+collection service returned its normal no-record 404 and media-api showed no
+membership.
+
+Kupua's Browse removal returned 200; independent reads then showed an empty
+membership list in both services, with checked metadata, Rights, labels and
+crop count unchanged. Kahuna also showed no membership after reload. Kupua's
+confirmed child deletion was verified by a fresh tree read; its browser
+observer had expired before the action, so its response status was not
+captured. The confirmed root deletion returned 202, and a fresh tree read
+showed the original empty tree. The timed local-only guard covered both creates
+and membership changes, but expired before child deletion; a new positively
+controlled guard covered root deletion and was removed. This is a successful
+Kupua lifecycle with cross-client reads, not a Kahuna write, failure-state or
+speed comparison.
+
+## Leases: Cross-Client Replacement Witness, 12 December
+
+On the same disposable image as the crop witness below, the real Kupua Detail
+form added an allow-use lease and an allow-syndication lease. Both POSTs returned
+202 and an independent lease-service read showed both terms. Adding a deny-
+syndication lease prompted for replacement; after confirmation the POST returned
+202, the old syndication term was absent, and the unrelated allow-use term and
+its notes remained. Its ID changed; its actor was unchanged. Kupua's Activity
+badge remained at its two pre-existing issues. Kahuna, freshly reloaded, showed
+the same two terms.
+
+The real Kahuna form then confirmed replacement with allow-syndication; its POST
+returned 202. An independent lease-service read showed the intended replacement
+and the unrelated allow-use lease. Comparing all stored fields of that retained
+lease against its pre-Kahuna state found only its ID changed; its actor remained
+the same. The image's checked Description, labels and two crops remained. After
+reload, Kupua showed both current terms, and its Activity badge still showed the
+same two issues. Both local-only mutation guards passed positive controls and
+blocked no real requests; observers were removed. This single-user success path
+corroborates the identity-replacement part of [GRID-027](bug-backlog.md#grid-027),
+not its possible attribution change or failure-between-writes scenario. It is not
+a matched timing comparison or proof of other lease paths.
+
+**Individual removal.** Kahuna's confirmed delete removed the syndication
+lease, HTTP 202; an independent lease-service read retained the unrelated
+allow-use lease. Kupua still displayed the old cross-client value until it was
+reloaded. Its confirmed delete of the remaining use lease also returned 202;
+an independent service read was empty and Kahuna showed no leases after
+reload. Both positively controlled local-only guards blocked no real requests
+and were removed. These are sequential different-target-type removals, not a
+timing comparison or proof of live cross-client synchronization.
+
+## Manual Crop: Cross-Client Local Witness, 12 December
+
+On a disposable image from the fresh Upload batch, unknown Rights initially
+disabled cropping. The real Kupua Rights form set a synthetic local GNM
+Photography creator; the Rights PUT and derived metadata POST returned 200,
+and an independent read confirmed the resulting Rights, creator and credit.
+Kupua's real crop editor then saved a square without its circular mask, with
+bounds `(213, 0, 853, 853)`; its crop POST returned 200. An independent
+media-api read showed one matching square export and 853 x 853 master. Kahuna
+listed the export and loaded both its thumbnail and selected image.
+
+Kahuna then saved a 16:9 crop of the same image, with bounds
+`(0, 66, 1280, 720)`; its crop POST returned 200. An independent read returned
+both exports with the requested bounds, aspect ratios and master dimensions.
+After reloading Kupua, both crop thumbnails appeared and its selected Kahuna
+crop loaded at 1280 x 720. The two untouched batch peers retained their checked
+metadata, Rights, labels and filenames and had no exports. Local-only mutation
+guards passed positive controls and blocked no real requests; both observers
+were removed. This checks successful creation and cross-client display, not
+pixel-level correctness, failure handling, timing parity or concurrent edits.
+
+## Signed Upload: Existing Images and Same-Batch Copy, 12 December
+
+Two diagnostic submissions each selected the same three existing local images
+and a fourth filename containing byte-identical bytes to the first. The repeat
+captured the actual input change: all four filenames were present. A source
+logpoint observed the same-batch repeated-hash branch once. In each submission,
+the browser observer recorded three successful prepare requests, three storage
+PUTs and three queued-status POSTs; no non-local mutation was dispatched and
+the observer reported no overflow. This is client-side request evidence, not a
+measurement of backend bandwidth or a Kahuna timing comparison.
+
+Activity displayed `3 already in Grid` and listed the three distinct filenames,
+without a separate entry for the fourth. The omitted copy is the explicitly
+accepted [same-submission coalescing trade-off](deviations.md): the first
+filename owns the result and later identical files have no separate receipt.
+Independent reads after each submission returned all three images with their
+checked metadata, Rights, labels and original filenames unchanged. The
+observer and logpoint were removed. The separate opportunity to skip transfers
+of images already in Grid remains [KUP-065](bug-backlog.md#kup-065).
+
+## Label Add: Partial Local Arm, 12 December
+
+An exploratory ten-image Vite Kupua selection used a fresh synthetic label and
+the same eligible, restored cohort as the lifecycle comparison below. Fresh
+before reads confirmed the label absent from all 20 intended comparison targets
+and a protected control. The mounted selection store established membership;
+the real Details Add label control submitted the action. A positively identified
+mounted editor subscription and bounded fetch observer captured the receipt and
+requests; setup and later verification were outside the timed action.
+
+The receipt finished at 1.197 s from commit with nine acknowledged and observed,
+one rejected and zero excluded. Nine label POSTs returned 200, the last at
+0.549 s; a tenth owning metadata GET returned 502 before its label POST. Peak
+browser-outstanding label POSTs were nine. Independent mget returned all 21
+images: the nine saved targets had the intended new label and checked effective
+metadata and Rights unchanged, while the other cohort and protected control
+retained their original labels and checked metadata. The tenth target did not
+receive the label. Activity reported `Not saved on 1 of 10`, and `Select it`
+selected the precise failed target. A later fresh singleton read could read it
+but still found the label absent. No failed or uncertain operation was replayed.
+
+The browser failure was on a read before dispatch, not a label-service refusal.
+The operator supplied a Vite proxy error at 15:07:59 reporting `getaddrinfo
+ENOTFOUND` for the local metadata hostname and the same image; the recorded
+browser request ran from 15:07:59.455 to 15:07:59.538 UTC. This identifies a
+local name-resolution failure at the proxy boundary, not a metadata-editor
+rejection. The metadata hostname had no `/etc/hosts` entry but three later Node
+lookups resolved to loopback; twenty later owning metadata reads returned 200.
+Local API and loader names already had loopback entries. The historical
+[local API DNS mitigation](../experiments/es-transport/earlier-e2e-perf-failures.md#local-api-dns-failure-and-retained-mitigation)
+preserves the HTTPS hostname using a targeted hosts entry; adding one for this
+metadata hostname is a local operator decision, not a product fix or proof of
+the underlying intermittent DNS cause. The broader nginx error window also
+contained loopback LocalStack connection refusals, but no request-level link to
+this 502 was established. Metadata-editor had no ERROR headers in the window;
+media-api and loader had recurring metrics-related errors.
+
+The observer was removed. This is a valid partial outcome, not a successful
+ten-image timing baseline or evidence of frontend data loss; a Kahuna comparison
+cannot establish speed parity against this incomplete arm. The failed edit was
+not replayed.
+
+**Hosts mitigation and distinct-label retest.** The operator added a loopback
+hosts entry for the local metadata hostname. Node's system lookup returned only
+loopback, and the already-running Vite process successfully proxied a fresh
+metadata read for the previously failed image without a restart. Twenty further
+concurrent owning metadata GETs across both cohorts returned 200. This confirms
+the current setup works, not that intermittent DNS failures are generally fixed.
+
+A different synthetic label was absent on all 20 targets and the control. In a
+sequential Kahuna-then-Kupua pair, scripted selection setup preceded the real
+label-entry controls; neither arm retried the earlier failed edit. Kahuna sent
+ten label POSTs, all 200, last acknowledgement 0.249 s from Save, peak ten
+browser-outstanding, and its label batch-complete event fired at 0.793 s. Kupua
+sent ten label POSTs, all 200, last acknowledgement 0.462 s, peak ten, and its
+actual mounted editor receipt finished at 0.940 s with ten acknowledged and
+observed, zero excluded. Kupua also made ten owning metadata GETs and three
+mgets; Kahuna had 30 singleton image GETs, not attributed to specific callers.
+No failed requests or collector overflow were recorded; observers were removed.
+
+Independent mgets after each arm returned all 21 images. Both cohorts had their
+exact expected labels and unchanged checked metadata and Rights; the control
+remained unchanged. The earlier failed label remained absent on its target.
+The two cohorts were distinct and nine Kupua targets carried the prior trial's
+label, so starting label sets were not identical. Media-api logged recurring
+metrics error headers in the broad retest window; metadata-editor and loader had
+no ERROR headers. These are single local observations with different completion
+signals, not a production result, balanced bracket or proof of DNS stability.
+
+## Soft Delete: Five-Image Local Pair, 12 December
+
+The operator authorized mutations on a disposable local Grid and restarted the
+backend before the trial. Vite Kupua used `ApiDataSource` with local API topology;
+Kahuna was the legacy frontend. The Grid JVM had loopback connections to local
+Elasticsearch. Checkout HEAD was `244fc916898e`; `kupua/src` and Vite config had no
+reported Git changes, but served module contents were not independently hashed.
+
+The existing scrolling publication browser case was extended to select a resident
+Grid image, publish an explicit deletion marker, retain its and its neighbours'
+geometry and selection, block ordinary image actions, and skip it in Detail
+traversal. The three existing density cases passed; Table and Justified retained
+their unavailable-slot checks. This is an isolated fixture, not a real Delete.
+
+Fresh reads identified ten distinct images with no crops or usages and explicit
+Delete grants, plus a crop-protected control without a grant. Five were assigned to
+each app. Kupua selected through its mounted store; Kahuna used scripted selection
+controls. Both used their real two-step Delete controls with scripted clicks. The
+first Kupua confirmation expired during tool interaction and sent nothing; the
+measured action used both activations in one browser job. Selection and independent
+verification reads are outside the action timings. Bounded in-memory request
+observers were removed; Kupua fetch collection saw a positive mget control. Kahuna
+XHR collection observed all five actual Delete responses.
+
+| Boundary | Vite Kupua | Kahuna |
+| --- | ---: | ---: |
+| Targeted soft deletes / HTTP 202 | 5 / 5 | 5 / 5 |
+| Last response from confirmation | 514 ms | 207 ms |
+| Peak browser-outstanding Delete requests | 3 | 5 |
+| App completion event | Not captured | 764 ms |
+| Selection cleared | By first check at 5.18 s | By first check at 4.42 s |
+| Independent explicit deletion markers | 5 / 5 | 5 / 5 |
+
+Independent mgets after each arm returned all 11 images. For each app's targets,
+checked effective metadata, Rights, labels and crop/usage counts matched their
+before state. The five other-arm images and protected control retained their expected
+deletion state and checked metadata and crop/usage counts; the protected control's
+Kupua Delete action was inactive. This does not exhaustively compare every field.
+Both apps cleared selection; no Activity issue remained visible on Kupua at the
+first check. Kahuna's completion event is not independent state confirmation.
+
+The broader local log window contained ten Delete mentions and recurring media-api
+CloudWatch/metrics errors, including before these actions; no causation or server-side
+request duration was established. Metadata-editor and loader had no ERROR headers
+in that window. This is one sequential local pair on different images, not a matched
+bracket, physical-input measurement, production benchmark, or proof at larger sizes.
+The ACK difference does not establish a comparable end-to-end completion difference.
+
+**Kupua Undelete follow-up.** The same five Kupua targets were found in a normal
+`is:deleted` search, then selected through the mounted store. Fresh mget returned
+all five with explicit deletion markers; the UI offered Undelete. Scripted
+two-step confirmation sent five PUTs, all HTTP 202: the last acknowledgement
+was 1.322 s from confirmation, peak browser-outstanding PUTs were three, and a
+selection-store subscription observed the selection clear at 2.529 s. Two mgets
+were observed during the action; the bounded fetch observer recorded no failed
+requests or overflow and was removed. An independent later mget returned all
+11 targets and controls: all five restored images had no deletion marker and
+were archived, their checked effective metadata, Rights, labels and crop/usage
+counts matched baseline, and the five still-deleted Kahuna targets plus the
+protected control retained their expected state and checked fields. This is one
+local scripted-input observation, not an exhaustive integrity test.
+
+**Kahuna Undelete follow-up.** The other five deleted targets were found in a
+normal `is:deleted` search and selected through scripted controls. Scripted
+two-step confirmation sent five PUTs, all HTTP 202: the last acknowledgement
+was 461 ms from confirmation and peak browser-outstanding PUTs were five. The
+Kahuna `images-undeleted` event fired at 1.020 s and a DOM observer saw selection
+clear at 1.034 s. Ten singleton image GETs were observed; the bounded fetch/XHR
+observer reported no failures or overflow and was removed. An independent mget
+returned all 11: all five Kahuna targets had no deletion marker and were archived;
+their checked effective metadata, Rights, labels and crop/usage counts matched
+baseline. The five previously restored Kupua targets and protected control retained
+their expected state and checked fields.
+
+The observed selection-clear times, 2.529 s in Kupua and 1.034 s in Kahuna,
+use different observers and include different frontend behavior. Both were
+captured before the independent reads, not at the independent-confirmation
+boundary. The sequential five-image pair is a lead on local latency and request
+pressure, not a balanced benchmark, production claim or justification to increase
+concurrency. The restored images remain archived by Grid's Undelete contract.
+
+**Ten-image Delete follow-up, reversed order.** Both normal Search views had the
+same initial 32-image order. Fresh singleton reads established two disjoint sets
+of ten with explicit Delete grants and no crops or usages; each set had five
+already-archived images. Kahuna ran first, using scripted checkbox selection and
+two-step confirmation; Kupua followed with store-based selection and scripted
+confirmation. Selection setup and independent verification reads were excluded.
+
+| Boundary | Kahuna | Vite Kupua |
+| --- | ---: | ---: |
+| Delete requests / HTTP 202 | 10 / 10 | 10 / 10 |
+| Last acknowledgement from confirmation | 300 ms | 551 ms |
+| Peak browser-outstanding Delete requests | 10 | 3 |
+| App completion event | 845 ms | Not captured |
+| Selection clear | 869 ms, DOM observer | 1.696 s, store subscription |
+| Independent explicit deletion markers | 10 / 10 | 10 / 10 |
+
+Kahuna's observer recorded 20 singleton image GETs; Kupua's recorded ten
+singleton image GETs and two mgets. No failed requests or recorder overflow
+were recorded. Kupua's fetch collector passed an mget positive control; actual
+Kahuna Delete responses positively witnessed its XHR collector. Each independent
+mget returned all 21 images. Target effective metadata, Rights, labels, archived
+state and crop/usage counts matched baseline; the ten other-arm images and the
+protected control retained their expected deletion states and checked metadata
+and crop/usage counts. The protected control was not included in either action.
+Observers were removed after each arm.
+
+This is a second small, sequential local pair with different cohorts and unequal
+selection-clear observers, not an ABBA bracket at one workload or a production
+capacity test. The independent checks were after app settlement, not timed as a
+common boundary. Both sizes show a local acknowledgement and selection-clear
+gap, but they do not by themselves justify changing concurrency or establish the
+cost of a larger selection.
+
+**Ten-image Undelete follow-up, reversed order.** Both `is:deleted` views
+contained their exact ten-target cohorts from the preceding Delete pair. The
+same setup and scripted confirmation methods were used, Kahuna first. A
+store subscription measured Kupua's selection clear; a DOM mutation observer
+measured Kahuna's. Both request collectors were bounded and removed; Kupua's
+passed an mget control and Kahuna's observed its actual PUT responses.
+
+| Boundary | Kahuna | Vite Kupua |
+| --- | ---: | ---: |
+| Undelete PUTs / HTTP 202 | 10 / 10 | 10 / 10 |
+| Last acknowledgement from confirmation | 498 ms | 579 ms |
+| Peak browser-outstanding PUTs | 10 | 3 |
+| App completion event | 1.054 s | Not captured |
+| Selection clear | 1.078 s | 4.347 s |
+| Independent restored and archived | 10 / 10 | 10 / 10 |
+
+Each independent mget returned all 21 targets and controls. Checked effective
+metadata, Rights, labels and crop/usage counts matched baseline for all restored
+targets; the other arm and protected control retained their expected state and
+checked metadata and crop/usage counts. Kahuna made 20 singleton image GETs;
+Kupua made ten singleton image GETs and three mgets. No failed requests or
+recorder overflow were recorded. The later independent checks were not timed as
+the same completion boundary. Local media-api logged two CloudWatch/metrics
+error headers in the broader period; metadata-editor and loader logged no ERROR
+headers. No timing impact is established.
+
+In Kupua, the three mget responses ended at 0.623, 1.741 and 4.284 s from
+confirmation, shortly before the 4.347 s selection clear; their callers and
+bodies were not captured. The lifecycle owner has a bounded 0/1/2.5/5 s readback
+sequence, but route timing alone does not prove those requests were its reads or
+that an earlier read would have confirmed all targets. Kahuna's 20 GETs ended by
+1.050 s. The consistent local selection-clear gaps across two different sizes
+and the ten-image observation tail warrant a controlled, caller-attributed
+readback study before changing polling. Neither browser outstanding requests nor
+local CloudWatch behavior establishes shared-service capacity or server work.
+
+**Readback attribution control.** The ten Kupua targets were explicitly
+deleted again and all ten deletion markers independently verified before a
+second scripted Undelete. Source-mapped logpoints in the actual lifecycle owner
+recorded counts only. Ten PUTs returned 202, last at 0.682 s from confirmation;
+the owner received ten images at 0.741 s but matched and accepted none. Its next
+read returned ten at 1.828 s and matched and accepted all ten. Selection cleared
+at 1.884 s. A later independent mget returned all 21 images, confirmed all ten
+restored and archived, and matched checked effective metadata, Rights, labels,
+crop/usage counts and the other cohort/protected controls. The fetch recorder
+reported no failed requests or overflow; the observer and logpoints were removed.
+
+This positively attributes these two reads and decisions to the lifecycle
+owner, and establishes that its first response did not satisfy the restore
+predicate in this particular repeat. It does not locate the exact backend
+transition between reads, attribute the earlier 4.347 s run's three mgets,
+or measure a shorter polling candidate. Logpoints add diagnostic overhead.
+Any candidate still needs a matched comparison of correct confirmation,
+request cost and failure behavior before changing the policy.
+
 ## Signed Re-upload Lookup Timing, 12 December
 
 Foreground Vite Kupua at `c859111f44`, using the disposable local Grid and signed transport. Used the real upload store and submission path with an in-memory fetch probe, not native picker timing or a shipped feature. The probe started one authenticated exact-ID read alongside preparation and scored only validated responses delivered before the storage PUT. The grace variant waited at most a nominal 25 ms after preparation if the read was pending, with a 250 ms batch budget; this was implemented at the prepare-response boundary, before any existing transfer-recovery work. Browser timers can overshoot. No transfer was skipped or replayed.
