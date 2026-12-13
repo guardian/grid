@@ -64,8 +64,11 @@ before a later run; even a focused run clears that directory.
 ### Local Projects and Ports
 
 [playwright.config.ts](../playwright.config.ts) starts the required servers.
-Ports **3020, 3030 and 3040** must be free. Ordinary synthetic E2E starts its
-own servers and dependency caches; leave interactive Kupua on 3000. The full
+Ports **3020 and 3030** must be free for every run, including focused runs, because
+history tests can navigate between the two origins. Port **3040** is needed only
+when the `justified-preview` project runs, including in the full suite. Ordinary
+synthetic E2E starts its own servers and dependency caches; leave interactive
+Kupua on 3000. The full
 wrapper can prepare missing fixture data on 9220, but does not kill listeners or
 other test runners. Do not run concurrent suites against the same test ports or
 overlap synthetic E2E with a measured performance campaign. Run manual diagnostics

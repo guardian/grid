@@ -58,7 +58,7 @@
     "@immich/justified-layout-wasm": "0.4.5",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-table": "^8.21.3",
-    "@tanstack/react-virtual": "^3.14.13",
+    "@tanstack/react-virtual": "^3.14.34",
     "@tanstack/router-zod-adapter": "^1.81.5",
     "client-zip": "^2.6.0",
     "cropperjs": "^2.3.1",

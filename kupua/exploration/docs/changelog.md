@@ -24,6 +24,17 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Update TanStack Virtual
+
+Upgrade the React virtualizer to 3.14.34 and Virtual Core to 3.20.0 without
+changing Kupua's row measurement, overscan, or scroll restoration policies.
+
+### 13 December 2026 - Start the Justified preview server only when selected
+
+Use Playwright's project-specific server for Justified preview. Focused tests
+outside that project skip its Vite instance; keep both shared origins for
+cross-origin history coverage.
+
 ### 13 December 2026 - Update Zustand
 
 Upgrade Zustand to 5.1.0 without changing store definitions or persisted state formats.

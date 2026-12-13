@@ -83,6 +83,13 @@ export default defineConfig({
       name: "justified-preview",
       testMatch: "**/justified-density.spec.ts",
       use: { ...devices["Desktop Chrome"], baseURL: "http://localhost:3040" },
+      webServer: {
+        command: "npm run dev:justified -- --strictPort",
+        env: { ...fixtureEnv, KUPUA_E2E_CACHE_DIR: "node_modules/.cache/vite-e2e-3040" },
+        port: 3040,
+        reuseExistingServer: false,
+        timeout: 60_000,
+      },
     },
     {
       name: "justified-indexed",
@@ -96,7 +103,7 @@ export default defineConfig({
     },
   ],
 
-  /* Auto-start the normal app and one isolated forced-seek app. */
+  /* Shared by Chromium history tests that navigate between the two origins. */
   webServer: [
     {
       command: "npm run dev -- --port 3020 --strictPort",
@@ -109,13 +116,6 @@ export default defineConfig({
       command: "VITE_POSITION_MAP_THRESHOLD=0 npm run dev -- --port 3030 --strictPort",
       env: { ...fixtureEnv, KUPUA_E2E_CACHE_DIR: "node_modules/.cache/vite-e2e-3030" },
       port: 3030,
-      reuseExistingServer: false,
-      timeout: 60_000,
-    },
-    {
-      command: "npm run dev:justified -- --strictPort",
-      env: { ...fixtureEnv, KUPUA_E2E_CACHE_DIR: "node_modules/.cache/vite-e2e-3040" },
-      port: 3040,
       reuseExistingServer: false,
       timeout: 60_000,
     },
