@@ -78,7 +78,6 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
 | [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Open residual; reproduced in a mounted-store receipt after the bounded authority repair | Editing correctness; original UI exclusions remain unattributed |
 | [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
-| [KUP-068](#kup-068) | Rechecked uncertain upload can omit its preset-label warning | Reproduced with a restored-descriptor control and real local reads | Upload recovery and Activity accuracy; no automatic replay |
 | [KUP-071](#kup-071) | Activity retains an unseen-restore warning after the restored image is loaded | Reproduced with a synthetic restored receipt and real local reads | Lifecycle Activity reconciliation; no lifecycle write was sent |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
@@ -182,7 +181,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-039](#grid-039) | More Like This can offer a dead-end action and rejects bare-text filters | Parked; source-confirmed, not reproduced live | Shared follow-up; does not block Kahuna-parity MLT in Kupua |
 
 <details>
-<summary>Completed bounded repairs and verification: 64 IDs</summary>
+<summary>Completed bounded repairs and verification: 65 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -219,6 +218,7 @@ legacy-category expansion remains accepted lag.
 | Work journal write volume (header, state string, detail pages) | [KUP-058](#kup-058) |
 | Rejected collection-create retry and lease issue wording | [KUP-069](#kup-069), [KUP-070](#kup-070) |
 | Same-page partial label repair and Activity counts | [KUP-066](#kup-066), [KUP-067](#kup-067) |
+| Preset label warning after a read-only upload recheck | [KUP-068](#kup-068) |
 | Accepted uploads that finish beyond the old observation window | [KUP-062](#kup-062) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
@@ -1130,7 +1130,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 **An uncertain upload recheck can leave an unapplied preset label unreported.**
 - **Controlled local witness:** an existing image had an embedded Description and lacked a synthetic preset label. A restored, unowned interrupted-upload descriptor was injected with that image's ID, an uncertain transfer receipt and the captured preset. The real Activity `Check upload` action read the local loader and image, found the image available, and displayed `Image available; transfer not confirmed`. The preset remained captured, but no label follow-up need or label-specific Activity notice appeared; an independent read confirmed the label was absent. Positively controlled fetch/XHR guards blocked no actual mutation during the recheck. The synthetic descriptor and its storage/membership entries were removed afterward. This is a controlled restored-state witness, not a natural transfer failure or a claim of production incidence.
 - **Mechanism:** [recheck reconciliation](../../src/stores/upload-jobs-store.ts#L481) creates a missing-label need only for an interrupted owned session; an unowned uncertain transfer with captured presets takes neither that path nor the automatic follow-up path. [The existing restored-attempt test](../../src/stores/upload-jobs-store.test.ts#L997) covers a visible described image with presets but currently expects no follow-up need.
-- **Expected / disposition:** OPEN. Tell the user the preset-label outcome needs checking when the transfer is uncertain and follow-ups were not owned; do not resend the upload or label automatically, and do not imply a confirmed failure when it may already have been applied. Keep this distinct from KUP-064's Description-specific reporting.
+- **Disposition: DONE locally (13 December).** An unowned recheck records unconfirmed preset labels if the transfer is uncertain and no label result is known. The [restored-attempt regression](../../src/stores/upload-jobs-store.test.ts) verifies both warnings after reload, the existing read count, no transfer or follow-up replay, and the no-presets control. Distinct from KUP-064's Description reporting.
 
 #### KUP-067
 **A completed label repair can leave an obsolete Activity issue.**

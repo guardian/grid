@@ -488,7 +488,9 @@ async function observeAttempt(id: string): Promise<void> {
       const descriptionExpected = runFollowups !== undefined || attempt.submission?.outcome !== "accepted";
       const missingDescription = !eligible && descriptionExpected && attempt.presets !== undefined && !result.hasDescription
         && !attempt.followupNeeds?.some(need => need.kind === "description");
-      const missingLabels = interruptedSession && !!runFollowups && !!attempt.presets?.length;
+      const labelsUnconfirmed = !ownsFollowup && (!attempt.submission || attempt.submission.outcome === "uncertain");
+      const missingLabels = !!attempt.presets?.length && (labelsUnconfirmed || interruptedSession && !!runFollowups)
+        && !attempt.followupNeeds?.some(need => need.kind === "labels") && !attempt.followups?.some(row => row.kind === "labels");
       const lost = { outcome: "not-sent", cause: "session-lost", lostAt: sessionLoss?.lostAt } as const;
       observation.delete(id);
       followupSessions.delete(id);
@@ -497,10 +499,11 @@ async function observeAttempt(id: string): Promise<void> {
           followups: [...attempt.followups ?? [],
             ...missingDescription ? [{ kind: "description" as const, label: "Description",
               summary: interruptedSession ? "Not saved. Open it to check." : "Not confirmed. Open it to check.", pending: false, attention: true }] : [],
-            ...missingLabels ? [{ kind: "labels" as const, label: "Preset labels", summary: "Not saved. Open it to check.", pending: false, attention: true }] : []],
+            ...missingLabels ? [{ kind: "labels" as const, label: "Preset labels",
+              summary: labelsUnconfirmed ? "Not confirmed. Open it to check." : "Not saved. Open it to check.", pending: false, attention: true }] : []],
           followupNeeds: [...attempt.followupNeeds ?? [],
             ...missingDescription ? [{ kind: "description" as const, ...(interruptedSession ? lost : { outcome: "unconfirmed" as const }) }] : [],
-            ...missingLabels ? [{ kind: "labels" as const, ...lost, count: attempt.presets?.length }] : []],
+            ...missingLabels ? [{ kind: "labels" as const, ...(labelsUnconfirmed ? { outcome: "unconfirmed" as const } : lost), count: attempt.presets?.length }] : []],
         }),
       });
       if (presets) startUploadFollowups(id, attempt.statusId, attempt.name, result.hasDescription, presets);

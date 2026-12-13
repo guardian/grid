@@ -994,12 +994,12 @@ describe("route-independent upload jobs", () => {
     expect(uploadBatchMembership.getState().batches.get(batch)?.ids).toEqual([id, "e".repeat(40)]);
   });
 
-  it.each([[true, true], [false, true], [true, false]])("retains transfer uncertainty after a read-only upload recheck (has Description: %s, has receipt: %s)", async (hasDescription, hasReceipt) => {
+  it.each([[true, true, true], [false, true, true], [true, false, true], [true, true, false]])("retains uncertainty after a read-only upload recheck (Description: %s, receipt: %s, presets: %s)", async (hasDescription, hasReceipt, hasPresets) => {
     vi.useFakeTimers();
     trackDescriptorWrites();
     const statusId = "a".repeat(40);
     const batch: UploadBatch = { id: "local-interrupted", createdAt: Date.now(), restored: true, attempts: [{
-      id: "unowned-attempt", name: "interrupted.jpg", size: 10, phase: "interrupted", statusId, presets: ["News"],
+      id: "unowned-attempt", name: "interrupted.jpg", size: 10, phase: "interrupted", statusId, presets: hasPresets ? ["News"] : [],
       ...(hasReceipt && { submission: { outcome: "uncertain", stage: "transfer" } }),
     }] };
     const followups = vi.fn();
@@ -1017,7 +1017,18 @@ describe("route-independent upload jobs", () => {
       expect(loadUploadBatches()[0].attempts[0].submission?.outcome).toBe(hasReceipt ? "uncertain" : undefined);
       expect(uploadAttention(attempt)).toBe(true);
       expect(outstandingBatch(current)).toBe(true);
-      expect(loadUploadBatches()[0].attempts[0].followupNeeds).toEqual(hasDescription ? undefined : [{ kind: "description", outcome: "unconfirmed" }]);
+      const expected = [
+        ...hasDescription ? [] : [{ kind: "description", outcome: "unconfirmed" }],
+        ...hasPresets ? [{ kind: "labels", outcome: "unconfirmed", count: 1 }] : [],
+      ];
+      expect(loadUploadBatches()[0].attempts[0].followupNeeds).toEqual(expected.length ? expected : undefined);
+      if (hasPresets) expect(attempt.followups).toContainEqual({ kind: "labels", label: "Preset labels", summary: "Not confirmed. Open it to check.", pending: false, attention: true });
+      const { activityFile } = await import("@/lib/activity-view");
+      const restoredRow = activityFile(loadUploadBatches()[0].attempts[0]);
+      expect(restoredRow.reason).toContain("Image available; transfer not confirmed");
+      if (hasPresets) expect(restoredRow.reason).toContain("Labels not confirmed");
+      expect(observeGridUpload).toHaveBeenCalledTimes(1);
+      expect(observeUploadedImage).toHaveBeenCalledTimes(1);
       expect(followups).not.toHaveBeenCalled();
       expect(submitGridUpload).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
