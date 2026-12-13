@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Update Justified layout WASM
+
+Pin the Justified layout engine to 0.4.6. Upstream removed the WebAssembly SIMD
+requirement for older CPU compatibility without changing the layout algorithm.
+Kupua's layout and scrolling code is unchanged.
+
 ### 13 December 2026 - Update TanStack Virtual
 
 Upgrade the React virtualizer to 3.14.34 and Virtual Core to 3.20.0 without
