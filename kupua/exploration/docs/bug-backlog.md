@@ -78,8 +78,6 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
 | [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Open residual; reproduced in a mounted-store receipt after the bounded authority repair | Editing correctness; original UI exclusions remain unattributed |
 | [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
-| [KUP-066](#kup-066) | Activity retains stale step totals after partial repair | Reproduced locally with a controlled label-add refusal | Activity accuracy; separate from label data integrity |
-| [KUP-067](#kup-067) | Activity retains a resolved multi-step label issue | Reproduced locally after an ordinary Details repair | Activity accuracy; separate from KUP-066's stale totals |
 | [KUP-068](#kup-068) | Rechecked uncertain upload can omit its preset-label warning | Reproduced with a restored-descriptor control and real local reads | Upload recovery and Activity accuracy; no automatic replay |
 | [KUP-071](#kup-071) | Activity retains an unseen-restore warning after the restored image is loaded | Reproduced with a synthetic restored receipt and real local reads | Lifecycle Activity reconciliation; no lifecycle write was sent |
 
@@ -184,7 +182,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-039](#grid-039) | More Like This can offer a dead-end action and rejects bare-text filters | Parked; source-confirmed, not reproduced live | Shared follow-up; does not block Kahuna-parity MLT in Kupua |
 
 <details>
-<summary>Completed bounded repairs and verification: 62 IDs</summary>
+<summary>Completed bounded repairs and verification: 64 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -220,6 +218,7 @@ legacy-category expansion remains accepted lag.
 | Manual metadata write and Rights derived write serialised per image | [KUP-059](#kup-059) |
 | Work journal write volume (header, state string, detail pages) | [KUP-058](#kup-058) |
 | Rejected collection-create retry and lease issue wording | [KUP-069](#kup-069), [KUP-070](#kup-070) |
+| Same-page partial label repair and Activity counts | [KUP-066](#kup-066), [KUP-067](#kup-067) |
 | Accepted uploads that finish beyond the old observation window | [KUP-062](#kup-062) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
@@ -1138,7 +1137,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 - **Trigger / observed:** following the controlled two-peer label-arrow failure in [KUP-066](#kup-066), one peer was repaired through a synthetic same-intent store submission. The operator-facing `Select it` action selected the remaining peer. Adding its missing new label through the normal Details control was acknowledged and observed; independent reads showed the old label absent and new label present on all three images. Activity still showed `2 saved, 2 not saved` and `Select it` for that now-repaired peer.
 - **Mechanism:** [scope construction and issue indexing](../../src/stores/metadata-editor-store.ts#L179) retain every original add/remove scope for each partially failed image, even if its removal step succeeded. The later user add resolves the add scope but cannot clear the already-completed removal scope. This is distinct from [KUP-066](#kup-066): even accurate step totals would not remove the obsolete issue.
 - **Expected:** a later confirmed repair of the failed step clears the issue when the original other step was already acknowledged, without clearing unresolved or uncertain work. Preserve per-image and per-scope distinctions and do not automatically resend writes.
-- **Disposition:** OPEN; controlled local failure plus a real Details repair, not a natural-incidence or metadata-loss claim. Fix and focused regression coverage belong in a separate session.
+- **Disposition: DONE for same-page known partial outcomes (13 December).** The editor no longer leaves already-satisfied scopes open. A later confirmed add can clear the remaining issue without repeating the acknowledged removal. [Store regression](../../src/lib/metadata-edit-execution.test.ts). Ambiguous or restored mixed-label receipts still are not reconstructed for reconciliation.
 
 #### KUP-066
 **Activity overstates failed label steps after one image is repaired.**
@@ -1146,7 +1145,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 - **Observed, 12 December:** in a three-image Upload batch, the source's label arrow removed an old label and added a new one on two peers. A controlled pre-dispatch 422 refused each peer's add after both removals returned 200. Activity displayed `2 saved, 2 not saved`. The actual mounted editor then explicitly reapplied the same intent to one peer, with the refusal removed; the save was acknowledged and observed. Independent reads found the new label on that peer but not the other. Activity still displayed `2 saved, 2 not saved`, although `Select it` selected only the unrepaired peer. The repair was a synthetic mounted-store submission, not a second UI arrow. No uncertain write was replayed.
 - **Mechanism:** [receipt reconciliation](../../src/stores/metadata-editor-store.ts#L858) removes the resolved image but [rewrites the original step aggregate](../../src/stores/metadata-editor-store.ts#L869) unchanged. [Activity wording](../../src/lib/activity-view.ts#L117) prefers those stale step counts over the updated image counts.
 - **Expected:** retain a truthful issue for the remaining peer without claiming that both failed steps remain unresolved. Update step totals only when supported by per-image evidence, or fall back to accurate unresolved-image wording; do not erase another peer's issue or change retry semantics.
-- **Disposition:** OPEN; controlled local UI witness and source mechanism, not a measured natural incidence or a metadata-loss claim. Fix and regression coverage belong in a separate session.
+- **Disposition: DONE for same-page reconciliation (13 December).** A later repair drops stale step totals and uses current affected-image wording, even if the repair removes only a scope and the image still needs attention. The KUP-067 regression covers unrelated edits, scope-only repair and two peers resolving in turn. No journal expansion or repeated write.
 
 #### KUP-065
 **Skip the transfer of an exact image already available in Grid.**

@@ -817,12 +817,25 @@ export function createMetadataEditorStore(
     for (const knownId of [...batchIssues.keys()]) if (!activity.getState().entries.has(knownId)) forgetBatchIssue(knownId);
     const sequence = save.sequence ?? saveId;
     // Only scopes a newer save confirmed for that image are answered; a newer failed or different edit hides nothing.
-    const unanswered = (imageId: string) => scopes.filter(scope => (confirmedAt.get(`${scope}\0${imageId}`) ?? 0) <= sequence);
+    const labelState = new Map<string, ReadonlySet<string>>();
+    if (save.intent.fieldId === "labels" && save.intent.action === "add") {
+      for (const { imageId, result } of save.items) {
+        if (result?.outcome === "partial" && !result.labelSteps.uncertain && result.expected.labels) {
+          labelState.set(imageId, new Set(result.expected.labels));
+        }
+      }
+    }
     const issue: BatchIssue = { rejected: new Set(rejected), unsent: new Set(unsent), uncertain: new Set(uncertain), derived: new Set(derived), ...(steps && { steps }), open: new Map(), excluded: save.excluded,
       total: save.intent.targetIds.length, createdAt, sequence, fieldId: save.intent.fieldId, action: save.intent.action,
       ...(reload && { cause: "session-lost" as const, ...(getLastGridSessionLoss() && { lostAt: getLastGridSessionLoss()!.lostAt }) }) };
     for (const imageId of [...rejected, ...unsent, ...uncertain]) {
-      const open = unanswered(imageId);
+      const current = labelState.get(imageId);
+      const required = current ? scopes.filter(scope => {
+        const [, action, label] = JSON.parse(scope) as [string, string, string];
+        return current.has(label) !== (action === "add");
+      }) : scopes;
+      const open = required.filter(scope => (confirmedAt.get(`${scope}\0${imageId}`) ?? 0) <= sequence);
+      if (open.length < required.length) issue.steps = undefined;
       if (open.length) issue.open.set(imageId, new Set(open)); else dropFromIssue(issue, imageId);
     }
     if (!issue.rejected.size && !issue.unsent.size && !issue.uncertain.size && !issue.excluded) return;
@@ -902,10 +915,15 @@ export function createMetadataEditorStore(
       for (const imageId of confirmed) {
         const open = issue.open.get(imageId);
         if (!open) continue;
-        for (const scope of scopes) open.delete(scope);
+        for (const scope of scopes) {
+          if (open.delete(scope)) changed = true;
+        }
         if (!open.size) { issue.open.delete(imageId); changed = dropFromIssue(issue, imageId) || changed; }
       }
-      if (changed) writeBatchIssue(id);
+      if (changed) {
+        issue.steps = undefined;
+        writeBatchIssue(id);
+      }
     }
   }
 

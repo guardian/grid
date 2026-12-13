@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Reconcile partially repaired label edits
+
+Activity tracks the remaining label changes per image when the command knows which changes were saved. After a later repair, it reports the remaining affected images rather than repeating obsolete step totals.
+
 ### 13 December 2026 - Identify lease issues and clear rejected collection retries
 
 Activity names failed lease edits as Leases. Grid's acknowledgement of an explicit collection create clears older rejected creates for that exact path, including on reload, without waiting for Browse or dismissing uncertain writes.

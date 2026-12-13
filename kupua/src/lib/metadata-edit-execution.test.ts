@@ -330,6 +330,55 @@ describe("metadata edit execution", () => {
       } finally { next?.editor.getState().dispose(); editor.getState().dispose(); vi.useRealTimers(); }
     });
 
+    it("keeps only peers whose partially saved label change still needs repair", async () => {
+      vi.useFakeTimers();
+      const activity = createActivityStore({ storage: () => undefined });
+      const labels = new Map([["a", new Set<string>()], ["b", new Set(["second-old"])]]);
+      const versions = new Map([["a", 0], ["b", 0]]);
+      const execute = vi.fn().mockImplementation(async (command, _resource, _signal, _progress, canSend) => {
+        canSend?.();
+        const current = labels.get(command.imageId)!;
+        if (command.operation === "edit-label-list" && command.remove.length && command.add.length) return {
+          outcome: "partial", expected: { labels: [...current] },
+          labelSteps: { acknowledged: 1, rejected: 1, uncertain: 0, notSent: current.size },
+        };
+        if (command.operation === "remove-label") current.delete(command.label);
+        else for (const label of command.labels ?? command.add) current.add(label);
+        versions.set(command.imageId, versions.get(command.imageId)! + 1);
+        return { outcome: "acknowledged", expected: { labels: [...current] } };
+      });
+      const editor = createMetadataEditorStore(execute, { readImages: async ids => ids.map(id => {
+        const image = observedImage(id);
+        image.userMetadata!.labels = [...labels.get(id)!];
+        image.userMetadata!.lastModified = new Date(Date.UTC(2026, 10, 6) + versions.get(id)!).toISOString();
+        attachEnrichment(image, { resource });
+        return image;
+      }), publishImages: vi.fn() }, createEditingCoordination({ permits: 4, reserved: 0 }), activity);
+      const entries = () => [...activity.getState().entries.values()].filter(entry => entry.kind === "batch-issue");
+      const add = async (value: string, targetIds: string[], removed?: string[]) => {
+        const id = editor.getState().submit({ fieldId: "labels", action: "add", value: [value], targetIds, ...(removed && { removed }) }, true);
+        expect(id).toBeDefined();
+        await vi.advanceTimersByTimeAsync(15_000);
+        if (!removed) expect(editor.getState().saves.get(id!)?.items).toMatchObject([{ observation: "observed" }]);
+      };
+      try {
+        await add("new", ["a", "b"], ["old", "second-old"]);
+        expect(entries()).toMatchObject([{ imageIds: ["a", "b"], payload: { steps: { saved: 2, notSaved: 3 } } }]);
+        await add("unrelated", ["b"]);
+        expect(entries()[0].count).toBe(2);
+        const removal = editor.getState().submit({ fieldId: "labels", action: "remove", value: "second-old", targetIds: ["b"] }, true)!;
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(editor.getState().saves.get(removal)?.items).toMatchObject([{ observation: "observed" }]);
+        expect(entries()[0].imageIds).toEqual(["a", "b"]);
+        expect(entries()[0].payload).not.toHaveProperty("steps");
+        await add("new", ["a"]);
+        expect(entries()).toMatchObject([{ imageIds: ["b"], count: 1 }]);
+        expect(entries()[0].payload).not.toHaveProperty("steps");
+        await add("new", ["b"]);
+        expect(entries()).toEqual([]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
     it("gives a large unconfirmed save one receipt rather than an entry per image, and keeps every retry need in memory", async () => {
       vi.useFakeTimers();
       const { uncertain, activity, editor, entries, submit } = rig();
