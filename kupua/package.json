@@ -79,12 +79,12 @@
     "@types/node": "^25.9.9",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "fast-check": "^4.11.0",
     "jsdom": "^29.0.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.8.3",
-    "vite": "^8.3.8",
+    "vite": "^8.4.2",
     "vitest": "^4.1.12"
   }
 }

@@ -24,6 +24,11 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Update Vite and its React plugin
+
+Upgrade Vite to 8.4.2 and its React plugin to 6.3.1 together. Keep the existing
+dev-server and hosted-build configuration, Grid's Node pin, and Playwright version.
+
 ### 13 December 2026 - Migrate the search input to CQL 2.0
 
 Upgrade to CQL 2.0.0 and move the existing chip and placeholder overrides into
