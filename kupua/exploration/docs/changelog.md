@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 13 December 2026 - Update Zustand
+
+Upgrade Zustand to 5.1.0 without changing store definitions or persisted state formats.
+
 ### 13 December 2026 - Update TanStack Router
 
 Upgrade TanStack Router to 1.171.0 without changing Kupua's route definitions,
