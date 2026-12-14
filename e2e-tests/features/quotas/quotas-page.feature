@@ -57,20 +57,14 @@ Feature: Supplier quotas page
   # Evidence: kahuna/public/js/quotas.js lines 12, 19
   # Evidence: media-api/app/lib/UsageStore.scala lines 68-69
 
-  Scenario: A supplier's usage is shown against its quota
+  Scenario: A supplier's usage is shown against its quota with a usage meter
     Given "Rex Features" has a quota of 20 images
     And 7 "Rex Features" images have been used in the last 30 days
     When I open the quotas page
     Then the usages for "Rex Features" should read "7/20"
-  # Evidence: kahuna/public/js/quotas.js lines 8-10, 22-28
+    And a usage meter for "Rex Features" should show 7 out of 20
+  # Evidence: kahuna/public/js/quotas.js lines 8-10, 14, 22-31
   # Evidence: media-api/app/lib/UsageStore.scala lines 125-131
-
-  Scenario: A usage meter is shown when a supplier has a quota
-    Given "Rex Features" has a quota of 20 images
-    And 7 "Rex Features" images have been used in the last 30 days
-    When I open the quotas page
-    Then a usage meter for "Rex Features" should show 7 out of 20
-  # Evidence: kahuna/public/js/quotas.js lines 14, 29-31
 
   Scenario: The usage meter's thresholds are set just below the supplier's quota
     Given "Rex Features" has a quota of 10 images
