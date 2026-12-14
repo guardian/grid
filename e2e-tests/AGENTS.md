@@ -43,8 +43,10 @@ Existing examples:
 | Fixture | Purpose |
 |---|---|
 | `seedImage` | Indexes disposable image copies and deletes them when the scenario ends. A `metadata` override merges into the copy's metadata; a field set to `undefined` is removed |
+| `createdCollections` | Records collections a scenario creates through Kahuna, and removes them from the collections tree when the scenario ends |
 | `dialogs` ([dialogs.ts](steps/utils/dialogs.ts)) | Records and answers dialogs; can hold a confirm open |
 | `heldRequests` ([routes.ts](steps/utils/routes.ts)) | Holds named requests until a step releases them |
+| `labelSaves` ([label-saves.ts](steps/utils/label-saves.ts)) | Records label changes, to wait for one to be answered, or check none was made |
 | `metadataSaves` ([metadata-saves.ts](steps/utils/metadata-saves.ts)) | Records metadata saves, to check one was made, or none; `failAll()` makes them fail |
 | `photoshootSaves` ([photoshoot-saves.ts](steps/utils/photoshoot-saves.ts)) | Records photoshoot changes, so a check that an image has none waits for the change to be answered |
 

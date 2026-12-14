@@ -60,6 +60,8 @@ export interface InterimFilterOption {
 export interface MetadataTemplateConfig {
   templateName: string;
   metadataFields: { name: string; value: string }[];
+  /** The collection the template adds images to, as a path, e.g. `['Sport', 'Football']`; empty for none. */
+  collectionFullPath?: string[];
   usageRights?: Record<string, unknown> | null;
 }
 

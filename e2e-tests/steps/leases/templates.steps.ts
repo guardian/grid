@@ -2,7 +2,7 @@
 import { E2E_LEASE_TEMPLATES } from '../../setup/config.ts';
 import { Given, Then, When, expect } from '../setup.ts';
 import type { TestContext } from '../setup.ts';
-import { chooseThatMetadataTemplate, metadataTemplates } from '../utils/metadata-templates.ts';
+import { chooseThatMetadataTemplate, metadataTemplateSelect, metadataTemplates } from '../utils/metadata-templates.ts';
 import {
   deleteLeaseControl,
   expectShownDuringSave,
@@ -34,7 +34,11 @@ Given(
 );
 
 When('I apply that metadata template', async ({ page, testContext }) => {
-  await chooseThatMetadataTemplate(page, testContext);
+  // Kahuna fetches the collections tree only on a page's first selection, which choosing
+  // waits for, so don't choose a template an earlier step has already selected.
+  if ((await metadataTemplateSelect(page).inputValue()) !== testContext.metadataTemplate) {
+    await chooseThatMetadataTemplate(page, testContext);
+  }
   await metadataTemplates(page).getByTitle('Apply template', { exact: true }).click();
 });
 

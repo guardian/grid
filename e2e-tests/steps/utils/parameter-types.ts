@@ -36,6 +36,26 @@ defineParameterType({
   transformer: (v): 'Shift' | 'Alt' => (v === 'shift' ? 'Shift' : 'Alt'),
 });
 
+/**
+ * One or more double-quoted values, as written in a sentence, e.g. `"a"`, `"a" and "b"` or
+ * `"a", "b" and "c"`, as the values without their quotes.
+ */
+defineParameterType({
+  name: 'quotedList',
+  regexp: /"[^"]*"(?:(?:, | and )"[^"]*")*/,
+  transformer: (list): string[] => [...list.matchAll(/"([^"]*)"/g)].map(([, value]) => value),
+});
+
+/**
+ * "narrow" or "exclude", as the modifier key that refines a search by a value instead of
+ * starting a new one with it (searchWithModifiers in query-filter.js), e.g. `I {narrowOrExclude} the search by …`.
+ */
+defineParameterType({
+  name: 'narrowOrExclude',
+  regexp: /narrow|exclude/,
+  transformer: (v): 'Shift' | 'Alt' => (v === 'narrow' ? 'Shift' : 'Alt'),
+});
+
 /** The input type of a domain metadata field's editor, or "select" for a drop-down list. */
 export type EditorKind = 'text' | 'datetime-local' | 'number' | 'select';
 

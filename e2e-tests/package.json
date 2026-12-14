@@ -37,7 +37,7 @@
     "@cucumber/gherkin": "^42.0.1",
     "@cucumber/messages": "^34.2.1",
     "@guardian/end-to-end-testing": "0.4.1",
-    "@playwright/test": "^1.61.1",
+    "@playwright/test": "^1.66.0",
     "@testcontainers/localstack": "^12.2.0",
     "@types/node": "^26.1.1",
     "@types/react": "^19.2.0",
