@@ -14,11 +14,6 @@ import software.amazon.kinesis.exceptions.ShutdownException
 import software.amazon.kinesis.leases.exceptions.InvalidStateException
 import software.amazon.kinesis.lifecycle.events._
 import software.amazon.kinesis.processor.ShardRecordProcessor
-import software.amazon.kinesis.retrieval.KinesisClientRecord
-
-import scalaz.std.list._
-import scalaz.std.scalaFuture._
-import scalaz.syntax.foldable._
 
 import java.util.UUID
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -26,6 +21,7 @@ import scala.concurrent.duration.Duration
 import scala.concurrent.{Await, Future}
 import scala.jdk.CollectionConverters._
 import scala.util.{Failure, Success, Try}
+import scala.util.control.NonFatal
 
 trait ContentContainer extends GridLogging {
   val content: Content
@@ -82,39 +78,33 @@ abstract class CrierEventProcessor(
 
   val contentApiClient: UsageContentApiClient
 
-  private var pendingRecords: List[KinesisClientRecord] = Nil
-
   override def initialize(initializationInput: InitializationInput): Unit = {
     logger.debug(s"Initialized an event processor for shard ${initializationInput.shardId}")
   }
 
   override def processRecords(processRecordsInput: ProcessRecordsInput): Unit = {
-    val allRecords = pendingRecords ++ processRecordsInput.records.asScala
-    if (allRecords.nonEmpty) {
-      var remaining = allRecords
-      val processing = allRecords.foldLeftM(()) { (_, record) =>
-        ThriftDeserializer.deserialize(record.data).fold(
-          { error =>
-            logger.error("Failed to deserialize crier event", error)
-            remaining = remaining.tail
-            Future.unit
-          },
-          processEvent(_).map { _ =>
-            remaining = remaining.tail
+    val records = processRecordsInput.records.asScala
+    records.foreach { record =>
+      ThriftDeserializer.deserialize(record.data).fold(
+        error => logger.error("Failed to deserialize crier event", error),
+        event => {
+          var retryDelay = 100L
+          var processed = false
+          while (!processed) {
+            try {
+              Await.result(processEvent(event), Duration.Inf)
+              processed = true
+            } catch {
+              case NonFatal(error) =>
+                logger.error(s"Failed to process crier event ${event.payloadId}; retrying", error)
+                Thread.sleep(retryDelay)
+                retryDelay = (retryDelay * 2).min(5000L)
+            }
           }
-        )
-      }
-
-      try {
-        Await.result(processing, Duration.Inf)
-        pendingRecords = Nil
-      } catch {
-        case e: Throwable =>
-          pendingRecords = remaining
-          throw e
-      }
-
-      val lastRecord = allRecords.last
+        }
+      )
+    }
+    records.lastOption.foreach { lastRecord =>
       processRecordsInput.checkpointer.checkpoint(lastRecord.sequenceNumber(), lastRecord.subSequenceNumber())
     }
   }
@@ -124,30 +114,22 @@ abstract class CrierEventProcessor(
   }
 
   override def shardEnded(shardEndedInput: ShardEndedInput): Unit = {
-    if (pendingRecords.nonEmpty) {
-      logger.warn(s"Skipping checkpoint on shard end with ${pendingRecords.size} unprocessed records")
-    } else {
-      try {
-        shardEndedInput.checkpointer.checkpoint()
-        logger.debug("Shard ended, so stopping processing Crier")
-      } catch {
-        case _: ShutdownException | _: InvalidStateException =>
-          ()
-      }
+    try {
+      shardEndedInput.checkpointer.checkpoint()
+      logger.debug("Shard ended, so stopping processing Crier")
+    } catch {
+      case _: ShutdownException | _: InvalidStateException =>
+        ()
     }
   }
 
   override def shutdownRequested(shutdownRequestedInput: ShutdownRequestedInput): Unit = {
-    if (pendingRecords.nonEmpty) {
-      logger.warn(s"Skipping checkpoint on shutdown with ${pendingRecords.size} unprocessed records")
-    } else {
-      try {
-        shutdownRequestedInput.checkpointer.checkpoint()
-        logger.debug("Shutdown requested, so stopping processing Crier")
-      } catch {
-        case _: ShutdownException | _: InvalidStateException =>
-          ()
-      }
+    try {
+      shutdownRequestedInput.checkpointer.checkpoint()
+      logger.debug("Shutdown requested, so stopping processing Crier")
+    } catch {
+      case _: ShutdownException | _: InvalidStateException =>
+        ()
     }
   }
 

@@ -13,12 +13,13 @@ import org.mockito.Mockito.{doAnswer, doThrow, never, times, verify, when}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.mockito.MockitoSugar
-import software.amazon.kinesis.lifecycle.events.{ProcessRecordsInput, ShardEndedInput, ShutdownRequestedInput}
+import software.amazon.kinesis.lifecycle.events.{ProcessRecordsInput, ShardEndedInput}
 import software.amazon.kinesis.processor.RecordProcessorCheckpointer
 import software.amazon.kinesis.retrieval.KinesisClientRecord
 
 import java.time.Instant
 import java.util.concurrent.{CountDownLatch, TimeUnit}
+import java.util.concurrent.atomic.AtomicInteger
 import scala.collection.mutable.ListBuffer
 import scala.concurrent.duration._
 import scala.concurrent.{Await, ExecutionContext, Future, Promise}
@@ -123,46 +124,53 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     }
   }
 
-  test("a failed delivery prevents checkpointing the batch") {
+  test("a failed delivery retries in place before another batch is processed") {
     val f = new Fixture
-    f.onDelivery = () => throw new IllegalStateException("delivery failed")
-
-    f.observe {
-      intercept[IllegalStateException](f.run("record"))
-      verify(f.checkpointer, never()).checkpoint("record", 0L)
-    }
-  }
-
-  test("a failed batch is retried before a subsequent batch and only checkpointed once both succeed") {
-    val f = new Fixture
-    var failNext = true
+    val attempts = new AtomicInteger()
+    val retryStarted = new CountDownLatch(1)
+    val release = new CountDownLatch(1)
     f.onDelivery = () => {
-      if (failNext) {
-        failNext = false
+      if (attempts.incrementAndGet() == 1) {
         throw new IllegalStateException("delivery failed")
       }
+      retryStarted.countDown()
+      require(release.await(5, TimeUnit.SECONDS), "retry was not released")
     }
 
     f.observe {
-      intercept[IllegalStateException](f.run("first"))
-      verify(f.checkpointer, never()).checkpoint("first", 0L)
-
+      val processing = Future(f.run("first"))(ExecutionContext.global)
+      try {
+        retryStarted.await(5, TimeUnit.SECONDS) shouldBe true
+        processing.isCompleted shouldBe false
+        verify(f.checkpointer, never()).checkpoint("first", 0L)
+      } finally {
+        release.countDown()
+        Await.result(processing, 5.seconds)
+      }
       f.run("second")
       f.delivered.toList shouldBe List("first", "second")
-      verify(f.checkpointer, never()).checkpoint("first", 0L)
+      attempts.get() shouldBe 3
+      verify(f.checkpointer).checkpoint("first", 0L)
       verify(f.checkpointer).checkpoint("second", 0L)
     }
   }
 
-  test("a failed batch prevents checkpointing on shutdown or shard end") {
+  test("a failed final batch retries before the shard-end checkpoint") {
     val f = new Fixture
-    f.onDelivery = () => throw new IllegalStateException("delivery failed")
+    val attempts = new AtomicInteger()
+    f.onDelivery = () =>
+      if (attempts.incrementAndGet() == 1) throw new IllegalStateException("delivery failed")
+    doAnswer(_ => {
+      f.delivered.toList shouldBe List("record")
+      null
+    }).when(f.checkpointer).checkpoint()
 
     f.observe {
-      intercept[IllegalStateException](f.run("record"))
-      f.processor.shutdownRequested(ShutdownRequestedInput.builder().checkpointer(f.checkpointer).build())
+      f.run("record")
       f.processor.shardEnded(ShardEndedInput.builder().checkpointer(f.checkpointer).build())
-      verify(f.checkpointer, never()).checkpoint()
+      attempts.get() shouldBe 2
+      verify(f.checkpointer).checkpoint("record", 0L)
+      verify(f.checkpointer).checkpoint()
     }
   }
 
