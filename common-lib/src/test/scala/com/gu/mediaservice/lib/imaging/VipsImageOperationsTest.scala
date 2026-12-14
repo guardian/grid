@@ -1,6 +1,7 @@
 package com.gu.mediaservice.lib.imaging
 
 import app.photofox.vipsffm.VImage
+import app.photofox.vipsffm.enums.VipsInterpretation
 import com.gu.mediaservice.lib.BrowserViewableImage
 import com.gu.mediaservice.lib.logging.{LogMarker, MarkerMap}
 import com.gu.mediaservice.model._
@@ -230,6 +231,24 @@ class VipsImageOperationsTest extends AnyFunSpec with Matchers with ScalaFutures
       val colourModelFuture = vipsImageOperations.identifyColourModel(image, Png)
       whenReady(colourModelFuture) { colourModel =>
         colourModel should be(Some("CMYK"))
+      }
+    }
+
+    it("should return a value for all possible VipsInterpretation values") {
+      val nonColourInterpretations = Set(
+        VipsInterpretation.INTERPRETATION_ERROR,
+        VipsInterpretation.INTERPRETATION_FOURIER,
+        VipsInterpretation.INTERPRETATION_HISTOGRAM,
+        VipsInterpretation.INTERPRETATION_MATRIX,
+        VipsInterpretation.INTERPRETATION_MULTIBAND
+
+      )
+
+      val colourModelInterpretations = VipsInterpretation.values().toList.filterNot(nonColourInterpretations.contains)
+      colourModelInterpretations.foreach { i =>
+        withClue(s"No colourModel mapping for $i: ") {
+          vipsImageOperations.colourModelFromVipsInterpretation(i) should not be empty
+        }
       }
     }
   }
