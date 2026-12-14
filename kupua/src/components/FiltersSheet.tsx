@@ -7,13 +7,17 @@ import { SearchFilters } from "./SearchFilters";
 import { DateFilter } from "./DateFilter";
 import { RefineChips } from "./RefineChips";
 import type { UrlSearchParams } from "@/lib/search-params-schema";
+import { PersonalSearchFilters, type PersonalSearchFilterProps } from "./PersonalSearchFilters";
+import { activePersonalFilters, togglePersonalFilter } from "@/lib/personal-search-filters";
 
 /** Refine: a bottom sheet with chips on touch phones; a plain dropdown under the bar on narrow desktop. */
-export function FiltersSheet({ onClose, fields, onFieldsChange, dropdown = false }: {
+export function FiltersSheet({ onClose, fields, onFieldsChange, dropdown = false, personal, identity }: {
   onClose: () => void;
   fields: string;
   onFieldsChange: (fields: string, filters?: Partial<UrlSearchParams>) => void;
   dropdown?: boolean;
+  personal?: PersonalSearchFilterProps;
+  identity?: string | null;
 }) {
   const total = useSearchStore((s) => s.total);
   const loading = useSearchStore((s) => s.loading);
@@ -69,7 +73,11 @@ export function FiltersSheet({ onClose, fields, onFieldsChange, dropdown = false
       nonFree: "true", orderBy: undefined, dateField: undefined, since: undefined, until: undefined,
       takenSince: undefined, takenUntil: undefined, modifiedSince: undefined, modifiedUntil: undefined,
     };
-    if (dropdown) updateSearch(filters);
+    if (dropdown && identity && activePersonalFilters(fields, identity).size) {
+      const remaining = [...activePersonalFilters(fields, identity)].reduce((query, filter) =>
+        togglePersonalFilter(query, filter, identity, false), fields);
+      onFieldsChange(remaining, filters);
+    } else if (dropdown) updateSearch(filters);
     else onFieldsChange("", filters);
   };
 
@@ -82,6 +90,7 @@ export function FiltersSheet({ onClose, fields, onFieldsChange, dropdown = false
             <SearchFilters inSheet />
             <SearchFilters.Sort inSheet />
           </div>
+          {personal && <PersonalSearchFilters {...personal} inSheet />}
           <DateFilter inline />
           <div className="flex justify-end">
             <button type="button" onClick={reset} className="px-3 h-8 text-sm text-grid-accent">Reset</button>
@@ -118,11 +127,12 @@ export function FiltersSheet({ onClose, fields, onFieldsChange, dropdown = false
           className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 flex flex-col gap-5 pt-2"
           {...contentPull}
         >
-          <RefineChips fields={fields} onFieldsChange={onFieldsChange} />
+          <RefineChips fields={fields} onFieldsChange={onFieldsChange} identity={identity} />
           <div className="flex items-center justify-between gap-3">
             <SearchFilters inSheet />
             <SearchFilters.Sort inSheet />
           </div>
+          {personal && <PersonalSearchFilters {...personal} inSheet />}
           <DateFilter inline />
         </div>
         <div className="p-3 border-t border-grid-separator shrink-0" style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}>

@@ -8,7 +8,7 @@ import type * as Commands from "../../src/lib/grid-commands";
 import type { labelEditorFixture } from "../shared/label-editor-fixture";
 import { GRID_API_READ_VIA_POST } from "../../src/dal/grid-api/read-via-post";
 import { gridServiceProxyRoutes } from "../../src/lib/grid-mutation-policy";
-import { gridMutationPlugin, virtualEntry } from "../shared/grid-mutation-plugin";
+import { gridMutationPlugin, startGridUploadFixture, virtualEntry } from "../shared/grid-mutation-plugin";
 import { getDensityChangeButton } from "../shared/density-selection";
 import { test, KupuaHelpers, waitForFixtureSetup } from "../shared/helpers";
 import type { useSearchStore } from "../../src/stores/search-store";
@@ -49,30 +49,18 @@ async function openActivity(page: Page) {
 }
 
 test.describe("U3 isolated uploads", () => {
-  let vite: Awaited<ReturnType<typeof createServer>>;
+  let fixture: Awaited<ReturnType<typeof startGridUploadFixture>>;
   let origin: string;
-  const env = { VITEST: "true", VITE_USE_MEDIA_API: "true", VITE_HOSTED: "false", VITE_MEDIA_API_BASE_URL: "/api",
-    VITE_MEDIA_DELIVERY: "canonical", VITE_GRID_LOADER_ORIGIN: "https://loader.example.test", VITE_GRID_AUTH_ORIGIN: "https://auth.example.test" };
-  let previous: Record<string, string | undefined>;
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       if (!sessionStorage.getItem("kupua-upload-density")) sessionStorage.setItem("kupua-upload-density", new URL(location.href).searchParams.get("density") ?? "grid");
     });
   });
   test.beforeAll(async ({}, testInfo) => {
-    previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
-    Object.assign(process.env, env);
-    vite = await createServer({ configFile: resolve("vite.config.ts"), cacheDir: testInfo.outputPath("vite-cache"),
-      plugins: [gridMutationPlugin("upload")], server: { host: "127.0.0.1", port: 0 } });
-    await vite.listen();
-    origin = vite.resolvedUrls!.local[0].replace(/\/$/, "");
+    fixture = await startGridUploadFixture(testInfo.outputPath("vite-cache"));
+    origin = fixture.origin;
   });
-  test.afterAll(async () => {
-    await vite?.close();
-    for (const [key, value] of Object.entries(previous ?? {})) {
-      if (value === undefined) delete process.env[key]; else process.env[key] = value;
-    }
-  });
+  test.afterAll(async () => { await fixture?.close(); });
 
   test("tree submission distinguishes rejection, uncertainty and failed readback without replay", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
@@ -3615,6 +3603,9 @@ test.describe("Unit B isolated continuation", () => {
       await expect(share).toBeFocused();
       await page.setViewportSize({ width: 320, height: 852 });
       await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      await expect.poll(() => page.evaluate(() => ({ width: innerWidth, coarse: matchMedia("(pointer: coarse)").matches })),
+        { message: "Chromium reports the narrow viewport and coarse pointer before asserting the app shell" })
+        .toEqual({ width: 320, coarse: true });
       await expect(page.locator("html")).toHaveAttribute("data-shell", "compact");
       const fallbackBadges = await setStatusCounts(200, true, 9_000_000);
       await retainedBadges(fallbackBadges);
@@ -5585,9 +5576,14 @@ test("built hosted commands fail closed, use direct service origins and stop aft
   let heldProjection: ReturnType<typeof imageEntity> | undefined;
   let readbackHold: (() => Promise<void>) | undefined;
   const escaped: string[] = [];
-  const assertEditorReads = () => expect(requests.filter(request => !(request.origin === metadataOrigin && request.method === "GET" && request.path === "/") && !(request.origin === config.mediaApiUri
+  const sessionRead = { origin: authOrigin, method: "GET", path: "/session", cookie: "fixture-session=synthetic" };
+  const authRequests = () => requests.filter(request => request.origin === authOrigin);
+  const assertEditorReads = async (pageLoads: number) => {
+    await expect.poll(authRequests).toEqual(Array.from({ length: pageLoads }, () => sessionRead));
+    expect(requests.filter(request => request.origin !== authOrigin && !(request.origin === metadataOrigin && request.method === "GET" && request.path === "/") && !(request.origin === config.mediaApiUri
     && ((request.method === "GET" && ["/", "/usage/quotas", "/images/fixture", "/images/other"].includes(request.path))
       || (request.method === "POST" && GRID_API_READ_VIA_POST.includes(request.path)))))).toEqual([]);
+  };
   await context.addCookies([{ name: "fixture-session", value: "synthetic", domain: ".example.test", path: "/", secure: true, sameSite: "None" }]);
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -5655,9 +5651,12 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     await page.goto(appOrigin);
     await page.waitForFunction(() => Boolean((window as CommandWindow).commandFixture));
     await expect(page.locator("#root")).not.toBeEmpty();
+    const authAndCommandRequests = () => requests.filter(request => request.origin === authOrigin
+      || (request.origin === metadataOrigin && (request.method !== "GET" || request.path !== "/")));
+    await expect.poll(authAndCommandRequests).toEqual([sessionRead]);
     const execute = () => page.evaluate((command) => (window as CommandWindow).commandFixture.executeGridCommand(command), labelCommand(metadataOrigin));
     expect((await execute()).outcome).toBe("blocked");
-    expect(requests.filter((request) => request.origin === authOrigin || (request.origin === metadataOrigin && (request.method !== "GET" || request.path !== "/")))).toEqual([]);
+    expect(authAndCommandRequests()).toEqual([sessionRead]);
     await page.evaluate(() => (window as CommandWindow).editorFixture.navigate("fixture"));
     await expect(page.getByRole("button", { name: "Edit Taken on", exact: true })).toBeEnabled();
     const metadataLabels = (await page.locator("dl dt").allTextContents()).map(label => label.trim());
@@ -5780,7 +5779,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     await expect(page).not.toHaveURL(/image=/);
     await expect(page.getByText("Label change not sent", { exact: true }).last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("label-editor-desktop.png") });
-    assertEditorReads();
+    await assertEditorReads(1);
     await realPlus.click();
     await realInput.fill("Unfinished label");
     const warning = page.waitForEvent("dialog");
@@ -5791,7 +5790,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     await navigation;
     await page.waitForFunction(() => Boolean((window as CommandWindow).commandFixture));
     await exerciseObservedRemoval(page, "unknown");
-    assertEditorReads();
+    await assertEditorReads(2);
     await discardOnNavigation(page, () => page.goto(appOrigin));
     await page.waitForFunction(() => Boolean((window as CommandWindow).commandFixture));
     await page.setViewportSize({ width: 390, height: 844 });
@@ -5871,7 +5870,7 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     await expect(remove).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath("label-editor-mobile.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    assertEditorReads();
+    await assertEditorReads(3);
     await touch.detach();
     await applyEditingFromPanel(page, true, false, testInfo.outputPath("hi-joshua-compact.png"));
     expect((await execute()).outcome).toBe("acknowledged");

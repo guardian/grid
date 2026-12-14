@@ -178,6 +178,7 @@ legacy-category expansion remains accepted lag.
 | [GRID-033](#grid-033) | Photoshoot membership lookup stops after the first database page | Reproduced with a two-page SDK fixture and a single-page control | Follow the continuation key before computing rights |
 | [GRID-038](#grid-038) | Long search queries overflow the shared query normalizer | Branch fix verified locally; upstream unchanged | Production incidence unknown |
 | [GRID-039](#grid-039) | More Like This can offer a dead-end action and rejects bare-text filters | Parked; source-confirmed, not reproduced live | Shared follow-up; does not block Kahuna-parity MLT in Kupua |
+| [GRID-040](#grid-040) | Grid actor attribution is missing or not searchable for some actions | Source-confirmed contract gaps | Separate backend follow-up; does not block existing personal filters |
 
 <details>
 <summary>Completed bounded repairs and verification: 66 IDs</summary>
@@ -1771,6 +1772,13 @@ tests passed. CI has not run on the fix. Any upstream PR is a separate decision.
 - **Action availability:** [Kahuna gates the button globally](../../../kahuna/public/js/components/gr-more-like-this/gr-more-like-this.js#L15). For a visible source image without a compatible embedding, [media-api returns no ranked hits](../../../media-api/app/controllers/MediaApi.scala#L772), even though the button was offered. A capability fix should offer the action only for a visible source with a usable embedding, without transferring the vector just to decide whether to show the button.
 - **Filter composition:** Adding an unfielded word or phrase beside `similar:` currently returns HTTP 422: the [legacy classifier](../../../media-api/app/lib/elasticsearch/ElasticSearchModel.scala#L46) interprets the text as a second ranking signal. Structured filters do work. Under a future opt-in contract, verify that bare text and structured filters narrow the candidate pool before image ranking, not just the returned hits, and that legacy links still work.
 - **Evidence / disposition:** Both limitations are source-confirmed, not reproduced live. Track the two outcomes independently under this entry; either can be improved without the other. Reusing Kahuna's existing request in Kupua needs no U9-A dependency and does not require either repair. See the [AI search workplan](ai-search-catching-up-workplan.md#5-more-like-this-separate-shared-improvement); no backend change selected or approved here.
+
+#### GRID-040
+**Grid actor attribution is missing or not searchable for some actions**
+- **Metadata edits:** The [stored edits model](../../../common-lib/src/main/scala/com/gu/mediaservice/model/Edits.scala#L12) has `lastModified` but no `lastModifiedBy`. The image record cannot answer who last edited its metadata. A last-editor field would not, on its own, answer who ever edited it.
+- **Article usage:** [Digital usage metadata](../../../common-lib/src/main/scala/com/gu/mediaservice/model/usage/DigitalUsageMetadata.scala#L9) has no actor. Front and child usages have separate `addedBy` fields; they are not substitutes for article attribution. Print `orderedBy` can contain names or desk identifiers rather than the signed-in email.
+- **Usage search:** Download and syndication actor fields are [already mapped under nested usages](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/elasticsearch/Mappings.scala#L317), but the [media-api nested query grammar](../../../media-api/app/lib/querysyntax/QuerySyntax.scala#L109) does not expose them. A field-path alias alone does not create a nested query.
+- **Disposition:** Deferred backend work, not a prerequisite for uploader, crop, lease, deletion or collection attribution filters. Do not infer missing actors from the uploader or from a display name.
 
 #### GRID-035
 **Local LocalStack Kinesis stalls `PutRecord` for 3.5-4.2s about every 8.6s, which stalls every metadata-editor write**

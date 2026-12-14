@@ -25,6 +25,7 @@ import { useIsCompact } from "@/hooks/useShell";
 import { isCqlChipDeleteEvent } from "@/lib/cql-chip-delete";
 import { beginTraceInteraction } from "@/lib/perceived-trace";
 import { deriveEffectiveQuery } from "@/lib/cql-effective-query";
+import { personalChipValue } from "@/lib/personal-search-filters";
 
 // ---------------------------------------------------------------------------
 // Theme — matches kupua's dark palette
@@ -109,6 +110,7 @@ function ensureRegistered() {
 
 interface CqlSearchInputProps {
   value: string;
+  identity?: string | null;
   externalRevision?: number;
   onChange: (queryStr: string) => void;
   onDraftChange?: (queryStr: string) => void;
@@ -119,6 +121,7 @@ interface CqlSearchInputProps {
 
 export function CqlSearchInput({
   value,
+  identity,
   externalRevision = 0,
   onChange,
   onDraftChange,
@@ -396,6 +399,45 @@ export function CqlSearchInput({
     // Only run on mount — value sync is handled separately below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typeahead]);
+
+  useEffect(() => {
+    const root = cqlInputRef.current?.shadowRoot;
+    if (!root || !identity || compact) return;
+    const style = document.createElement("style");
+    root.append(style);
+    const refresh = () => {
+      root.querySelectorAll(".Cql__OptionLabel, .Cql__OptionValue").forEach(option => {
+        const value = Array.from(option.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
+          .map(node => node.textContent).join("").trim();
+        option.toggleAttribute("data-kupua-own-email", value === identity);
+      });
+      const editor = root.querySelector(".ProseMirror");
+      const selectors: string[] = [];
+      editor?.querySelectorAll("chip-value").forEach(chip => {
+        const key = chip.parentElement?.querySelector("chip-key > span")?.textContent ?? "";
+        const value = chip.textContent ?? "";
+        if (value !== identity || personalChipValue(key, value, identity) !== "me") return;
+        const positions: string[] = [];
+        for (let node: Element | null = chip; node && node !== editor; node = node.parentElement) {
+          const siblings = node.parentElement?.children;
+          if (siblings) positions.unshift(`:nth-child(${Array.from(siblings).indexOf(node) + 1})`);
+        }
+        selectors.push(`.ProseMirror:not(:focus-within) > ${positions.join(" > ")}`);
+      });
+      const css = `[data-kupua-own-email] { font-weight: 600; } [data-kupua-own-email] > * { font-weight: 400; }` + (selectors.length
+        ? `:is(${selectors.join(",")}) > span { font-size: 0; } :is(${selectors.join(",")})::before { content: "me"; font-weight: 600; }`
+        : "");
+      if (style.textContent !== css) style.textContent = css;
+    };
+    const observer = new MutationObserver(refresh);
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    refresh();
+    return () => {
+      observer.disconnect();
+      root.querySelectorAll("[data-kupua-own-email]").forEach(option => option.removeAttribute("data-kupua-own-email"));
+      style.remove();
+    };
+  }, [identity, compact, typeahead]);
 
   // Sync value attribute when prop changes (e.g. back/forward navigation).
   // Update lastEffectiveQueryRef BEFORE setAttribute so the synchronous

@@ -15,6 +15,158 @@
 
 import { test, expect } from "../shared/helpers";
 import type { Page } from "@playwright/test";
+import { startGridUploadFixture } from "../shared/grid-mutation-plugin";
+
+test("personal search shows me without changing the shared email filter", async ({ page }, testInfo) => {
+  const fixture = await startGridUploadFixture(testInfo.outputPath("vite-cache"));
+  try {
+    const uploader = "uploader@example.invalid";
+    const query = () => new URL(page.url()).searchParams.get("query");
+    let releaseSession = () => {};
+    const sessionGate = new Promise<void>(resolveSession => { releaseSession = resolveSession; });
+    await page.addInitScript(() => localStorage.setItem("kupua-allow-uploads", "true"));
+    await page.route("**/grid-auth/session", async route => {
+      await sessionGate;
+      await route.continue();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const personal = page.locator(".results-toolbar .results-personal");
+    let reservedWidth: number;
+    try {
+      await page.goto(`${fixture.origin}/search`);
+      await expect(personal).toBeAttached();
+      await expect(personal).toBeHidden();
+      reservedWidth = await personal.evaluate(element => element.getBoundingClientRect().width);
+      expect(reservedWidth).toBeGreaterThan(0);
+      await page.clock.install();
+      await page.locator("cql-input .ProseMirror").fill("portrait uploader:me");
+      await page.clock.runFor(350);
+      expect(query()).toBeNull();
+    } finally {
+      releaseSession();
+    }
+    const uploads = page.getByRole("checkbox", { name: "My uploads", exact: true });
+    await expect(uploads).toBeVisible();
+    await expect(page.getByRole("button", { name: "My recent uploads", exact: true })).toBeVisible();
+    expect(await personal.evaluate(element => element.getBoundingClientRect().width)).toBe(reservedWidth);
+    await expect.poll(query).toBe(`portrait uploader:${uploader}`);
+    await uploads.uncheck();
+    await expect.poll(query).toBe("portrait");
+    await uploads.check();
+    await expect.poll(query).toBe(`uploader:${uploader} portrait`);
+    expect(new URL(page.url()).searchParams.get("uploadedBy")).toBeNull();
+    const ownChip = page.locator("cql-input chip-value").filter({ hasText: uploader });
+    await expect(ownChip).toHaveText(uploader);
+    await expect.poll(() => ownChip.evaluate(chip => getComputedStyle(chip, "::before").content)).toBe('"me"');
+    await expect.poll(() => ownChip.evaluate(chip => getComputedStyle(chip, "::before").fontWeight)).toBe("600");
+
+    const more = page.getByRole("button", { name: "More personal filters", exact: true });
+    await more.click();
+    const cropRow = page.locator("label").filter({ hasText: "Cropped by me" });
+    const restingColor = await cropRow.evaluate(row => getComputedStyle(row).backgroundColor);
+    await cropRow.hover();
+    const hoverColor = await cropRow.evaluate(row => getComputedStyle(row).backgroundColor);
+    expect(hoverColor).not.toBe(restingColor);
+    await page.getByRole("checkbox", { name: "Cropped by me", exact: true }).check();
+    await expect.poll(query).toBe(`uploader:${uploader} croppedBy:${uploader} portrait`);
+    await uploads.uncheck();
+    await expect.poll(query).toBe(`croppedBy:${uploader} portrait`);
+    await expect(more).toHaveAttribute("title", "More personal filters (active)");
+    await page.goBack();
+    await expect(uploads).toBeChecked();
+
+    const toolbar = page.getByRole("toolbar", { name: "Search and filter controls" });
+    const fit = () => toolbar.getAttribute("data-upload-fit");
+    const searchWidth = () => page.locator(".results-query").evaluate(element => element.getBoundingClientRect().width);
+    const stages = new Map<string, number>();
+    for (let width = 1600; width >= 1024; width -= 16) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      const stage = (await fit())!;
+      if (!stages.has(stage)) {
+        stages.set(stage, width);
+        const rightsLabel = stage === "full" || stage === "my" ? "Free to use only" : "Free only";
+        await expect(toolbar.getByText(rightsLabel, { exact: true })).toBeVisible();
+      }
+      expect(stage).toBe([...stages.keys()].at(-1));
+      if (stage === "recent-icon") {
+        await expect(toolbar.locator('.results-upload [data-toolbar-label="upload"]')).toBeVisible();
+      }
+    }
+    expect([...stages.keys()]).toEqual(["full", "my", "short", "recent-icon", "icons"]);
+    expect(stages.get("my")! - stages.get("recent-icon")!).toBeGreaterThan(80);
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await expect.poll(fit).not.toBe("full");
+    await expect.poll(searchWidth).toBeGreaterThanOrEqual(320);
+
+    await page.setViewportSize({ width: 1120, height: 900 });
+    await page.getByRole("button", { name: "Show date range filter", exact: true }).click();
+    await page.locator('input[type="date"]').first().fill("2026-12-13");
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("button", { name: /^Sort by:/ }).click();
+    const modified = page.getByRole("option", { name: "Modified", exact: true });
+    await modified.hover();
+    await expect.poll(() => modified.evaluate(row => getComputedStyle(row).backgroundColor)).toBe(hoverColor);
+    await modified.click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const blurRow = page.getByRole("menuitemcheckbox", { name: /Blur potentially graphic/ });
+    await blurRow.hover();
+    await expect.poll(() => blurRow.evaluate(row => getComputedStyle(row).backgroundColor)).toBe(hoverColor);
+    await page.keyboard.press("Escape");
+    await expect.poll(searchWidth).toBeGreaterThanOrEqual(230);
+
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await expect.poll(fit).toBe("icons");
+    await expect(personal.getByText("My uploads", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1023, height: 900 });
+    await expect.poll(fit).toBe("icons");
+    await expect(personal.getByText("My", { exact: true })).toBeVisible();
+    await expect(toolbar.getByText("Free", { exact: true })).toBeVisible();
+    await expect(uploads).toBeVisible();
+
+    await page.setViewportSize({ width: 750, height: 900 });
+    const filters = page.getByRole("button", { name: "Filters and sort", exact: true });
+    await expect(filters).toBeVisible();
+    const closedX = (await filters.boundingBox())!.x;
+    await filters.click();
+    await expect(page.getByRole("dialog", { name: "Filters and sort" })).toBeVisible();
+    await expect.poll(async () => (await filters.boundingBox())!.x).toBeCloseTo(closedX, 0);
+    await expect.poll(fit).toBe("icons");
+    const drawer = page.getByRole("dialog", { name: "Filters and sort" });
+    await drawer.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect.poll(query).toBe("portrait");
+    await drawer.getByRole("checkbox", { name: "My uploads", exact: true }).check();
+    await drawer.getByRole("button", { name: "More personal filters", exact: true }).click();
+    await drawer.getByRole("checkbox", { name: "Cropped by me", exact: true }).check();
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect(filters).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Filters and sort" })).toBeHidden();
+    await page.setViewportSize({ width: 750, height: 900 });
+    await expect(filters).toHaveAttribute("aria-expanded", "false");
+
+    const touch = await page.context().newCDPSession(page);
+    try {
+      await page.setViewportSize({ width: 412, height: 850 });
+      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      await expect(page.locator("html")).toHaveAttribute("data-shell", "compact");
+      await page.getByRole("button", { name: "Filters and sort", exact: true }).click();
+      const refine = page.getByRole("dialog", { name: "Refine search" });
+      await expect(refine.getByRole("button", { name: "me", exact: true })).toHaveCount(2);
+      const deleted = refine.getByRole("checkbox", { name: "Deleted by me", exact: true });
+      await expect(deleted).toBeHidden();
+      await refine.getByRole("button", { name: "More personal filters", exact: true }).click();
+      await deleted.check();
+      await expect.poll(query).toContain(`is:deleted softDeletedMetadata.deletedBy:${uploader}`);
+      await deleted.uncheck();
+      await expect.poll(query).toBe(`uploader:${uploader} croppedBy:${uploader} portrait`);
+    } finally {
+      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await touch.detach();
+    }
+  } finally {
+    await fixture.close();
+  }
+});
 
 const quotedPhrase = '"hello:world"';
 const rawQuery = `${quotedPhrase} "fileMetadata.xmp.dc:creator":"Alicia Canter"`;

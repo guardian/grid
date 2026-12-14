@@ -26,17 +26,20 @@ export function useToolbarUploadFit(enabled = true) {
       if (!toolbar.clientWidth) return;
       const style = getComputedStyle(toolbar);
       const grid = style.display === "grid";
+      const search = toolbar.classList.contains("results-toolbar");
+      const narrowSearch = search && matchMedia("(width < 64rem)").matches;
       const clearance = grid ? parseFloat(style.getPropertyValue("--toolbar-clearance-max")) || 0 : 0;
       const children = [...toolbar.children].flatMap(child => getComputedStyle(child).display === "contents" ? [...child.children] : [child])
-        .filter(child => child.getClientRects().length > 0 && (!grid || getComputedStyle(child).gridRowStart !== "2"));
-      const labels = [...toolbar.querySelectorAll<HTMLElement>(".results-recent-uploads [data-toolbar-label], .results-upload [data-toolbar-label], .upload-toolbar > .upload-primary [data-toolbar-label]")].map(label => ({
+        .filter(child => child.getClientRects().length > 0 && getComputedStyle(child).position !== "fixed"
+          && (!grid || getComputedStyle(child).gridRowStart !== "2"));
+      const labels = [...toolbar.querySelectorAll<HTMLElement>(".results-recent-uploads [data-toolbar-label], .results-upload [data-toolbar-label], .upload-toolbar > .upload-primary [data-toolbar-label], [data-toolbar-label='timing'], [data-toolbar-label^='rights-']")].map(label => ({
         kind: label.dataset.toolbarLabel,
         width: label.getBoundingClientRect().width + 6,
         active: getComputedStyle(label).position !== "fixed" && getComputedStyle(label).display !== "none",
         visible: getComputedStyle(label).display !== "none",
       })).filter(label => label.visible);
       const occupied = children.reduce((width, child) => {
-        if (child.matches(".results-query")) return width + 160;
+        if (child.matches(".results-query")) return width;
         if (child.matches(".flex-1")) return width;
         const childStyle = getComputedStyle(child);
         return width + child.getBoundingClientRect().width
@@ -46,11 +49,14 @@ export function useToolbarUploadFit(enabled = true) {
         + Math.max(0, children.length - 1) * (parseFloat(style.columnGap) || 0));
       const base = occupied - labels.reduce((width, label) => width + (label.active ? label.width : 0), 0);
       if (grid) toolbar.style.setProperty("--toolbar-clearance", `${Math.min(clearance, Math.max(0, toolbar.clientWidth - (base - clearance) - 12))}px`);
-      const fits = ["full", "my", "short", "icons"] as const;
-      const current = Math.max(0, fits.indexOf(toolbar.dataset.uploadFit as typeof fits[number]));
-      const fit = fits.find((candidate, index) => base + labels.reduce((width, label) => width + (
-        candidate !== "icons" && (label.kind === "upload" || label.kind === candidate) ? label.width : 0
-      ), 0) <= toolbar.clientWidth - (index < current ? 20 : 12)) ?? "icons";
+      const fits = search ? ["full", "my", "short", "recent-icon", "icons"] as const : ["full", "my", "short", "icons"] as const;
+      const querySpace = { full: 440, my: 400, short: 365, "recent-icon": 335, icons: 0 };
+      const current = Math.max(0, fits.findIndex(candidate => candidate === toolbar.dataset.uploadFit));
+      const fit = (narrowSearch ? "icons" : fits.find((candidate, index) => base + (search ? querySpace[candidate] : 0) + labels.reduce((width, label) => width + (
+        (candidate !== "icons" && (label.kind === "upload" || label.kind === candidate))
+          || (candidate === "full" && label.kind === "timing")
+          || label.kind === (index <= 1 ? "rights-full" : "rights-short") ? label.width : 0
+      ), 0) <= toolbar.clientWidth - (index < current ? 20 : 12))) ?? "icons";
       if (toolbar.dataset.uploadFit !== fit) toolbar.dataset.uploadFit = fit;
     };
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {

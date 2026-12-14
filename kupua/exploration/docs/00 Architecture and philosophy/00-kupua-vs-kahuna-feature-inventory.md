@@ -398,6 +398,28 @@ Sources: [DateFilter](../../../src/components/DateFilter.tsx),
 [SearchFilters](../../../src/components/SearchFilters.tsx),
 [Kahuna date range](../../../../kahuna/public/js/components/gu-date-range/gu-date-range.html).
 
+### 2.8 Find your own work without giving up the rest of your search
+
+**Kahuna:** its My uploads checkbox sets a separate uploader parameter.
+
+**Kupua:** My uploads is one click beside Free to use only. The adjacent menu
+also finds images you cropped, leased, deleted or added to a collection. These
+filters combine with each other and with the rest of your search. They appear as
+ordinary, removable chips, and the same options are available in phone Refine.
+A dot lets you see when an extra personal filter is active without opening the menu.
+
+Type `uploader:me` to get the same filter. Your chip can say `me`, but a shared
+link keeps the full address: a colleague sees results for you, not for themselves.
+Existing uploader links still work, and deleted-image visibility still follows
+Grid's permissions.
+
+**New endpoints:** none specific to personal filters. Kupua uses the existing
+authenticated session and the same search endpoints as other CQL filters.
+
+Sources: [personal filters](../../../src/components/PersonalSearchFilters.tsx),
+[query clauses](../../../src/lib/personal-search-filters.ts),
+[Kahuna uploader checkbox](../../../../kahuna/public/js/search/query.js).
+
 ---
 
 ## 3. Image detail, mobile browsing and fullscreen

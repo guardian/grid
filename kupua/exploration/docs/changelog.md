@@ -24,6 +24,38 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 14 December 2026 - Add personal Search filters
+
+Put a one-click My uploads toggle beside Free to use only, with additional
+personal filters in the adjacent menu and in Refine. API sessions supply the
+identity. These actions edit ordinary CQL clauses rather than setting a
+separate uploader parameter. Chips can show me for the signed-in address
+without making shared URLs relative to their viewer.
+
+Reserve the control's width while the session loads, indicate active extra
+filters with the existing blue dot, and collapse them in Refine until opened.
+Give the search box priority over optional toolbar labels when space is tight.
+Expand typed me values on personal fields to the current address before
+committing the query.
+
+Shorten optional upload labels earlier on desktop and keep them compact below
+the breakpoint where date and rights labels shrink. Keep My uploads labeled
+wherever it appears. Exclude the Filters overlay from toolbar width measurement
+so opening it does not move its trigger.
+Use Free and My on narrow desktop, and close the Filters drawer when widening
+restores the inline controls.
+Spread label reductions across more desktop widths: hide timing at the first
+reduction, then shorten recent uploads in stages while keeping the primary
+Upload button labeled longer.
+Keep Free to use only at the first step, use Free only at the next, and use
+Free on narrow desktop.
+Wait for session identity before committing typed me, deduplicate expanded chips
+on compact Search, and respect the checkbox's requested state when the query
+has pending edits. Desktop Filters Reset clears its personal clauses without
+removing unrelated CQL. Keep the busy dot hidden when timing is collapsed.
+Use semibold for the signed-in email in suggestions and for the me chip label.
+Match the Sort row hover tint in Settings and the personal filters dropdown.
+
 ### 14 December 2026 - Qualify editing measurement guards outside product tests
 
 Keep the mixed Rights and Description rehearsal in an opt-in browser suite.

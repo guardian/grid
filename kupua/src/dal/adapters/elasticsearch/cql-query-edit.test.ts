@@ -1,6 +1,28 @@
 import { describe, it, expect } from "vitest";
 import { findFieldTerm, upsertFieldTerm, findHasFieldTargets, removeAllFieldTerms, splitFieldTerms, joinFieldTerms, parseFieldChips, serializeFieldChips } from "./cql-query-edit";
 import { gridConfig } from "@/lib/grid-config";
+import { expandPersonalValues, togglePersonalFilter } from "@/lib/personal-search-filters";
+
+it("expands me only as a personal field value without rewriting surrounding CQL", () => {
+  const query = 'me  uploader:me -croppedBy:"me" leasedBy:someone@example.invalid credit:me "uploader:me"';
+  expect(expandPersonalValues(query, "editor@example.invalid")).toBe(
+    'me  uploader:editor@example.invalid -croppedBy:editor@example.invalid leasedBy:someone@example.invalid credit:me "uploader:me"',
+  );
+  expect(expandPersonalValues(query, null)).toBe(query);
+});
+
+it("combines personal filters and toggles the two deletion clauses together", () => {
+  const email = "editor@example.invalid";
+  const initial = `credit:"Staff photographer" uploader:${email}`;
+  const combined = togglePersonalFilter(initial, "crops", email);
+  expect(combined).toBe(`${initial} croppedBy:${email}`);
+  const deleted = togglePersonalFilter(combined, "deleted", email);
+  expect(deleted).toBe(`${combined} is:deleted softDeletedMetadata.deletedBy:${email}`);
+  expect(togglePersonalFilter(deleted, "deleted", email)).toBe(combined);
+  expect(togglePersonalFilter(combined, "uploads", email)).toBe(`credit:"Staff photographer" croppedBy:${email}`);
+  const draftWithoutUploads = togglePersonalFilter(combined, "uploads", email, false);
+  expect(togglePersonalFilter(draftWithoutUploads, "uploads", email, false)).toBe(draftWithoutUploads);
+});
 
 // ---------------------------------------------------------------------------
 // findFieldTerm

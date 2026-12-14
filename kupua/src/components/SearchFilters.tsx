@@ -19,6 +19,7 @@ import { SORT_DROPDOWN_OPTIONS, DESC_BY_DEFAULT } from "@/lib/field-registry";
 import { useSearchStore } from "@/stores/search-store";
 import { isRankedSearch } from "@/lib/ai-search-params";
 import { beginTraceInteraction } from "@/lib/perceived-trace";
+import { PersonalSearchFilters, type PersonalSearchFilterProps } from "./PersonalSearchFilters";
 
 /** Sortable fields for the dropdown — derived from the field registry. */
 const SORTABLE_FIELDS = SORT_DROPDOWN_OPTIONS;
@@ -44,7 +45,7 @@ function parsePrimarySort(orderBy: string): { field: string; desc: boolean } {
 // Middle filters: free-to-use toggle + date range
 // ---------------------------------------------------------------------------
 
-function FilterControls({ inSheet = false }: { inSheet?: boolean }) {
+function FilterControls({ inSheet = false, personal }: { inSheet?: boolean; personal?: PersonalSearchFilterProps }) {
   const params = useBrowsingSearch();
   const updateSearch = useUpdateSearchParams();
 
@@ -57,17 +58,20 @@ function FilterControls({ inSheet = false }: { inSheet?: boolean }) {
   return (
     <div className={inSheet ? "flex flex-col items-start gap-5" : "hidden wide:min-[760px]:flex items-center gap-3 shrink-0"}>
       {/* Free to use only toggle */}
-      <label className={`flex items-center gap-1.5 text-grid-text-muted cursor-pointer select-none whitespace-nowrap ${inSheet ? "text-sm gap-3" : "text-sm"}`}>
+      <label title={inSheet ? undefined : "Free to use only"} className={`flex items-center gap-1.5 text-grid-text-muted cursor-pointer select-none whitespace-nowrap ${inSheet ? "text-sm gap-3" : "text-sm"}`}>
         <input
           type="checkbox"
+          aria-label="Free to use only"
           checked={params.nonFree !== "true"}
           onChange={handleFreeOnlyToggle}
           className={`rounded border-grid-border bg-grid-bg text-grid-accent focus:ring-grid-accent focus:ring-offset-0 ${inSheet ? "w-5 h-5" : "w-3.5 h-3.5"}`}
         />
-        <span className={inSheet ? "hidden" : "lg:hidden"}>Free only</span>
-        <span className={inSheet ? "" : "hidden lg:inline"}>Free to use only</span>
+        <span className={inSheet ? "hidden" : "lg:hidden"}>Free</span>
+        <span data-toolbar-label={inSheet ? undefined : "rights-full"} className={inSheet ? "" : "hidden lg:inline"}>Free to use only</span>
+        {!inSheet && <span data-toolbar-label="rights-short" className="hidden lg:inline">Free only</span>}
       </label>
 
+      {personal && <PersonalSearchFilters {...personal} inSheet={inSheet} />}
       {/* Date range filter (Refine sheet lays it out separately) */}
       {!inSheet && <DateFilter />}
     </div>

@@ -105,7 +105,10 @@
 }
 .results-toolbar [data-toolbar-label="my"],
 .results-toolbar [data-toolbar-label="short"],
+.results-toolbar:is([data-upload-fit="full"], [data-upload-fit="my"]) [data-toolbar-label="rights-short"],
+.results-toolbar:not([data-upload-fit="full"], [data-upload-fit="my"]) [data-toolbar-label="rights-full"],
 .results-toolbar:not([data-upload-fit="full"]) [data-toolbar-label="full"],
+.results-toolbar:not([data-upload-fit="full"]) [data-toolbar-label="timing"],
 .results-toolbar[data-upload-fit="icons"] .results-upload [data-toolbar-label="upload"] {
   position: fixed;
   left: 0;

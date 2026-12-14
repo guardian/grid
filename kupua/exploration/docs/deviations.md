@@ -20,6 +20,15 @@ Hosted Kupua does not use this route.
 
 ## From Grid / Kahuna
 
+**Personal search filters:** Kahuna's My uploads checkbox sets the separate
+`uploadedBy` URL parameter. Kupua's toggle adds an ordinary `uploader:` CQL
+clause so it is visible, removable and can combine with other personal filters.
+Existing `uploadedBy` links still work. The full address stays in the query;
+only the chip's presentation can use `me`, when it matches the viewer's API
+session. Typing `me` in a personal field expands to that address when editing
+the search; opening an existing URL does not reinterpret it. The controls
+are not offered in direct-to-ES mode.
+
 **Soft delete and restore:** Both Upload Form sections target one image, as Kahuna does.
 Search keeps Delete visible but inactive with a tooltip if any selection member is ineligible;
 Kahuna hides it. Without general delete permission, Kupua shows that inactive action only if

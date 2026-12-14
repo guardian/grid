@@ -262,6 +262,25 @@ export function serializeFieldChips(chips: readonly FieldChip[]): string {
     .join(" ");
 }
 
+export function mapFieldValues(query: string, mapValue: (key: string, value: string) => string): string {
+  const ast = parser(query).queryAst?.content;
+  if (!ast) return query;
+  const edits: { start: number; end: number; replacement: string }[] = [];
+  const walk = (binary: CqlBinary) => {
+    const field = binary.left.content;
+    if (field.type === "CqlField" && field.value) {
+      const value = field.value.literal ?? field.value.lexeme;
+      const next = mapValue(field.key.literal ?? field.key.lexeme, value);
+      if (next !== value) edits.push({ start: field.value.start, end: field.value.end + 1,
+        replacement: shouldQuote(next) ? `"${next}"` : next });
+    } else if (field.type === "CqlBinary") walk(field);
+    if (binary.right) walk(binary.right.binary);
+  };
+  walk(ast);
+  for (const edit of edits.reverse()) query = query.slice(0, edit.start) + edit.replacement + query.slice(edit.end);
+  return query;
+}
+
 /**
  * Remove ALL occurrences of a field key (any value, any polarity) from a CQL
  * query string. Useful for exclusive filters like collection, where selecting

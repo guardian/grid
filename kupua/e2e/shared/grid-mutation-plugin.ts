@@ -525,6 +525,30 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
   };
 }
 
+export async function startGridUploadFixture(cacheDir: string) {
+  const env = { VITEST: "true", VITE_USE_MEDIA_API: "true", VITE_HOSTED: "false", VITE_MEDIA_API_BASE_URL: "/api",
+    VITE_MEDIA_DELIVERY: "canonical", VITE_GRID_LOADER_ORIGIN: "https://loader.example.test", VITE_GRID_AUTH_ORIGIN: "https://auth.example.test" };
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  const restore = () => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  };
+  let server: Awaited<ReturnType<typeof import("vite").createServer>> | undefined;
+  try {
+    const { createServer } = await import("vite");
+    server = await createServer({ configFile: resolve(root, "vite.config.ts"), cacheDir,
+      plugins: [gridMutationPlugin("upload")], server: { host: "127.0.0.1", port: 0 } });
+    await server.listen();
+    const origin = server.resolvedUrls!.local[0].replace(/\/$/, "");
+    return { origin, async close() { try { await server?.close(); } finally { restore(); } } };
+  } catch (error) {
+    try { await server?.close(); } finally { restore(); }
+    throw error;
+  }
+}
+
 if (process.argv.includes("--serve-readback")) {
   Object.assign(process.env, { VITEST: "true", VITE_USE_MEDIA_API: "true", VITE_HOSTED: "false",
     VITE_MEDIA_API_BASE_URL: "/api", VITE_MEDIA_DELIVERY: "canonical",

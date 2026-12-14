@@ -7,6 +7,7 @@ interface Props {
   items: readonly TypeaheadSuggestion[];
   id: string;
   label: string;
+  emphasizedValue?: string;
   activeIndex?: number;
   onSelect: (item: TypeaheadSuggestion) => void;
   onVisibilityChange?: (visible: boolean) => void;
@@ -21,7 +22,7 @@ interface Placement {
   above: boolean;
 }
 
-export function SuggestionDropdown({ anchorRef, items, id, label, activeIndex = -1, onSelect, onVisibilityChange }: Props) {
+export function SuggestionDropdown({ anchorRef, items, id, label, emphasizedValue, activeIndex = -1, onSelect, onVisibilityChange }: Props) {
   const ref = useRef<HTMLUListElement>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const visible = !!placement && placement.maxHeight >= 36 && items.length > 0;
@@ -103,7 +104,7 @@ export function SuggestionDropdown({ anchorRef, items, id, label, activeIndex = 
       <button type="button" role="option" id={`${id}-${index}`} aria-selected={index === activeIndex} tabIndex={-1}
         onPointerDown={event => event.preventDefault()} onClick={() => onSelect(item)}
         className={`flex min-h-6 pointer-coarse:min-h-[var(--mobile-edit-control-size)] w-full cursor-pointer items-center justify-between gap-3 px-3 py-1 text-left text-xs hover:bg-grid-cell-hover ${index === activeIndex ? "bg-grid-cell-hover text-grid-text-bright" : "text-grid-text"}`}>
-        <span className="min-w-0 wrap-anywhere">{item.label ?? item.value}</span>
+        <span className={`min-w-0 wrap-anywhere ${item.value === emphasizedValue ? "font-semibold" : ""}`}>{item.label ?? item.value}</span>
         {item.count !== undefined && <span className="shrink-0 tabular-nums text-grid-text-dim">{item.count.toLocaleString()}</span>}
       </button>
     </li>)}

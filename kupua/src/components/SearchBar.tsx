@@ -31,6 +31,18 @@ import { beginTraceInteraction } from "@/lib/perceived-trace";
 import { hasCollectionFilter, type UrlSearchParams } from "@/lib/search-params-schema";
 import { getCurrentKupuaKey } from "@/lib/orchestration/history-key";
 import { useIsInstalled } from "@/hooks/useShell";
+import { getGridSessionIdentity, subscribeGridSessionInvalidation, subscribeGridSessionRestoration } from "@/lib/grid-api-instance";
+import { activePersonalFilters, expandPersonalValues, togglePersonalFilter, type PersonalFilter } from "@/lib/personal-search-filters";
+
+function uniqueFields(fields: string) {
+  const seen = new Set<string>();
+  return serializeFieldChips(parseFieldChips(fields).filter(chip => {
+    const key = `${chip.negated}|${chip.key.toLowerCase()}|${chip.value}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }));
+}
 
 export function SearchBar() {
   const toolbarRef = useToolbarUploadFit();
@@ -40,6 +52,21 @@ export function SearchBar() {
   const navigate = useNavigate();
   const router = useRouter();
   const [externalInputRevision, setExternalInputRevision] = useState(0);
+  const [identity, setIdentity] = useState<string | null | undefined>(import.meta.env.VITE_USE_MEDIA_API === "true" ? undefined : null);
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
+  useEffect(() => {
+    if (import.meta.env.VITE_USE_MEDIA_API !== "true") return;
+    let revision = 0;
+    const refresh = () => {
+      const current = ++revision;
+      void getGridSessionIdentity().then(email => { if (current === revision) setIdentity(email); });
+    };
+    const unsubscribeInvalidation = subscribeGridSessionInvalidation(() => { revision++; setIdentity(null); });
+    const unsubscribeRestoration = subscribeGridSessionRestoration(refresh);
+    refresh();
+    return () => { revision++; unsubscribeInvalidation(); unsubscribeRestoration(); };
+  }, []);
   const took = useSearchStore((s) => s.took);
   const fetchDuration = useSearchStore((s) => s.fetchDuration);
   const seekTime = useSearchStore((s) => s.seekTime);
@@ -111,6 +138,7 @@ export function SearchBar() {
   }, [urlQuery]);
   const [compactHandoff, setCompactHandoff] = useState<string | null>(null);
   const cqlCommitRef = useRef<(() => void) | null>(null);
+  const pendingCqlRef = useRef("");
   useEffect(() => {
     if (compactHandoff === null || compactHandoff !== urlQuery) return;
     setCompactHandoff(null);
@@ -121,14 +149,7 @@ export function SearchBar() {
       if (!isCompact) return handleQueryChangeRef.current(q);
       const edit = getCompactEdit();
       const typed = splitFieldTerms(q);
-      const seen = new Set<string>();
-      const chips = parseFieldChips(joinFieldTerms(edit.fields, typed.fields)).filter((chip) => {
-        const key = `${chip.negated}|${chip.key.toLowerCase()}|${chip.value}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-      edit.query = joinFieldTerms(serializeFieldChips(chips), typed.text);
+      edit.query = joinFieldTerms(uniqueFields(expandPersonalValues(joinFieldTerms(edit.fields, typed.fields), identityRef.current)), typed.text);
       handleQueryChangeRef.current(edit.query);
       edit.key = typingEntryRef.current?.key ?? getCurrentKupuaKey();
     },
@@ -136,14 +157,14 @@ export function SearchBar() {
   );
   // Refine edits are discrete commits: one history entry and one search, not a debounced typing session.
   const handleFieldsChange = useCallback(
-    (f: string, filters: Partial<UrlSearchParams> = {}) => {
+    (f: string, filters: Partial<UrlSearchParams> = {}, text = splitRef.current.text) => {
       compactEditRef.current = null;
       setCompactHandoff(null);
       setExternalInputRevision((revision) => revision + 1);
       if (_debounceTimerId) clearTimeout(_debounceTimerId);
       setDebounceTimer(null);
       cqlDebounceRef.current = null;
-      const query = joinFieldTerms(f, splitRef.current.text);
+      const query = joinFieldTerms(expandPersonalValues(f, identityRef.current), text);
       beginTraceInteraction("search", { source: "refine" });
       updateSearch({ ...filters, query: query || undefined });
     },
@@ -152,13 +173,33 @@ export function SearchBar() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const chipCount = split.fields ? split.fields.split(/\s+(?=[+-]?[^\s:]+:|[#~])/).length : 0;
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  useEffect(() => {
+    if (!filtersOpen || isCompact) return;
+    const inlineFilters = matchMedia("(min-width: 760px)");
+    const closeWhenInline = () => { if (inlineFilters.matches) closeFilters(); };
+    inlineFilters.addEventListener("change", closeWhenInline);
+    closeWhenInline();
+    return () => inlineFilters.removeEventListener("change", closeWhenInline);
+  }, [filtersOpen, isCompact, closeFilters]);
   const hasNonDefaultFilters =
     searchParams.nonFree !== "true" || !!searchParams.since || !!searchParams.until ||
     !!searchParams.takenSince || !!searchParams.takenUntil ||
     !!searchParams.modifiedSince || !!searchParams.modifiedUntil ||
     (!!searchParams.orderBy && searchParams.orderBy !== "-uploadTime");
   const cqlDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const personal = identity ? {
+    active: activePersonalFilters(split.fields, identity),
+    onToggle: (filter: PersonalFilter, checked: boolean) => {
+      const current = cqlDebounceRef.current && cqlDebounceRef.current === _debounceTimerId
+        ? splitFieldTerms(pendingCqlRef.current) : splitRef.current;
+      handleFieldsChange(togglePersonalFilter(current.fields, filter, identity, checked), {}, current.text);
+    },
+  } : identity === undefined ? { active: new Set<PersonalFilter>(), onToggle: () => {}, pending: true } : undefined;
   const aiDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const waitingForIdentity = useRef(false);
+  useEffect(() => {
+    if (identity !== undefined && waitingForIdentity.current) cqlCommitRef.current?.();
+  }, [identity]);
   const typingEntryRef = useRef<{ key: string; generation: number } | null>(null);
   useEffect(() => router.history.subscribe(({ location }) => {
     const owner = typingEntryRef.current;
@@ -190,6 +231,8 @@ export function SearchBar() {
 
   const handleQueryChange = useCallback(
     (queryStr: string) => {
+      waitingForIdentity.current = false;
+      pendingCqlRef.current = queryStr;
       // First keystroke of a new typing session: commit the current URL
       // as a history entry so the pre-edit context is reachable via back.
       const owner = beginTypingSession();
@@ -197,6 +240,12 @@ export function SearchBar() {
       if (_debounceTimerId) clearTimeout(_debounceTimerId);
       const commit = () => {
         if (_debounceTimerId !== timer || cqlDebounceRef.current !== timer) return;
+        if (identityRef.current === undefined && expandPersonalValues(queryStr, "pending") !== queryStr) {
+          waitingForIdentity.current = true;
+          return;
+        }
+        const wasWaiting = waitingForIdentity.current;
+        waitingForIdentity.current = false;
         clearTimeout(timer);
         cqlDebounceRef.current = null;
         cqlCommitRef.current = null;
@@ -212,7 +261,12 @@ export function SearchBar() {
 
         // Only update the URL when there's real query content.
         const meaningful = queryStr.replace(/[+\-:\s]+/g, "");
-        const cqlPart = meaningful ? queryStr : "";
+        const expanded = meaningful ? expandPersonalValues(queryStr, identityRef.current) : "";
+        const cqlPart = wasWaiting && isCompact && expanded !== queryStr ? (() => {
+          const { fields, text } = splitFieldTerms(expanded);
+          return joinFieldTerms(uniqueFields(fields), text);
+        })() : expanded;
+        if (meaningful && cqlPart !== queryStr) setExternalInputRevision((revision) => revision + 1);
         beginTraceInteraction("search", { source: "debounced-input" });
         updateSearch({ query: cqlPart || undefined }, { replace: true });
       };
@@ -221,7 +275,7 @@ export function SearchBar() {
       cqlDebounceRef.current = timer;
       setDebounceTimer(timer);
     },
-    [beginTypingSession, updateSearch]
+    [beginTypingSession, updateSearch, isCompact]
   );
   const handleQueryChangeRef = useRef(handleQueryChange);
   handleQueryChangeRef.current = handleQueryChange;
@@ -328,12 +382,13 @@ export function SearchBar() {
             if (!edit || edit.incomplete) return;
             compactEditRef.current = null;
             cqlCommitRef.current?.();
-            setCompactHandoff(edit.query.replace(/[+\-:\s]+/g, "") ? edit.query : "");
+            setCompactHandoff(edit.query.replace(/[+\-:\s]+/g, "") ? expandPersonalValues(edit.query, identityRef.current) : "");
           } : undefined}
         >
           <CqlSearchInput
             key={getCqlInputGeneration()}
             value={isCompact ? split.text : urlQuery}
+            identity={identity}
             externalRevision={externalInputRevision}
             onChange={handleBarChange}
             onDraftChange={isCompact ? (query) => {
@@ -388,10 +443,10 @@ export function SearchBar() {
           </span>
         ) : hasNonDefaultFilters && <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-grid-accent" />}
       </button>
-      {filtersOpen && <FiltersSheet onClose={closeFilters} fields={split.fields} onFieldsChange={handleFieldsChange} dropdown={!isCompact} />}
+      {filtersOpen && <FiltersSheet onClose={closeFilters} fields={split.fields} onFieldsChange={handleFieldsChange} dropdown={!isCompact} personal={personal} identity={identity} />}
 
       {/* Filters (free-to-use, dates) — hidden on phones, visible from sm */}
-      <SearchFilters />
+      <SearchFilters personal={personal} />
 
       {/* Separator */}
       <div className="hidden wide:min-[760px]:block w-px h-5 bg-grid-separator shrink-0" />
@@ -400,7 +455,7 @@ export function SearchBar() {
       <SearchFilters.Sort />
 
       {/* ES timing — far right. Hidden below lg. Always rendered to avoid layout shift. */}
-      <span className="hidden lg:block text-sm text-grid-text-dim shrink-0 ml-auto tabular-nums min-w-[7ch] text-right">
+      <span data-toolbar-label="timing" className="hidden lg:block text-sm text-grid-text-dim shrink-0 ml-auto tabular-nums min-w-[7ch] text-right">
         {(took != null || fetchDuration != null) && (
           <span title={
             took != null && fetchDuration != null && fetchDuration - took > 20
@@ -435,8 +490,8 @@ export function SearchBar() {
           Always in DOM; visibility-toggled to avoid layout shift.
           150ms delay-before-show prevents flashes for fast operations. */}
       <span
-        className="hidden lg:block text-grid-accent animate-pulse shrink-0 text-sm"
-        style={{ visibility: showDot ? "visible" : "hidden" }}
+        data-toolbar-label="timing"
+        className={`hidden lg:block text-grid-accent animate-pulse shrink-0 text-sm ${showDot ? "" : "invisible"}`}
         aria-hidden="true"
       >●</span>
 

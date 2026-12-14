@@ -65,7 +65,7 @@ function LockViewRow() {
       role="menuitemcheckbox"
       aria-checked={matches}
       onClick={() => save(matches ? null : current)}
-      className="w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/15"
+      className="w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/50"
     >
       <span className="w-4 text-center">{matches ? "✓" : ""}</span>
       <span>
@@ -187,7 +187,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
           className={`absolute right-[5px] top-full mt-1 w-56 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-grid-bg border border-grid-border rounded shadow-lg py-1 ${isCompact ? "z-[53]" : "z-50"}`}
         >
           {isCompact && activity.visible && <button type="button" role="menuitem" onClick={() => { setOpen(false); setActivityOpen(true); }}
-            className="w-full text-left px-3 py-2 text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/15 border-b border-grid-separator">
+            className="w-full text-left px-3 py-2 text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/50 border-b border-grid-separator">
             <span>Activity</span>
             <svg className="size-3 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
               <path d="m4 6 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
@@ -211,12 +211,12 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
             aria-checked={effectiveMode === "explicit"}
             onClick={() => handleModeChange("explicit")}
             disabled={isUpload || isCompact}
-            className={`w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 transition-colors ${
+            className={`w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 transition-colors enabled:hover:bg-grid-hover/50 ${
               isUpload || isCompact
                 ? "text-grid-text-dim cursor-not-allowed"
                 : effectiveMode === "explicit"
                   ? "text-grid-accent bg-grid-hover/20"
-                  : "text-grid-text hover:bg-grid-hover/15"
+                  : "text-grid-text"
             }`}
           >
             <span className="w-4 text-center">
@@ -235,10 +235,10 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
             aria-checked={effectiveMode === "phantom"}
             disabled={isUpload}
             onClick={() => handleModeChange("phantom")}
-            className={`w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 transition-colors ${
+            className={`w-full text-left px-3 py-1.5 text-sm flex items-center gap-2 transition-colors enabled:hover:bg-grid-hover/50 ${
               effectiveMode === "phantom"
                 ? "text-grid-accent bg-grid-hover/20"
-                : "text-grid-text hover:bg-grid-hover/15"
+                : "text-grid-text"
             }`}
           >
             <span className="w-4 text-center">
@@ -264,7 +264,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
           <label
             role="menuitemcheckbox"
             aria-checked={blurGraphicImages}
-            className="w-full px-3 py-1.5 text-sm flex items-center gap-2 transition-colors text-grid-text hover:bg-grid-hover/15 cursor-pointer"
+            className="w-full px-3 py-1.5 text-sm flex items-center gap-2 transition-colors text-grid-text hover:bg-grid-hover/50 cursor-pointer"
           >
             <input
               type="checkbox"
@@ -283,7 +283,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
           <div className="my-1 border-t border-grid-border" />
           <RootCollectionsAdmin />
           <button role="menuitem" onClick={() => { setOpen(false); buttonRef.current?.focus(); openJoshua(); }}
-            className="w-full px-3 py-2 text-left text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/15">
+            className="w-full px-3 py-2 text-left text-sm flex items-center gap-2 text-grid-text hover:bg-grid-hover/50">
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M2 16.5h1c1.33 0 2.71-.18 4-.5v3c-1.29-.32-2.67-.5-4-.5H2v-2zm20-.5v3H8v-3h14zm-11 1.5c0-.28-.22-.5-.5-.5s-.5.22-.5.5.22.5.5.5.5-.22.5-.5zm11-4.74V15h-1.5v-2.23c0-2.24-1.76-4.07-4-4.07V7.2c1.02 0 1.85-.83 1.85-1.85S17.52 3.5 16.5 3.5V2c1.85 0 3.35 1.5 3.35 3.35 0 .93-.38 1.77-1 2.38 1.87.89 3.15 2.81 3.15 5.03zm-2.5.6V15H18v-1.3c0-1.31-.92-2.05-1.97-2.05H14.5a3.35 3.35 0 0 1 0-6.7v1.5c-1.02 0-1.85.73-1.85 1.75s.83 2 1.85 2h1.53c1.87 0 3.47 1.35 3.47 3.16z" />
             </svg>
@@ -297,7 +297,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
               <a
                 role="menuitem"
                 href={KAHUNA_RETURN_PATH}
-                className="block w-full px-3 py-1.5 text-sm text-grid-text hover:bg-grid-hover/15"
+                className="block w-full px-3 py-1.5 text-sm text-grid-text hover:bg-grid-hover/50"
               >
                 Back to Kahuna
               </a>

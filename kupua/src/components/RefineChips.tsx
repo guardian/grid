@@ -5,11 +5,13 @@ import { parseFieldChips, serializeFieldChips, type FieldChip } from "@/dal/adap
 import { SuggestionDropdown } from "./SuggestionDropdown";
 import { FieldAddButton } from "./FieldAddButton";
 import { useTypeaheadSuggestions } from "@/hooks/useTypeaheadSuggestions";
+import { personalChipValue } from "@/lib/personal-search-filters";
 
 interface RefineChipsProps {
   /** Fields-only CQL (see splitFieldTerms). */
   fields: string;
   onFieldsChange: (fields: string) => void;
+  identity?: string | null;
 }
 
 type Editing = { index: number | null; key: string; negated: boolean } | null;
@@ -19,7 +21,7 @@ type Editing = { index: number | null; key: string; negated: boolean } | null;
  * tap the key to flip include/exclude, × removes, "+ Add filter" picks a field.
  * Free text is not editable here — it lives in the search bar.
  */
-export function RefineChips({ fields, onFieldsChange }: RefineChipsProps) {
+export function RefineChips({ fields, onFieldsChange, identity }: RefineChipsProps) {
   const [chips, setChips] = useState<FieldChip[]>(() => parseFieldChips(fields));
   useEffect(() => { setChips(parseFieldChips(fields)); }, [fields]);
   const [editing, setEditing] = useState<Editing>(null);
@@ -69,6 +71,7 @@ export function RefineChips({ fields, onFieldsChange }: RefineChipsProps) {
     return (
       <ValueEditor
         fieldKey={editing.key}
+        identity={identity}
         initial={initial}
         resolver={def?.resolver}
         onCancel={() => setEditing(null)}
@@ -107,7 +110,8 @@ export function RefineChips({ fields, onFieldsChange }: RefineChipsProps) {
             onClick={() => setEditing({ index, key: chip.key, negated: chip.negated })}
             className="min-w-0 truncate px-1 h-full text-grid-text-bright"
           >
-            {chip.value}
+            {personalChipValue(chip.key, chip.value, identity) !== chip.value
+              ? <span className="font-semibold">me</span> : chip.value}
           </button>
           <button
             type="button"
@@ -124,8 +128,9 @@ export function RefineChips({ fields, onFieldsChange }: RefineChipsProps) {
   );
 }
 
-function ValueEditor({ fieldKey, initial, resolver, onCancel, onDone }: {
+function ValueEditor({ fieldKey, identity, initial, resolver, onCancel, onDone }: {
   fieldKey: string;
+  identity?: string | null;
   initial: string;
   resolver?: TypeaheadResolver;
   onCancel: () => void;
@@ -184,6 +189,7 @@ function ValueEditor({ fieldKey, initial, resolver, onCancel, onDone }: {
         <button type="button" onClick={onCancel} className="shrink-0 h-10 px-2 text-sm text-grid-text-muted">Cancel</button>
       </form>
       <SuggestionDropdown anchorRef={inputRef} items={suggestions} id={suggestionsId}
+        emphasizedValue={identity ?? undefined}
         label={`Suggestions for ${fieldKey}`} activeIndex={active} onSelect={item => onDone(item.value)} onVisibilityChange={setSuggestionsVisible} />
     </div>
   );
