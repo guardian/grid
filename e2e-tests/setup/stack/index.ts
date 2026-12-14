@@ -9,24 +9,24 @@ import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontai
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
   CHEKOV_HOSTS, prepareChekov, registerChekovAliases, registerLocalstackAliases, s3BucketHosts,
-} from './chekov.ts';
-import { generateServiceConfig, PLAY_HTTP_SECRET } from './config.ts';
+} from '../chekov.ts';
+import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
   ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL, MEDIA_API_URL,
   OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
-} from './constants.ts';
-import { buildImage, resolveDockerBuildEnv } from './docker-build.ts';
+} from '../constants.ts';
+import { buildImage, resolveDockerBuildEnv } from '../docker-build.ts';
 import {
   createAuthStack, createCoreStack, provisioningClients, seedAuthBuckets, seedBuckets, seedKclLeaseTable,
   type StackProps,
-} from './provision.ts';
-import { seedCollections } from './seed-collections.ts';
-import { seedElasticsearch } from './seed-elasticsearch.ts';
-import { seedImageFiles } from './seed-image-files.ts';
+} from '../provision.ts';
+import { seedCollections } from '../seed-collections.ts';
+import { seedElasticsearch } from '../seed-elasticsearch.ts';
+import { seedImageFiles } from '../seed-image-files.ts';
 import {
   chekovContainer, elasticsearchContainer, gridContainer, imgopsContainer, localstackContainer, oidcContainer,
-} from './stack/containers.ts';
-import type { GridEnvironment } from './state.ts';
+} from './containers.ts';
+import type { GridEnvironment } from '../state.ts';
 
 export interface StartStackOptions {
   /** Start the bundled Chekov proxy. Defaults to true unless GRID_PROXY=false. */

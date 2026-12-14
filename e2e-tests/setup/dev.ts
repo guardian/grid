@@ -9,7 +9,7 @@ import {
   API_KEY, E2E_LOG_ROOT, ELASTICSEARCH_URL, LOCALSTACK_URL, OIDC_CLIENT_SECRET, OIDC_ISSUER, SERVICE_CONFIGS,
 } from './constants.ts';
 import { probeStack, unavailableStackError } from './shared-stack.ts';
-import { startStack } from './stack-containers.ts';
+import { startStack } from './stack/index.ts';
 import type { GridEnvironment } from './state.ts';
 
 async function dev(): Promise<void> {

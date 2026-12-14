@@ -3,7 +3,7 @@
  *
  * Usage: `npm run coverage:merge -- <shard coverage-reports dir>...`
  *
- * Each directory is a shard's `coverage-reports/` written with GRID_DEFER_COVERAGE_REPORTS=true.
+ * Each directory is a shard's `target/coverage-reports/` written with GRID_DEFER_COVERAGE_REPORTS=true.
  * MCR names coverage cache files uniquely and source cache files by content hash, so the
  * shards' caches (combined, per-feature and per-scenario) overlay without collisions.
  */

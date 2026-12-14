@@ -53,22 +53,22 @@ There is **no watch mode or hot reload**. Edit source here, run
 preview serves the newly written files. Restart `features:serve` after changing
 the server implementation, or when choosing a different report directory.
 
-Do not edit the generated `dist/feature-library/` files: rebuilding replaces them.
+Do not edit the generated `target/feature-library/` files: rebuilding replaces them.
 Avoid concurrent builds because they write the same output directory.
 
 Feature definitions always come from the current working tree's
-[features directory](../features). The default report is `e2e-tests/playwright-report/`.
+[features directory](../features). The default report is `e2e-tests/target/playwright-report/`.
 A missing report is allowed: the catalogue still displays definitions and planned
 scenarios. An existing but malformed report fails the build instead of silently
 discarding its results.
 
 Coverage for the Files page and the line-coverage total comes from the monocart
-reports `npm test` writes to `e2e-tests/coverage-reports/` (`npm run test:video`
+reports `npm test` writes to `e2e-tests/target/coverage-reports/` (`npm run test:video`
 disables coverage). Without them the library still builds, just without coverage.
 The deployed site is built by the **Features UI** workflow, which runs
 `npm run test:video:coverage` in 8 shards. Each shard sets `GRID_DEFER_COVERAGE_REPORTS=true`
 to keep its raw monocart caches instead of generating reports. The final job merges the
-shards' blob reports into `playwright-report/`, then generates the combined, per-feature
+shards' blob reports into `target/playwright-report/`, then generates the combined, per-feature
 and per-scenario coverage with `npm run coverage:merge -- <shard coverage-reports dir>...`.
 
 To update recordings, follow the e2e setup and run `npm run test:video`, then rebuild
@@ -107,7 +107,7 @@ flowchart LR
     Media["Report video attachments"] --> Assemble
     Assemble --> Build["buildLibrary"]
     UI["React, CSS, Grid assets"] --> Build
-    Build --> Export["dist/feature-library/"]
+   Build --> Export["target/feature-library/"]
     Export --> Browser["Static host + browser"]
 ```
 
@@ -198,7 +198,7 @@ The viewer does not rerun tests or establish that edited steps were executed.
 
 ### Export and hosting
 
-`buildLibrary` writes to the fixed `e2e-tests/dist/feature-library/` directory:
+`buildLibrary` writes to the fixed `e2e-tests/target/feature-library/` directory:
 
 ```text
 index.html

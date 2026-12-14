@@ -8,7 +8,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { REPO_ROOT } from './constants.ts';
-import { searchChipImageFixtures } from '../fixtures/elasticsearch/search-chips.ts';
+import { searchChipImageFixtures } from './search-chip-fixtures.ts';
 
 const FIXTURE_PATH = path.join(REPO_ROOT, 'e2e-tests', 'fixtures', 'elasticsearch', 'images.json');
 

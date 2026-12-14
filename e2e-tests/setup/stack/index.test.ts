@@ -5,8 +5,8 @@ import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { Network } from 'testcontainers';
 import { createStackDiagnostics } from '@guardian/end-to-end-testing';
-import { buildImage } from './docker-build.ts';
-import { startStack } from './stack-containers.ts';
+import { buildImage } from '../docker-build.ts';
+import { startStack } from './index.ts';
 
 test('an aborted build waits for Docker to exit and keeps its final output', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'grid-build-'));

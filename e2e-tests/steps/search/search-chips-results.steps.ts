@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { SEARCH_CHIP_IMAGE_IDS } from '../../fixtures/elasticsearch/search-chips.ts';
+import { SEARCH_CHIP_IMAGE_IDS } from '../../setup/search-chip-fixtures.ts';
 import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
 import { expectSearchBoxEmpty, isSearchRun, searchBoxEditable, searchBoxReady } from './helpers.ts';
 
