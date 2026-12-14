@@ -13,14 +13,19 @@
     "9012": { "label": "media-leases" },
     "9014": { "label": "oidc" },
     "9016": { "label": "media-imgproxy" },
-    "4566": { "label": "grid-localstack" }
+    "4566": { "label": "grid-localstack" },
+    "playwright.test.*--ui": { "label": "playwright-ui", "onAutoForward": "silent" },
+    "playwright.show-report": { "label": "playwright-report", "onAutoForward": "notify" },
+    "feature-library/serve\\.ts": { "label": "feature-library", "onAutoForward": "notify" }
   },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
   "remoteEnv": {
     "PATH": "/home/vscode/.local/share/mise/shims:/home/vscode/.local/bin:${containerEnv:PATH}"
   },
   "customizations": {
     "vscode": {
       "settings": {
+        "remote.autoForwardPortsSource": "process",
         "cucumber.features": ["e2e-tests/features/**/*.feature"],
         "cucumber.glue": ["e2e-tests/steps/**/*.ts"],
         "cucumber.parameterTypes": [
