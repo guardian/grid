@@ -89,6 +89,7 @@ class KahunaController(
       else
         Html("undefined")
     val imageTypes = Json.toJson(config.imageTypes).toString()
+    val hiddenIdentifiers = Json.toJson(config.hiddenIdentifiers).toString()
     val agencyPicksIngredients = Json.toJson(config.agencyPicksIngredients).toString()
 
     Ok(views.html.main(
@@ -106,6 +107,7 @@ class KahunaController(
       config,
       featureSwitchesJson,
       imageTypes,
+      hiddenIdentifiers,
       agencyPicksIngredients,
       sentryClientConfig(maybeUser)
     ))

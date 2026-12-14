@@ -347,12 +347,13 @@ module.controller('grImageMetadataCtrl', [
         'domainMetadata', 'usageInstructions', 'imageType'
       ];
 
+      const hiddenIdentifiers = window._clientConfig.hiddenIdentifiers || [];
+
       function updateSingleImage() {
         // Alias for convenience in view
         ctrl.identifiers = Object.fromEntries(
-          // exclude bbc specific ingest-source identifier from view
           Object.entries(ctrl.singleImage.data.identifiers)
-            .filter(([key]) => key !== 'ingest-source')
+            .filter(([key]) => !hiddenIdentifiers.includes(key))
         );
 
         ctrl.additionalMetadata = Object.fromEntries(
