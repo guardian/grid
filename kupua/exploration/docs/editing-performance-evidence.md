@@ -31,6 +31,594 @@ Plot independent checks separately from app-specific completion signals; do
 not plot the mixed-upload error time as successful completion or infer a hard
 capacity threshold from these local single observations.
 
+## Backend Work and Correctness, 13 December
+
+The evidence supports workload-specific differences in work sent to services,
+not a whole-system or production resource percentage. In the
+[100-image Library comparison](#library-add-and-remove-1510-image-corpus),
+Kahuna issued about 10,100 singleton image GETs in an ordinary removal. A
+no-lease diagnostic intercepted repeated selection-wide refreshes: around 130
+GETs remained and Kahuna's app completion fell from roughly 30 s to 7.6 s.
+Both paths preserved the final archive state and checked fields. This identifies
+avoidable traffic and a latency mechanism, not a correctness failure caused by
+load or a safe general lease cache.
+
+In the [matched 100-image Rights bracket](#rights-parity-local-comparison-12-december),
+both apps completed 100 Rights PUTs and 100 derived POSTs with correct results.
+Kupua peaked at 20 browser-outstanding combined writes versus 47-60 for Kahuna.
+Likewise, in the [500-image lifecycle pair](#delete-and-undelete-same-cohort-scale-13-december)
+both apps sent one mutation per target; peaks were 3 versus 500. These are
+different dispatch bursts, not lower total write counts or server concurrency.
+Neither comparison isolates server CPU, database capacity, or contention.
+
+The cited correctness losses have more specific explanations. In the
+[concurrent upload comparison](#r014-kahuna-concurrent-retry-and-r012-comparison-19-november),
+Kahuna's stale client-side check before a replacement write could overwrite
+concurrent metadata. High traffic is not required for that race. In the
+[mixed upload comparison](#mixed-upload-34-files-12-december), Kahuna abandoned
+polling on 14 late jobs; all 34 eventually completed at the loader, but 13
+expected follow-up descriptions remained missing. Backend delays were present;
+the pair does not identify backend saturation or Kahuna traffic as their cause.
+
+For a candidate, compare completed requests and targets by service, including
+failed/retried work and effects on other actions, against exact independently
+verified outcomes. Browser counts describe the workload, not resource cost or
+available production headroom. Do not treat either Kahuna's fan-out or a low
+aggregate utilisation figure as permission to load a particular dependency.
+
+## Small Label Add: Ten-Target Pilot, 13 December
+
+One foreground pair on disposable local Grid, Kupua then Kahuna. Vite Kupua
+reported media-api mode and the mounted datasource was `ApiDataSource`; Kahuna
+used the local media-api origin. The local Grid JVM was connected to the Docker
+Elasticsearch listener, Docker LocalStack was running, and the label action
+links pointed to local metadata-editor. No service or setting changed. Both
+ordinary Search views had the same ordered first 25 results. Two disjoint
+ten-image cohorts and a control had identical initial label sets. Selection
+used the mounted Kupua store and scripted Kahuna checkboxes, with exact IDs
+verified in each app before real Save controls were clicked. The Kahuna baseline
+was refreshed after Kupua's arm to account for its new label on the other cohort.
+
+| App | Admission signal | First label POST | Last acknowledgement | Visible label | App settlement | First sampled all-target match (start / return) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Kupua | 5 ms | 311 ms | 1,131 ms | 55 ms | 2,319 ms | 2,000 / 2,145 ms |
+| Kahuna | 2 ms | 3 ms | 310 ms | 886 ms | 852 ms | 1,101 / 1,198 ms |
+
+Kupua visibility was optimistic, before any write; both visible times are
+foreground DOM observations, not paint. Settlement was the mounted Kupua
+receipt versus Kahuna's label batch-complete event; acknowledgements were
+fetch headers versus XHR `loadend`. Kupua sent one mget at 49 ms, ten metadata
+GETs at 152-154 ms and four later mgets starting at 449, 1,132, 1,633 and
+2,134 ms. Individual mgets were not attributed to a specific owner or
+predicate. Seven writes had acknowledged by 513 ms; the other three returned
+at 1,121-1,131 ms. Kahuna made 30 image GETs; they are not individually
+attributed. Both made ten successful label writes, peak ten browser-outstanding,
+with no guard trips after two blocked transport controls per arm, no unknown
+writes, and verified recorder cleanup. This does not measure server capacity.
+
+Four independent mgets per arm at nominal 300, 650, 1,100 and 2,000 ms from
+commit were separate from app traffic. Kupua observed 0/10, 0/10, 0/10 and
+10/10 matches, Kahuna 0/10, 0/10, 10/10 and 10/10. Every sample returned all 21
+images with unchanged effective and raw metadata and Rights; all 11 nontarget
+label sets remained exact. A matching sample proves sampled state, not the
+exact transition; Kahuna's first positive sample came after its batch event.
+
+**Decision:** do not retime readback on this pair. The first positive Kupua
+sample overlapped an app mget in flight; the preceding negative sample returned
+at 1,301 ms. Roughly 0.82 s of the 1.47 s settlement difference was already
+present at last acknowledgement. The roughly 0.31 s first-send gap coincided
+with successful prerequisite reads; the three late acknowledgements are
+unattributed. A reversed pair and singleton comparison would distinguish a
+repeatable pre-send cost from a write or indexing tail. Neither this single
+pair nor the earlier ten-target observations justify changing those checks.
+
+**Singleton staging and partial arm.** Automated staging passed in both tabs
+on disjoint one-image cohorts with the same ordered first 32 results and
+matching starting labels. Only Kupua saved: first POST 95 ms, acknowledgement
+152 ms, visible label 18 ms, mounted receipt 799 ms. The first all-target
+independent match was the 651-815 ms sample; all four samples preserved the
+checked raw/effective metadata, Rights and untouched control. One unexpected
+guard trip rendered this arm unsuitable for a default-behavior timing comparison;
+its route and time were not captured by that recorder version. The one write
+was verified, with none unknown and wrappers restored. The Kahuna arm was not
+sent, and the Kupua action was not replayed. In a plus/minus five-second local
+log window there was one metadata-editor and five Thrall operation-marker lines,
+with no ERROR markers in those two services; media-api had one ERROR marker.
+These are uncorrelated window counts, not per-write phase timings.
+
+**Clean singleton comparison.** Kahuna ran first. Its clean arm and Kupua's
+next clean fresh-target arm used the same ordered result pool, matching starting
+labels, one untouched control, and the same independent sampling offsets.
+
+| App | First label POST | Acknowledgement | Visible label | App settlement | First independent match (start / return) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kahuna | 4 ms | 173 ms | 730 ms | 716 ms | 2,001 / 2,020 ms |
+| Kupua | 69 ms | 112 ms | 14 ms, optimistic | 748 ms | 758 / 793 ms |
+
+Both clean arms preserved the exact expected labels, raw and effective metadata,
+Rights and the control. The 650 ms Kupua sample started late at 758 ms. Kahuna
+still had no indexed match at the 1,100 ms sample. Its singleton app reads and
+the common media-api mget use different backend paths (by-ID retrieval versus
+an IDs search), so do not equate their observation times or infer an exact
+index transition. The clean Kupua arm's preflight mget ran 10-44 ms and owning
+metadata GET at 45-69 ms. The write itself took 43 ms. No guard trips or unknown
+writes occurred in either clean arm, and cleanup passed.
+
+An intermediate Kupua arm wrote a distinct new label at 82 ms, acknowledged at
+140 ms and settled at 1,775 ms, but an unclassified same-origin POST route was
+blocked at 1,455 ms. Independent post-run verification found the correct label
+and preserved fields and control. This arm is not a default-behavior comparison
+and was not replayed. The recorder now admits the product's exact read-only POST
+allowlist. No additional allowed POST-read route was observed in the clean arm;
+the blocked route's identity remains unknown.
+
+**Singleton decision:** retain current behavior. Both prerequisites explain the
+roughly 65 ms first-send gap in this pair, but final settlement differed by only
+32 ms and Kupua acknowledged sooner despite the later send. Preflight resolves
+fresh targets and eligibility; the owning read provides current label membership
+so duplicate adds can be skipped. Ordinary metadata replacement also loads
+original metadata and uses freshness checks for the merge. Do not generalize a
+Label Add timing result to removing those reads. A settled ordinary metadata
+witness is a better next cross-edit question than tuning Label Add from this pair.
+
+**Where to spend the next measurements.** Small Label Add suggests prerequisite
+read cost; it does not identify a safe read to remove or retime. The
+[same-category Rights bracket](#rights-parity-local-comparison-12-december)
+puts more of the comparable 100-target gap in the derived-write phase than
+in the initial Rights acknowledgement. The [Library comparison](#library-add-and-remove-1510-image-corpus)
+already attributes the large Kahuna setback to selection-wide refresh
+amplification, so it is not evidence for a faster Kupua scheduler. Lifecycle
+has a separate writer and observer; its [existing scale measurements](#delete-and-undelete-same-cohort-scale-13-december)
+do not justify importing a Label or Rights policy. Use the same measurement
+contract on a settled ordinary metadata edit before proposing a shared preflight
+change. Keep network, final
+state and recovery checks specific to the operation.
+
+## Settled Singleton Description, 13 December
+
+Question: does ordinary replacement have enough pre-send cost to make it a
+better first lever than acknowledgement or readback? One local pair used
+Kahuna Detail and Kupua Search Details, both foreground. Disjoint eligible
+targets from the same verified Search pool started with no effective or raw
+Description. Each committed an equal-length synthetic value using the real
+editor and shared recorder. The same untouched control accompanied both.
+
+| Arm | First PUT | Acknowledgement | First visible value | App settlement | First indexed match (sample start / return) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kahuna, blank to value | 4 ms | 140 ms | 10 ms | 697 ms | 1,101 / 1,125 ms |
+| Kupua, blank to value | 153 ms | 212 ms | 1,378 ms | 1,361 ms | 2,002 / 2,049 ms |
+| Kupua, value to value | 108 ms | 149 ms | 1,300 ms | 1,285 ms | 1,101 / 1,139 ms |
+
+All three PUTs returned 200; exact effective and raw Description, all other
+checked metadata and labels, Rights, and the untouched control were verified.
+The guard allowed only the exact target and field-preserving payload and passed
+both transport controls. No guard trips or unknown writes; wrappers restored.
+Visibility is the first exact text observed in the DOM, not paint. Kahuna's
+10 ms visibility is optimistic. Settlement is its matching `images-updated`
+event versus Kupua's mounted receipt. XHR `loadend` and fetch headers differ.
+
+In Kupua's paired arm, pre-send mget ran at 14-64 ms, original-image GET at
+80-105 ms, and owning metadata GET at 107-152 ms. The follow-up arm had the
+same sequence at 10-50, 56-76 and 77-108 ms. It was meant as the first arm in a
+reversed pair but Kahuna's existing edit control did not become ready, even
+after an app-view refresh. No second Kahuna save was sent. Do not treat that
+arm as a second matched comparison or as evidence that Kahuna cannot edit the
+field again by an ordinary user flow.
+
+**Decision:** do not remove preflight or retime polling on these observations.
+The first-write gap was 149 ms and the acknowledgement gap 72 ms versus a
+664 ms gap in app settlement. This points investigation at post-write visibility
+and publication rather than write admission. Kahuna's singleton app check and
+the common indexed mget do not observe the same read path, so the event gap
+alone does not identify a fix. In Kupua's follow-up, the first positive verifier
+returned only 13 ms before an app mget started. That is not evidence of a large
+avoidable poll interval; it does leave a specific question about response body,
+predicate acceptance and publication after that read. Observe those boundaries
+before changing cadence or optimistic presentation. No policy change selected.
+
+**Kupua readback attribution.** One further settled replacement used the same
+target, guard, foreground UI and independent verifier schedule. The recorder
+observed each target mget's own `Response.json()` promise, without cloning the
+response or adding requests. It checked the decoded raw and effective value
+in memory and separately subscribed to the mounted receipt. The receipt's
+`observed` transition follows accepted image publication in the operation
+owner; it is not an exact CPU profile of the predicate.
+
+| Boundary | Time from commit |
+| --- | ---: |
+| PUT dispatch / acknowledgement headers | 130 / 181 ms |
+| Three nonmatching post-write mget bodies | 204, 723, 1,248 ms |
+| Matching mget start / headers / JSON ready | 1,687 / 1,705 / 1,706 ms |
+| Accepted publication reflected in receipt | 1,707 ms |
+| Finished receipt / first visible exact DOM value | 1,793 / 1,808 ms |
+| First positive independent sample start / return | 2,001 / 2,023 ms |
+
+One successful write; both guard controls and cleanup passed, no trips or
+unknown writes. Exact Description, preserved metadata, labels, Rights, and
+the untouched control passed independent verification. JSON completed within
+1 ms of headers on all measured mgets. The matching body advanced the mounted
+receipt within approximately 1 ms, then about 101 ms elapsed to the sampled
+visible text. That residual is not attributed to rendering or any one task.
+Most post-acknowledgement time was spent before a matching indexed read; the
+gap between the last negative and first matching reads does not reveal the
+actual index transition. This bounded observation rules out a large JSON or
+publication cost in this save, not an avoidable poll gap in general. Do not
+retime polling or remove prerequisites on this evidence.
+
+**By-ID versus Search shadow check.** Two further same-target replacements
+compared the existing media-api by-ID GET against independent indexed mget
+at the same commit-relative offsets. The by-ID baseline had to match the
+indexed before state and preserved fields. The three extra GETs per save were
+measurement only: no earlier result entered the application, and its normal
+observer, cadence and publication were unchanged.
+
+| Arm | PUT ACK | First matching by-ID sample (start / return) | Paired indexed sample (start / return) | Matching app mget body / accepted publication / visible text |
+| --- | ---: | ---: | ---: | ---: |
+| E | 225 ms | 652 / 682 ms | 651 / 685 ms, old value | 1,262 / 1,263 / 1,365 ms |
+| F | 550 ms | 1,102 / 1,130 ms | 1,101 / 1,133 ms, old value | 1,598 / 1,598 / 1,708 ms |
+
+All shadow reads preserved the checked unrelated fields; final indexed readback
+matched exact raw and effective Description and preserved labels, Rights,
+metadata and the untouched control. Both guards and cleanup passed, with no
+trips or unknown writes. The first positive by-ID response led accepted
+publication by 581 and 468 ms, but sample timing does not establish exact
+transition times or realizable UI savings. This is evidence of earlier
+verified single-image data, not of faster Search indexing, safe broad
+publication, or shared-service capacity. Do not add this probe on top of every
+product save. Test a bounded use of the existing route for the edited field only
+before considering a policy; keep existing Search reconciliation authoritative
+for search membership and preserve all freshness and uncertain-outcome checks.
+
+**Existing PUT response, no extra read.** Two additional guarded replacements
+checked the successful response's parsed override object against the entire
+metadata replacement sent. The exact object matched at 153 and 170 ms from
+commit. In both, the first post-write indexed read was still stale. Accepted
+indexed publication was at 712 and 710 ms; first visible text at 809 and
+810 ms. Both independent checks found the intended raw/effective value and
+preserved unrelated fields, Rights, labels and control; guard and cleanup
+passed. No shadow GETs were run. These are opportunities for earlier field
+feedback, not measured UI improvements.
+
+The metadata-editor returns the override object from its completed store
+operation; the command already parses it for the existing freshness witness.
+Prefer testing this evidence over introducing another read. A candidate must
+separately represent the exact Description stored at save time and the still
+pending Search observation. Use it only for the same target and latest edit,
+never publish it as a search result or use it to turn missing observation into
+success. Missing, malformed or mismatched confirmation must not change the
+display path. These single-client saves do not establish cross-tab ordering or
+make an unobserved value current indefinitely.
+
+**Scoped Details prototype.** On the same disposable local target, a guarded
+replacement with the mounted prototype received exact stored confirmation at
+176 ms and displayed the Description at 182 ms. The first three post-write
+indexed reads were still stale; accepted indexed publication was at 1,708 ms
+and the receipt finished at 1,803 ms. Independent final checks verified the
+requested value and preserved unrelated metadata, labels, Rights and control.
+No guard trips, unknown writes or extra verification route introduced by the
+prototype. This is a single local behavior witness, not a general speedup or
+production assertion. Focused coverage also tests mismatched evidence, another
+selection and a newer draft. The operator rejected the two-stage spinner and
+field-only presentation: it changed the visible clock, not confirmed completion.
+The presentation code and its dedicated test were removed; keep the timings as
+diagnostic evidence, not a policy result. Full units, E2E typecheck and focused
+browser journeys passed with the prototype. The full browser rerun completed
+after correcting the Upload Form native fullscreen-entry test race: 608
+first-pass successes and two passes on retry (status badge sizing and hosted
+commands). Neither test failed after retry. The fullscreen fix remains.
+
+## One Indexed Read Retimed, 13 December
+
+Question: can moving a read improve confirmed ordinary metadata completion
+without adding work? In local Kupua Search Details after removal of the UI
+experiment, one settled target received four equal-length Description changes
+with a shared untouched control. Order was current / shifted / shifted /
+current. Only the second app mget after successful acknowledgement, with the
+exact target IDs, was delayed by 250 ms in the shifted arms. The browser
+temporarily held dispatch, not results. Other requests, deadlines, and the
+independent commit-relative sampling schedule were unchanged. The hold occupied
+the existing app read turn; this is not a product scheduling implementation.
+
+| Arm | ACK | Post-ACK app mget starts (ms from Save) | First accepted indexed publication | Finished receipt | App post-ACK mgets |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Current A | 158 ms | 162, 662, 1,164 | 1,188 ms | 1,283 ms | 3 |
+| Shifted B | 131 ms | 134, 883 | 924 ms | 1,021 ms | 2 |
+| Shifted C | 153 ms | 156, 907, 1,157 | 1,184 ms | 1,280 ms | 3 |
+| Current D | 121 ms | 124, 623, 1,124 | 1,166 ms | 1,251 ms | 3 |
+
+All post-ACK app reads before the last were nonmatching. The held requests were
+released after 250 and 251 ms; C's third read remained about 1,001 ms after
+the first. All four writes and four independent mgets per arm completed. Final
+raw/effective Description, other checked metadata, labels, Rights and control
+passed; no guard trips, uncertain writes or cleanup failures. Independent
+readbacks first matched at the 650 ms offset in B, and at 1,100 ms in A, C and
+D. B's positive sample started 18 ms after the unshifted second read would
+have started; it cannot establish that the earlier app read would have missed.
+
+**Decision: keep the current cadence.** The shifted arm with earlier matching
+state finished about 230-260 ms sooner than the current arms, while the other
+did not improve. This small sequential bracket neither isolates the index
+transition nor proves a repeatable cadence gain. The change can delay a save
+already searchable at the ordinary second check. No additional polling or
+product timing change is justified. Reopen only with a concrete plan to measure
+earlier matches and delayed cases at a declared service budget.
+
+## Rights Phase Attribution, 13 December
+
+Two guarded local Kupua actions traced 24 exact targets from the mounted Search
+editor (programmatic submission, not a UI speed comparison). The first changed
+unset Rights to Publisher Photography; the second replaced only the creator in
+that same category, on the same targets and with the same untouched control.
+The observer passively timestamped the app's decoded mget bodies and matching
+raw Rights. The interval from the first matching body to derived POST includes
+any remaining client checks, continuation admission and dispatch, not separately
+measured permit wait. No timing or scheduling setting changed.
+
+| Boundary | Initial Rights | Same-category replacement |
+| --- | ---: | ---: |
+| Last Rights acknowledgement | 796 ms | 744 ms |
+| Rights acknowledgement to first matching body, median / max | 1,491 / 1,906 ms | 1,413 / 3,509 ms |
+| Matching body to derived dispatch, median / max | 2 / 4 ms | 2 / 4 ms |
+| Derived POST round trip, median / max | 469 / 726 ms | 97 / 311 ms |
+| Last derived acknowledgement | 2,814 ms | 4,209 ms |
+| Mounted receipt finished | 4,034 ms | 5,342 ms |
+| App mgets / requested IDs across the capture | 11 / 132 | 13 / 109 |
+
+In the replacement arm, one independent shadow mget of all 24 targets began
+652 ms after the last Rights acknowledgement and returned at 1,585 ms from
+submit. It found 15 matching Rights values before any of those 15 derived
+dispatches, and nine still did not match. The shadow did not feed the app and
+is excluded from its work counts. Both actions verified 24 Rights and 24
+derived changes, preserved checked unrelated effective/raw metadata, original
+metadata and labels, and kept the control unchanged. No guard trips, uncertain
+writes or cleanup failures. The traces don't establish an exact index transition,
+shared-system headroom or Kahuna phase timings.
+
+**Decision:** do not tune permits for this gap or bypass indexed Rights and grant
+checks. These arms spent far longer waiting for a matching indexed read than
+dispatching after it. The slowest target, not the median, can hold up the batch.
+Next test whether one earlier grouped read gives a material verified benefit
+without delaying slow targets or raising completed work beyond an agreed
+budget. Preserve the existing later check and deadline; separately count calls
+and IDs and check both the late tail and unrelated interactive saves. A 15/24
+shadow match is evidence of opportunity, not approval to add polling or to
+apply the same policy to ordinary metadata or lifecycle.
+
+**Earlier optional check: stopped on budget.** A temporary browser logpoint
+at the observer's next scheduling call was active in both arms. The recorder
+identified all 24 same-action waiters and, in the candidate only, advanced each
+existing optional check once by 350 ms (1,000 to 650 ms after the first miss).
+Original later due times, deadlines, authorization and match predicates were
+unchanged. No independent shadow reads during either action. Both arms used the
+same resident cohort, same Rights category and publication, and new creator values
+with independent before/after checks. This local instrumented comparison is not
+a scheduler implementation or a browser/server capacity test.
+
+| Boundary | 1,000 ms control | 650 ms candidate |
+| --- | ---: | ---: |
+| Last Rights acknowledgement | 1,408 ms | 675 ms |
+| Rights ACK to first matching indexed body, median / max | 2,174 / 4,087 ms | 3,527 / 3,596 ms |
+| Last derived acknowledgement | 4,950 ms | 4,386 ms |
+| Mounted receipt finished | 6,145 ms | 5,576 ms |
+| App mgets / IDs requested | 14 / 130 | 13 / 148 |
+
+Both arms verified 24 Rights and 24 derived writes with checked preservation
+and unchanged control; no guard trips or unknown writes. Logpoint and wrappers
+were removed. The candidate finished 569 ms sooner overall, but the Rights
+acknowledgement boundary was already 733 ms sooner. Last Rights ACK to receipt
+was 4,737 versus 4,901 ms; that subtraction is diagnostic, not a causal estimate
+because the phases overlap. The median wait to a matching indexed body worsened.
+The trace shows total requested IDs, not that the retimed gate alone accounts for
+every extra ID. Nevertheless, the candidate exceeded the predeclared local budget
+of at most two more mgets and 12 more requested IDs per action. Stop after the
+first pair, rather than running the planned reverse pair to seek a win. No
+candidate selected. Revisit only with a specific way to reduce read work or
+identify an earlier matching cohort without accelerating every target.
+
+**Controlled scale boundary.** The shared Rights observer now has regression
+coverage for one target above the 200-ID read limit and at the configured
+selection cap (5,000 by default), with one in ten fixture values absent on the
+first pass. At both sizes all first-pass matches settled independently, each
+read stayed within 200 IDs, and the second pass read exactly the stale targets
+once. With the defaults these are 201 + 21 and 5,000 + 500 requested IDs. These
+are controlled observer outcomes with simultaneous waiters, not measurements
+of browser latency, real indexing or server capacity. The real editor still
+admits writes in bounded groups; existing execution tests cover group rollover,
+Stop, and independent edit permits. A future performance candidate needs
+representative real-path timing and correctness at more than one volume.
+
+## Delete and Undelete: Same-Cohort Scale, 13 December
+
+The operator authorized soft Delete and Undelete on a disposable local Grid.
+Vite Kupua used local media-api mode; the Grid JVM had loopback Elasticsearch
+connections. The checkout was `e5b54a718bd9`; served source was not independently
+hashed. Both tabs had a 1306 x 915 viewport at DPR 2 when checked after the runs;
+visibility was not continuously recorded. Selection used Kupua's mounted store
+and Kahuna's results controller; the real two-step action controls were activated
+with scripted clicks. Setup was excluded from the timings.
+
+Both apps loaded the same ordered IDs, verified with a cohort fingerprint, and
+advertised Delete for every target. To match starting state, Kupua first deleted
+and restored 100 initially unarchived images. For the 500-image comparison it
+similarly conditioned the additional 400. All conditioning writes acknowledged,
+and independent reads verified the intended states and checked preservation.
+Undelete archives images: all 500 remain restored and archived after the trial.
+A separate cropped, non-deletable image was retained as an unselected control.
+
+| Targets | Action | App | Last HTTP 202 | Batch event | Selection clear | Peak browser-outstanding writes |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 100 | Delete | Kahuna | 1.573s | 2.276s | 2.345s | 100 |
+| 100 | Delete | Kupua | 3.851s | Not captured | 5.387s | 3 |
+| 100 | Undelete | Kahuna | 4.101s | 4.732s | 4.802s | 100 |
+| 100 | Undelete | Kupua | 5.858s | Not captured | 7.487s | 3 |
+| 500 | Delete | Kupua | 20.677s | Not captured | 22.221s | 3 |
+| 500 | Delete | Kahuna | 8.905s | 16.209s | 18.442s | 500 |
+| 500 | Undelete | Kupua | 31.990s | Not captured | 33.501s | 3 |
+| 500 | Undelete | Kahuna | 13.942s | 20.720s | 22.431s | 500 |
+
+Each measured arm issued exactly one successful mutation per target. Independent
+post-action media-api reads returned every target with its explicit deletion marker
+or its restored-and-archived state, as appropriate. Effective metadata, Rights,
+labels, and crop and usage counts matched each target's before state. The separate
+control remained undeleted with those checked fields unchanged. Raw metadata
+overrides and lease state were not compared. The independent reads occurred after
+app settlement and were not timed as a common confirmation boundary.
+
+For 100 targets Kahuna ran its delete/restore pair first; for 500, Kupua ran first.
+Each pair used the same cohort and archived starting state, but these are single
+sequential observations, not balanced repeated benchmarks. Selection clear was a
+Kupua store subscription versus a Kahuna DOM observer with a polling check; the
+Kahuna batch event has different semantics. Fetch response headers and XHR loadend
+are different acknowledgement boundaries. Browser-outstanding requests are not
+server concurrency, and navigation during a batch was not tested. Do not infer a
+production capacity limit or raise Kupua's concurrency from these numbers.
+
+In-memory fetch/XHR collectors and local-only mutation guards were removed after
+the runs; fetch guard controls passed in both tabs and an XHR guard control passed
+in Kahuna. Both collectors recorded a successful target read. No guard blocks,
+mutation failures, collector overflow or pending captured requests remained.
+During 500-image actions, Kupua recorded 500 target GETs and ten mgets per action;
+Kahuna recorded 500 target GETs per action through selection clearance. Their
+callers were not individually attributed. A preliminary Kahuna setup requested
+500 search results at once and received 422; no mutation was sent. Loading in
+pages of at most 200 succeeded before the measured arms.
+
+**Lifecycle scale attribution.** The client dispatches each group of at most
+100 with three in-flight executions, then waits for that group's indexed
+observation before admitting the next group. Thus a 500-target last-ACK time
+includes earlier groups' observation waits; subtracting the final ACK from
+settlement only captures the last tail. Do not attribute the 500-target gap
+solely to write concurrency. The next controlled comparison should separate
+first and last dispatch, final ACK, matching read and next-group admission
+around 100/101 targets before choosing a lever. Delayed, rejected and uncertain
+outcomes must retain their existing treatment; excluded targets must remain
+untouched. A change that overlaps groups must bound outstanding unconfirmed
+targets and prove Stop, session failure and browsing behavior before any local
+bulk mutation comparison. A controlled 101-target fixture then held the first
+indexed response after all 100 mock writes acknowledged. Target 101 did not
+dispatch until the held response was released. Both groups were read once and
+the final receipt confirmed all 101 targets. This verifies the dependency, not
+its natural duration, shared-service cost, or a speedup from removing it.
+
+**One-group overlap: controlled prototype, withdrawn after measurement.** A
+temporary store variant let the next group write while the older group's
+indexed verification was held, then waited before starting another group.
+Mocked transport checks at 1, 101 and 500 targets confirmed exact dispatch and
+final publication, sequential verification, and a peak of at most three writes.
+With group one held, group two could write and group three could not. This
+would increase the maximum targets with unresolved verification from 100 to
+200. An unchanged write cap is not unchanged backend pressure: indexed reads
+can now overlap writes. These are controlled ordering results, not a measured
+speedup, completed-work comparison under real indexing, or capacity evidence.
+
+The naive variant failed a session-loss fixture: group two lost its session
+while group one's response was held; after restoration, the older response
+could publish. Capturing the starting session loss marker and checking it
+before dispatch and after awaited reads prevented old publication or third-group
+admission in that case; the unknown write stayed uncertain and was not replayed.
+The temporary code and fixture variants were removed, and the serial lifecycle
+fixture passed again. No real lifecycle writes ran in this experiment.
+
+**Decision:** keep serial groups for now. The remaining comparison is whether
+one-group overlap materially reduces real independently confirmed completion
+across rollover and a large action, with a declared budget for unconfirmed
+targets and overlapping read/write work. Use equivalent disposable cohorts and
+verify eligibility, protected targets, acknowledgement versus indexed state,
+session loss, uncertainty, and browsing or unrelated editing during the batch.
+Do not infer speed or acceptable service cost from the controlled hold.
+
+### Bounded Lifecycle Overlap: Local 101 and 201, 14 December
+
+**Question:** does overlapping one verification group with the next write group
+shorten verified completion without increasing the three-write cap or weakening
+lifecycle outcomes? On the operator's disposable local Grid, two paired sizes
+used archived, undeleted, uncropped/unused images with fresh explicit Delete
+actions and an untouched control. Within each size the exact cohort was the same
+across modes. Each Delete was followed by a verified, archived Undelete before
+the next Delete. The 101 pair ran serial then overlap; 201 ran overlap then
+serial, spanning two rollovers. Each mode used the same source with a temporary
+local switch. Commands were invoked through the app store with exact targets,
+not native clicks or a browsing-responsiveness test.
+
+| Targets | Action | Last 202, serial / overlap | Verified app completion, serial / overlap | App mgets / IDs, serial : overlap |
+| ---: | --- | ---: | ---: | ---: |
+| 101 | Delete | 4.959 / 3.164 s | 6.109 / 4.699 s | 4 / 136 : 3 / 118 |
+| 101 | Undelete | 6.122 / 4.897 s | 7.267 / 6.481 s | 4 / 127 : 3 / 117 |
+| 201 | Delete | 10.849 / 5.878 s | 11.996 / 7.564 s | 7 / 280 : 5 / 257 |
+| 201 | Undelete | 11.711 / 9.718 s | 15.369 / 11.215 s | 7 / 233 : 5 / 223 |
+
+First-group last ACK to group-two first write was 1,474/19 ms (serial/overlap)
+for Delete at 101 and 1,486/17 ms for Undelete. At 201, same boundaries were
+1,556/21 ms and 1,593/22 ms. Serial group two then waited about 4,084 ms to
+start the last Delete, and 1,484 ms for the last Undelete; overlap gaps were
+22 and 17 ms. These boundaries identify reduced admission wait, not reduced
+per-write service latency. App by-ID reads equalled target count for every arm.
+Indexed requests and requested IDs both fell here, excluding setup and the
+independent verifier. The timing change can still increase simultaneous read
+and write pressure and allows up to 200 instead of 100 unconfirmed targets.
+
+Every arm returned exactly one successful 202 per target with peak three
+browser-outstanding writes. Independent mgets after app settlement returned all
+targets plus the control and verified explicit deletion or restored-and-archived
+state, plus preserved effective/raw metadata, original metadata, Rights, labels
+and crop/usage counts. No unexpected requests or unresolved receipts; guard
+controls passed and wrappers/flags were removed. Both cohorts were left restored
+and archived. The experimental source was withdrawn. Evidence is one local
+pair per size, not production capacity, a physical interaction measurement,
+or an observation of the maximum selection size under load.
+
+**Decision:** select session-fenced one-group overlap for implementation and
+regression validation, not deployment. The improvement appears at both sizes
+with the same write cap and did not buy time with more completed app reads in
+these arms. Keep bounded unresolved work and prove recovery, permission/protected
+targets, browsing and unrelated editing while writing and verifying overlap.
+Do not add more overlapping groups or assume production headroom. The previous
+controlled tests supply behavior at one target and larger mocked batches, not a
+substitute for the rollout budget or representative mixed-workload validation.
+
+**Implementation validation.** The session-fenced two-group pipeline is now
+implemented without increasing the three-write cap. Controlled tests verified
+bounded admission at 1, 101 and 500 targets and that a session lost in the
+successor group invalidates older held publication even after restoration.
+The 201-target browser fixture withheld one Delete grant and held the first
+indexed response: the second group wrote, the third waited, the protected
+image received no write, and scrolling plus an unrelated Credit save completed.
+These tests are correctness witnesses, not new natural timing or rollout data.
+The corrected full Playwright rerun passed all 611 tests without retries. The
+earlier two failures were in callers of a shared label-removal fixture; that
+helper now waits for exactly one dispatch before checking the submitted state.
+
+### Shipped-Source Shape Repeat: 500 Lifecycle Targets, 14 December
+
+The implemented Kupua source, with no experimental switch, repeated the
+[earlier 500-target workload](#delete-and-undelete-same-cohort-scale-13-december)
+on disposable local Grid. The same catalogue size and 500 eligible archived
+targets were observed; the earlier run did not retain an ordered cohort
+fingerprint, so exact historical identity cannot be proven. The new arm used
+one programmatic submission per action through the mounted lifecycle store,
+with no setup on the measured clock. The earlier rows used the real confirm
+controls and selection clear; the new endpoint is lifecycle store settled
+with the exact confirmation receipt. These are corresponding completion
+signals, not identical instrumentation. No Kahuna rerun was made.
+
+| Action | Kahuna prior 202 / completion | Kupua serial prior 202 / completion | Kupua overlap repeat 202 / completion |
+| --- | ---: | ---: | ---: |
+| Delete | 8.905 / 18.442 s | 20.677 / 22.221 s | 13.397 / 14.901 s |
+| Undelete | 13.942 / 22.431 s | 31.990 / 33.501 s | 21.535 / 23.009 s |
+
+New Kupua sent 500 successful writes per action, peaked at three
+browser-outstanding writes, and kept the four group rollover gaps within
+19-26 ms after each preceding group's last acknowledgement. It recorded
+500 singleton preflight reads per action, plus 10 mgets for 704 IDs on Delete
+and 11 for 592 IDs on Undelete, excluding setup and independent verification.
+Independent reads verified all explicit deletion markers and restored/archived
+states, preserved checked unrelated effective and raw metadata, labels, Rights
+and crop/usage counts, and found the separately selected crop-protected control
+unchanged. The cohort was left restored and archived, with no guard trips or
+unresolved writes and the recorder cleaned up. This repeat supports the local
+speed gain at 500, not production capacity or a claim that either app always
+wins. The historical and current 202 boundaries still differ for XHR and fetch.
+
 ## Label Add: 1,500 Targets, 12 December
 
 On a 1,510-result local search, both apps selected the same 1,500 IDs using

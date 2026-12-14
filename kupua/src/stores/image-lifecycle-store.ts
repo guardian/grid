@@ -97,29 +97,15 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
   const issues = { "not-sent": new Set<string>(), rejected: new Set<string>(), uncertain: new Set<string>(), "not-visible": new Set<string>() };
   const confirmedIds: string[] = [];
   const pacing = { nextStart: 0 };
-  for (let offset = 0; offset < ids.length; offset += BATCH_POLICY.maxTargets) {
-    const group = ids.slice(offset, offset + BATCH_POLICY.maxTargets);
-    if (isGridSessionInvalidated()) {
-      for (const imageId of ids.slice(offset)) issues["not-sent"].add(imageId);
-      break;
-    }
-    const awaiting = new Set<string>();
-    const execution = createBatchExecution(group, async imageId => {
-      const unlock = await lockImageMetadata(imageId);
-      const result = await executeImageLifecycle(action, imageId).finally(unlock);
-      if (result.outcome === "acknowledged") awaiting.add(imageId);
-      else if (result.outcome === "unknown") { issues.uncertain.add(imageId); awaiting.add(imageId); }
-      else if (result.outcome === "rejected") issues.rejected.add(imageId);
-      else issues["not-sent"].add(imageId);
-      return { stop: isGridSessionInvalidated(), throttled: "status" in result && result.status === 429 };
-    }, { started: () => {}, stopped: unsent => { for (const imageId of unsent) issues["not-sent"].add(imageId); } }, pacing);
-    execution.start();
-    await execution.done;
+  const session = getLastGridSessionLoss();
+  const sessionEnded = () => isGridSessionInvalidated() || getLastGridSessionLoss() !== session;
+  async function verifyGroup(awaiting: Set<string>) {
     for (const delay of [0, 1000, 2500, 5000]) {
-      if (!awaiting.size || isGridSessionInvalidated()) break;
+      if (!awaiting.size || sessionEnded()) break;
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-      if (isGridSessionInvalidated()) break;
+      if (sessionEnded()) break;
       const images = await apiGetByIds([...awaiting], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs)).catch(() => []);
+      if (sessionEnded()) break;
       const seen = images.filter(image => awaiting.has(image.id) && matches(action, image));
       const entries = await Promise.all(seen.map(async image => {
         const standalone = await readForStandalonePublication(image.id,
@@ -127,6 +113,7 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
         if (!standalone && ownsStandalonePublication(image.id)) return undefined;
         return standalone ?? { image, enrichment: attachedEnrichment(image) };
       }));
+      if (sessionEnded()) break;
       const accepted = entries.filter(entry => entry && matches(action, entry.image) && !hasNewerImageCopy(entry.image)
         && acceptImageRead(entry.image) === entry.image).filter(entry => entry !== undefined);
       for (const { image } of accepted) recordImageLifecycleRead(image);
@@ -140,6 +127,34 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
     }
     for (const imageId of awaiting) if (!issues.uncertain.has(imageId)) issues["not-visible"].add(imageId);
   }
+  let previousGroup: Set<string> | undefined;
+  for (let offset = 0; offset < ids.length; offset += BATCH_POLICY.maxTargets) {
+    const group = ids.slice(offset, offset + BATCH_POLICY.maxTargets);
+    if (sessionEnded()) {
+      for (const imageId of ids.slice(offset)) issues["not-sent"].add(imageId);
+      break;
+    }
+    const awaiting = new Set<string>();
+    const execution = createBatchExecution(group, async imageId => {
+      const unlock = await lockImageMetadata(imageId);
+      if (sessionEnded()) {
+        unlock();
+        issues["not-sent"].add(imageId);
+        return { stop: true, throttled: false };
+      }
+      const result = await executeImageLifecycle(action, imageId).finally(unlock);
+      if (result.outcome === "acknowledged") awaiting.add(imageId);
+      else if (result.outcome === "unknown") { issues.uncertain.add(imageId); awaiting.add(imageId); }
+      else if (result.outcome === "rejected") issues.rejected.add(imageId);
+      else issues["not-sent"].add(imageId);
+      return { stop: sessionEnded(), throttled: "status" in result && result.status === 429 };
+    }, { started: () => {}, stopped: unsent => { for (const imageId of unsent) issues["not-sent"].add(imageId); } }, pacing);
+    execution.start();
+    if (previousGroup) await Promise.all([execution.done, verifyGroup(previousGroup)]);
+    else await execution.done;
+    previousGroup = awaiting;
+  }
+  if (previousGroup) await verifyGroup(previousGroup);
   for (const [outcomeClass, imageIds] of Object.entries(issues) as [keyof typeof issues, Set<string>][]) {
     if (imageIds.size) activityIssues.getState().recordIssue({ id: `${id}:${outcomeClass}`, kind: action,
       plane: "image-lifecycle", imageIds: [...imageIds], outcomeClass });
@@ -148,8 +163,12 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
   if (issues.uncertain.size || issues["not-visible"].size) useImageLifecycleStore.setState(state => ({
     uncertain: new Set([...state.uncertain, ...issues.uncertain, ...issues["not-visible"]]),
   }));
-  if (confirmedIds.length) {
-    if (action === "undelete") (await import("./upload-jobs-store")).markUploadDuplicatesRestored(confirmedIds);
-    onConfirmed?.(confirmedIds);
+  if (confirmedIds.length && !sessionEnded()) {
+    if (action === "undelete") {
+      const { markUploadDuplicatesRestored } = await import("./upload-jobs-store");
+      if (sessionEnded()) return;
+      markUploadDuplicatesRestored(confirmedIds);
+    }
+    if (!sessionEnded()) onConfirmed?.(confirmedIds);
   }
 }

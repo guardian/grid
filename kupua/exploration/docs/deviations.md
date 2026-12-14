@@ -25,7 +25,10 @@ Search keeps Delete visible but inactive with a tooltip if any selection member 
 Kahuna hides it. Without general delete permission, Kupua shows that inactive action only if
 the selection contains at least one of the signed-in user's own uploads. Detail and Upload
 hide Delete for ineligible images, as Kahuna does. Kupua uses paced writes and grouped projection checks, not burst dispatch
-and per-image polling. A missing/failed lookup never counts as deletion. A confirmed change
+and per-image polling. Verification of one group can overlap the next group's writes,
+bounded to two groups and the existing write cap. A lost session fences both phases.
+This reduces idle time between groups without treating an acknowledgement or a
+missing/failed lookup as deletion. A confirmed change
 closes gaps through the current list's search placement; failures stay selected and Activity
 keeps unresolved outcomes. Undelete is a separate confirmed action, not Activity Undo.
 

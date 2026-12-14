@@ -91,6 +91,142 @@ paint evidence; foreground and align the captured window if they matter.
 
 ## Interpretation and Handoff
 
+### Reuse the Label Add Recorder
+
+On an authorized, verified disposable local stack, use the existing Search tabs.
+With Chrome DevTools MCP, foreground each tab and evaluate the absolute path to
+the [recorder](../../experiments/label-pilot-local.js) as a script. Use ordinary
+Search and choose a disjoint target range and untouched control for each arm.
+Call `window.__labelPilot.stage({start, size, control, expectedOrder})` with
+zero-based positions in the first 32 results and size 1 or 10. Stage checks
+membership, starting labels, local edit links and independent readback without
+saving. Pass the first tab's returned `order` to the other as `expectedOrder`.
+Do not run an arm unless staging reports `ready: true` and both starting cohorts
+are equivalent. The control must be shared and distinct from both cohorts.
+
+Call `window.__labelPilot.run(label)` with one new synthetic label per arm. The
+recorder captures the real save and returns only timings, route classes and
+aggregate outcomes. Commit-relative verifier offsets are 300, 650, 1,100 and
+2,000 ms. Stop on a guard trip, failed verification, or uncertain write; inspect
+`window.__labelPilot.result` before acting on a tool timeout. A fresh install is
+for a new arm, not a retry. It replaces the in-page result, so retain the
+sanitized outcomes first. The recorder does not read host logs. Use its
+`commitEpochMs` to filter local logs separately when a backend timing or error
+question warrants it; timing overlap alone does not attribute an operation.
+
+For other edit types, reuse the measurement boundaries and output contract, not
+the Label Add write guard or correctness rules. Each operation needs explicit
+controls, allowed request semantics, settlement witnesses and preserved fields.
+Extract common code when a second operation is ready to exercise it.
+
+The same recorder also supports a single Description replacement. In Kupua
+stage an ordinary Search result with `field: 'description', size: 1`. For
+Kahuna, bind `window.__descriptionCohort = {target, control}` in page memory
+from the mounted Search previews, then open the target's ordinary Detail view
+in the same document. Install the recorder there and stage with
+`{field: 'description', size: 1}`. Match effective and raw before-state types
+and confirm both fields are ready. `run(value)` drives the real commit, accepts
+only a PUT with the exact Description and unchanged other metadata overrides,
+and independently verifies the effective and raw field and untouched control.
+Do not force a hidden or disabled edit control. Result URLs can expose image IDs;
+retain positions and counts in notes, not the URLs.
+
+This is a supervised recorder, not an unattended workload runner. An operator
+checks the staged cohort and exact control, runs one arm at a time, and verifies
+the matched write count, terminal outcome, independent postconditions and
+cleanup before reusing a tab. The recorder's time limit is not cancellation of
+the application's work. A timeout or unfinished receipt is not permission to
+start the next arm or reinstall the recorder over its retained result.
+
+### Reuse the Lifecycle Recorder
+
+On a disposable local Grid authorized for Delete and Undelete, foreground the
+ordinary Search tab and evaluate the [lifecycle recorder](../../experiments/lifecycle-overlap-local.js)
+as a script. `window.__lifecycleOverlapLocal.stage(500)` verifies 500 eligible
+archived targets and a protected control before any write; 101 and 201 are
+also supported. On implemented builds run `run('delete', true)` only after
+staging passes, then `run('undelete', true)` only after Delete verification
+and cleanup succeed. It uses the mounted lifecycle store, not a trusted click.
+Check `results` before acting on a tool timeout. Do not replay. Refresh the tab
+after the pair to clear the recorder. A historical comparison must state any
+unverified cohort identity or difference in completion signals.
+
+### Handoff a Measurement
+
+The engineer supplies the decision, approved environment and budget, exact
+staging/run calls, timing origin and trigger, expected requests, validity
+checks, and stop rule. The operator runs one approved card and returns the
+sanitized results; it does not change policy or improvise a failed arm. For
+a known standalone Rights trace, use the [Rights phase recorder](../../experiments/rights-phase-local.js)
+with the engineer's explicitly approved `stage(options)` and `run()` calls.
+Its default stage requires 24 unset Rights targets and an idle mounted editor;
+its same-category and sequence options require the exact synthetic prior
+values. These are Rights-only runs, not mixed workloads.
+
+### Description During Rights Run Card
+
+**Status: specified, not yet qualified to delegate for live writes.** The
+standalone Rights and Description recorders each wrap `fetch` with a different
+write allowlist. Do not stack them, disable either guard, or use a second tab
+as a substitute for same-tab scheduling. An engineer must first supply and
+dry-run a single combined recorder on isolated fixtures. It must demonstrate
+staging, exact allowlists, both mounted receipts, a known overlap trigger,
+independent readback and cleanup. Record the proven install/stage/run calls
+before handing the card to an operator. Until then, stop before live writes.
+
+**Question:** does a current Kupua Rights batch materially delay the first
+ordinary Description PUT on an unrelated image? Use authorized disposable
+local Grid, one foreground Search tab with the actual mounted editor, and a
+fresh session. No product changes, Kahuna arm, old baseline reruns, restores,
+resets, or external requests. Confirm the exact mutation budget with the
+operator as part of session authorization.
+
+- **Stage:** capture the same 100 eligible Rights targets for both overlap
+  arms, one editable Description target outside that set, and one untouched
+  control outside both. Verify fresh edit links, baseline raw and effective
+  values, and no queued or running edits. Stage the actual Description editor
+  first; capture Rights targets for the mounted editor without changing that
+  Description target. Replace only the Rights creator within one category and
+  publication, alternating approved synthetic values known to produce the
+  intended derived fields. Use distinct equal-length Description replacements
+  with equivalent starting state; independently verify each before the next
+  arm. Do not manufacture the baseline with unbudgeted writes.
+- **Bracket:** idle / overlap / overlap / idle. In each overlap arm submit the
+  captured Rights intent through the mounted editor, then commit Description
+  at the **10th successful Rights PUT acknowledgement**, while Rights still
+  has pending work. Record outstanding writes and remaining targets at actual
+  commit. In idle arms commit with no other work. Scope the combined guard to
+  exactly one Description PUT per arm, and in overlap at most 100 approved
+  Rights PUTs and one authorized derived POST per target. Across all arms:
+  at most 404 mutation attempts, no replay. The operator can authorize a
+  smaller explicit budget; reaching it is a stop, not permission to expand.
+- **Measure:** start the small-edit clock at actual Commit. The primary
+  endpoint is first Description PUT minus Commit; record individual
+  prerequisite reads and dispatch/queue observations where independently
+  available. Also capture Description ACK, app observation, visible result,
+  independent correct-state check, Rights last PUT and derived POST ACK,
+  Rights settlement and independent verification. Count app reads, requested
+  IDs and writes by route and track peak browser-outstanding requests. Keep
+  independent verifier requests separate. Use the same bounded verification
+  schedule in both modes, declared and positive-controlled before dispatch.
+- **Validity:** verify exact membership, expected Rights and derived fields,
+  exact raw/effective Description, preserved unrelated fields and untouched
+  control. Stop on a guard trip, unverified locality, changed baseline,
+  premature batch completion, missed trigger, unknown write, or incorrect
+  result. Preserve partial outcomes and verify cleanup; no automatic retries.
+- **Decision:** investigate admission only if both overlap arms materially
+  delay first PUT beyond idle variation and the trace separates a queue wait
+  from prerequisite reads. A post-send gap routes to that phase instead. On
+  small, inconsistent or unattributed effects, keep current behavior and
+  state the limitation. Do not tune policy as part of running the card.
+
+Report one row per arm: mode; trigger and active Rights work at Commit;
+Description first PUT / ACK / observed / visible / independently verified;
+Rights last PUT ACK / derived ACK / settled / verified; app request and ID
+counts; peak outstanding; exact verified / expected; guard and cleanup.
+Use `not measured` for absent evidence, not zero. Attach malformed or partial
+arms separately without dumping private request data.
+
 Compare like operations with the same semantics and separately report action
 admission, final acknowledgement, application settlement and independent
 postconditions. Record actual cohort, request counts, peak browser-outstanding

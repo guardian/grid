@@ -126,6 +126,67 @@ test.describe("U3 isolated uploads", () => {
       .filter((entry: { kind: string }) => entry.kind === "collection").map((entry: { outcomeClass: string }) => entry.outcomeClass).sort())).toEqual(["rejected", "uncertain"]);
   });
 
+  test("bounded lifecycle overlap leaves browsing and an unrelated edit usable", async ({ page }) => {
+    const targets = Array.from({ length: 201 }, (_, index) => `local-${index}`);
+    const protectedId = "local-1";
+    const independentId = "local-202";
+    const writes: string[] = [];
+    const expectedWrites = targets.filter(id => id !== protectedId);
+    const firstTwoGroups = expectedWrites.filter(id => id !== targets.at(-1));
+    const marker = { deletedBy: "fixture", deleteTime: "2026-11-26T12:34:56.123Z" };
+    let firstReadHeld = false;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
+    await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 240 } });
+    await page.route(/\/api\/images\/local-\d+$/, async route => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-1)!;
+      if (!targets.includes(id)) return route.fallback();
+      if (route.request().method() === "DELETE") {
+        expect(id).not.toBe(protectedId);
+        writes.push(id);
+        return route.fulfill({ status: 202 });
+      }
+      const response = await route.fetch();
+      const entity = await response.json();
+      entity.actions = id === protectedId ? [] : [{ name: "delete", method: "DELETE", href: `https://api.media.local.dev-gutools.co.uk/images/${id}` }];
+      return route.fulfill({ response, json: entity });
+    });
+    await page.route(`${origin}/api/images/mget`, async route => {
+      const ids: string[] = route.request().postDataJSON()?.ids ?? [];
+      if (!ids.some(id => writes.includes(id))) return route.fallback();
+      if (!firstReadHeld && ids.includes(targets[0])) { firstReadHeld = true; await held; }
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const entity of body.data) if (writes.includes(entity.data.id)) entity.data.softDeletedMetadata = marker;
+      return route.fulfill({ response, json: body });
+    });
+    try {
+      await page.goto(`${origin}/__readback?density=grid`);
+      const grid = page.getByRole("region", { name: "Image results grid", exact: true });
+      await expect(grid).toBeVisible();
+      const lifecyclePath = "/src/stores/image-lifecycle-store.ts";
+      expect(await page.evaluate(async ({ lifecyclePath, targets }) => (await import(lifecyclePath)).startImageLifecycle("delete", targets), { lifecyclePath, targets })).toBe(true);
+      await expect.poll(() => firstReadHeld && writes.length).toBe(firstTwoGroups.length);
+      expect([...writes].sort()).toEqual([...firstTwoGroups].sort());
+
+      await grid.hover();
+      const before = await grid.evaluate(element => element.scrollTop);
+      await page.mouse.wheel(0, 800);
+      await expect.poll(() => grid.evaluate(element => element.scrollTop)).toBeGreaterThan(before);
+      await page.evaluate(id => (window as CommandWindow).editorFixture.select([id]), independentId);
+      await page.getByRole("button", { name: "Edit Credit", exact: true }).click();
+      await page.getByRole("combobox", { name: "Credit", exact: true }).fill("Independent lifecycle credit");
+      await page.getByRole("button", { name: "Commit Credit", exact: true }).click();
+      await expect(page.getByText("Independent lifecycle credit", { exact: true }).first()).toBeVisible();
+      expect(writes).toHaveLength(firstTwoGroups.length);
+      release();
+      await expect.poll(() => page.evaluate(async path => (await import(path)).useImageLifecycleStore.getState().active, lifecyclePath)).toBeNull();
+      expect([...writes].sort()).toEqual([...expectedWrites].sort());
+    } finally { release(); }
+  });
+
   test("selection draft follows the open panel and protects the last selected body double-click", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
@@ -2233,6 +2294,7 @@ test.describe("Unit B isolated continuation", () => {
     await expect(page.locator('[data-fullscreen-preview="active"]')).toHaveCount(0);
     await preview.getByRole("button", { name: "Open image", exact: true }).click({ button: "middle" });
     await expect(page.locator('[data-fullscreen-preview="active"]')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.hasAttribute("data-fullscreen-preview") === true)).toBe(true);
     await page.evaluate(() => document.exitFullscreen());
     await expect(page.locator('[data-fullscreen-preview="active"]')).toHaveCount(0);
     const oldField = preview.getByRole("textbox", { name: "Description", exact: true });
@@ -4931,9 +4993,10 @@ async function exerciseObservedRemoval(page: Page, outcome: "acknowledged" | "un
     const fixture = page.getByRole("region", { name: "Label editor fixture", exact: true });
     await fixture.getByRole("button", { name: "Remove news", exact: true }).dblclick();
     const snapshot = () => page.evaluate(() => (window as CommandWindow).editorFixture.snapshot());
-    const submitted = await snapshot();
-    expect(submitted.calls).toBe(1);
-    expect(submitted.receipts[0].items[0].state).toBe("submitted");
+    await expect.poll(async () => {
+      const submitted = await snapshot();
+      return [submitted.calls, submitted.receipts[0]?.items[0]?.state];
+    }).toEqual([1, "submitted"]);
     expect(reads).toEqual([["fixture"]]);
     await page.evaluate(outcome => {
       const fixture = (window as CommandWindow).editorFixture;

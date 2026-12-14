@@ -343,6 +343,43 @@ describe("Grid command admission", () => {
     expect(await createRightsReadback(read)(command, "[]")).toBe(true);
   });
 
+  it.each(["above one read chunk", "at the selection limit"])("bounds Rights reads %s without rereading matches", async scale => {
+    const { MGET_CHUNK_SIZE, SELECTION_CAP } = await import("../constants/tuning");
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const targetCount = scale === "at the selection limit" ? SELECTION_CAP : MGET_CHUNK_SIZE + 1;
+    const ids = Array.from({ length: targetCount }, (_, index) => `rights-scale-${index}`);
+    const late = new Set(ids.filter((_, index) => index % 10 === 0));
+    const observed = new Set<string>();
+    const value = { category: "pay-to-use" } as const;
+    const resource = (id: string) => ({ links: [{ rel: "edits", href: `${metadataOrigin}/metadata/${id}` }] });
+    let indexed = false;
+    const read = vi.fn(async (requested: string[]) => requested.map(id => {
+      const image = { id, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+        usageRights: value, userMetadata: { usageRights: !late.has(id) || indexed ? value : {}, metadata: {} } };
+      attachEnrichment(image, { resource: resource(id) });
+      return image;
+    }));
+    vi.useFakeTimers();
+    try {
+      const observe = createRightsReadback(read);
+      const all = Promise.all(ids.map(imageId => observe({ operation: "edit-rights", imageId, resource: resource(imageId), value }, "[]").then(seen => {
+        if (seen) observed.add(imageId);
+        return seen;
+      })));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(observed).toEqual(new Set(ids.filter(id => !late.has(id))));
+      expect(read.mock.calls.flatMap(([requested]) => requested)).toEqual(ids);
+      const firstPass = read.mock.calls.length;
+      indexed = true;
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect((await all).every(Boolean)).toBe(true);
+      expect(new Set(read.mock.calls.slice(firstPass).flatMap(([requested]) => requested))).toEqual(late);
+      expect(read.mock.calls.slice(firstPass).flatMap(([requested]) => requested)).toHaveLength(late.size);
+      expect(read.mock.calls.every(([requested]) => requested.length <= MGET_CHUNK_SIZE)).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each(["late visibility", "permission withdrawal", "read failure", "never visible"])("preserves rights readback safeguards: %s", async scenario => {
     const { createRightsReadback } = await import("./metadata-operation");
     const { attachEnrichment } = await import("../stores/enrichment-store");

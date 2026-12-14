@@ -24,6 +24,19 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 14 December 2026 - Overlap one lifecycle verification group with writes
+
+Pipeline Delete and Undelete so an older group's indexed verification can run
+alongside the next group's writes, without increasing the write concurrency or
+changing eligibility and observation rules. Fence dispatch, publication and
+completion against a session loss. Cover group bounds and restoration after
+session loss, plus protected targets, scrolling and an independent edit during
+an overlapping batch.
+
+The browser fixtures wait for native fullscreen entry and actual label-removal
+dispatch before asserting dependent behavior. Rights readback tests also check
+chunk bounds and selective rereads at the selection limit.
+
 ### 13 December 2026 - Update Justified layout WASM
 
 Pin the Justified layout engine to 0.4.6. Upstream removed the WebAssembly SIMD
