@@ -1,0 +1,39 @@
+[tasks.test]
+description = "Generate BDD specs and run the Grid e2e suite"
+dir = "e2e-tests"
+run = "npm test --"
+
+[tasks."test:ci"]
+description = "Run the Grid e2e suite with CI settings"
+dir = "e2e-tests"
+run = "npm run test:ci --"
+
+[tasks."test:ui"]
+description = "Open the Playwright UI"
+dir = "e2e-tests"
+run = "npm run test:ui --"
+
+[tasks."test:report"]
+description = "Serve the latest Playwright HTML report"
+dir = "e2e-tests"
+run = "npm run test:report --"
+
+[tasks."dev:local"]
+description = "Start a reusable Grid stack with live recompilation"
+dir = "e2e-tests"
+run = "npm run dev:local --"
+
+[tasks."dev:local:prod"]
+description = "Start a reusable local stack with staged Grid services"
+dir = "e2e-tests"
+run = "npm run dev:local:prod --"
+
+[tasks.debug]
+description = "Run the e2e suite with detailed stack logs"
+dir = "e2e-tests"
+run = "npm run debug --"
+
+[tasks.help]
+description = "List all e2e package scripts"
+dir = "e2e-tests"
+run = "npm run help"

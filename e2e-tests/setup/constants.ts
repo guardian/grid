@@ -39,7 +39,7 @@ export const authStatePath = (account: TestAccount) =>
 export const AUTH_STATE_PATH = authStatePath(TEST_ACCOUNTS.fullAccess);
 
 /** Pre-built application image (see e2e-tests/container-images/Dockerfile). Assumed to exist. */
-export const GRID_IMAGE = process.env.CI ? 'grid-e2e-ci' : 'grid-e2e-dev';
+export const GRID_IMAGE = process.env.CI || process.env.GRID_APP_MODE === 'prod' ? 'grid-e2e-ci' : 'grid-e2e-dev';
 export const ELASTICSEARCH_IMAGE = 'docker.elastic.co/elasticsearch/elasticsearch:8.18.3';
 export const LOCALSTACK_IMAGE = 'localstack/localstack:4.5.0';
 /**

@@ -62,6 +62,7 @@ export default defineConfig({
   use: {
     /* Base URL (Kahuna) to use in actions like `await page.goto('/')`. Set by global-setup. */
     baseURL: process.env.GRID_BASE_URL ?? `http://localhost:${KAHUNA_PORT}`,
+    launchOptions: { slowMo: Number(process.env.SLOWMO ?? 0) },
 
     /* The Grid service domains are served over https by the developer's dev-nginx, which
        terminates TLS with a locally-generated (self-signed) certificate. Ignore cert

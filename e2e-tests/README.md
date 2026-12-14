@@ -18,6 +18,24 @@ from GHCR when it is not already cached locally; no Chekov checkout or image bui
 required. Network access to GHCR is required for the initial pull. CI installs the CA
 in its workflow. Set `CAROOT` to select another mkcert CA directory.
 
+Run `mise trust` once for this checkout, then run these commands from the repository root.
+The tasks delegate to npm in the standalone e2e package, which keeps its own lockfile.
+
+| Command                   | Purpose                                                                    |
+| ------------------------- | -------------------------------------------------------------------------- |
+| `mise run test`           | Generate BDD specs and run Playwright, starting or reusing a local stack.  |
+| `mise run test:ci`        | Run with CI settings and the staged image.                                 |
+| `mise run test:ui`        | Open Playwright UI on port 6080.                                           |
+| `mise run test:report`    | Serve the latest Playwright HTML report.                                   |
+| `mise run dev:local`      | Keep a local stack running with live recompilation.                        |
+| `mise run dev:local:prod` | Keep a local stack running with staged services and LocalStack.            |
+| `mise run debug`          | Run tests with detailed stack and container logs.                          |
+| `mise run help`           | List all npm scripts, including Grid-specific video and coverage commands. |
+
+Pass Playwright flags after `--`, for example `mise run test -- --grep 'Clearing the search'`.
+For development against remote AWS, see [Grid's AWS setup](../docs/01-setup/02-aws-dependencies.md);
+the e2e tasks use local AWS services.
+
 ### 1. CI (production mode)
 
 This is what [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml) does,
@@ -31,7 +49,7 @@ cd e2e-tests
 npm ci
 mkcert -install
 npx playwright install --with-deps chromium
-CI=true npm test
+npm run test:ci
 ```
 
 `grid-e2e-ci` ([`container-images/Dockerfile`](container-images/Dockerfile)) bind-mounts the repo over
@@ -142,7 +160,7 @@ CI splits the suite into 8 shards with Playwright's native `--shard` option. Eac
 boots its own stack and writes a blob report instead of the HTML reports. A
 `merge-reports` job then combines the blobs with
 `playwright merge-reports --config playwright.config.ts`. To reproduce one shard locally,
-run, for example, `CI=true npm test -- --shard=2/8`. The `playwright-result` job passes
+run, for example, `mise run test:ci -- --shard=2/8` from the repo root. The `playwright-result` job passes
 only when every shard passes, so use it as the required status check.
 
 CI installs the e2e-tests dependencies with `bun install --frozen-lockfile`, which reads
@@ -213,13 +231,26 @@ sensitive data and use an appropriately restricted host before sharing them.
 
 ## Running the stack without the tests
 
-`npm run dev:e2e` boots exactly the same stack the tests use, prints the service URLs and
+`mise run dev:local` boots the same stack the tests use, prints the service URLs and
 holds it open until you press Ctrl-C, which tears it all down.
 
 ```bash
-npm run dev:e2e                   # starts Chekov for HTTPS routing
-GRID_PROXY=false npm run dev:e2e  # use an existing external dev-nginx instead
+mise run dev:local                   # starts Chekov for HTTPS routing
+GRID_PROXY=false mise run dev:local  # use an existing external dev-nginx instead
 ```
+
+After building the `grid-e2e-ci` image as shown above, use `mise run dev:local:prod`
+for the same local stack with staged Grid services and the production Kahuna bundle.
+It does not enable Playwright's CI settings. Restart to pick up source changes.
+`npm run dev:e2e` remains an alias for `npm run dev:local` inside this package.
+
+| Environment variable | Effect                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `E2E_DEBUG=1`        | Stream stack and container logs. Set by `mise run debug`; for a reused stack, set it when starting the stack. |
+| `GRID_PROXY=false`   | Use an existing external dev-nginx rather than bundled Chekov.                                                |
+| `GRID_APP_MODE=prod` | Select the staged image without setting `CI`. Set by `dev:local:prod`.                                        |
+| `SLOWMO=<ms>`        | Slow down Playwright browser actions.                                                                         |
+| `STEP_DELAY=<ms>`    | Pause after each Gherkin step. Use for debugging, not timing-sensitive tests.                                 |
 
 The stack binds fixed host ports, so two stacks cannot run
 at once. Starting a second one fails immediately rather than timing out.
@@ -249,7 +280,7 @@ such as interrupted startup and failed cleanup without running Docker.
 ### Running the tests against a stack you already started
 
 The test commands reuse a running stack instead of booting their own, which turns a
-multi-minute boot into a couple of seconds. Leave `npm run dev:e2e` running in one
+multi-minute boot into a couple of seconds. Leave `mise run dev:local` running in one
 terminal, then use `npm test`, `npm run test:ui` or any of the others as normal — they
 attach automatically and leave the stack running when they finish.
 
@@ -261,10 +292,10 @@ HTTP error, setup reports the affected ports. CI requires a fresh stack.
 | ------------------ | ------------------------------------------------------------------------------------------------------------- |
 | `GRID_RESEED=true` | Reload the Elasticsearch fixtures (and their image files in S3) and seeded collections into the reused stack. |
 
-**Watch out for stale provisioning.** A reused stack picks up Scala changes (the repo is
+**Watch out for stale provisioning.** A reused live-reload stack picks up Scala changes (the repo is
 bind-mounted and services run under `sbt run`), but _not_ changes to anything applied at
 boot: generated service config, CloudFormation templates, bucket contents, OIDC users,
-permissions, Elasticsearch fixtures or seeded collections. After changing any of those, restart `dev:e2e`.
+permissions, Elasticsearch fixtures or seeded collections. After changing any of those, restart the local stack.
 
 Uploads and edits persist in a reused stack. Stop it before running the tests if
 you need fresh data.
