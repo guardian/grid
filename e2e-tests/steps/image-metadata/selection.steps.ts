@@ -6,6 +6,7 @@ import { Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
 import { infoPanel, seedForSelection, selectedImageIds } from '../utils/search-selection.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
+import { escapeRegExp } from '../utils/text.ts';
 import {
   LOCATION_PARTS,
   enterValue,
@@ -16,7 +17,6 @@ import {
   fieldHeading,
   fieldNamed,
   imageMetadata,
-  listItem,
   metadataWith,
   saveButton,
   startEditing,
@@ -94,12 +94,11 @@ Given(
 );
 
 Given(
-  '{int} images are shown in search results and only one has the person {string}',
-  async ({ page, seedImage, testContext }, count: number, name: string) => {
-    const people = fieldNamed('people');
+  '{int} images are shown in search results and only one has the {metadataField} {string}',
+  async ({ page, seedImage, testContext }, count: number, field: MetadataField, value: string) => {
     await show(
       { page, seedImage, testContext },
-      nOf(count, (i) => ({ metadata: metadataWith(people, i === 0 ? [name] : undefined) })),
+      nOf(count, (i) => ({ metadata: metadataWith(field, i === 0 ? [value] : undefined) })),
     );
   },
 );
@@ -129,13 +128,26 @@ When(
 );
 
 Then(
-  'both images have the {metadataField} {string}',
+  'both images( still) have the {metadataField} {string}',
   async ({ page, testContext }, field: MetadataField, value: string) => {
     const [key] = field.keys;
     for (const id of selectedImageIds(testContext)) {
       await expectStoredMetadata(page, id, `the ${field.name} of ${id}`, (metadata) => {
         if (field.list) expect(metadata[key]).toContain(value);
         else expect(metadata[key]).toBe(value);
+      });
+    }
+  },
+);
+
+Then(
+  'neither image has the {metadataField} {string}',
+  async ({ page, testContext }, field: MetadataField, value: string) => {
+    const [key] = field.keys;
+    for (const id of selectedImageIds(testContext)) {
+      await expectStoredMetadata(page, id, `the ${field.name} of ${id}`, (metadata) => {
+        if (field.list) expect(metadata[key] ?? []).not.toContain(value);
+        else expect(metadata[key]).not.toBe(value);
       });
     }
   },
@@ -149,16 +161,34 @@ Then('I am told there are {string} across the selection', async ({ page }, place
   await expect(imageMetadata(infoPanel(page)).getByPlaceholder(placeholder, { exact: true })).toBeVisible();
 });
 
+/**
+ * The info panel's list item of `value` in a list field, e.g. a person or a keyword, which holds
+ * its search link and its buttons. Keywords have a section of their own, outside "Image metadata".
+ */
+const listedValue = (page: Page, value: string) =>
+  // Kahuna's list editor renders <li>s straight into the field's <dd>, with no list around them.
+  infoPanel(page)
+    .locator('li')
+    .filter({
+      has: page.getByRole('link', { name: new RegExp(`^Search images by ${escapeRegExp(value)} (person|keyword)$`) }),
+    });
+
 When(
   'I choose {string} for {string} in the info panel',
-  async ({ page }, title: string, name: string) => {
-    await listItem(infoPanel(page), fieldNamed('person'), name).getByTitle(title, { exact: true }).click();
+  async ({ page }, title: string, value: string) => {
+    await listedValue(page, value).getByTitle(title, { exact: true }).click();
   },
 );
 
-// Kahuna marks a person only some of the selected images have with this state class.
-Then('{string} is shown as applying to some of the selection', async ({ page }, name: string) => {
-  await expect(listItem(infoPanel(page), fieldNamed('person'), name)).toHaveClass(/\belement--partial\b/);
+// Kahuna marks a value only some of the selected images have with this state class.
+Then('{string} is shown as applying to some of the selection', async ({ page }, value: string) => {
+  await expect(listedValue(page, value)).toHaveClass(/\belement--partial\b/);
+});
+
+Then('{string} is shown as applying to all of the selection', async ({ page }, value: string) => {
+  const item = listedValue(page, value);
+  await expect(item).toBeVisible();
+  await expect(item).not.toHaveClass(/\belement--partial\b/);
 });
 
 // The list editor's buttons are icons, described by their titles.
