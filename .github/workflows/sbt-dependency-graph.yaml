@@ -12,7 +12,7 @@ jobs:
         id: checkout
         uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.0
       - name: Install Java, Scala & Sbt
-        uses: guardian/setup-scala@v2
+        uses: guardian/setup-scala@a56ffbd38d33f7a8afb995c8f43c5e0d0b9e06fa # v2.0.2
       - name: Submit dependencies
         id: submit
         uses: scalacenter/sbt-dependency-submission@d84eef4c09e633bcf5f113bcad7fd5e9af1baee9 # v3.2.3
