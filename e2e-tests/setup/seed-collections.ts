@@ -77,19 +77,8 @@ export async function removeCollection(path: CollectionPath): Promise<void> {
   }
 }
 
-/** The path ids (lower-cased paths, e.g. `sport/football`) the collections service stores for `mediaId`. */
-export async function fetchCollectionsForImageFromCollectionsAPI(mediaId: string): Promise<string[]> {
-  const response = await fetch(`${COLLECTIONS_SERVICE_URL}/images/${mediaId}`, { headers: mediaKeyHeaders() });
-  if (response.status === 404) return [];
-  if (!response.ok) {
-    throw new Error(`Fetching the collections of ${mediaId} failed: HTTP ${response.status} ${await response.text()}`);
-  }
-  const { data } = (await response.json()) as { data: { pathId: string }[] };
-  return data.map(({ pathId }) => pathId);
-}
-
 /**
- * The path ids of the collections media-api's search finds `mediaId` in. Searches only see a
+ * The path ids (lower-cased paths, e.g. `sport/football`) of the collections media-api's search finds `mediaId` in. Searches only see a
  * change once Elasticsearch refreshes the index, after thrall writes it, so this is the last
  * place a change shows.
  */

@@ -5,7 +5,6 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import {
-  fetchCollectionsForImageFromCollectionsAPI,
   fetchCollectionsForImageFromSearchAPI,
   pathId,
   seedImageCollections,
@@ -207,14 +206,13 @@ export async function addSubCollection(picker: Locator, parent: string, name: st
 // ---------------------------------------------------------------------------
 
 /**
- * Wait for the collections service to store `collection` for `imageId` (or not, if `saved` is
- * false), and for media-api's search to find the image in it (or not).
+ * Wait for media-api's search to find `imageId` in `collection` (or not, if `saved` is false).
+ * The collections service publishes a change only after storing it, so media-api is the last
+ * place it shows.
  */
 export async function expectSavedInCollection(imageId: string, collection: string, saved: boolean): Promise<void> {
-  const id = pathId(toPath(collection));
-  const polls = [
-    expect.poll(() => fetchCollectionsForImageFromCollectionsAPI(imageId), { message: `the collections stored for ${imageId}` }),
-    expect.poll(() => fetchCollectionsForImageFromSearchAPI(imageId), { message: `the collections media-api finds ${imageId} in` }),
-  ];
-  for (const poll of polls) await (saved ? poll.toContain(id) : poll.not.toContain(id));
+  const poll = expect.poll(() => fetchCollectionsForImageFromSearchAPI(imageId), {
+    message: `the collections media-api finds ${imageId} in`,
+  });
+  await (saved ? poll.toContain(pathId(toPath(collection))) : poll.not.toContain(pathId(toPath(collection))));
 }
