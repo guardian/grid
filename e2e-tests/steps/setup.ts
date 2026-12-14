@@ -11,6 +11,7 @@ import { HeldRequests } from './utils/routes.ts';
 import { LabelSaves } from './utils/label-saves.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
 import { PhotoshootSaves } from './utils/photoshoot-saves.ts';
+import { QuotaResponses } from './utils/quota-responses.ts';
 import { removeCollection } from '../setup/seed-collections.ts';
 import type { CollectionPath } from '../setup/seed-collections.ts';
 import type { AdditionalMetadataContext } from './additional-metadata/context.ts';
@@ -21,6 +22,7 @@ import type { ImageTitleAndDescriptionContext } from './image-title-and-descript
 import type { ImageMetadataContext } from './image-metadata/context.ts';
 import type { ImageUsagesContext } from './image-usages/context.ts';
 import type { LeasesContext } from './leases/context.ts';
+import type { QuotasContext } from './quotas/context.ts';
 import type { RightsAndRestrictionsContext } from './rights-and-restrictions/context.ts';
 import type { SearchContext } from './search/context.ts';
 import type { SpecialInstructionsContext } from './special-instructions/context.ts';
@@ -58,6 +60,7 @@ export interface TestContext {
   imageMetadata: ImageMetadataContext;
   imageUsages: ImageUsagesContext;
   leases: LeasesContext;
+  quotas: QuotasContext;
   rightsAndRestrictions: RightsAndRestrictionsContext;
   search: SearchContext;
   specialInstructions: SpecialInstructionsContext;
@@ -97,6 +100,8 @@ export const test = base.extend<{
   metadataSaves: MetadataSaves;
   /** Records the photoshoot changes Kahuna makes, for steps to wait on. */
   photoshootSaves: PhotoshootSaves;
+  /** Changes the supplier quotas and usage media-api reports to the quotas page. */
+  quotaResponses: QuotaResponses;
   coverage: void;
 }>({
   page: async ({ page }, use) => {
@@ -115,6 +120,7 @@ export const test = base.extend<{
       imageMetadata: {},
       imageUsages: {},
       leases: {},
+      quotas: {},
       rightsAndRestrictions: {},
       search: {},
       specialInstructions: {},
@@ -162,6 +168,9 @@ export const test = base.extend<{
   },
   photoshootSaves: async ({ page }, use) => {
     await use(new PhotoshootSaves(page));
+  },
+  quotaResponses: async ({ page }, use) => {
+    await use(await QuotaResponses.install(page));
   },
   coverage: [async ({ page, browserName }, use, testInfo) => {
     if (process.env.GRID_ENABLE_COVERAGE !== 'true') {
