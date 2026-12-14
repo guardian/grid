@@ -127,6 +127,17 @@ When(
   },
 );
 
+/**
+ * The info panel's list item of `value` in the list field `field`, e.g. a keyword or a person.
+ * Keywords have a section of their own, outside "Image metadata", so this searches the whole panel.
+ */
+const listedFieldValue = (page: Page, field: MetadataField, value: string) =>
+  infoPanel(page)
+    .locator('li')
+    .filter({ has: page.getByRole('link', { name: `Search images by ${value} ${field.searchName}`, exact: true }) });
+
+// For a list field, the info panel must also show the value as applying to the whole selection:
+// an editable value only some images have offers to be applied to all.
 Then(
   'both images( still) have the {metadataField} {string}',
   async ({ page, testContext }, field: MetadataField, value: string) => {
@@ -137,9 +148,17 @@ Then(
         else expect(metadata[key]).toBe(value);
       });
     }
+    if (field.list) {
+      const item = listedFieldValue(page, field, value);
+      await expect(item, `"${value}" in the info panel`).toBeVisible();
+      // The remove button shows the value is editable, so a partial value would offer "Apply … to all".
+      await expect(item.getByRole('button', { name: `Remove ${field.searchName}`, exact: true })).toBeVisible();
+      await expect(item.getByTitle(`Apply ${field.searchName} to all`, { exact: true })).toHaveCount(0);
+    }
   },
 );
 
+// For a list field, the info panel must also stop listing the value.
 Then(
   'neither image has the {metadataField} {string}',
   async ({ page, testContext }, field: MetadataField, value: string) => {
@@ -149,6 +168,10 @@ Then(
         if (field.list) expect(metadata[key] ?? []).not.toContain(value);
         else expect(metadata[key]).not.toBe(value);
       });
+    }
+    if (field.list) {
+      await expectSectionShown(infoPanel(page));
+      await expect(listedFieldValue(page, field, value), `"${value}" in the info panel`).toHaveCount(0);
     }
   },
 );
