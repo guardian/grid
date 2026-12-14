@@ -149,9 +149,8 @@ When('I search by the {string} additional metadata value', async ({ page }, labe
 });
 
 When(
-  /^I (narrow|exclude) the current search by the "(.*)" additional metadata value$/,
-  async ({ page }, action: string, label: string) => {
-    const modifier = action === 'narrow' ? 'Shift' : 'Alt';
+  'I {narrowOrExclude} the current search by the {string} additional metadata value',
+  async ({ page }, modifier: 'Shift' | 'Alt', label: string) => {
     await fieldValue(infoPanel(page), label).getByRole('link').click({ modifiers: [modifier] });
   },
 );
