@@ -166,12 +166,9 @@ Then('I am told there are {string} across the selection', async ({ page }, place
  * its search link and its buttons. Keywords have a section of their own, outside "Image metadata".
  */
 const listedValue = (page: Page, value: string) =>
-  // Kahuna's list editor renders <li>s straight into the field's <dd>, with no list around them.
   infoPanel(page)
-    .locator('li')
-    .filter({
-      has: page.getByRole('link', { name: new RegExp(`^Search images by ${escapeRegExp(value)} (person|keyword)$`) }),
-    });
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: new RegExp(`^Search images by ${escapeRegExp(value)} \\w+$`) }) });
 
 When(
   'I choose {string} for {string} in the info panel',

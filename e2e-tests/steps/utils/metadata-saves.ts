@@ -11,6 +11,11 @@ export interface MetadataSave {
 
 const SAVE_PATH = /^\/metadata\/([^/]+)\/metadata$/;
 const FAILED_SAVE_STATUS = 500;
+/**
+ * Real time for a save Kahuna started to reach the network, where the request listener sees it.
+ * Proving no save was made needs this long after whatever could have made one.
+ */
+export const SAVE_SEND_MS = 250;
 
 const isSaveUrl = (url: URL): boolean => url.hostname.startsWith('media-metadata.') && SAVE_PATH.test(url.pathname);
 
@@ -24,9 +29,16 @@ const isSaveUrl = (url: URL): boolean => url.hostname.startsWith('media-metadata
 export class MetadataSaves {
   /** Saves in the order the metadata editor answered them. */
   readonly saves: MetadataSave[] = [];
+  /** The metadata of each save as Kahuna sent it, whether or not it has been answered yet. */
+  private readonly sent: Record<string, unknown>[] = [];
   private failing = false;
 
   constructor(private readonly page: Page) {
+    page.on('request', (request) => {
+      if (request.method() !== 'PUT' || !isSaveUrl(new URL(request.url()))) return;
+      const body = request.postDataJSON() as { data?: Record<string, unknown> } | null;
+      this.sent.push(body?.data ?? {});
+    });
     page.on('response', (response) => {
       const request = response.request();
       const url = new URL(request.url());
@@ -80,5 +92,11 @@ export class MetadataSaves {
   /** No metadata save has been made. */
   expectNone(): void {
     expect(this.saves, 'metadata saves').toEqual([]);
+  }
+
+  /** No save that changes `field` is sent, even given time for one Kahuna had just started. */
+  async expectNoneSentOf(field: string): Promise<void> {
+    await this.page.waitForTimeout(SAVE_SEND_MS);
+    expect(this.sent.filter((metadata) => field in metadata), `metadata saves that change ${field}`).toEqual([]);
   }
 }

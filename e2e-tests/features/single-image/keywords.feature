@@ -34,7 +34,7 @@ Feature: Viewing and editing an image's keywords
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 332, 338-340
     # Evidence: common-lib/src/main/scala/com/gu/mediaservice/model/ImageMetadata.scala lines 22
 
-    Scenario: An editor sees the keywords section, with an add button, even when the image has none
+    Scenario: An editor sees the keywords section, with an add button, when the image has no keywords
       Given I am signed in with edit metadata permission
       And an image has no keywords
       When I open the single image view of that image
@@ -90,18 +90,6 @@ Feature: Viewing and editing an image's keywords
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-241, 301-310, 318-326, 334
     # Evidence: kahuna/public/js/edits/service.js lines 254-292, 345-352
     # Evidence: kahuna/public/js/edits/list-editor.js lines 40-56
-
-    # The search results panel shares the keywords section; this checks it is wired up there too.
-    Scenario: Adding a keyword from the search info panel
-      Given an image with the keyword "Harbour" is shown in search results
-      And I have selected the image
-      When I add the keyword "Coastline" from the info panel
-      Then the keywords in the info panel are listed as "Harbour" and "Coastline"
-      And the image's keywords are saved as "Harbour" and "Coastline"
-    # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
-    # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 54-59
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1145-1170
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-241, 301-310, 318-326
 
     Scenario: Adding comma-separated keywords adds each one, trimmed
       Given an image has no keywords

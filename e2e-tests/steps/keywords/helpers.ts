@@ -96,7 +96,7 @@ export async function addKeywords(region: Locator, text: string): Promise<void> 
 
 /** Exactly `keywords` are listed within `region`, in any order. */
 export async function expectOnlyKeywordsShown(region: Locator, keywords: string[]): Promise<void> {
-  for (const keyword of keywords) await expect(keywordLink(region, keyword)).toBeVisible();
+  for (const keyword of keywords) await expect.soft(keywordLink(region, keyword)).toBeVisible();
   await expect(keywordLinks(region)).toHaveCount(keywords.length);
 }
 
@@ -104,11 +104,9 @@ export async function expectOnlyKeywordsShown(region: Locator, keywords: string[
 // The upload page
 // ---------------------------------------------------------------------------
 
-/** An upload's keywords: the field container its "Keywords" heading sits in. */
+/** An upload's Keywords section. */
 export const uploadKeywords = (job: Locator) =>
-  grouping(job)
-    .locator('.result-editor__field-container')
-    .filter({ has: job.page().getByText('Keywords', { exact: true }) });
+  grouping(job).getByRole('region', { name: 'Keywords', exact: true });
 
 /** An upload's link that searches for `keyword`, which is named by the keyword alone. */
 export const uploadKeywordLink = (keywords: Locator, keyword: string) =>
@@ -132,8 +130,7 @@ export const applyKeywordsToAllUploadsButton = (job: Locator) =>
   uploadKeywords(job).getByTitle('Apply these keywords to all your current uploads', { exact: true });
 
 /** The prompt the apply-to-all button turns into for an upload with no keywords. */
-export const removeAllKeywordsPrompt = (job: Locator) =>
-  uploadKeywords(job).getByRole('button', { name: /Remove ALL keywords in job\?/ });
+export const REMOVE_ALL_KEYWORDS_PROMPT = 'Remove ALL keywords in job?';
 
 /** The upload's remove button for `keyword`, which has only its icon and title. */
 export const removeUploadKeywordButton = (keywords: Locator, keyword: string) =>
@@ -159,7 +156,7 @@ export async function addUploadKeywords(keywords: Locator, text: string): Promis
 
 /** Exactly `keywords` are listed on an upload, in any order. */
 export async function expectOnlyUploadKeywordsShown(keywords: Locator, expected: string[]): Promise<void> {
-  for (const keyword of expected) await expect(uploadKeywordLink(keywords, keyword)).toBeVisible();
+  for (const keyword of expected) await expect.soft(uploadKeywordLink(keywords, keyword)).toBeVisible();
   await expect(uploadKeywordLinks(keywords)).toHaveCount(expected.length);
 }
 
@@ -170,15 +167,22 @@ export async function expectOnlyUploadKeywordsShown(keywords: Locator, expected:
 /** Which images a step about saved keywords means, found from what earlier steps recorded. */
 export type ImagesOf = (testContext: TestContext) => string[];
 
+/** The image at `index` of `ids`, failing if earlier steps did not set up that many. */
+function nthOf(ids: string[], index: number, what: string): string[] {
+  expect(ids.length, `${what} needs at least ${index + 1} image(s) from earlier steps`).toBeGreaterThan(index);
+  return [ids[index]];
+}
+
 export const KEYWORDED_IMAGES: Record<string, ImagesOf> = {
   'the image': (testContext) => {
     expect(testContext.imageId, 'no image was seeded by an earlier step').toBeDefined();
     return [testContext.imageId!];
   },
-  'the first image': (testContext) => selectedImageIds(testContext).slice(0, 1),
-  'the second image': (testContext) => selectedImageIds(testContext).slice(1, 2),
-  'the uploaded image': (testContext) => uploadedImageIds(testContext).slice(0, 1),
-  'the second uploaded image': (testContext) => uploadedImageIds(testContext).slice(1, 2),
+  'the first image': (testContext) => nthOf(selectedImageIds(testContext), 0, 'the first image'),
+  'the second image': (testContext) => nthOf(selectedImageIds(testContext), 1, 'the second image'),
+  'the uploaded image': (testContext) => nthOf(uploadedImageIds(testContext), 0, 'the uploaded image'),
+  'the second uploaded image': (testContext) =>
+    nthOf(uploadedImageIds(testContext), 1, 'the second uploaded image'),
 };
 
 /** The image's keywords as media-api serves them, with edits applied, sorted as they are a set. */

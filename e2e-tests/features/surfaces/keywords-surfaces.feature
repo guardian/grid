@@ -98,7 +98,7 @@ Feature: Keywords in the search info panel and upload page
       And I have chosen to add keywords to the upload
       When I save the upload's keyword editor without entering a keyword
       Then the upload's keyword editor is still open
-      And no metadata change is saved
+      And no keyword change is saved
     # Evidence: kahuna/public/js/components/gr-add-keyword/gr-add-keyword.html lines 15-17, 32
 
     Scenario: Cancelling the upload's keyword editor adds nothing
@@ -183,10 +183,11 @@ Feature: Keywords in the search info panel and upload page
     # Evidence: kahuna/public/js/edits/image-editor.js lines 104-115, 160
     # Evidence: kahuna/public/js/edits/image-editor.html lines 306
 
+    @fake-clock
     Scenario: The remove-all confirmation goes away by itself
       Given I have uploaded 2 images
       And I have applied the first upload's keywords to all current uploads
-      When 5 seconds pass
+      When 5 seconds pass without confirming
       Then I am offered to apply the keywords to all current uploads again
     # Evidence: kahuna/public/js/edits/list-editor.js lines 135-139
     # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 3-5

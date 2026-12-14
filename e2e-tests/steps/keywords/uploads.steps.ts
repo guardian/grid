@@ -1,8 +1,9 @@
 /** Steps for the keywords of uploads on the upload page, including applying them to all current uploads. */
 import type { Page } from '@playwright/test';
 import { Given, Then, When, expect } from '../setup.ts';
-import { nthUpload, uniqueImage, uploadImages, uploadedImageIds } from '../upload/helpers.ts';
+import { nthUpload, removeAllPrompt, uniqueImage, uploadImages, uploadedImageIds } from '../upload/helpers.ts';
 import {
+  REMOVE_ALL_KEYWORDS_PROMPT,
   addUploadKeywords,
   addUploadKeywordsButton,
   applyKeywordsToAllUploadsButton,
@@ -10,7 +11,6 @@ import {
   expectKeywordsSaved,
   expectOnlyUploadKeywordsShown,
   openUploadKeywordForm,
-  removeAllKeywordsPrompt,
   removeUploadKeywordButton,
   saveUploadKeywordButton,
   servedKeywords,
@@ -83,7 +83,7 @@ Then('I am offered to add keywords to the upload', async ({ page }) => {
 });
 
 Then("the upload's keyword field has the placeholder {string}", async ({ page }, placeholder: string) => {
-  await expect(uploadKeywordField(nthUploadKeywords(page, 0))).toHaveAttribute('placeholder', placeholder);
+  await expect(nthUploadKeywords(page, 0).getByPlaceholder(placeholder, { exact: true })).toBeVisible();
 });
 
 When('I add the keyword text {string} to the upload', async ({ page }, text: string) => {
@@ -104,10 +104,7 @@ Then("the upload's keyword editor is still open", async ({ page }) => {
 // The upload page saves each upload's own metadata, such as its description, as it finishes,
 // so check only for saves that change keywords.
 Then('no keyword change is saved', async ({ metadataSaves }) => {
-  expect(
-    metadataSaves.saves.filter((save) => 'keywords' in save.metadata),
-    'metadata saves that change keywords',
-  ).toEqual([]);
+  await metadataSaves.expectNoneSentOf('keywords');
 });
 
 When("I enter {string} and cancel the upload's keyword editor", async ({ page }, text: string) => {
@@ -173,11 +170,11 @@ Then('I am not offered to apply the keywords to all current uploads', async ({ p
 Then('I am offered to apply the keywords to all current uploads again', async ({ page }) => {
   const upload = nthUpload(page, 0);
   await expect(applyKeywordsToAllUploadsButton(upload)).toBeVisible();
-  await expect(removeAllKeywordsPrompt(upload)).toBeHidden();
+  await expect(removeAllPrompt(upload, REMOVE_ALL_KEYWORDS_PROMPT)).toBeHidden();
 });
 
 When('I confirm removing all keywords in the job', async ({ page }) => {
-  await removeAllKeywordsPrompt(nthUpload(page, 0)).click();
+  await removeAllPrompt(nthUpload(page, 0), REMOVE_ALL_KEYWORDS_PROMPT).click();
 });
 
 Then('neither uploaded image has any keywords', async ({ page, testContext }) => {

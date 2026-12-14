@@ -1,5 +1,4 @@
 /** Steps for viewing and editing an image's keywords in the single image view, and for checking what was saved. */
-import type { Page } from '@playwright/test';
 import { defineParameterType } from 'playwright-bdd';
 import { Given, Then, When, expect } from '../setup.ts';
 import { oneOf } from '../utils/parameter-types.ts';
@@ -13,6 +12,7 @@ import {
   keywordEditorField,
   keywordItem,
   keywordLink,
+  keywordLinks,
   keywordsRegion,
   openKeywordEditor,
   removeKeywordButtons,
@@ -50,9 +50,11 @@ Then('the keywords are listed as( only) {quotedList}', async ({ page }, keywords
   await expectOnlyKeywordsShown(keywordsRegion(page), keywords);
 });
 
+// Kahuna decides edit permission from the links of the image it has already loaded, so it is
+// settled by the time the image's keywords are listed.
 Then('I cannot add or remove keywords', async ({ page }) => {
   const region = keywordsRegion(page);
-  await expect(region).toBeVisible();
+  await expect(keywordLinks(region).first()).toBeVisible();
   await expect(addKeywordButton(region)).toHaveCount(0);
   await expect(removeKeywordButtons(region)).toHaveCount(0);
 });
@@ -62,18 +64,10 @@ Then('I am offered to add a keyword', async ({ page }) => {
 });
 
 // The button is hidden while the editor is open, and removed while a template is previewed.
-async function expectNotOfferedToAdd(page: Page): Promise<void> {
+Then(/^I am (?:not|no longer) offered to add a keyword$/, async ({ page }) => {
   const region = keywordsRegion(page);
   await expect(region).toBeVisible();
   await expect(addKeywordButton(region)).toBeHidden();
-}
-
-Then('I am not offered to add a keyword', async ({ page }) => {
-  await expectNotOfferedToAdd(page);
-});
-
-Then('I am no longer offered to add a keyword', async ({ page }) => {
-  await expectNotOfferedToAdd(page);
 });
 
 When('I follow the {string} keyword link', async ({ page }, keyword: string) => {

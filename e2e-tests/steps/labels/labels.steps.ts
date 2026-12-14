@@ -182,7 +182,7 @@ Then('I am not alerted', async ({ dialogs, labelSaves, page, testContext }) => {
 });
 
 Then('no label change is saved', async ({ labelSaves }) => {
-  labelSaves.expectNone();
+  await labelSaves.expectNone();
 });
 
 // ---------------------------------------------------------------------------
