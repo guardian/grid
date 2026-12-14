@@ -27,32 +27,51 @@ export const supplierUsageRow = (page: Page, supplier: string): Locator =>
 export const supplierMeter = (page: Page, supplier: string): Locator =>
   supplierUsageRow(page, supplier).locator('meter');
 
-function colourName([r, g, b]: number[]): string {
+function colourName(cssColour: string): string {
+  const [r, g, b] = (cssColour.match(/\d+/g) ?? []).map(Number);
   if (g > r && g > b) return 'green';
   if (r > 150 && g > 100 && b < 100) return 'amber';
   if (r > g && r > b) return 'red';
-  return `unrecognised rgb(${r}, ${g}, ${b})`;
+  return `unrecognised ${cssColour}`;
+}
+
+interface DomNode {
+  nodeId: number;
+  nodeName: string;
+  attributes?: string[];
+  children?: DomNode[];
+  shadowRoots?: DomNode[];
+}
+
+/** Every node under `node` in document order, skipping shadow roots unless `pierce` is set. */
+function* descendants(node: DomNode, pierce: boolean): Generator<DomNode> {
+  yield node;
+  for (const child of [...(pierce ? (node.shadowRoots ?? []) : []), ...(node.children ?? [])]) {
+    yield* descendants(child, pierce);
+  }
 }
 
 /**
- * The colour the browser painted a meter's value bar in. Chromium picks it from the meter's
- * value, low, high and optimum and paints it in a closed shadow root, so read it from a
- * screenshot: a pixel near the bar's start, which any value above zero fills.
+ * The computed background colour of a meter's value bar. Chromium picks the bar's
+ * `::-webkit-meter-*-value` pseudo-element from the meter's value, low, high and optimum, but
+ * getComputedStyle can't see into its user-agent shadow root, so ask DevTools for it.
  */
 export async function meterColour(page: Page, meter: Locator): Promise<string> {
-  const screenshot = (await meter.screenshot({ animations: 'disabled' })).toString('base64');
-  const rgb = await page.evaluate(async (data) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${data}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const context = canvas.getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    const x = Math.floor(image.width * 0.05);
-    const y = Math.floor(image.height / 2);
-    return Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3));
-  }, screenshot);
-  return colourName(rgb);
+  const index = await meter.evaluate((el) => [...document.querySelectorAll('meter')].indexOf(el as HTMLMeterElement));
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as { root: DomNode };
+    const meterNode = [...descendants(root, false)].filter((n) => n.nodeName === 'METER')[index];
+    const bar = [...descendants(meterNode, true)].find((n) => {
+      const attrs = n.attributes ?? [];
+      return /^-webkit-meter-.*-value$/.test(attrs[attrs.indexOf('pseudo') + 1] ?? '');
+    });
+    if (!bar) throw new Error('meter has no value bar in its shadow root');
+    const { computedStyle } = await cdp.send('CSS.getComputedStyleForNode', { nodeId: bar.nodeId });
+    return colourName(computedStyle.find((p) => p.name === 'background-color')!.value);
+  } finally {
+    await cdp.detach();
+  }
 }
