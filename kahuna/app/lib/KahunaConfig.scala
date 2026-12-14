@@ -75,7 +75,7 @@ class KahunaConfig(resources: GridConfigResources) extends CommonConfig(resource
 
   val metadataTemplates: Seq[MetadataTemplate] = configuration.get[Seq[MetadataTemplate]]("metadata.templates")
 
-  val announcements: Seq[Announcement] = configuration.getOptional[Seq[Announcement]]("announcements").getOrElse(Seq.empty)
+  val announcements: Seq[Announcement] = Announcement.fromConfiguration(configuration)
 
   val imageTypes: Seq[String] = configuration.getOptional[Seq[String]]("imageTypes").getOrElse(Seq.empty)
 

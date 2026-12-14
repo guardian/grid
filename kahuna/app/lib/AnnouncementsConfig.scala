@@ -1,10 +1,12 @@
 package lib
 
-import play.api.ConfigLoader
+import play.api.{ConfigLoader, Configuration}
 import play.api.libs.json._
 import scala.jdk.CollectionConverters._
 import scala.util.{Try, Success, Failure}
 import java.time.{LocalDate, Period}
+import java.nio.charset.StandardCharsets
+import java.util.UUID
 
 case class Announcement(
    announceId: String,
@@ -22,6 +24,22 @@ object Announcement {
   val announceLifespan = Set("transient", "session", "persistent")
 
   implicit val writes: Writes[Announcement] = Json.writes[Announcement]
+
+  def fromConfiguration(configuration: Configuration, today: LocalDate = LocalDate.now()): Seq[Announcement] = {
+    val configured = configuration.getOptional[Seq[Announcement]]("announcements").getOrElse(Seq.empty)
+    val simple = configuration.getOptional[String]("announcement.message")
+      .filter(_.trim.nonEmpty)
+      .map { description =>
+        val id = UUID.nameUUIDFromBytes(description.getBytes(StandardCharsets.UTF_8))
+        val url = configuration.getOptional[String]("announcement.url").filter(_.trim.nonEmpty)
+        Announcement(s"config-information-$id", description, today.plusDays(2), url.getOrElse(""),
+          url.map(_ => "click for further details").getOrElse(""), "information", "persistent")
+      }
+    configured ++ simple.toSeq
+  }
+
+  def inlineJson(announcements: Seq[Announcement]): String =
+    Json.stringify(Json.toJson(announcements)).replace("<", "\\u003c")
 
   implicit val configLoader: ConfigLoader[Seq[Announcement]] = {
       ConfigLoader(_.getConfigList).map(
