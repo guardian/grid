@@ -35,6 +35,7 @@ function getCommonConfig(config) {
         |content.web.baseUrl="https://notused.example.com"
         |authentication.providers.machine.config.authKeyStoreBucket="${config.coreStackProps.KeyBucket}"
         |aws.local.endpoint="https://localstack.media.${config.DOMAIN}"
+        |aws.local.presigningEndpoint="https://localstack.media.${config.DOMAIN}"
         |thrall.kinesis.stream.name="${config.coreStackProps.ThrallMessageStream}"
         |thrall.kinesis.lowPriorityStream.name="${config.coreStackProps.ThrallLowPriorityMessageStream}"
         |es.index.aliases.current="Images_Current"
@@ -100,6 +101,7 @@ function getCommonConfig(config) {
         |      "Spotlight" // Rex/Shutterstock
         |    ]
         |}
+        |telemetry.enabled=false
         |`;
 }
 
@@ -223,6 +225,7 @@ function getMediaApiConfig(config) {
         |}
         |metrics.request.enabled=false
         |syndication.review.useRuntimeFieldsFix=true
+        |images.imgproxy.enabled=true
         |capi.preview.url="previewurl"
         |capi.preview.role="previewrole"
         |capi.maxRetries=3

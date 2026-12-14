@@ -2,31 +2,31 @@ import * as path from 'node:path';
 import { Given, Then, When, expect } from '../setup.ts';
 import { TEST_ACCOUNTS } from '../../setup/constants.ts';
 import { openUploadPageAs } from '../common.steps.ts';
-import { expectInUploadHistory } from './media-api.assertions.ts';
-import { holdPastUploads, uniqueImage, uploadPage } from './setup.ts';
+import { expectInUploadHistory } from '../utils/api/media-api.ts';
+import { PAST_UPLOADS, holdPastUploads, uniqueImage, uploadPage } from './helpers.ts';
 
 const LOADING_MESSAGE = 'Loading…';
 
-When('my past uploads have not yet loaded', async ({ page, testContext }) => {
-  testContext.releasePastUploads = await holdPastUploads(page);
+When('my past uploads have not yet loaded', async ({ page, heldRequests }) => {
+  await holdPastUploads(heldRequests);
   await page.reload();
 });
 
-Then('I should see a loading message', async ({ page, testContext }) => {
+Then('I should see a loading message', async ({ page, heldRequests }) => {
   const loading = uploadPage(page).pastUploads.getByText(LOADING_MESSAGE);
   await expect(loading).toBeVisible();
-  testContext.releasePastUploads!();
+  heldRequests.release(PAST_UPLOADS);
   await expect(loading).toBeHidden();
 });
 
 Given('I have never uploaded an image', async ({ page }) => {
-  // The full-access account's history grows as the suite runs; the restricted one never uploads.
-  await openUploadPageAs(page, TEST_ACCOUNTS.restricted);
+  // Other accounts gain history from uploads or seeded fixtures; this one never uploads.
+  await openUploadPageAs(page, TEST_ACCOUNTS.noHistory);
 });
 
 Given('I have uploaded images before', async ({ page, testContext }) => {
   const image = uniqueImage();
-  testContext.uploadedImagePath = image.path;
+  testContext.upload.uploadedImagePath = image.path;
   await uploadPage(page).fileInput.setInputFiles(image.path);
   await expect(uploadPage(page).metadataEditor).toBeVisible();
 
@@ -48,12 +48,12 @@ Then("I should see a message that I haven't uploaded anything yet", async ({ pag
 });
 
 Then('I should see each of my past uploaded images', async ({ page, testContext }) => {
-  const fileName = path.basename(testContext.uploadedImagePath!);
+  const fileName = path.basename(testContext.upload.uploadedImagePath!);
   await expect(uploadPage(page).pastUpload(fileName)).toBeVisible();
 });
 
 Then('I should be able to delete an image I am permitted to delete', async ({ page, testContext }) => {
-  const pastUpload = uploadPage(page).pastUpload(path.basename(testContext.uploadedImagePath!));
+  const pastUpload = uploadPage(page).pastUpload(path.basename(testContext.upload.uploadedImagePath!));
   const remove = pastUpload.getByRole('button', { name: 'Delete image' });
   await remove.click(); // arms the confirm
   await remove.click(); // confirms
@@ -62,7 +62,7 @@ Then('I should be able to delete an image I am permitted to delete', async ({ pa
 
 Given('a past uploaded image is listed', async ({ page, testContext }) => {
   const image = uniqueImage();
-  testContext.uploadedImagePath = image.path;
+  testContext.upload.uploadedImagePath = image.path;
   await uploadPage(page).fileInput.setInputFiles(image.path);
   await expect(uploadPage(page).metadataEditor).toBeVisible();
 
@@ -71,5 +71,5 @@ Given('a past uploaded image is listed', async ({ page, testContext }) => {
   await page.reload();
   const pastUpload = uploadPage(page).pastUpload(path.basename(image.path));
   await expect(pastUpload).toBeVisible();
-  testContext.deleteButton = pastUpload.getByRole('button', { name: 'Delete image' });
+  testContext.upload.deleteButton = pastUpload.getByRole('button', { name: 'Delete image' });
 });

@@ -8,3 +8,4 @@ http://scripts.sil.org/OFL
 
 Latest versions of these fonts, and their wider family, are available here:
 https://fonts.google.com/share?selection.family=Open%20Sans:ital,wdth,wght@0,87.5,400;0,87.5,700;1,87.5,400;1,87.5,700
+

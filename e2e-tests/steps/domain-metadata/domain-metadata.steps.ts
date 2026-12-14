@@ -1,0 +1,321 @@
+import type { Page } from '@playwright/test';
+import type { DataTable } from 'playwright-bdd';
+import { Given, When, Then, KAHUNA_APP_URL, expect } from '../setup.ts';
+import type { TestContext } from '../setup.ts';
+import { seedTheImage } from '../image-metadata/helpers.ts';
+import type { MetadataSaves } from '../utils/metadata-saves.ts';
+import { chooseThatMetadataTemplate } from '../utils/metadata-templates.ts';
+import { resultCard, seedForSelection, selectImages, selectedImageIds } from '../utils/search-selection.ts';
+import { PLAIN_IMAGE } from '../utils/single-image.ts';
+import type { EditorKind } from '../utils/parameter-types.ts';
+import {
+  configureDomainMetadataModel, configureSearchAlias, domainEditButton, domainField,
+  domainFieldHeading, domainFieldValue, overrideDomainMetadata, domainModel, domainMetadataSection, editOption, editOptionLabel, editor,
+  expectStoredDomainValue, fieldValue, fillEditor, hideSection, hideSectionButton, imageIds, openEditor,
+  save, showSection, showSectionButton,
+} from './helpers.ts';
+import type { DomainFieldType } from './helpers.ts';
+
+/** One row per image, headed by field labels; a blank cell means the image has no value. */
+const valuesPerImage = (table: DataTable): Record<string, string | undefined>[] =>
+  table.hashes().map(row => Object.fromEntries(Object.entries(row).map(([field, value]) => [field, value || undefined])));
+
+Given('a domain metadata model {string} is configured', async ({ page, testContext }, model: string) => {
+  await configureDomainMetadataModel(page, testContext, model, [{ label: 'Producer' }]);
+});
+
+Given('a domain metadata model {string} with no fields is configured', async ({ page, testContext }, model: string) => {
+  await configureDomainMetadataModel(page, testContext, model, []);
+});
+
+Given(
+  'a domain metadata model {string} with a field {string} is configured',
+  async ({ page, testContext }, model: string, field: string) => {
+    await configureDomainMetadataModel(page, testContext, model, [{ label: field }]);
+  },
+);
+
+Given(
+  'a domain metadata model {string} with the fields {string} and {string} is configured',
+  async ({ page, testContext }, model: string, first: string, second: string) => {
+    await configureDomainMetadataModel(page, testContext, model, [{ label: first }, { label: second }]);
+  },
+);
+
+Given(
+  'a domain metadata model {string} with the description {string} and a field {string} is configured',
+  async ({ page, testContext }, model: string, description: string, field: string) => {
+    await configureDomainMetadataModel(page, testContext, model, [{ label: field }], description);
+  },
+);
+
+Given(
+  'a domain metadata model {string} with a {domainFieldType} field {string} is configured',
+  async ({ page, testContext }, model: string, type: DomainFieldType, field: string) => {
+    await configureDomainMetadataModel(page, testContext, model, [{ label: field, type }]);
+  },
+);
+
+Given(
+  'a domain metadata model {string} with a choice field {string} and the options {string} and {string} is configured',
+  async ({ page, testContext }, model: string, field: string, first: string, second: string) => {
+    await configureDomainMetadataModel(page, testContext, model, [{ label: field, type: 'choice', options: [first, second] }]);
+  },
+);
+
+Given(
+  'a domain metadata model {string} with a text field {string} that allows edit options is configured',
+  async ({ page, testContext }, model: string, field: string) => {
+    await configureDomainMetadataModel(page, testContext, model, [{ label: field, allowEditOptions: true }]);
+  },
+);
+
+Given('no search alias is configured for the {string} field', async ({ page, testContext }, field: string) => {
+  await configureSearchAlias(page, testContext, field);
+});
+
+Given('the search alias {string} is configured for the {string} field', async ({ page, testContext }, alias: string, field: string) => {
+  await configureSearchAlias(page, testContext, field, alias);
+});
+
+Given('the image has no {string} metadata', async ({ seedImage, testContext }, model: string) => {
+  const configured = domainModel(testContext).label;
+  if (configured !== model) throw new Error(`An earlier step configured the "${configured}" model, not "${model}"`);
+  await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, {}));
+});
+
+Given('the image has no {string} value', async ({ seedImage, testContext }, field: string) => {
+  domainField(testContext, field);
+  await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, {}));
+});
+
+Given('the image has the {string} value {string}', async ({ seedImage, testContext }, field: string, value: string) => {
+  await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, { [field]: value }));
+});
+
+Given(
+  'the image has the {string} value {string} and no {string} value',
+  async ({ seedImage, testContext }, field: string, value: string, emptyField: string) => {
+    domainField(testContext, emptyField);
+    await seedTheImage({ seedImage, testContext }, overrideDomainMetadata(testContext, { [field]: value }));
+  },
+);
+
+Given(
+  'images with these domain metadata values are shown in search results:',
+  async ({ page, seedImage, testContext }, table: DataTable) => {
+    await seedForSelection({ page, seedImage, testContext }, valuesPerImage(table).map(values => overrideDomainMetadata(testContext, values)));
+  },
+);
+
+Given('I have selected all {int} images', async ({ page, testContext }, count: number) => {
+  const ids = selectedImageIds(testContext);
+  if (ids.length !== count) throw new Error(`An earlier step showed ${ids.length} images, not ${count}`);
+  await selectImages(page, ids);
+});
+
+Given(
+  'an image with the {string} value {string} is shown in search results for {string}',
+  async ({ page, seedImage, testContext }, field: string, value: string, query: string) => {
+    const overrides = overrideDomainMetadata(testContext, { [field]: value });
+    const id = await seedImage(PLAIN_IMAGE._source, {
+      ...overrides,
+      metadata: { ...overrides.metadata, title: query },
+      uploadTime: new Date().toISOString(),
+    });
+    testContext.selectedImages = [id];
+    await page.goto(`${KAHUNA_APP_URL}/search?query=${encodeURIComponent(query)}&nonFree=true`);
+    await expect(resultCard(page, id)).toBeVisible();
+  },
+);
+
+Given('I have selected that metadata template, which locks domain metadata editing', async ({ page, testContext }) => {
+  const model = domainModel(testContext);
+  if (model.fields.length === 0) throw new Error(`The "${model.label}" model has no fields to lock`);
+  await chooseThatMetadataTemplate(page, testContext);
+  for (const field of model.fields) await expect(domainEditButton(page, model.label, field.label)).toHaveCount(0);
+});
+
+Given('saving metadata will fail', async ({ metadataSaves }) => {
+  await metadataSaves.failAll();
+});
+
+When('I( have) show(n) the {string} section', async ({ page }, model: string) => {
+  await showSection(page, model);
+});
+
+When('I hide the {string} section', async ({ page }, model: string) => {
+  await hideSection(page, model);
+});
+
+Then('the {string} section is collapsed', async ({ page }, model: string) => {
+  await expect(showSectionButton(page, model)).toBeVisible();
+});
+
+Then('I do not see the {string} section', async ({ page }, model: string) => {
+  await expect(page.getByRole('region', { name: 'Image metadata', exact: true }).or(
+    page.getByRole('region', { name: 'Matched image search results' }),
+  ).first()).toBeVisible();
+  await expect(domainMetadataSection(page, model)).toHaveCount(0);
+});
+
+Then('the {string} domain metadata field shows {string}', async ({ page, testContext }, field: string, text: string) => {
+  await expect(domainFieldValue(page, domainModel(testContext).label, field)).toHaveText(text, { useInnerText: true });
+});
+
+Then('I see the {string} domain metadata field', async ({ page, testContext }, field: string) => {
+  await expect(domainFieldHeading(page, domainModel(testContext).label, field)).toBeVisible();
+});
+
+Then('I do not see the {string} domain metadata field', async ({ page, testContext }, field: string) => {
+  const model = domainModel(testContext).label;
+  await expect(hideSectionButton(page, model)).toBeVisible();
+  await expect(domainFieldHeading(page, model, field)).toHaveCount(0);
+});
+
+Then('I see {string} in the {string} section', async ({ page }, text: string, model: string) => {
+  await expect(domainMetadataSection(page, model)).toContainText(text);
+});
+
+Then('I( do not) see an edit button for the {string} field', async ({ page, testContext, $step }, field: string) => {
+  const model = domainModel(testContext).label;
+  await expect(hideSectionButton(page, model)).toBeVisible();
+  if ($step.title.includes('do not')) {
+    await expect(domainEditButton(page, model, field)).toHaveCount(0);
+  } else {
+    await domainFieldValue(page, model, field).hover();
+    await expect(domainEditButton(page, model, field)).toBeVisible();
+  }
+});
+
+Then('{string} is not a search link', async ({ page, testContext }, value: string) => {
+  const section = domainMetadataSection(page, domainModel(testContext).label);
+  await expect(section.getByText(value, { exact: true })).toBeVisible();
+  await expect(section.getByRole('link').filter({ hasText: value })).toHaveCount(0);
+});
+
+const clickDomainMetadataValue = async (page: Page, testContext: TestContext, value: string, modifiers: ('Shift' | 'Alt')[] = []) => {
+  await domainMetadataSection(page, domainModel(testContext).label).getByRole('link').filter({ hasText: value }).click({ modifiers });
+};
+
+When('I click the {string} domain metadata value', async ({ page, testContext }, value: string) => {
+  await clickDomainMetadataValue(page, testContext, value);
+});
+
+When('I {clickModifier}-click the {string} domain metadata value', async ({ page, testContext }, modifier: 'Shift' | 'Alt', value: string) => {
+  await clickDomainMetadataValue(page, testContext, value, [modifier]);
+});
+
+When('I start editing the {string} field', async ({ page, testContext }, field: string) => {
+  await openEditor(page, testContext, field);
+});
+
+Then('the {string} field is being edited with a {editorKind}', async ({ page, testContext }, field: string, kind: EditorKind) => {
+  const value = fieldValue(page, testContext, field);
+  if (kind === 'select') {
+    await expect(value.getByRole('combobox')).toBeVisible();
+  } else if (kind === 'number') {
+    await expect(value.getByRole('spinbutton')).toBeVisible();
+  } else {
+    await expect(value.getByRole('textbox')).toHaveAttribute('type', kind);
+  }
+});
+
+When('I set the {string} field to {string} and save', async ({ page, testContext, metadataSaves }, field: string, value: string) => {
+  await openEditor(page, testContext, field);
+  await fillEditor(page, testContext, field, value);
+  if (domainField(testContext, field).fieldType === 'integer' && Number(value) < 0) {
+    await fieldValue(page, testContext, field).getByRole('button', { name: 'Save' }).click();
+  } else {
+    await save(page, testContext, metadataSaves, field);
+  }
+});
+
+When('I change the {string} field to {string} and cancel', async ({ page, testContext }, field: string, value: string) => {
+  await openEditor(page, testContext, field);
+  await fillEditor(page, testContext, field, value);
+  await fieldValue(page, testContext, field).getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor(page, testContext, field)).toBeHidden();
+});
+
+Then('the {string} field is {stillOrNoLonger} being edited', async ({ page, testContext }, field: string, still: boolean) => {
+  if (still) await expect(editor(page, testContext, field)).toBeVisible();
+  else await expect(editor(page, testContext, field)).toBeHidden();
+});
+
+Then('no {string} value was saved on the image', async ({ page, testContext, metadataSaves }, field: string) => {
+  metadataSaves.expectNone();
+  const [id] = imageIds(testContext);
+  await expectStoredDomainValue(page, testContext, id, field, undefined);
+});
+
+Then('the image still has the {string} value {string} after a reload', async ({ page, testContext }, field: string, shown: string) => {
+  await page.reload();
+  await expect(fieldValue(page, testContext, field)).toHaveText(shown, { useInnerText: true });
+});
+
+Then('I see {string} in the domain metadata section', async ({ page, testContext }, text: string) => {
+  await expect(domainMetadataSection(page, domainModel(testContext).label).getByText(text, { exact: true })).toBeVisible();
+});
+
+Then('the {string} choices are {string} and {string}', async ({ page, testContext }, field: string, first: string, second: string) => {
+  // Angular adds a blank "unknown" option (value "?") while the field's value matches no choice; it isn't a choice Kahuna offers.
+  await expect(editor(page, testContext, field).locator('option:not([value="?"])')).toHaveText([first, second]);
+});
+
+When('I choose the blank {string} option and save', async ({ page, testContext, metadataSaves }, field: string) => {
+  await openEditor(page, testContext, field);
+  await editor(page, testContext, field).selectOption({ label: '' });
+  await save(page, testContext, metadataSaves, field, true);
+});
+
+Then('{string} and {string} buttons are shown', async ({ page, testContext }, first: string, second: string) => {
+  const section = domainMetadataSection(page, domainModel(testContext).label);
+  await expect(section.getByRole('button', { name: first })).toBeVisible();
+  await expect(section.getByRole('button', { name: second })).toBeVisible();
+});
+
+Then(
+  'I( do not) see the {string}, {string} and {string} options for the {string} field',
+  async ({ page, testContext, $step }, first: string, second: string, third: string, field: string) => {
+    for (const option of [first, second, third]) {
+      if ($step.title.includes('do not')) await expect(editOption(page, testContext, field, option)).toHaveCount(0);
+      else await expect(editOptionLabel(page, testContext, field, option)).toBeVisible();
+    }
+  },
+);
+
+async function saveWithEditOption(
+  page: Page, testContext: TestContext, metadataSaves: MetadataSaves, value: string, field: string, option?: string,
+): Promise<void> {
+  await openEditor(page, testContext, field);
+  await fillEditor(page, testContext, field, value);
+  if (option) {
+    await editOptionLabel(page, testContext, field, option).click();
+    await expect(editOption(page, testContext, field, option)).toBeChecked();
+  }
+  await save(page, testContext, metadataSaves, field);
+}
+
+When('I save {string} to the {string} field using {string}', async ({ page, testContext, metadataSaves }, value: string, field: string, option: string) => {
+  await saveWithEditOption(page, testContext, metadataSaves, value, field, option);
+});
+
+When('I save {string} to the {string} field without choosing an edit option', async ({ page, testContext, metadataSaves }, value: string, field: string) => {
+  await saveWithEditOption(page, testContext, metadataSaves, value, field);
+});
+
+Then('every selected image has the {string} value {string}', async ({ page, testContext }, field: string, value: string) => {
+  for (const id of selectedImageIds(testContext)) await expectStoredDomainValue(page, testContext, id, field, value);
+});
+
+Then('the images have these domain metadata values:', async ({ page, testContext }, table: DataTable) => {
+  const ids = selectedImageIds(testContext);
+  const rows = valuesPerImage(table);
+  if (rows.length !== ids.length) throw new Error(`Give a row for each of the ${ids.length} images, not ${rows.length}`);
+  for (const [index, values] of rows.entries()) {
+    for (const [field, value] of Object.entries(values)) {
+      await expectStoredDomainValue(page, testContext, ids[index], field, value);
+    }
+  }
+});

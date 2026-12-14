@@ -1,12 +1,15 @@
 /**
- * Signs in once per run and saves the session, which every browser scenario starts from
- * (see the `auth` project in playwright.config.ts).
+ * Signs each test account in once per run and saves its session. Every browser scenario
+ * starts from the full-access account's (see the `auth` project in playwright.config.ts), and
+ * switchAccount swaps in another account's saved cookies rather than signing in again.
  */
 import { test as setup } from '@playwright/test';
-import { AUTH_STATE_PATH, TEST_ACCOUNTS } from './constants.ts';
+import { TEST_ACCOUNTS, authStatePath } from './constants.ts';
 import { signIn } from '../steps/utils/auth.ts';
 
-setup('sign in as the full-access account', async ({ page }) => {
-  await signIn(page, TEST_ACCOUNTS.fullAccess);
-  await page.context().storageState({ path: AUTH_STATE_PATH });
-});
+for (const account of Object.values(TEST_ACCOUNTS)) {
+  setup(`sign in as ${account}`, async ({ page }) => {
+    await signIn(page, account);
+    await page.context().storageState({ path: authStatePath(account) });
+  });
+}

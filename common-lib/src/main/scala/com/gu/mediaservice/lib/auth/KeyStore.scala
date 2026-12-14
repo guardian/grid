@@ -6,6 +6,7 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Request
 
 import scala.jdk.CollectionConverters._
 import scala.concurrent.ExecutionContext
+import scala.util.control.NonFatal
 
 class KeyStore(bucket: String, config: CommonConfig)(implicit ec: ExecutionContext)
   extends BaseStore[String, ApiAccessor](bucket, config)(ec) {
@@ -22,6 +23,15 @@ class KeyStore(bucket: String, config: CommonConfig)(implicit ec: ExecutionConte
     val contents = s3.client.listObjectsV2(ListObjectsV2Request.builder().bucket(bucket).build())
       .contents().asScala.toList
     val keys = contents.map(_.key())
-    keys.flatMap(k => getS3Object(k).map(k -> ApiAccessor(_))).toMap
+    keys.flatMap { key =>
+      getS3Object(key).flatMap { content =>
+        try Some(key -> ApiAccessor(content))
+        catch {
+          case NonFatal(_) =>
+            logger.error("Skipping invalid API key configuration")
+            None
+        }
+      }
+    }.toMap
   }
 }

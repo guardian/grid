@@ -70,6 +70,15 @@ export class ImageEmbedder extends GuStack {
       default: `/${this.stage}/${this.stack}/elasticsearch/url`,
       type: 'String',
     });
+    const elasticSearchClientSecurityGroupId = new GuParameter(
+      this,
+      'ElasticSearchClientSecurityGroupId',
+      {
+        fromSSM: true,
+        default: `/${this.stage}/${this.stack}/elasticsearch/client-security-group-id`,
+        type: 'String',
+      },
+    );
 
 
     const imageEmbedderDLQ = new Queue(this, 'imageEmbedderDLQ', {
@@ -150,6 +159,14 @@ export class ImageEmbedder extends GuStack {
 				subnets: subnets,
 			},
 		});
+
+		// Append the ES client SG via CfnFunction override so CDK keeps the existing
+		// auto-generated Lambda SG instead of deleting it (which can stall on ENI cleanup).
+		const cfnBackfiller = backfiller.node.defaultChild as lambda.CfnFunction;
+		cfnBackfiller.addPropertyOverride('VpcConfig.SecurityGroupIds', [
+			...backfiller.connections.securityGroups.map((sg) => sg.securityGroupId),
+			elasticSearchClientSecurityGroupId.valueAsString,
+		]);
 
     backfillQueue.grantSendMessages(backfiller);
     backfiller.role?.addToPrincipalPolicy(

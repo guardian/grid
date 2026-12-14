@@ -2,15 +2,49 @@ package lib
 
 import org.scanamo._
 import org.scanamo.syntax._
-import org.scanamo.generic.auto._
-import model.StatusType.{Prepared, Queued}
-import model.{UploadStatus, UploadStatusRecord}
+import org.scanamo.generic.semiauto
+import model.StatusType.{Completed, Failed, Pending, Prepared, Queued}
+import model.{StatusType, UploadStatus, UploadStatusRecord}
 import software.amazon.awssdk.services.dynamodb.{DynamoDbAsyncClient, DynamoDbAsyncClientBuilder}
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.Future
 
+object UploadStatusTable {
+  // Matches the legacy Scanamo generic.auto encoding: {"Prepared": "Prepared"}
+  implicit val statusTypeFormat: DynamoFormat[StatusType] = {
+    def toKey(status: StatusType): String = status match {
+      case Prepared  => "Prepared"
+      case Queued    => "Queued"
+      case Pending   => "Pending"
+      case Completed => "Completed"
+      case Failed    => "Failed"
+    }
+
+    DynamoFormat.xmap[StatusType, Map[String, String]](
+      _.toList match {
+        case List(("Prepared", "Prepared"))   => Right(Prepared)
+        case List(("Queued", "Queued"))       => Right(Queued)
+        case List(("Pending", "Pending"))     => Right(Pending)
+        case List(("Completed", "Completed")) => Right(Completed)
+        case List(("Failed", "Failed"))       => Right(Failed)
+        case other => Left(TypeCoercionError(new IllegalArgumentException(s"Invalid StatusType: $other")))
+      },
+      status => {
+        val key = toKey(status)
+        Map(key -> key)
+      }
+    )
+  }
+
+  implicit val uploadStatusRecordFormat: DynamoFormat[UploadStatusRecord] =
+    semiauto.deriveDynamoFormat[UploadStatusRecord]
+
+  private[lib] val isPrepared = "status" === (Prepared: StatusType)
+}
+
 class UploadStatusTable(config: ImageLoaderConfig) {
+  import UploadStatusTable._
 
   val client = config.withAWSCredentials(DynamoDbAsyncClient.builder()).build()
   val scanamo = ScanamoAsync(client)
@@ -31,7 +65,7 @@ class UploadStatusTable(config: ImageLoaderConfig) {
     }
     val uploadStatusTableWithCondition =
       if(updateRequest.status == Queued) // can only transition to Queued status from Prepared status
-        uploadStatusTable.when(attributeExists("id") and ("status" === Prepared.toString))
+        uploadStatusTable.when(attributeExists("id") and UploadStatusTable.isPrepared)
       else
         uploadStatusTable.when(attributeExists("id"))
 

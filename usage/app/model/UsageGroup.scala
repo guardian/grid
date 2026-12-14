@@ -17,6 +17,15 @@ case class UsageGroup(
   isReindex: Boolean = false,
   maybeStatus: Option[UsageStatus] = None
 )
+object UsageGroup {
+  // A quick and hacky way to determine whether the media id belongs to an image that
+  // actually exists in the Grid. Images from the Grid are served from crops keyed by
+  // the media id. Images embedded in Composerby URL directly get a made-up media id
+  // that never existed in the Grid, and don't have it in any asset URL.
+  def isGridImage(element: Element): Boolean =
+    element.assets.exists(_.file.exists(_.contains(element.id)))
+}
+
 class UsageGroupOps(config: UsageConfig, mediaWrapperOps: MediaWrapperOps)
   extends GridLogging {
 
@@ -267,6 +276,7 @@ class UsageGroupOps(config: UsageConfig, mediaWrapperOps: MediaWrapperOps)
   private def groupImageElements(content: Content): Option[Seq[Element]] = {
     content.elements.map(elements => {
       elements.filter(_.`type` == ElementType.Image)
+        .filter(UsageGroup.isGridImage)
         .groupBy(_.id)
         .map(_._2.head).to(collection.immutable.Seq)
     })

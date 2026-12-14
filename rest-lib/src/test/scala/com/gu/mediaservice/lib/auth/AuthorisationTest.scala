@@ -2,6 +2,7 @@ package com.gu.mediaservice.lib.auth
 
 import com.gu.mediaservice.lib.auth.Authentication.{MachinePrincipal, Request, UserPrincipal}
 import com.gu.mediaservice.lib.auth.provider.AuthorisationProvider
+import com.gu.permissions.PermissionDefinition
 import org.scalamock.scalatest.AsyncMockFactory
 import org.scalatest.freespec.AsyncFreeSpec
 import org.scalatest.matchers.should.Matchers
@@ -16,7 +17,7 @@ class AuthorisationTest extends AsyncFreeSpec with Matchers with EitherValues wi
   private val roMachine = MachinePrincipal(ApiAccessor("machine", ReadOnly))
   private val syndicationMachine = MachinePrincipal(ApiAccessor("machine", Syndication))
   private val editMetadata = Permissions.EditMetadata
-
+  private val uploadImages = Permissions.UploadImages
   "hasPermissionTo (context)" - {
     "delegates to provider when a user principal" in {
       val mockProvider = mock[AuthorisationProvider]
@@ -33,6 +34,7 @@ class AuthorisationTest extends AsyncFreeSpec with Matchers with EitherValues wi
         val filter = auth.hasPermissionTo(editMetadata)
         filter(internalMachine) shouldBe true
       }
+
       "others should be delegated to the provider" in {
         (mockProvider.hasPermissionTo _).expects(editMetadata, *).returns(false).twice()
         val filter = auth.hasPermissionTo(editMetadata)

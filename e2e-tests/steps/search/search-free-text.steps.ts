@@ -1,0 +1,51 @@
+import { Given, Then, When, expect } from '../setup.ts';
+import { setTestClientConfig } from '../utils/test-config.ts';
+import {
+  cqlInput,
+  cqlPlaceholder,
+  expectSearchBoxEmpty,
+  openSearchLink,
+  openSearchPage,
+  recordSearches,
+  searchRegion,
+} from './helpers.ts';
+
+function enabledDisabled(value: string): boolean {
+  if (value !== 'enabled' && value !== 'disabled') {
+    throw new Error(`Expected "enabled" or "disabled", got "${value}"`);
+  }
+  return value === 'enabled';
+}
+
+Given('I have opened the image search page', async ({ page }) => {
+  await openSearchPage(page);
+});
+
+Given('the search box is empty', async ({ page }) => {
+  await expectSearchBoxEmpty(page);
+});
+
+When('I type {string} into the search box', async ({ page, testContext }, text: string) => {
+  recordSearches(page, testContext);
+  await cqlInput(page).locator('.Cql__ContentEditable').pressSequentially(text);
+});
+
+When('I open a search link with the query {string}', async ({ page }, query: string) => {
+  await openSearchLink(page, { query });
+});
+
+Then('the search box placeholder should read {string}', async ({ page }, text: string) => {
+  await expect(cqlPlaceholder(page)).toBeVisible();
+  await expect(cqlPlaceholder(page)).toHaveText(text);
+});
+
+Then('the search box placeholder should not be visible', async ({ page }) => {
+  await expect(cqlPlaceholder(page)).toBeHidden();
+});
+
+Then('a {string} filter chip should be shown', async ({ page }, key: string) => {
+  const chip = cqlInput(page)
+    .locator('chip-wrapper')
+    .filter({ has: page.locator('chip-key', { hasText: key }) });
+  await expect(chip).toBeVisible();
+});
