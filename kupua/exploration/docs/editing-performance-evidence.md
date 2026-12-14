@@ -1,5 +1,116 @@
 # Editing Performance: Evidence Ledger
 
+## Immediate Same-Image Description Then Credit, 14 December
+
+Disposable-local Kupua Search Details and Kahuna Detail, using disjoint
+editable images matched on effective/raw Description and Credit and Rights
+category, with a shared untouched control. Description started blank. The
+[driver](../experiments/same-image-edit-local.js) used the mounted controls,
+with Kahuna's Credit row already hovered, and attempted Credit as soon as its
+editor was available. This is a scripted readiness check, not a typing-time
+comparison. The guard allowed only two whole-metadata PUTs with preserved
+overrides and required the Credit payload to include the new Description.
+
+| App | Description PUT / ACK | Credit editable / Commit | Credit PUT / ACK | Independent indexed result |
+| --- | ---: | ---: | ---: | --- |
+| Kupua | 111 / 158 ms | 33 / 33 ms | 241 / 296 ms | Both edits at 685 ms |
+| Kahuna | 3 / 79 ms | 10 / 11 ms | Blocked before transport | Description at 675 ms; Credit not sent |
+
+Times are from Description Commit; fetch headers and XHR loadend are different
+ACK boundaries. Kupua accepted the next action before Description ACK and sent
+Credit with the new Description intact. Independent indexed readback verified
+both exact raw and effective edits and preserved fields. Kahuna constructed a
+Credit replacement missing the new Description; the guard refused it. No lost
+Description was observed because that write never reached the service. The
+control stayed unchanged. An earlier Kahuna driver attempt saved Description
+only because its generated Credit form did not match the selector; that arm
+was excluded. No writes were replayed and both guards restored their transports.
+
+**Decision:** keep Kupua's same-image ordering. This workflow did not expose a
+wait for Search before the editor could submit Credit. Stop on the unsafe
+Kahuna payload, rather than treating a faster Commit as correct completion or
+continuing the counterordered speed bracket. No native-input, product policy,
+or deployment performance conclusion follows.
+
+## Description During 100 Rights Edits: Disposable Local Grid
+
+The operator authorized preparing the disposable cohort. Outside the timed
+bracket, 100 guarded Rights PUTs and 100 derived POSTs established an equivalent
+publisher-photography baseline. Independent readback verified all 100 and
+preservation of unrelated fields, the separate Description target, and the
+untouched control. Two attempts to stage the editor stopped before any timed
+write. Staging was repaired to retain a matching selection and wait for an
+editable Description with the expected value. The synthetic rehearsal passed
+before the timed bracket ran.
+
+| Arm | Description first PUT / ACK | App observed / visible | First matching scheduled sample returned | Rights last PUT / derived ACK / app settled | App reads / IDs / peak fetches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle A | 90 / 137 ms | 1,167 / 1,273 ms | 1,157 ms | Not applicable | 7 / 4 / 1 |
+| Overlap B | 493 / 650 ms | 2,451 / 2,564 ms | 2,135 ms | 4,164 / 5,459 / 6,202 ms | 138 / 443 / 22 |
+| Overlap C | 502 / 741 ms | 1,263 / 1,370 ms | 2,218 ms | 3,633 / 5,688 / 6,350 ms | 136 / 423 / 22 |
+| Idle D | 70 / 106 ms | 1,155 / 1,254 ms | 679 ms | Not applicable | 6 / 4 / 1 |
+
+Description times are commit-relative; Rights times are submit-relative. Both
+overlaps committed at the tenth successful Rights PUT acknowledgement, with 90
+remaining and ten writes outstanding. Exactly 404 timed mutation attempts
+completed: four Description PUTs, 200 Rights PUTs and 200 derived POSTs. All
+edits and the control were independently verified in each applicable arm. No
+guard trips or pending writes at cleanup. Peak counts are intercepted app
+fetches awaiting response headers, not server concurrency. Verifier reads are
+separate; the first matching scheduled sample is not the instant of publication.
+
+**Decision: keep admission unchanged.** First PUT was about 0.4 seconds later
+in both overlap arms. The three Description prerequisite reads (indexed mget,
+image GET and owning-metadata GET) took about 476/486 ms combined during overlap
+versus 67/54 ms idle. The first PUT followed the final read by 0-1 ms at the
+recorded precision. This local bracket shows slower reads during overlap, not a
+separate admission hold; it does not isolate the cause of the read slowdown or
+establish production capacity. Visible settlement varied between overlap arms.
+
+## Mixed Editing Recorder: Synthetic Fixture
+
+An isolated mounted-editor fixture exercised an idle / overlap / overlap / idle
+bracket on 100 synthetic Rights targets, a separate Description target and an
+untouched control. Each overlap committed Description at the tenth Rights PUT
+acknowledgement with the Rights receipt active and 90 targets remaining. Both
+edits and the control were independently checked after each arm; the four arms
+used 404 synthetic mutation attempts and verified guard cleanup. A common
+300/650/1,100/2,000 ms independent Description-read schedule was used.
+
+The fixture subsequently passed with a startup relay beneath session renewal.
+A separate test of the actual renewal wrapper forces a 419 and confirms that
+renewal attempts a resend but only one mutation reaches the underlying fetch.
+The synthetic bracket is not evidence for an admission change.
+
+### Combined Recorder: 24-Target Disposable-Local Smoke
+
+MCP initialized the relay before the local Kupua app. A matched idle / overlap /
+overlap / idle bracket reused 24 eligible same-category Rights images, a
+disjoint Description target and an untouched control. The 24-target run qualified
+live operation and was not a substitute for the 100-target comparison. A
+read-only scan of 1,200 results in the 1,510-result local Search found no larger
+equivalent eligible Rights cohort in the scanned window. No conditioning writes
+were performed. Both overlaps committed at the tenth successful acknowledgement
+with 14 targets remaining and ten writes outstanding.
+
+| Arm | Description first PUT / ACK | App observed / visible | First matching scheduled sample returned | Rights last PUT / derived ACK / app settled | App reads / IDs / peak fetches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle A | 242 / 519 ms | 1,560 / 1,675 ms | 2,083 ms | Not applicable | 6 / 4 / 1 |
+| Overlap B | 225 / 272 ms | 1,808 / 1,909 ms | 2,022 ms | 918 / 4,503 / 6,638 ms | 47 / 143 / 21 |
+| Overlap C | 193 / 229 ms | 1,842 / 1,961 ms | 2,030 ms | 633 / 2,398 / 3,705 ms | 42 / 148 / 21 |
+| Idle D | 72 / 106 ms | 1,146 / 1,245 ms | 1,246 ms | Not applicable | 7 / 4 / 1 |
+
+Description times are commit-relative; Rights times are submit-relative.
+Counts exclude independent verification. Exactly 100 guarded mutation attempts
+completed with all four Description edits, both 24-target Rights and derived
+edits, preservation checks, and untouched control verified. No trips, uncertain
+writes or failed cleanup. This local test did not exercise an actual auth
+failure; the separate renewal fixture does. The two overlap first-PUT times
+fell within idle variation. The measured overlap preflight was dominated by
+indexed reads (123-136 ms), not a demonstrated queue hold. Keep admission
+unchanged on this evidence. Reopen the 100-target decision only with an approved
+equivalent cohort; the browser recorder is ready for supervised execution.
+
 ## Investigation Coverage: 12 December
 
 This is a working map, not a claim of exhaustive coverage. The [visual ledger](mutation-ui-visual-ledger.md)

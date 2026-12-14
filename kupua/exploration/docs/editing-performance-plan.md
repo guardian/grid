@@ -88,21 +88,37 @@ This is optional maintenance after acceptance, not a test mandate. Commission
 one question at a time, on disposable local Grid. Do not run shared-system
 mutations or treat an old single-machine timing as a production target.
 
-1. **Selected next: an unrelated Description save during a Rights batch.**
-  Compare idle versus overlap in current Kupua, with submission-to-first-PUT
-  as the primary endpoint. A repeated material delay attributable to admission
-  justifies inspecting ownership or permits; a delay confined to post-send
-  stages does not. No meaningful or attributable delay means no change. Use
-  the [mixed-edit run card](browser-playbook/editing-comparisons.md#description-during-rights-run-card).
-  Qualify its combined recorder before delegating; the standalone recorders
-  cannot safely be stacked. Keep this distinct from KUP-060 and from Rights
-  throughput tuning. No new Kahuna baseline is needed to answer this question.
-2. **Rights throughput: conditional follow-up.** Keep the existing indexed
-  check and recovery. Reopen only for a concrete way to reduce completed read
-  work or target an earlier check without losing the slow tail; the
-  [current phase traces](editing-performance-evidence.md#rights-phase-attribution-13-december)
-  and rejected global retiming already constrain the next experiment.
-3. **Upload: conditional repeat.** The [17-file matched bracket](editing-performance-evidence.md#matched-large-file-upload-comparison-2-december)
+1. **Next: look for avoidable work in the 100-image Rights save.**
+  This is the clearest remaining [correct-versus-correct gap](editing-performance-evidence.md#rights-parity-local-comparison-12-december):
+  independent verification took roughly 9.1-9.7 s in Kupua and 6.3-7.4 s in
+  Kahuna in one local bracket. Start with the existing traces and the path
+  from Rights acknowledgement through indexed observation to derived dispatch.
+  Look for one specific repeated read or serial wait that can be eliminated
+  using evidence the app already has, without weakening freshness or edit
+  grants. If none is identifiable, stop; don't repeat the baseline to fill
+  the gap. The [phase traces](editing-performance-evidence.md#rights-phase-attribution-13-december)
+  already found little dispatch delay after a matching indexed body and ruled
+  out globally advancing the optional check as a supported candidate.
+  If a candidate survives that review, compare current versus candidate on
+  disposable local Grid at 100 targets. Require faster independently verified
+  completion with exact Rights and derived values, unchanged unrelated fields,
+  and no unexplained extra work. Preserve browsing and a competing unrelated
+  edit, then apply the scale gates above before adopting shared policy.
+2. **Measured: immediate Description then Credit on the same image.**
+  [Kupua accepted Credit before Description ACK and preserved both edits](editing-performance-evidence.md#immediate-same-image-description-then-credit-14-december).
+  Kahuna reached Credit Commit sooner but constructed a replacement missing
+  the new Description. The guard blocked it, so this is not a two-client
+  completion-time result. Keep Kupua's ordering; don't repeat this bracket to
+  find a speed win or count the blocked save as faster.
+3. **Measured: an unrelated Description save during a Rights batch.**
+  The [100-target local bracket](editing-performance-evidence.md#description-during-100-rights-edits-disposable-local-grid)
+  found a repeatable first-PUT delay in slower prerequisite reads, not a
+  demonstrated admission hold. Keep admission unchanged. A follow-up needs
+  a specific question about the read path or service load; do not rerun the
+  [mixed-edit run card](browser-playbook/editing-comparisons.md#description-during-rights-run-card)
+  simply to recheck admission. Keep this distinct from KUP-060 and from Rights
+  throughput tuning. No new Kahuna baseline is needed for this decision.
+4. **Upload: conditional repeat.** The [17-file matched bracket](editing-performance-evidence.md#matched-large-file-upload-comparison-2-december)
   has a reusable workload and endpoint. Rerun only to answer a transfer or
   follow-up question, with equivalent bytes, formats, embedded Description mix,
   unique fresh identities and paired arms. To assess duplicate lookup overhead,

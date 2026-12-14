@@ -34,9 +34,16 @@ Run commands from the repository root. Use the npm scripts rather than bare
 | Browser types | `npm --prefix kupua run typecheck:e2e` | Typechecks browser specs and their imported app contracts without starting services |
 | Local E2E | `npm --prefix kupua run test:e2e -- --retries=0` | Local Docker ES and isolated fixtures; browser regression gate |
 | Local E2E with data setup | `npm --prefix kupua run test:e2e:full` | Runner-owned Docker and sample-data setup, then browser tests |
+| Measurement tool checks | `npm --prefix kupua run test:measurement` | Opt-in qualification of recorders and their guards on isolated browser fixtures |
 | Performance | `npm --prefix kupua run test:perf` | Operator-run measurement for a specific question, not routine validation |
 | Experiment | `npm --prefix kupua run test:experiment` | Separately approved A/B investigation |
 | Diagnostic | `npm --prefix kupua run test:diag` | Headed scrubber coordinate-space investigation, not a regression gate |
+
+Put browser checks that qualify a recorder, measurement driver, or its guards
+in [e2e/measurement](measurement), not `e2e/local`. Run them after changes to
+the measuring tools or before relying on a materially changed run recipe.
+Use isolated synthetic fixtures, not the running app or shared services. Keep
+app behavior regressions in `e2e/local` even when found during measurement.
 
 Keep output live and preserve the command's exit status:
 

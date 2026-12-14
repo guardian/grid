@@ -165,14 +165,54 @@ values. These are Rights-only runs, not mixed workloads.
 
 ### Description During Rights Run Card
 
-**Status: specified, not yet qualified to delegate for live writes.** The
-standalone Rights and Description recorders each wrap `fetch` with a different
-write allowlist. Do not stack them, disable either guard, or use a second tab
-as a substitute for same-tab scheduling. An engineer must first supply and
-dry-run a single combined recorder on isolated fixtures. It must demonstrate
-staging, exact allowlists, both mounted receipts, a known overlap trigger,
-independent readback and cleanup. Record the proven install/stage/run calls
-before handing the card to an operator. Until then, stop before live writes.
+**Status: qualified in the browser fixture and disposable-local Grid.** See the
+[100-target comparison](../editing-performance-evidence.md#description-during-100-rights-edits-disposable-local-grid)
+before commissioning another run. This is a supervised recorder. Do not stack
+the standalone recorders, disable session renewal, or substitute a second tab
+for same-tab scheduling.
+
+Run the [synthetic fixture](../../../e2e/measurement/mixed-edit-recorder.spec.ts)
+with `npm --prefix kupua run test:measurement` from the repository root, without
+the interactive app. It installs
+the [fetch relay](../../experiments/mixed-fetch-bootstrap.js) before navigation,
+then loads [the guard](../../experiments/mixed-edit-guard.js) and
+[recorder](../../experiments/mixed-edit-recorder.js) with `page.addScriptTag`.
+In that fixture, each arm stages with
+`window.__mixedEditRecorder.stage({rightsStart: 0, rightsCount: 100, descriptionIndex: 100, controlIndex: 101, creators: ['Synthetic creator A', 'Synthetic creator B']})`.
+After `ready: true`, its four `window.__mixedEditRecorder.run(...)` arguments are:
+
+```js
+{ mode: 'idle', descriptionValue: 'Synthetic description 01' }
+{ mode: 'overlap', descriptionValue: 'Synthetic description 02', creator: 'Synthetic creator A' }
+{ mode: 'overlap', descriptionValue: 'Synthetic description 03', creator: 'Synthetic creator B' }
+{ mode: 'idle', descriptionValue: 'Synthetic description 04' }
+```
+
+**MCP installation:** on the approved disposable local Kupua Search tab, use
+`mcp_chrome_devtoo_navigate_page` with the literal contents of the fetch relay
+file in `initScript`. It must run before the app captures its underlying
+transport. Do not evaluate the relay on an already-loaded app. Then evaluate
+the guard and recorder files as scripts, in that order. Require
+`{ installed: true, fixture: false }` from the combined recorder.
+
+Call `window.__mixedEditRecorder.stage()` with the approved `rightsStart`,
+`rightsCount` (24 for the smoke or 100 for the main run), disjoint
+`descriptionIndex` and `controlIndex`, and `creators: [current, alternate]`.
+Keep prior values in page memory. After each `ready: true`, call
+`window.__mixedEditRecorder.run({mode, descriptionValue, creator})`, omitting
+`creator` in idle arms and alternating to the creator not currently stored in
+overlap arms. Use distinct synthetic Description values of the staged length.
+Before staging again, require a valid result and restored guard with no pending
+writes. The relay returns to pass-through between arms. At closeout, reload the
+tab without the initialization script and verify cleanup. On timeout inspect
+the retained result; do not reload or rearm over unsettled writes.
+
+The early relay routes renewal's attempted resend through the same allowlist.
+The [opt-in renewal fixture](../../../e2e/measurement/mixed-edit-recorder.spec.ts) confirms that
+after a synthetic 419 and successful renewal, the guard sees the real wrapper's
+resend and blocks it before native fetch. The
+reported peak covers intercepted app fetches, not all browser requests or
+backend concurrency. Verification reads are counted separately.
 
 **Question:** does a current Kupua Rights batch materially delay the first
 ordinary Description PUT on an unrelated image? Use authorized disposable
@@ -190,7 +230,9 @@ operator as part of session authorization.
   publication, alternating approved synthetic values known to produce the
   intended derived fields. Use distinct equal-length Description replacements
   with equivalent starting state; independently verify each before the next
-  arm. Do not manufacture the baseline with unbudgeted writes.
+  arm. On an explicitly approved disposable index, cohort preparation can use
+  separately budgeted and guarded writes. Verify the resulting baseline and
+  keep those writes and any settling time outside the timed bracket.
 - **Bracket:** idle / overlap / overlap / idle. In each overlap arm submit the
   captured Rights intent through the mounted editor, then commit Description
   at the **10th successful Rights PUT acknowledgement**, while Rights still
@@ -198,15 +240,18 @@ operator as part of session authorization.
   commit. In idle arms commit with no other work. Scope the combined guard to
   exactly one Description PUT per arm, and in overlap at most 100 approved
   Rights PUTs and one authorized derived POST per target. Across all arms:
-  at most 404 mutation attempts, no replay. The operator can authorize a
-  smaller explicit budget; reaching it is a stop, not permission to expand.
+  at most 404 mutation attempts, no replay. For the 24-target smoke, each
+  overlap arm is limited to 24 of each Rights route and the whole bracket
+  to 100 attempts. Reaching an authorized budget is a stop, not permission to
+  expand or to infer a 100-target performance result from the smoke bracket.
 - **Measure:** start the small-edit clock at actual Commit. The primary
   endpoint is first Description PUT minus Commit; record individual
   prerequisite reads and dispatch/queue observations where independently
   available. Also capture Description ACK, app observation, visible result,
   independent correct-state check, Rights last PUT and derived POST ACK,
   Rights settlement and independent verification. Count app reads, requested
-  IDs and writes by route and track peak browser-outstanding requests. Keep
+  IDs and writes by route and track peak intercepted app fetches awaiting
+  response headers. Keep
   independent verifier requests separate. Use the same bounded verification
   schedule in both modes, declared and positive-controlled before dispatch.
 - **Validity:** verify exact membership, expected Rights and derived fields,
@@ -223,7 +268,7 @@ operator as part of session authorization.
 Report one row per arm: mode; trigger and active Rights work at Commit;
 Description first PUT / ACK / observed / visible / independently verified;
 Rights last PUT ACK / derived ACK / settled / verified; app request and ID
-counts; peak outstanding; exact verified / expected; guard and cleanup.
+counts; peak outstanding app fetches; exact verified / expected; guard and cleanup.
 Use `not measured` for absent evidence, not zero. Attach malformed or partial
 arms separately without dumping private request data.
 

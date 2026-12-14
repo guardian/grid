@@ -24,6 +24,13 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 14 December 2026 - Qualify editing measurement guards outside product tests
+
+Keep the mixed Rights and Description rehearsal in an opt-in browser suite.
+Check separately that the startup guard intercepts the real session wrapper's
+resend after a synthetic 419, before a duplicate can reach transport. Keep
+recorder dependencies out of the product unit suite.
+
 ### 14 December 2026 - Overlap one lifecycle verification group with writes
 
 Pipeline Delete and Undelete so an older group's indexed verification can run
