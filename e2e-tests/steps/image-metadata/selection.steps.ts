@@ -1,5 +1,5 @@
 /** Steps for the "Image metadata" section of the search page's info panel, for several selected images. */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { DataTable } from 'playwright-bdd';
 import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { Given, Then, When, expect } from '../setup.ts';
@@ -136,8 +136,18 @@ const listedFieldValue = (page: Page, field: MetadataField, value: string) =>
     .locator('li')
     .filter({ has: page.getByRole('link', { name: `Search images by ${value} ${field.searchName}`, exact: true }) });
 
-// For a list field, the info panel must also show the value as applying to the whole selection:
-// an editable value only some images have offers to be applied to all.
+/**
+ * Expect an editable list item, e.g. a keyword or a person, to apply to the whole selection: a value only
+ * some images have offers to be applied to all. Its remove button shows it is editable, so the check means
+ * something. `elementName` is a regular expression source for the field's name, e.g. "keyword".
+ */
+async function expectApplyingToAll(item: Locator, elementName = String.raw`\w+`): Promise<void> {
+  await expect(item).toBeVisible();
+  await expect(item.getByRole('button', { name: new RegExp(`^Remove ${elementName}$`) })).toBeVisible();
+  await expect(item.getByTitle(new RegExp(`^Apply ${elementName} to all$`))).toHaveCount(0);
+}
+
+// For a list field, the info panel must also show the value as applying to the whole selection.
 Then(
   'both images( still) have the {metadataField} {string}',
   async ({ page, testContext }, field: MetadataField, value: string) => {
@@ -149,11 +159,7 @@ Then(
       });
     }
     if (field.list) {
-      const item = listedFieldValue(page, field, value);
-      await expect(item, `"${value}" in the info panel`).toBeVisible();
-      // The remove button shows the value is editable, so a partial value would offer "Apply … to all".
-      await expect(item.getByRole('button', { name: `Remove ${field.searchName}`, exact: true })).toBeVisible();
-      await expect(item.getByTitle(`Apply ${field.searchName} to all`, { exact: true })).toHaveCount(0);
+      await expectApplyingToAll(listedFieldValue(page, field, value), escapeRegExp(field.searchName ?? ''));
     }
   },
 );
@@ -200,15 +206,14 @@ When(
   },
 );
 
-// Kahuna marks a value only some of the selected images have with this state class.
+// Kahuna marks a value only some of the selected images have with this state class. A viewer, who
+// has no "Apply … to all" button, is shown that only by its styling, so there is nothing more semantic to check.
 Then('{string} is shown as applying to some of the selection', async ({ page }, value: string) => {
   await expect(listedValue(page, value)).toHaveClass(/\belement--partial\b/);
 });
 
 Then('{string} is shown as applying to all of the selection', async ({ page }, value: string) => {
-  const item = listedValue(page, value);
-  await expect(item).toBeVisible();
-  await expect(item).not.toHaveClass(/\belement--partial\b/);
+  await expectApplyingToAll(listedValue(page, value));
 });
 
 // The list editor's buttons are icons, described by their titles.
