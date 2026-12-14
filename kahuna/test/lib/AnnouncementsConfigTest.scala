@@ -36,6 +36,31 @@ class AnnouncementsConfigTest extends AnyFreeSpec with Matchers {
     "does not add an announcement when the message is missing or blank" in {
       Announcement.fromConfiguration(Configuration.empty, today) shouldBe empty
       Announcement.fromConfiguration(Configuration.from(Map("announcement.message" -> "  ")), today) shouldBe empty
+      Announcement.fromConfiguration(Configuration.from(Map("announcement.url" -> "https://example.com")), today) shouldBe empty
+      Announcement.fromConfiguration(Configuration.from(Map(
+        "announcement.message" -> "  ",
+        "announcement.url" -> "https://example.com"
+      )), today) shouldBe empty
+    }
+
+    "includes an optional URL with the configured link text" in {
+      val configuration = Configuration.from(Map(
+        "announcement.message" -> "Service update",
+        "announcement.url" -> "https://example.com/details"
+      ))
+      val announcement = Announcement.fromConfiguration(configuration, today).head
+      announcement.url shouldBe "https://example.com/details"
+      announcement.urlText shouldBe "click for further details"
+    }
+
+    "omits a blank URL" in {
+      val configuration = Configuration.from(Map(
+        "announcement.message" -> "Service update",
+        "announcement.url" -> "  "
+      ))
+      val announcement = Announcement.fromConfiguration(configuration, today).head
+      announcement.url shouldBe ""
+      announcement.urlText shouldBe ""
     }
 
     "uses a stable ID for the same text and a different ID for changed text" in {

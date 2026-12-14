@@ -31,7 +31,9 @@ object Announcement {
       .filter(_.trim.nonEmpty)
       .map { description =>
         val id = UUID.nameUUIDFromBytes(description.getBytes(StandardCharsets.UTF_8))
-        Announcement(s"config-information-$id", description, today.plusDays(2), "", "", "information", "persistent")
+        val url = configuration.getOptional[String]("announcement.url").filter(_.trim.nonEmpty)
+        Announcement(s"config-information-$id", description, today.plusDays(2), url.getOrElse(""),
+          url.map(_ => "click for further details").getOrElse(""), "information", "persistent")
       }
     configured ++ simple.toSeq
   }
