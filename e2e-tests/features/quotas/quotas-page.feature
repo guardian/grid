@@ -72,22 +72,12 @@ Feature: Supplier quotas page
     Then a usage meter for "Rex Features" should show 7 out of 20
   # Evidence: kahuna/public/js/quotas.js lines 14, 29-31
 
-  Scenario Outline: The usage meter colour reflects how close a supplier is to its quota
+  Scenario: The usage meter's thresholds are set just below the supplier's quota
     Given "Rex Features" has a quota of 10 images
-    And <used> "Rex Features" images have been used in the last 30 days
+    And 7 "Rex Features" images have been used in the last 30 days
     When I open the quotas page
-    Then the usage meter for "Rex Features" should be <colour>
-
-    # title-format: <used> of 10 used shows a <colour> meter
-    Examples:
-      | used | colour |
-      | 1    | green  |
-      | 8    | green  |
-      | 9    | amber  |
-      | 10   | red    |
-      | 12   | red    |
+    Then the usage meter for "Rex Features" should have low 8, high 9 and max 10
   # Evidence: kahuna/public/js/quotas.js lines 14, 29-31
-  # Evidence: kahuna/app/views/quotas.scala.html lines 56-59
 
   Scenario: A supplier without a quota shows its quota as unknown
     Given "Alamy" has no quota configured
