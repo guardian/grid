@@ -279,14 +279,13 @@ such as interrupted startup and failed cleanup without running Docker.
 
 ### Running the tests against a stack you already started
 
-The test commands reuse a running stack instead of booting their own, which turns a
-multi-minute boot into a couple of seconds. Leave `mise run dev:local` running in one
-terminal, then use `npm test`, `npm run test:ui` or any of the others as normal — they
-attach automatically and leave the stack running when they finish.
+Leave `mise run dev:local` running in one terminal, then use `mise run test` or
+`mise run test:ui` in another. Both reuse the stack and leave it running when they
+finish. `mise run test:ci` requires a fresh stack, so stop the local stack first.
 
 Playwright starts a fresh stack only if every checked port refuses the connection.
 If only some services are ready, or an endpoint times out or returns an
-HTTP error, setup reports the affected ports. CI requires a fresh stack.
+HTTP error, setup reports the affected ports.
 
 | Variable           | Effect                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------- |
