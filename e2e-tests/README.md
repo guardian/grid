@@ -117,8 +117,9 @@ clears previous test results on the next run, so move recordings elsewhere to ar
 
 ### Reports
 
-Every test run prints list output and generates a Playwright HTML report in
-`target/playwright-report/` and a Cucumber HTML report at `target/cucumber-report/index.html`.
+An unsharded run writes a Playwright HTML report to `target/playwright-report/`
+and a Cucumber HTML report to `target/cucumber-report/index.html`. A sharded run
+writes a blob report instead. CI merges the shard blobs to generate both HTML reports.
 
 Traces and videos are captured on the first retry, and screenshots only on failure.
 Local runs have no retries by default; use `npm test -- --retries=1` to capture

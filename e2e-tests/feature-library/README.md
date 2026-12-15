@@ -62,9 +62,9 @@ A missing report is allowed: the catalogue still displays definitions and planne
 scenarios. An existing but malformed report fails the build instead of silently
 discarding its results.
 
-Coverage for the Files page and the line-coverage total comes from the monocart
-reports `npm test` writes to `e2e-tests/target/coverage-reports/` (`npm run test:video`
-disables coverage). Without them the library still builds, just without coverage.
+Run `npm run test:video:coverage` to generate coverage reports in `target/coverage-reports/`.
+The feature library uses these reports for the Files page and the line-coverage total.
+It can still build without them.
 The deployed site is built by the **Features UI** workflow, which runs
 `npm run test:video:coverage` in 8 shards. Each shard sets `GRID_DEFER_COVERAGE_REPORTS=true`
 to keep its raw monocart caches instead of generating reports. The final job merges the
