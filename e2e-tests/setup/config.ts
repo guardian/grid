@@ -262,6 +262,9 @@ function kahunaE2eConfig(): string {
 /** Render the e2e-only media-api settings as HOCON to append to the generated `media-api.conf`. */
 function mediaApiE2eConfig(): string {
   return [
+    // Offers Kahuna the takedown page's `capiUsages` link. In DEV the endpoint answers with no
+    // content rather than querying CAPI, so the takedown steps stub its answers in the browser.
+    "image.takedown.enabled = true",
     "usageInstructions {",
     `  ${E2E_USAGE_INSTRUCTIONS.category} = "${E2E_USAGE_INSTRUCTIONS.text}"`,
     "}",

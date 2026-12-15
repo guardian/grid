@@ -76,6 +76,16 @@ function mergeMetadata(image: ImageSource, patch: NonNullable<ImageSource['metad
   }
 }
 
+/** The stored document of an image copy, or undefined once it has been deleted. */
+export async function readImageCopy(id: string): Promise<ImageSource | undefined> {
+  const response = await fetch(documentUrl(id));
+  if (response.status === 404) return undefined;
+  if (!response.ok) {
+    throw new Error(`Reading image copy ${id} failed: HTTP ${response.status} ${await response.text()}`);
+  }
+  return ((await response.json()) as { _source: ImageSource })._source;
+}
+
 /** Replace top-level fields on an image copy, as thrall would. Readable once this resolves. */
 export async function updateImageCopy(id: string, fields: Partial<ImageSource>): Promise<void> {
   const response = await fetch(
