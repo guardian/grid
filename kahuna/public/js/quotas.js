@@ -33,12 +33,27 @@ const renderSupplier = (name, entry) => {
     `;
 };
 
+// Mirrors the browser's meter gauge regions (optimum/suboptimal/even less good) so the
+// colour the browser paints is exposed in the DOM, outside the meter's shadow root.
+const meterColour = ({ low, high, optimum, value }) => {
+    if (optimum < low) {
+        return value <= low ? "green" : value <= high ? "amber" : "red";
+    }
+    if (high < optimum) {
+        return value >= high ? "green" : value >= low ? "amber" : "red";
+    }
+    return low <= value && value <= high ? "green" : "amber";
+};
+
 fetch(usageUri, { credentials: "include" })
     .then(r => r.json())
     .then(r => r.data.store)
     .then(r => {
         const entries = Object.keys(r).map(name => renderSupplier(name, r[name]));
         show(`<ul>${entries.join("\n")}</ul>`);
+        document.querySelectorAll("#root meter").forEach(meter => {
+            meter.dataset.colour = meterColour(meter);
+        });
     }).catch(err => {
         console.log(err);
         show("Error getting quotas. Are you logged in?");

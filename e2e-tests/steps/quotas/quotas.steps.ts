@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import type { DataTable } from 'playwright-bdd';
 import { Given, KAHUNA_APP_URL, Then, When, expect } from '../setup.ts';
-import { meterColour, openQuotasPage, supplierHeading, supplierMeter, supplierUsageRow } from './helpers.ts';
+import { openQuotasPage, supplierHeading, supplierMeter, supplierUsageRow } from './helpers.ts';
 
 Given('I( have) open(ed) the quotas page', async ({ page }) => {
   await openQuotasPage(page);
@@ -77,7 +77,7 @@ Then('no usage meter should be shown for {string}', async ({ page }, supplier: s
 Then('the usage meter for {string} should be {word}', async ({ page }, supplier: string, colour: string) => {
   const meter = supplierMeter(page, supplier);
   await expect(meter).toBeVisible();
-  await expect.poll(() => meterColour(page, meter)).toBe(colour);
+  await expect(meter).toHaveAttribute('data-colour', colour);
 });
 
 Then('the quotas page should show {string}', async ({ page }, message: string) => {
