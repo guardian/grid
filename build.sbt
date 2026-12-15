@@ -166,7 +166,15 @@ lazy val collections = playProject("collections", 9010)
     libraryDependencies += "com.github.blemale" %% "scaffeine" % "5.3.0"
   )
 
-lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages)
+lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages).settings(
+  // MagickImageOperations reads the colour profiles from the app's root directory.
+  Universal / mappings ++= Seq(
+    file("cropper/cmyk.icc") -> "cmyk.icc",
+    file("cropper/facebook-TINYsRGB_c2.icc") -> "facebook-TINYsRGB_c2.icc",
+    file("cropper/grayscale.icc") -> "grayscale.icc",
+    file("cropper/srgb.icc") -> "srgb.icc"
+  )
+)
 
 lazy val imageLoader = playProject("image-loader", 9003, extraApkPackages = imageToolingPackages).settings(
   libraryDependencies ++= Seq(

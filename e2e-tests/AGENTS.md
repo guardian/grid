@@ -49,6 +49,8 @@ Existing examples:
 | `labelSaves` ([label-saves.ts](steps/utils/label-saves.ts)) | Records label changes, to wait for one to be answered, or check none was made |
 | `metadataSaves` ([metadata-saves.ts](steps/utils/metadata-saves.ts)) | Records metadata saves, to check one was made, or none; `failAll()` makes them fail |
 | `photoshootSaves` ([photoshoot-saves.ts](steps/utils/photoshoot-saves.ts)) | Records photoshoot changes, so a check that an image has none waits for the change to be answered |
+| `contentApi` ([content-api.ts](steps/utils/content-api.ts)) | Answers media-api's `capiUsages` endpoint with the web articles steps choose; in DEV media-api reports none |
+| `usageService` ([usage-service.ts](steps/utils/usage-service.ts)) | Stands in for the usage service, which isn't in the stack: serves an image copy's stored usages and deletes them as thrall would |
 
 Steps request only the fixtures they need, e.g. `async ({ page, dialogs }) => …`.
 Playwright creates fixtures lazily, so a scenario never builds one it doesn't use.
