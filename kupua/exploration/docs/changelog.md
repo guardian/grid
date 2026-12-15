@@ -24,6 +24,30 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 15 December 2026 - Preserve restored edit failures during supersession
+
+Do not treat outcomes carried from a recovered save as unsent work. A newer
+overwrite that also fails no longer hides the earlier batch rejection, and
+the restored write is not sent again.
+
+### 15 December 2026 - Preserve bulk save outcomes on exceptional exit
+
+Exceptional completion uses execution outcomes rather than the last displayed
+progress. A send with no recoverable outcome is reported as uncertain, not
+unsent.
+If a stopped save exits exceptionally, deliberately stopped targets stay
+out of persistent Activity failures.
+
+### 15 December 2026 - Keep Rights follow-up decisions on execution outcomes
+
+Record a rejected or blocked manual publisher-field edit on its live Rights
+follow-up record rather than reading the displayed progress receipt. The
+decision stays available when a completed edit group leaves the active set.
+Duplicate submissions preserve known refusals, and a definitive refusal clears
+the matching follow-up from recoverable Rights journals without clearing other
+fields. Uncertain writes retain their existing treatment.
+Progress publication and write scheduling are unchanged.
+
 ### 14 December 2026 - Add personal Search filters
 
 Put a one-click My uploads toggle beside Free to use only, with additional

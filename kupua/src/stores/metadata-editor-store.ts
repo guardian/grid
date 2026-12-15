@@ -300,7 +300,9 @@ export function createMetadataEditorStore(
   let resuming: { journal: WorkJournal; items: Readonly<Record<string, JournalItem>>; restored: ReadonlyMap<string, MetadataEditItem>; derivedAfter: ReadonlyMap<string, string>; reasserts: ReadonlyMap<string, Record<string, unknown>> } | undefined;
   /** An image's unfinished publisher-category Rights saves: a manual edit of a derived field made meanwhile is set again, once, after the last derived write that ran. */
   const rightsOfImage = new Map<string, Set<number>>();
-  interface ReassertEdit { intent: MetadataIntent; saveId?: number; /** A derived write has run since this edit was captured. */ overwritten?: boolean }
+  type ReassertRefusal = "rejected" | "blocked";
+  const publisherRefusals = new Map<number, Map<string, ReassertRefusal>>();
+  interface ReassertEdit { intent: MetadataIntent; saveId?: number; refusal?: ReassertRefusal; /** A derived write has run since this edit was captured. */ overwritten?: boolean }
   const reassertWindows = new Map<string, { edits: Map<string, ReassertEdit>; marked: Set<number> }>();
   const derivedDone = new Set<string>();
   const settleUnsent = (id: number, ended: (imageId: string) => MetadataEditItem) => {
@@ -524,6 +526,7 @@ export function createMetadataEditorStore(
       });
       reservations.set(id, () => {
         pillSources.delete(id); pillApplications.delete(id); origins.delete(id);
+        publisherRefusals.delete(id);
         if (isPublisherRights(intent)) for (const imageId of targetIds) rightsSettled(id, imageId);
         const promotedList = promotedLanes.get(id);
         if (promotedList) { for (const [imageId, lane] of promotedList) scheduler.unpromote(imageId, lane); promotedLanes.delete(id); }
@@ -648,6 +651,7 @@ export function createMetadataEditorStore(
       for (const ownerId of [...pendingByField.get(keyFor(imageId, field)) ?? []]) {
         const owner = ownerId < id ? store.getState().saves.get(ownerId) : undefined;
         if (!owner || owner.state === "finished" || stopped.has(ownerId) || sentImages.get(ownerId)?.has(imageId) || superseded.get(ownerId)?.has(imageId)) continue;
+        if (resumes.get(ownerId)?.restored.has(imageId)) continue;
         if (!replaces(intent, owner.intent) || !pairsFor({ ...owner.intent, targetIds: [imageId] }).some(([, ownField]) => ownField === field)) continue;
         (superseded.get(ownerId) ?? superseded.set(ownerId, new Set()).get(ownerId)!).add(imageId);
         (stops.get(ownerId) ?? stops.set(ownerId, []).get(ownerId)!).push(imageId);
@@ -676,22 +680,31 @@ export function createMetadataEditorStore(
     for (const imageId of targetIds) {
       if (!rightsOfImage.get(imageId)?.size) continue;
       const window = reassertWindows.get(imageId) ?? reassertWindows.set(imageId, { edits: new Map(), marked: new Set() }).get(imageId)!;
-      window.edits.set(intent.fieldId, { intent: { ...intent, targetIds: [imageId] }, saveId });
+      if (window.edits.get(intent.fieldId)?.saveId === saveId) continue;
+      window.edits.set(intent.fieldId, { intent: { ...intent, targetIds: [imageId] }, saveId, refusal: publisherRefusals.get(saveId)?.get(imageId) });
       recorded.add(imageId);
     }
     writeMarkers(recorded);
   }
 
-  /** Mirrors each image's captured edits into the journal of every unfinished Rights save for it, so a reload can still re-assert them. */
+  /** Mirrors non-refused edits into Rights journals, clearing any older markers for refused edits. */
   function writeMarkers(imageIds: Iterable<string>) {
-    const entries = new Map<number, [string, Record<string, unknown>][]>();
+    const entries = new Map<number, [string, Record<string, unknown> | undefined][]>();
     for (const imageId of imageIds) {
       const window = reassertWindows.get(imageId);
       if (!window) continue;
-      const record = Object.fromEntries([...window.edits].map(([field, edit]) => [field, edit.intent]));
-      for (const rightsId of rightsOfImage.get(imageId) ?? []) {
+      const edits = [...window.edits].filter(([, edit]) => !edit.refusal);
+      const record = edits.length ? Object.fromEntries(edits.map(([field, edit]) => [field, edit.intent])) : undefined;
+      const activeRights = rightsOfImage.get(imageId);
+      for (const rightsId of activeRights ?? []) {
         (entries.get(rightsId) ?? entries.set(rightsId, []).get(rightsId)!).push([imageId, record]);
         window.marked.add(rightsId);
+      }
+      if (edits.length !== window.edits.size) {
+        const refused = new Set([...window.edits].filter(([, edit]) => edit.refusal).map(([field]) => field));
+        for (const rightsId of window.marked) {
+          if (!activeRights?.has(rightsId)) journals.get(rightsId)?.removeReasserts(imageId, refused);
+        }
       }
     }
     for (const [rightsId, rows] of entries) journals.get(rightsId)?.reasserts(rows);
@@ -718,13 +731,26 @@ export function createMetadataEditorStore(
     for (const imageId of changed) if (!reassertWindows.get(imageId)?.edits.size) endWindow(imageId);
   }
 
+  function recordPublisherRefusal(save: MetadataSave, item: MetadataEditItem) {
+    if (disposed) return;
+    const refusal = item.state === "rejected" || item.result?.outcome === "rejected" ? "rejected"
+      : item.result?.outcome === "blocked" && !sentImages.get(save.id)?.has(item.imageId) ? "blocked" : undefined;
+    if (!refusal || !isPublisherEdit(save.intent)) return;
+    const refusals = publisherRefusals.get(save.id) ?? publisherRefusals.set(save.id, new Map()).get(save.id)!;
+    refusals.set(item.imageId, refusal);
+    const captured = reassertWindows.get(item.imageId)?.edits.get(save.intent.fieldId);
+    if (captured?.saveId !== save.id || captured.refusal === refusal) return;
+    captured.refusal = refusal;
+    writeMarkers([item.imageId]);
+  }
+
   /** The original manual write is set again unless it was refused or never sent; an acknowledged, uncertain or still-live one is. */
-  function reassertable({ saveId }: ReassertEdit, imageId: string) {
+  function reassertable({ saveId, refusal }: ReassertEdit, imageId: string) {
+    if (refusal) return false;
     if (saveId === undefined) return true;
+    if (sentImages.get(saveId)?.has(imageId)) return true;
     const save = store.getState().saves.get(saveId);
-    const item = save?.items.find(candidate => candidate.imageId === imageId);
-    if (sentImages.get(saveId)?.has(imageId)) return item?.state !== "rejected" && item?.result?.outcome !== "rejected";
-    return !(save?.state === "finished" || superseded.get(saveId)?.has(imageId) || item?.result?.outcome === "blocked");
+    return !(save?.state === "finished" || superseded.get(saveId)?.has(imageId));
   }
 
   /** The Rights save's derived write was acknowledged: its edits are set again unless a later Rights save will overwrite them once more. */
@@ -1017,11 +1043,12 @@ export function createMetadataEditorStore(
       const resumed = resumes.get(id);
       const notSent = (ids: readonly string[], reason: "unavailable" | "disabled" | "reload-required") => {
         for (const imageId of ids) {
-          const owner = owners.get(imageId)!.id;
+          const owner = owners.get(imageId)!;
           if (dropped(imageId)) continue;
           const item = { imageId, state: "not-started" as const, result: { outcome: "blocked" as const, reason } };
-          progress.get(owner)!.items.push(item);
-          journals.get(owner)?.record([item]);
+          recordPublisherRefusal(owner, item);
+          progress.get(owner.id)!.items.push(item);
+          journals.get(owner.id)?.record([item]);
         }
       };
       store.setState(state => ({ saves: new Map([...state.saves].map(([saveId, value]) => [saveId,
@@ -1149,13 +1176,15 @@ export function createMetadataEditorStore(
         const releaseWindow = operation.subscribe(() => {
           const receipt = operation.getSnapshot()!;
           for (const item of receipt.items) {
-            const gateOf = gates.get(ownerOf(item.imageId).id);
+            const owner = ownerOf(item.imageId);
+            const gateOf = gates.get(owner.id);
             const field = intents.get(item.imageId)?.fieldId;
             // Witnessed metadata writes let a successor on this image merge from source without waiting for indexing.
             if ((field?.startsWith("metadata_") || field === "location" || field === "usageRights_category")
               && (item.result?.outcome === "acknowledged" || item.result?.outcome === "unchanged") && typeof getMetadataWriteWitness(item.imageId) === "string") gateOf?.releaseFresh([item.imageId]);
             if (item.state !== "queued" && item.state !== "submitted" && (item.observation !== "pending" || field === "labels")) gateOf?.release([item.imageId]);
-            if (reassertWindows.size && item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged") derivedWritten(ownerOf(item.imageId).id, item.imageId);
+            recordPublisherRefusal(owner, item);
+            if (reassertWindows.size && item.result?.outcome === "acknowledged" && item.result.metadataFromRights === "acknowledged") derivedWritten(owner.id, item.imageId);
           }
           for (const member of group) journals.get(member.id)?.record(receipt.items.filter(item => ownerOf(item.imageId) === member));
           // A local block or session loss abandons later groups at once, not after this group is observed.
@@ -1293,13 +1322,19 @@ export function createMetadataEditorStore(
       await Promise.allSettled(tasks);
       for (const release of windows) release();
       for (const member of group) {
-        if (!boundedProgress) { update(member.id, { state: "finished", message: "Save unavailable; no automatic retry" }); continue; }
+        if (!boundedProgress && priority !== "bulk") {
+          update(member.id, { state: "finished", message: "Save unavailable; no automatic retry" });
+          continue;
+        }
         const active = [...running.get(member.id) ?? []];
         const byId = new Map([...progress.get(member.id)?.items ?? [], ...active.flatMap(operation => operation.getSnapshot()?.items ?? [])].map(item => [item.imageId, item]));
         for (const operation of active) { operation.stopRemaining(); operation.cancelObservation(); }
-        const items = member.intent.targetIds.map(imageId => {
+        const unsentState = stopped.has(member.id) ? "stopped" : "not-started";
+        const items = member.intent.targetIds.map((imageId): MetadataEditItem => {
           const item = byId.get(imageId);
-          if (!item || item.state === "queued") return { imageId, state: "not-started" as const };
+          if (!item || item.state === "queued") return sentImages.get(member.id)?.has(imageId)
+            ? { imageId, state: "unknown" as const, result: { outcome: "unknown" as const }, observation: "unavailable" as const }
+            : { imageId, state: unsentState };
           return { ...item, ...(item.state === "submitted" && { state: "unknown" as const }), ...(item.observation === "pending" && { observation: "unavailable" as const }) };
         });
         running.delete(member.id);

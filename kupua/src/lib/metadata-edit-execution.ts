@@ -587,6 +587,13 @@ export function createItemJournal(journal: WorkJournal, initial?: Readonly<Recor
       for (const [imageId, edits] of entries) if (edits) reasserts.set(imageId, edits); else reasserts.delete(imageId);
       return put(entries.map(([imageId]): [string, JournalItem] => [imageId, states.get(imageId) ?? { s: "unsent" }]));
     },
+    removeReasserts: (imageId: string, fields: ReadonlySet<string>) => {
+      const current = reasserts.get(imageId);
+      if (!current || !Object.keys(current).some(field => fields.has(field))) return;
+      const retained = Object.entries(current).filter(([field]) => !fields.has(field));
+      if (retained.length) reasserts.set(imageId, Object.fromEntries(retained)); else reasserts.delete(imageId);
+      put([[imageId, states.get(imageId) ?? { s: "unsent" }]]);
+    },
     /** Ends items no operation has recorded, so a reload cannot resume them as unsent after a Stop or halt. */
     settleUnsent: (items: readonly MetadataEditItem[]) => record(items.filter(item => !states.has(item.imageId))),
     close: () => journal.close(),

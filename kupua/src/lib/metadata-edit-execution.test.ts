@@ -724,6 +724,32 @@ describe("metadata edit execution", () => {
   const bylineSave = (editor: ReturnType<typeof createMetadataEditorStore>, targetIds: string[]) =>
     editor.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Mine", targetIds }, false, undefined, "user")!;
 
+  it.each([false, true])("keeps a refusal when the same running publisher edit is submitted again (Rights starts later: %s)", async rightsStartsLater => {
+    vi.useFakeTimers();
+    let releasePeer!: () => void;
+    const peer = new Promise<GridCommandResult>(resolve => { releasePeer = () => resolve(written()); });
+    const { rig, observation, execute } = rightsRig(({ imageId }) => imageId === "b" ? peer : { outcome: "rejected", status: 403, errorKey: "forbidden" });
+    const editor = createMetadataEditorStore(execute, observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+    try {
+      if (!rightsStartsLater) {
+        rightsSave(editor, ["a"]);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      const manual = bylineSave(editor, ["a", "b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(editor.getState().saves.get(manual)?.items.find(item => item.imageId === "a")?.state).toBe("rejected");
+      if (rightsStartsLater) {
+        rightsSave(editor, ["a"]);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(bylineSave(editor, ["a", "b"])).toBe(manual);
+      rig.indexed = true;
+      await vi.advanceTimersByTimeAsync(3000);
+      const manualWrites = ["metadata_byline:a:Mine", "metadata_byline:b:Mine"];
+      expect(rig.sent).toEqual(rightsStartsLater ? [...manualWrites, "rights:a", "derived:a"] : ["rights:a", ...manualWrites, "derived:a"]);
+    } finally { releasePeer(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
   it.each(["stopped", "rejected"])("does not set a manual Byline edit again after the derived write when it was %s", async scenario => {
     vi.useFakeTimers();
     const { rig, observation, execute } = rightsRig(() => ({ outcome: "rejected", status: 403, errorKey: "forbidden" }));
@@ -913,16 +939,38 @@ describe("metadata edit execution", () => {
     });
     afterEach(() => { vi.useRealTimers(); });
     /** The first page's Rights save has been acknowledged and waits for indexing; then the page dies and a second one resumes it. */
-    async function reload(first: ReturnType<typeof createMetadataEditorStore>, secondRig: ReturnType<typeof rightsRig>) {
+    async function reload(first: ReturnType<typeof createMetadataEditorStore>, secondRig: ReturnType<typeof rightsRig>, activity?: ReturnType<typeof createActivityStore>) {
       const kept = new Map(storage);
       first.getState().dispose();
       storage.clear(); kept.forEach((value, key) => storage.set(key, value));
       locked.clear();
       resetImageFreshnessForTests();
-      const second = createMetadataEditorStore(secondRig.execute, secondRig.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+      const second = createMetadataEditorStore(secondRig.execute, secondRig.observation, createEditingCoordination({ permits: 4, reserved: 0 }), activity);
       await resumeMetadataWork(second);
       return second;
     }
+
+    it("keeps a restored batch refusal when a newer overwrite fails", async () => {
+      const rejected = { outcome: "rejected", status: 403, errorKey: "forbidden" } as const;
+      let releasePeer!: (result: GridCommandResult) => void;
+      const peer = new Promise<GridCommandResult>(resolve => { releasePeer = resolve; });
+      const one = rightsRig(({ imageId }) => imageId === "a" ? rejected : peer);
+      const first = createMetadataEditorStore(one.execute, one.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+      bylineSave(first, ["a", "b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readJournals("metadata")[0]?.items.a?.final).toMatchObject({ state: "rejected" });
+      const activity = createActivityStore({ storage: () => undefined });
+      const two = rightsRig(() => rejected);
+      const second = await reload(first, two, activity);
+      try {
+        second.getState().submit({ fieldId: "metadata_byline", action: "overwrite", value: "Replacement", targetIds: ["a"] }, true, undefined, "user");
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(two.rig.sent).toEqual(["metadata_byline:a:Replacement"]);
+        expect([...activity.getState().entries.values()].filter(entry => entry.kind === "batch-issue")).toMatchObject([
+          { imageIds: ["a"], outcomeClass: "rejected" },
+        ]);
+      } finally { releasePeer({ outcome: "unknown" }); second.getState().dispose(); }
+    });
 
     it("measures a resumed write's retry window from the recorded checkpoint, not from the reload", async () => {
       const hung = new Promise<GridCommandResult>(() => {});
@@ -955,6 +1003,23 @@ describe("metadata edit execution", () => {
       await vi.advanceTimersByTimeAsync(0);
       first.getState().stop(bylineSave(first, ["a"]));
       await vi.advanceTimersByTimeAsync(0);
+      const two = rightsRig();
+      const second = await reload(first, two);
+      try {
+        two.rig.indexed = true;
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(two.rig.sent).toEqual(["derived-only:a", "derived:a"]);
+      } finally { second.getState().dispose(); }
+    });
+
+    it("does not revive a rejected Byline edit after its own save has finished", async () => {
+      const one = rightsRig(() => ({ outcome: "rejected", status: 403, errorKey: "forbidden" }));
+      const first = createMetadataEditorStore(one.execute, one.observation, createEditingCoordination({ permits: 4, reserved: 0 }));
+      rightsSave(first, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      const manual = bylineSave(first, ["a"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(first.getState().saves.get(manual)).toMatchObject({ state: "finished", items: [{ state: "rejected" }] });
       const two = rightsRig();
       const second = await reload(first, two);
       try {
