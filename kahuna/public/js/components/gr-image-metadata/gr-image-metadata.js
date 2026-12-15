@@ -13,7 +13,6 @@ import {
   filterVisibleDomainMetadataSpecs,
   findDomainMetadataFieldAlias,
   getDistinctDomainMetadataValues,
-  shouldDisplayAliasInAdditionalMetadata,
   supportsEditOptions
 } from '../../edits/domainMetadata';
 import '../../services/image-accessor';
@@ -361,7 +360,7 @@ module.controller('grImageMetadataCtrl', [
           Object.entries(ctrl.singleImage.data.aliases)
             .map(([key, value]) => {
               const fieldAlias = ctrl.fieldAliases.find(_ => _.alias === key);
-              if (shouldDisplayAliasInAdditionalMetadata(fieldAlias, ctrl.domainMetadataSpecs)) {
+              if (fieldAlias && fieldAlias.displayInAdditionalMetadata === true) {
                 return [fieldAlias.label, {value, alias: fieldAlias.alias}];
               }
             })

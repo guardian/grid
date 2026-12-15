@@ -5,7 +5,6 @@ import {
   getNewDomainMetadataFieldValue,
   filterVisibleDomainMetadataSpecs,
   readDomainMetadataFieldValue,
-  shouldDisplayAliasInAdditionalMetadata,
   supportsEditOptions
 } from './domainMetadata';
 
@@ -180,41 +179,6 @@ describe('findDomainMetadataFieldAlias', () => {
   it('returns undefined when no aliases are configured', () => {
     expect(findDomainMetadataFieldAlias(undefined, 'programmes', 'programmeTitle')).toBeUndefined();
     expect(findDomainMetadataFieldAlias([], 'programmes', 'programmeTitle')).toBeUndefined();
-  });
-});
-
-describe('shouldDisplayAliasInAdditionalMetadata', () => {
-  const specifications = [
-    { name: 'audit', fields: [{ name: 'origin', hidden: true }] },
-    { name: 'production', fields: [{ name: 'origin' }] }
-  ];
-
-  it('hides a display-enabled alias when its target is in a fully hidden specification', () => {
-    const fieldAlias = {
-      alias: 'uploadOrigin',
-      elasticsearchPath: 'metadata.domainMetadata.audit.origin',
-      displayInAdditionalMetadata: true
-    };
-
-    expect(shouldDisplayAliasInAdditionalMetadata(fieldAlias, specifications)).toBe(false);
-  });
-
-  it.each([
-    'metadata.domainMetadata.production.origin',
-    'metadata.origin'
-  ])('still displays an enabled alias for %s', (elasticsearchPath) => {
-    const fieldAlias = { elasticsearchPath, displayInAdditionalMetadata: true };
-
-    expect(shouldDisplayAliasInAdditionalMetadata(fieldAlias, specifications)).toBe(true);
-  });
-
-  it('still respects aliases that opt out of additional metadata', () => {
-    const fieldAlias = {
-      elasticsearchPath: 'metadata.domainMetadata.production.origin',
-      displayInAdditionalMetadata: false
-    };
-
-    expect(shouldDisplayAliasInAdditionalMetadata(fieldAlias, specifications)).toBe(false);
   });
 });
 

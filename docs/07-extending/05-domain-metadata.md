@@ -34,8 +34,11 @@ Prefixing the alias with the specification name (e.g. `programmeTitle`, `program
 
 String fields can opt in to the `Overwrite` / `Add before` / `Add after` edit options via `allowEditOptions` (see below).
 
-A field can also set `hidden = true` so Kahuna neither displays nor edits it. The field is still configured, so its
-value is kept on metadata updates.
+A field can also set `hidden = true` so Kahuna omits it from the domain metadata section and does not allow it to be
+edited there. The field is still configured, so its value is kept on metadata updates. This setting does not affect
+the field's search alias: if an alias targets the field, its value may still appear in the "Additional metadata"
+section. Alias display there is controlled separately by the alias's `displayInAdditionalMetadata` setting, which
+defaults to `true`; the alias remains searchable when it is not displayed.
 
 For example, the configuration below specifies two specifications `specificationa` and `specificationb`, each with their respective fields.
 

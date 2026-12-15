@@ -3,8 +3,6 @@ import { prepend, append } from '../util/constants/editOptions';
 export const domainMetadataElasticsearchPath = (specName, fieldName) =>
   `metadata.domainMetadata.${specName}.${fieldName}`;
 
-const isHiddenField = (field) => field.hidden === true;
-
 const isEmptyValue = (value) =>
   value === undefined || value === null || value === '';
 
@@ -59,13 +57,6 @@ export const findDomainMetadataFieldAlias = (fieldAliases, specName, fieldName) 
   return fieldAlias ? fieldAlias.alias : undefined;
 };
 
-export const shouldDisplayAliasInAdditionalMetadata = (fieldAlias, specifications) =>
-  fieldAlias?.displayInAdditionalMetadata === true &&
-  !specifications.some(specification => specification.fields.some(field =>
-    isHiddenField(field) &&
-    fieldAlias.elasticsearchPath === domainMetadataElasticsearchPath(specification.name, field.name)
-  ));
-
 /**
  * Overwrite / add before / add after is only offered for string fields that opt in
  * via the `allowEditOptions` domain metadata configuration flag.
@@ -81,7 +72,7 @@ export const filterVisibleDomainMetadataSpecs = (specifications) =>
   specifications
     .map(specification => ({
       ...specification,
-      fields: specification.fields.filter(field => !isHiddenField(field))
+      fields: specification.fields.filter(field => field.hidden !== true)
     }))
     .filter(specification => specification.fields.length > 0);
 
