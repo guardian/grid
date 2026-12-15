@@ -28,7 +28,7 @@ Feature: Supplier quotas page
       | Rex Features |
       | AAP          |
       | Alamy        |
-  # Evidence: kahuna/public/js/quotas.js lines 48-53
+  # Evidence: kahuna/public/js/quotas.js lines 81-86
   # Evidence: media-api/app/controllers/UsageController.scala lines 100-106
   # Evidence: media-api/app/lib/UsageStore.scala lines 95-96, 125-131
   # Evidence: common-lib/src/main/scala/com/gu/mediaservice/model/UsageRights.scala lines 258-264
@@ -80,7 +80,7 @@ Feature: Supplier quotas page
       | 9    | amber  |
       | 10   | red    |
       | 12   | red    |
-  # Evidence: kahuna/public/js/quotas.js lines 14, 29-31, 38-46, 54-56
+  # Evidence: kahuna/public/js/quotas.js lines 14, 29-31, 47-79, 87-89
   # Evidence: kahuna/app/views/quotas.scala.html lines 56-59
 
   Scenario: A supplier without a quota shows its quota as unknown
@@ -104,5 +104,5 @@ Feature: Supplier quotas page
     Given the quotas service is unavailable
     When I open the quotas page
     Then the quotas page should show "Error getting quotas. Are you logged in?"
-  # Evidence: kahuna/public/js/quotas.js lines 1-6, 48, 57-60
+  # Evidence: kahuna/public/js/quotas.js lines 1-6, 81, 90-93
   # Evidence: media-api/app/controllers/UsageController.scala lines 100, 106-112

@@ -33,16 +33,49 @@ const renderSupplier = (name, entry) => {
     `;
 };
 
-// Mirrors the browser's meter gauge regions (optimum/suboptimal/even less good) so the
-// colour the browser paints is exposed in the DOM, outside the meter's shadow root.
-const meterColour = ({ low, high, optimum, value }) => {
+// The colour the browser paints a <meter> in, exposed so it can be read from the DOM rather
+// than from the meter's shadow root.
+//
+// The browser splits the meter's range into three regions using `low` and `high`, then
+// compares the region holding `value` with the region holding `optimum`:
+//   - the same region as the optimum       -> green (optimum)
+//   - the region next to the optimum's     -> amber (suboptimal)
+//   - two regions away from the optimum    -> red   (even less good)
+//
+// The meter's own properties are read, rather than the numbers it was rendered with, because
+// the browser has already clamped them between its min and max.
+const meterColour = (meter) => {
+    const { low, high, optimum, value } = meter;
+
+    // Lower values are better. The quotas page always lands here: it sets no optimum, so the
+    // browser puts it halfway along the meter, below `low` (quota - 2) for quotas above 4.
     if (optimum < low) {
-        return value <= low ? "green" : value <= high ? "amber" : "red";
+        if (value <= low) {
+            return "green";
+        }
+        if (value <= high) {
+            return "amber";
+        }
+        return "red";
     }
-    if (high < optimum) {
-        return value >= high ? "green" : value >= low ? "amber" : "red";
+
+    // Higher values are better.
+    if (optimum > high) {
+        if (value >= high) {
+            return "green";
+        }
+        if (value >= low) {
+            return "amber";
+        }
+        return "red";
     }
-    return low <= value && value <= high ? "green" : "amber";
+
+    // The optimum sits between low and high, so the middle is best and either end is only
+    // suboptimal; there is no red region.
+    if (value >= low && value <= high) {
+        return "green";
+    }
+    return "amber";
 };
 
 fetch(usageUri, { credentials: "include" })
