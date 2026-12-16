@@ -8,6 +8,10 @@
 # staged app defaults to port 9000, so the correct port is passed per service via
 # -Dhttp.port. Services run in the background; if any one exits the container
 # stops, and SIGTERM/SIGINT are forwarded for a clean shutdown.
+#
+# When GRID_WAIT_FOR_STACK=true, the services launch only once the e2e harness
+# signals that their dependencies are ready (see wait_for_stack in
+# entrypoint.common.sh), so the build overlaps the harness starting them.
 
 set -euo pipefail
 
@@ -40,10 +44,12 @@ fi
 echo "Staging services with sbt e2eStage..."
 sbt e2eStage
 
-# --- Launch the staged applications.
+# --- Launch the staged applications once the stack's dependencies are ready.
 pids=()
 
 trap 'shutdown_children "${pids[@]}"' TERM INT
+
+wait_for_stack
 
 for svc in $SERVICES; do
   port="${PORTS[$svc]:-}"

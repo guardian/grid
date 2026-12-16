@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   createCleanupTaskRunner, createStackResourceTracker, createStartupTaskRunner, createTrackedContainerStarter,
@@ -8,12 +9,12 @@ import {
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
-  CHEKOV_HOSTS, prepareChekov, registerChekovAliases, registerLocalstackAliases, s3BucketHosts,
+  assertGridS3Hosts, CHEKOV_HOSTS, GRID_S3_HOSTS, prepareChekov, registerChekovAliases, registerLocalstackAliases,
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from './config.ts';
 import {
-  ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL, MEDIA_API_URL,
-  OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
+  ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, GRID_READY_FILE, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL,
+  MEDIA_API_URL, OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
 } from './constants.ts';
 import { buildImage, resolveDockerBuildEnv } from './docker-build.ts';
 import {
@@ -149,7 +150,11 @@ export async function startStack(
     ]);
   }
 
-  function prepareGridConfigDirectory({ core, auth }: StartupContext): string | undefined {
+  /**
+   * Create the config directory the Grid container mounts. Config is written into it later,
+   * so it must not be recreated: the mount would keep showing the replaced directory.
+   */
+  function prepareGridConfigDirectory(): void {
     const removeConfig = () => rmSync(CONFIG_DIR, { recursive: true, force: true });
     removeConfig();
 
@@ -167,8 +172,7 @@ export async function startStack(
       process.off('exit', removeConfigOnExit);
     };
 
-    generateServiceConfig(CONFIG_DIR, core, auth, proxy);
-    return proxy ? prepareChekov(CONFIG_DIR) : undefined;
+    mkdirSync(CONFIG_DIR, { recursive: true });
   }
 
   function createKclSeedTask(stream: 'ThrallMessageStream' | 'ThrallLowPriorityMessageStream') {
@@ -189,10 +193,19 @@ export async function startStack(
       signal.throwIfAborted();
       ctx.buildEnv = await resolveDockerBuildEnv();
     }),
+    step('prepare:config', async () => prepareGridConfigDirectory()),
     parallel('Stack components', [
       sequence('Grid', [
         parallel('Grid prerequisites', [
-          sequence('LocalStack and config', [
+          // The container builds Kahuna and stages the services while LocalStack and
+          // Elasticsearch start, then waits for release:grid before launching them.
+          step('start:grid', async ({ network }) => {
+            const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...GRID_S3_HOSTS] : [];
+            const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyHosts));
+
+            void watchGridExit(grid, startup);
+          }),
+          sequence('LocalStack', [
             step('start:localstack', async (ctx) => {
               const localstack = await startContainer('localstack', localstackContainer(ctx.network));
               ctx.aws = provisioningClients(localstack.getConnectionUri());
@@ -215,18 +228,15 @@ export async function startStack(
               createKclSeedTask('ThrallLowPriorityMessageStream'),
             ]),
             step('generate:config', async (ctx) => {
-              ctx.caRoot = prepareGridConfigDirectory(ctx);
+              if (proxy) assertGridS3Hosts(ctx.core);
+              generateServiceConfig(CONFIG_DIR, ctx.core, ctx.auth, proxy);
+              ctx.caRoot = proxy ? prepareChekov(CONFIG_DIR) : undefined;
             }),
           ]),
           step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
         ]),
         sequence('Grid services', [
-          step('start:grid', async ({ network, core }) => {
-            const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...s3BucketHosts(core)] : [];
-            const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyHosts));
-
-            void watchGridExit(grid, startup);
-          }),
+          step('release:grid', async () => writeFileSync(join(CONFIG_DIR, GRID_READY_FILE), '')),
           parallel('Service readiness', [
             ...otherServices.map(createServiceHealthCheckTask),
             sequence('Collections', [
