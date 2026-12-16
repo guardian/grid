@@ -794,24 +794,41 @@ Sources: [ImageTable](../../../src/components/ImageTable.tsx),
 [column menu](../../../src/components/ColumnContextMenu.tsx),
 [column store](../../../src/stores/column-store.ts).
 
-### 4.5 Resizable panels that stay open while browsing
+### 4.5 Resizable panels with a shared metadata layout
 
-**Kahuna:** uses fixed-width panels. Visible unlocked panels hide on scroll; locked
-panels can participate in layout.
+**Kahuna:** uses fixed-width search panels. Visible unlocked panels can hide on
+scroll; locked panels can participate in layout. Image detail has a separate
+metadata area rather than a resizable sidebar shared with Search.
 
-**Kupua:** panels remain open while browsing and occupy layout space rather than
-covering the content. Drag handles resize them; widths persist locally. `[` and
-`]` toggle the panels, and double-clicking a resize handle closes its panel.
-Opening/closing panels and changing their widths preserve the working image
-through grid reflow, just as browser resizing does (§1.2).
+**Kupua:** desktop Search panels stay open while browsing and occupy layout space
+rather than covering the results. Drag a divider to resize a panel; `[` and `]`
+toggle the Search panels, and double-clicking a Search divider closes its panel.
+Opening, closing or resizing a Search panel preserves the working image through
+grid reflow, just as browser resizing does (§1.2).
 
-**New endpoints:** none for panel visibility, resize or anchoring. Opening Filters
+Search and image detail remember the same **Details**, **Usages**, and **Show
+additional metadata** settings in the browser. Their desktop right panels also
+share a saved width. For example, widen the sidebar to read a caption in image
+detail, then go back to Search: its sidebar uses the same width when open.
+Dragging in detail gives space to the sidebar or image, and Next and Fullscreen
+stay at the edge of the image area. The detail sidebar stays visible outside
+fullscreen when an image is available: double-click its divider to reset to the
+320 px default instead of closing it. Narrow windows can cap the displayed width
+without changing the saved preference.
+
+Whether the Search sidebar is open stays a Search choice. On phones, the cards
+share the section settings but keep their own open/closed behavior; the desktop
+width does not apply. Panel scroll offsets are not saved as preferences.
+
+**New endpoints:** none for panel preferences, resize or anchoring. Opening Filters
 may demand-load `POST /images/aggregations` (§2.1); that belongs to its contents,
 not the panel shell.
 
 Sources: [PanelLayout](../../../src/components/PanelLayout.tsx),
 [panel store](../../../src/stores/panel-store.ts),
+[panel architecture](component-detail.md#panels-componentspanellayouttsx),
 [Kahuna panels](../../../../kahuna/public/js/components/gr-panels/gr-panels.js),
+[Kahuna image detail](../../../../kahuna/public/js/image/view.html),
 [Kahuna panel styles](../../../../kahuna/public/js/components/gr-panels/gr-panels.css).
 
 ### 4.6 Choose Click-to-Open or explicit Click-to-Focus

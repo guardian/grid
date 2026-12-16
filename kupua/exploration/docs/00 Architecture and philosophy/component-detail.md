@@ -1494,7 +1494,17 @@ default response to optional Grid-data absence, which should remain quiet.
 
 Left collections/filters and right metadata/usages are assembled by `routes/search.tsx`.
 `PanelLayout` owns layout, resize handles and `[`/`]` shortcuts; `AccordionSection` uses persisted
-open state. Resize updates DOM width during drag and commits the final width to `panel-store`.
+open state. Search and image detail share Details, Usages, and Additional metadata disclosure
+preferences, plus the desktop right panel width, in `localStorage` (`kupua-panel-config`).
+Search alone uses the saved visibility flag. Desktop detail always shows its sidebar when an
+image is available outside fullscreen; compact detail keeps its separate sheet open state.
+The shared desktop divider updates DOM width during drag and commits the final width to
+`panel-store` on release. Both right panels cap rendered width at half the viewport (with a
+200px minimum) without rewriting the preference on viewport changes. Double-click closes the
+Search sidebar or resets the detail sidebar to the shared 320px default. Panel scroll offsets
+are not persisted. While detail covers Search, Search retains its last visible disclosures
+until it is shown again, so temporary detail toggles do not clamp the hidden sidebar's scroll.
+Compact detail still resets its sheet scroll on image changes.
 
 The route's panel-local resolver gives one selected image precedence over explicit focus, using
 the buffer then metadata cache. With no selection, explicit mode uses focus; phantom mode has no

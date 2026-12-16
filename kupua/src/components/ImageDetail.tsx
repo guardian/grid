@@ -76,7 +76,8 @@ import { useCropSettings } from "@/hooks/useCropSettings";
 import { allowsCropRatio } from "@/lib/crop/crop-options";
 import { cropAccess, cropEditingEnabled, imageHasFullFrame } from "@/lib/crop/crop-policy";
 import { UsagesSection, countDisplayUsages } from "@/components/UsagesSection";
-import { AccordionSection, useIsCompact } from "@/components/PanelLayout";
+import { AccordionSection, ResizeHandle, useIsCompact } from "@/components/PanelLayout";
+import { DEFAULT_RIGHT_WIDTH, PANEL_MAX_WIDTH, usePanelStore } from "@/stores/panel-store";
 import { BottomSheet } from "@/components/BottomSheet";
 import { DetailNavigation } from "@/components/DetailNavigation";
 import { SettingsMenu } from "@/components/SettingsMenu";
@@ -233,6 +234,8 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   useRegisterDetailHost();
   const isCompact = useIsCompact();
   const { settings: cropSettings } = useCropSettings();
+  const metadataPanelRef = useRef<HTMLElement>(null);
+  const metadataPanelWidth = usePanelStore(state => state.config.right.width);
   const [cardExpanded, setCardExpanded] = useState(false);
   const [actionsCloseSignal, setActionsCloseSignal] = useState(0);
   const moreLikeThisEnabled = import.meta.env.VITE_USE_MEDIA_API === "true"
@@ -897,13 +900,13 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   }${isFullscreen ? " touch-none" : " touch-none wide:touch-auto"} ${isFullscreen || isCompact ? "bg-black" : "bg-grid-bg"}`;
   const imageClass = isFullscreen || isCompact ? "w-full h-full object-contain select-none" : "max-w-full max-h-full object-contain select-none";
   const renderMetadata = (detailImage: Image, overlay?: EnrichmentFields) => <>
-    <AccordionSection sectionId="detail-metadata" contentId={`detail-metadata-${detailImage.id}`} title="Details">
+    <AccordionSection sectionId="right-metadata" contentId={`detail-metadata-${detailImage.id}`} title="Details">
       <div className="p-3">
         <DetailsDrafts key={detailImage.id} routed><ImageMetadata image={detailImage} overlay={overlay} editingPending={detailImage.id !== imageId} /></DetailsDrafts>
       </div>
     </AccordionSection>
     <AccordionSection
-      sectionId="detail-usages"
+      sectionId="right-usages"
       contentId={`detail-usages-${detailImage.id}`}
       title={`Usages${countDisplayUsages(detailImage.usages) > 0 ? ` (${countDisplayUsages(detailImage.usages)})` : ""}`}
     >
@@ -1153,9 +1156,17 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
         {/* Desktop metadata stays outside the horizontal track; compact cards
           belong to their pages and are absent in fullscreen. */}
         {!isFullscreen && displayImage && !isCompact && (
-            <aside className="w-[300px] shrink-0 border-l border-grid-separator bg-grid-bg overflow-y-auto overflow-x-clip">
+          <>
+            <ResizeHandle side="right" panelRef={metadataPanelRef} resetWidth={DEFAULT_RIGHT_WIDTH} />
+            <aside
+              ref={metadataPanelRef}
+              aria-label="Image metadata"
+              style={{ width: metadataPanelWidth, maxWidth: PANEL_MAX_WIDTH }}
+              className="shrink-0 border-l border-grid-separator bg-grid-bg overflow-y-auto overflow-x-clip"
+            >
               {renderMetadata(displayImage, imageFromResults ? undefined : standaloneEnrichment)}
             </aside>
+          </>
         )}
       </div>
     </div>

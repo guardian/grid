@@ -9,7 +9,8 @@
  * layout, interactivity, and field-value rendering for known (non-null) values.
  */
 
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId } from "react";
+import { usePanelSectionOpen, usePanelStore } from "@/stores/panel-store";
 import { useBrowsingSearch } from "@/lib/browsing-context";
 import { useUpdateSearchParams } from "@/hooks/useUrlSearchSync";
 import { cancelSearchDebounce } from "@/lib/orchestration/search";
@@ -102,11 +103,12 @@ interface MetadataSectionProps {
 }
 
 function AdditionalMetadataSection({ children }: { children: React.ReactNode }) {
-  const [expanded, setExpanded] = useState(false);
+  const expanded = usePanelSectionOpen("right-additional-metadata");
+  const toggleSection = usePanelStore(state => state.toggleSection);
   const contentId = useId();
   return <div role="region" aria-label="Additional metadata" className="py-2.5 border-b border-grid-separator last:border-b-0">
     <button type="button" className="flex items-center gap-1 text-xs text-grid-text-dim cursor-pointer"
-      aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
+      aria-expanded={expanded} aria-controls={contentId} onClick={() => toggleSection("right-additional-metadata")}>
       <Chevron direction={expanded ? "down" : "right"} />
       {expanded ? "Hide" : "Show"} additional metadata
     </button>

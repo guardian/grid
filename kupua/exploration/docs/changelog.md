@@ -24,6 +24,16 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 16 December 2026 - Share Search and image detail metadata panel preferences
+
+Share Details, Usages, Additional metadata, and desktop sidebar width across Search
+and image detail. Keep Search visibility, compact detail sheet expansion, and panel
+scroll behavior separate. The detail divider resizes the image viewport and resets
+the width on double-click instead of closing the sidebar. Existing Search accordion
+choices win when present; old detail choices fill in missing preferences.
+Keep transient detail disclosure changes from reflowing hidden Search. Only commit
+pointer-driven width changes, and cancel interrupted divider drags without saving.
+
 ### 15 December 2026 - Count fitting upload batches with their first page
 
 Use one fresh counted image page for the initial submitted-order Upload

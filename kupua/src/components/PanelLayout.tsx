@@ -18,6 +18,7 @@ import {
   type TouchEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -25,6 +26,9 @@ import {
   usePanelStore,
   MIN_PANEL_WIDTH,
   MAX_PANEL_WIDTH_RATIO,
+  PANEL_MAX_WIDTH,
+  PanelSectionSnapshot,
+  usePanelSectionOpen,
   type PanelSide,
 } from "@/stores/panel-store";
 import { useKeyboardShortcut } from "@/hooks/useKeyboardShortcut";
@@ -63,7 +67,7 @@ interface AccordionSectionProps {
 }
 
 export function AccordionSection({ sectionId, contentId = `section-${sectionId}`, title, headerRight, headerDragHandlers, children }: AccordionSectionProps) {
-  const isOpen = usePanelStore((s) => s.isSectionOpen(sectionId));
+  const isOpen = usePanelSectionOpen(sectionId);
   const toggleSection = usePanelStore((s) => s.toggleSection);
 
   return (
@@ -128,50 +132,72 @@ export function AccordionSection({ sectionId, contentId = `section-${sectionId}`
 
 interface ResizeHandleProps {
   side: PanelSide;
-  panelRef: React.RefObject<HTMLDivElement | null>;
+  panelRef: React.RefObject<HTMLElement | null>;
+  resetWidth?: number;
 }
 
-function ResizeHandle({ side, panelRef }: ResizeHandleProps) {
+export function ResizeHandle({ side, panelRef, resetWidth }: ResizeHandleProps) {
   const setWidth = usePanelStore((s) => s.setWidth);
   const togglePanel = usePanelStore((s) => s.togglePanel);
+  const cancelDrag = useRef<() => void>(undefined);
+  useEffect(() => () => cancelDrag.current?.(), []);
 
   const handleDoubleClick = useCallback(() => {
-    togglePanel(side);
-  }, [togglePanel, side]);
+    if (resetWidth === undefined) togglePanel(side);
+    else if (usePanelStore.getState().config[side].width !== resetWidth) setWidth(side, resetWidth);
+  }, [resetWidth, setWidth, side, togglePanel]);
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       const panel = panelRef.current;
       if (!panel) return;
 
+      cancelDrag.current?.();
       const startX = e.clientX;
       const startWidth = panel.offsetWidth;
-      const maxWidth = window.innerWidth * MAX_PANEL_WIDTH_RATIO;
+      const preferredWidth = panel.style.width;
+      const previousCursor = document.body.style.cursor;
+      const previousUserSelect = document.body.style.userSelect;
+      let draggedWidth = startWidth;
 
       const onMouseMove = (moveEvent: MouseEvent) => {
+        if (!(moveEvent.buttons & 1)) {
+          cleanup();
+          return;
+        }
         const delta = side === "left"
           ? moveEvent.clientX - startX
           : startX - moveEvent.clientX;
-        const newWidth = Math.min(maxWidth, Math.max(MIN_PANEL_WIDTH, startWidth + delta));
+        const maxWidth = Math.max(MIN_PANEL_WIDTH, window.innerWidth * MAX_PANEL_WIDTH_RATIO);
+        draggedWidth = delta === 0 ? startWidth : Math.min(maxWidth, Math.max(MIN_PANEL_WIDTH, startWidth + delta));
         // CSS-only during drag — no React re-render per frame
-        panel.style.width = `${newWidth}px`;
+        panel.style.width = delta === 0 ? preferredWidth : `${draggedWidth}px`;
       };
 
-      const onMouseUp = () => {
+      const cleanup = () => {
         document.removeEventListener("mousemove", onMouseMove);
         document.removeEventListener("mouseup", onMouseUp);
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
-        // Commit final width to store
-        const finalWidth = panel.offsetWidth;
-        setWidth(side, finalWidth);
+        window.removeEventListener("blur", cleanup);
+        document.body.style.cursor = previousCursor;
+        document.body.style.userSelect = previousUserSelect;
+        panel.style.width = preferredWidth;
+        cancelDrag.current = undefined;
       };
 
+      const onMouseUp = (upEvent: MouseEvent) => {
+        if (upEvent.button !== 0) return;
+        cleanup();
+        if (draggedWidth !== startWidth) setWidth(side, draggedWidth);
+      };
+
+      cancelDrag.current = cleanup;
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
       document.addEventListener("mousemove", onMouseMove);
       document.addEventListener("mouseup", onMouseUp);
+      window.addEventListener("blur", cleanup);
     },
     [side, panelRef, setWidth],
   );
@@ -182,7 +208,8 @@ function ResizeHandle({ side, panelRef }: ResizeHandleProps) {
       style={{ touchAction: "none" }}
       role="separator"
       aria-orientation="vertical"
-      aria-label={`Resize ${side} panel (double-click to close)`}
+      aria-label={`Resize ${side} panel (double-click to ${resetWidth === undefined ? "close" : "reset width"})`}
+      title={resetWidth === undefined ? "Double-click to close" : "Double-click to reset width"}
       onMouseDown={handleMouseDown}
       onDoubleClick={handleDoubleClick}
     />
@@ -266,6 +293,18 @@ function SideSheet({ side, onDismiss, children }: { side: PanelSide; onDismiss: 
 // ---------------------------------------------------------------------------
 // PanelLayout — main component
 // ---------------------------------------------------------------------------
+
+export function RetainHiddenPanelSections({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  const sections = usePanelStore(state => hidden ? undefined : state.config.sections);
+  const lastVisible = useRef(usePanelStore.getState().config.sections);
+  useLayoutEffect(() => {
+    if (sections) lastVisible.current = sections;
+  }, [sections]);
+
+  return <PanelSectionSnapshot.Provider value={hidden ? lastVisible.current : undefined}>
+    {children}
+  </PanelSectionSnapshot.Provider>;
+}
 
 export function PanelLayout({ leftPanel, rightPanel, scrubber, children }: PanelLayoutProps) {
   const { path } = useBrowsingContext();
@@ -386,7 +425,7 @@ export function PanelLayout({ leftPanel, rightPanel, scrubber, children }: Panel
           <div
             ref={rightPanelRef}
             className="shrink-0 overflow-y-auto overflow-x-hidden bg-grid-bg border-l border-grid-separator"
-            style={{ width: rightWidth }}
+            style={{ width: rightWidth, maxWidth: PANEL_MAX_WIDTH }}
           >
             {rightPanel}
           </div>

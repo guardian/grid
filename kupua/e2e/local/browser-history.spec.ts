@@ -1832,6 +1832,76 @@ test.describe("Browser back/forward — metadata click-to-search", () => {
     await kupua.waitForDecodedDetailImage(imageId);
     expect(await kupua.getDetailImageId()).toBe(imageId);
     expect(await kupua.getRenderedDetailImageId()).toBe(imageId);
+
+    const { page } = kupua;
+    const detailPanel = page.getByRole("complementary", { name: "Image metadata" });
+    const detailDivider = page.getByRole("separator", { name: "Resize right panel (double-click to reset width)" });
+    const imageViewport = page.getByTestId("detail-image-container");
+    const initialImageWidth = (await imageViewport.boundingBox())!.width;
+    await expect(detailPanel).toHaveCSS("width", "320px");
+    const divider = (await detailDivider.boundingBox())!;
+    await page.mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(divider.x - 118, divider.y + divider.height / 2);
+    await page.mouse.up();
+    await expect(detailPanel).toHaveCSS("width", "440px");
+    await expect(imageViewport).toHaveCSS("width", `${initialImageWidth - 120}px`);
+    await detailPanel.getByRole("button", { name: /^Usages/ }).click();
+
+    await page.goBack();
+    await kupua.waitForDetailClosed();
+    const searchDivider = page.getByRole("separator", { name: "Resize right panel (double-click to close)" });
+    const searchPanel = page.locator('[aria-label="Resize right panel (double-click to close)"] + div');
+    await expect(searchDivider).toHaveCount(0);
+    await page.getByRole("button", { name: /Details panel/ }).click();
+    await expect(searchPanel).toHaveCSS("width", "440px");
+    await expect(page.getByRole("button", { name: "Details", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Usages", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Hide additional metadata", exact: true })).toBeVisible();
+
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ ...viewport, height: 500 });
+    const searchScrollTop = await searchPanel.evaluate(panel => {
+      panel.scrollTop = panel.scrollHeight;
+      return panel.scrollTop;
+    });
+    expect(searchScrollTop).toBeGreaterThan(0);
+    await page.goForward();
+    await expect(detailPanel).toHaveCSS("width", "440px");
+    const detailsToggle = detailPanel.getByRole("button", { name: "Details", exact: true });
+    await detailsToggle.click();
+    await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
+    await detailsToggle.click();
+    await page.goBack();
+    await kupua.waitForDetailClosed();
+    await expect.poll(() => searchPanel.evaluate(panel => panel.scrollTop)).toBe(searchScrollTop);
+
+    await page.goForward();
+    await detailDivider.hover();
+    await page.mouse.down();
+    await page.setViewportSize({ width: 800, height: 500 });
+    await expect(detailPanel).toHaveCSS("width", "400px");
+    await page.mouse.up();
+    await page.setViewportSize(viewport);
+    await expect(detailPanel).toHaveCSS("width", "440px");
+    const cancelPoint = (await detailDivider.boundingBox())!;
+    await page.mouse.move(cancelPoint.x + 2, cancelPoint.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(cancelPoint.x - 38, cancelPoint.y + 40);
+    await expect(detailPanel).toHaveCSS("width", "480px");
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.mouse.move(cancelPoint.x - 78, cancelPoint.y + 40);
+    await page.mouse.up();
+    await expect(detailPanel).toHaveCSS("width", "440px");
+    await detailDivider.dblclick();
+    await expect(detailPanel).toHaveCSS("width", "320px");
+    await detailDivider.dblclick();
+    await expect(detailPanel).toHaveCSS("width", "320px");
+    await page.goBack();
+    await kupua.waitForDetailClosed();
+    await expect(searchDivider.locator("xpath=following-sibling::*[1]")).toHaveCSS("width", "320px");
+    await searchDivider.dblclick();
+    await expect(searchDivider).toHaveCount(0);
   });
 });
 

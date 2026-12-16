@@ -10,6 +10,7 @@
  * See kupua/exploration/docs/zz Archive/panels-plan.md for the full design.
  */
 
+import { createContext, useContext } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { afterDetailsDeparture } from "@/lib/details-departure";
@@ -50,11 +51,12 @@ interface PanelStore {
 
 /** Default panel widths in pixels. */
 const DEFAULT_LEFT_WIDTH = 280;
-const DEFAULT_RIGHT_WIDTH = 320;
+export const DEFAULT_RIGHT_WIDTH = 320;
 
 /** Minimum / maximum panel widths in pixels. */
 export const MIN_PANEL_WIDTH = 200;
 export const MAX_PANEL_WIDTH_RATIO = 0.5; // max 50% of viewport
+export const PANEL_MAX_WIDTH = `max(${MIN_PANEL_WIDTH}px, ${MAX_PANEL_WIDTH_RATIO * 100}vw)`;
 
 /**
  * Default open state for known sections.
@@ -65,9 +67,18 @@ const SECTION_DEFAULTS: Record<string, boolean> = {
   "left-collections": true, // Expanded by default (familiar from kahuna)
   "right-metadata": true, // Expanded by default
   "right-usages": false, // Collapsed by default
-  "detail-metadata": true, // Expanded by default in image detail overlay
-  "detail-usages": false, // Collapsed by default in image detail overlay
 };
+
+export const PanelSectionSnapshot = createContext<Readonly<PanelConfig["sections"]> | undefined>(undefined);
+
+function sectionIsOpen(sections: Readonly<PanelConfig["sections"]>, sectionId: string) {
+  return sections[sectionId] ?? SECTION_DEFAULTS[sectionId] ?? false;
+}
+
+export function usePanelSectionOpen(sectionId: string) {
+  const snapshot = useContext(PanelSectionSnapshot);
+  return usePanelStore(state => sectionIsOpen(snapshot ?? state.config.sections, sectionId));
+}
 
 const DEFAULT_CONFIG: PanelConfig = {
   left: { visible: false, width: DEFAULT_LEFT_WIDTH },
@@ -122,20 +133,19 @@ export const usePanelStore = create<PanelStore>()(
             },
           };
         });
-        if (["right-metadata", "detail-metadata"].includes(sectionId) && get().isSectionOpen(sectionId)) afterDetailsDeparture("Discard edit", toggle);
+        if (sectionId === "right-metadata" && get().isSectionOpen(sectionId)) afterDetailsDeparture("Discard edit", toggle);
         else toggle();
       },
 
-      isSectionOpen: (sectionId) => {
-        const explicit = get().config.sections[sectionId];
-        if (explicit !== undefined) return explicit;
-        return SECTION_DEFAULTS[sectionId] ?? false;
-      },
+      isSectionOpen: (sectionId) => sectionIsOpen(get().config.sections, sectionId),
     }),
     {
       name: "kupua-panel-config",
       merge: (persisted, current) => {
         const p = persisted as { config?: Partial<PanelConfig> } | undefined;
+        const { "detail-metadata": detailMetadata, "detail-usages": detailUsages, ...sections } = p?.config?.sections ?? {};
+        if (sections["right-metadata"] === undefined && detailMetadata !== undefined) sections["right-metadata"] = detailMetadata;
+        if (sections["right-usages"] === undefined && detailUsages !== undefined) sections["right-usages"] = detailUsages;
         return {
           ...current,
           config: {
@@ -149,7 +159,7 @@ export const usePanelStore = create<PanelStore>()(
             },
             sections: {
               ...current.config.sections,
-              ...(p?.config?.sections ?? {}),
+              ...sections,
             },
           },
         };

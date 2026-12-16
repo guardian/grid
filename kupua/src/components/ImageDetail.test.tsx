@@ -156,7 +156,11 @@ vi.mock("@/components/UsagesSection", () => ({ UsagesSection: () => null, countD
 vi.mock("@/components/crop/CropEditor", () => ({ CropEditor: ({ onClose }: { onClose: () => void }) => (
   <button onClick={onClose}>Cancel crop</button>
 ) }));
-vi.mock("@/components/PanelLayout", () => ({ AccordionSection: ({ children }: { children: ReactNode }) => <section>{children}</section>, useIsCompact: () => fixture.compact }));
+vi.mock("@/components/PanelLayout", () => ({
+  AccordionSection: ({ children }: { children: ReactNode }) => <section>{children}</section>,
+  ResizeHandle: () => null,
+  useIsCompact: () => fixture.compact,
+}));
 vi.mock("@/hooks/useShell", () => ({ useIsCompact: () => fixture.compact, isCompactNow: () => fixture.compact,
   useTouchCapable: () => fixture.touchCapable }));
 vi.mock("@/lib/reset-to-home", () => ({ resetToHome: vi.fn() }));
