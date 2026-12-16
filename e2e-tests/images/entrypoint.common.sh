@@ -53,4 +53,21 @@ trust_e2e_ca() {
   fi
 }
 
-trust_e2e_ca
+# Call before launching the services. When GRID_WAIT_FOR_STACK=true, blocks until the e2e
+# harness writes /etc/grid/.stack-ready (GRID_READY_FILE in e2e-tests/setup/constants.ts),
+# which it does once LocalStack is provisioned and seeded, Grid's config (including the CA)
+# is written and Elasticsearch is up. This lets the container build while they start.
+# Then trusts the e2e CA, which arrives with the config.
+# Callers set a TERM/INT trap first: as PID 1, bash otherwise ignores `docker stop`.
+wait_for_stack() {
+  local ready=/etc/grid/.stack-ready
+  if [[ "${GRID_WAIT_FOR_STACK:-}" == true && ! -e "$ready" ]]; then
+    echo "Waiting for the e2e stack's dependencies ($ready)..."
+    while [[ ! -e "$ready" ]]; do
+      sleep 1
+    done
+    echo "The e2e stack's dependencies are ready."
+  fi
+
+  trust_e2e_ca
+}

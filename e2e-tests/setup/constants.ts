@@ -93,6 +93,13 @@ export const LOCALSTACK_URL = `http://localhost:${LOCALSTACK_PORT}`;
  */
 export const CONFIG_DIR = path.join(os.tmpdir(), 'grid-e2e-config');
 
+/**
+ * Written into CONFIG_DIR once LocalStack is provisioned and seeded, Grid's config is generated
+ * and Elasticsearch is up. The Grid container builds the services straight away but launches
+ * them only once it appears. Must match the path in wait_for_stack (images/entrypoint.common.sh).
+ */
+export const GRID_READY_FILE = '.stack-ready';
+
 /** The API key value uploaded to the KeyBucket (dev/.env API_KEY). */
 export const API_KEY = 'e2e-dev';
 /** The API_KEY's name, which services record as the author of what it changes (e.g. `leasedBy`). */

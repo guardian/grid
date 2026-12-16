@@ -12,6 +12,8 @@
 #
 # Environment:
 #   GRID_DEBUG            if non-empty, opens a JDWP debug server on port 5005
+#   GRID_WAIT_FOR_STACK   if "true", waits for the e2e harness before starting sbt
+#                         (see wait_for_stack in entrypoint.common.sh)
 
 set -euo pipefail
 
@@ -67,6 +69,8 @@ SBT_COMMAND="all${run_tasks}"
 SBT_OPTS="${SBT_OPTS:-}"
 
 trap 'shutdown_children "$watch_pid" "${sbt_pid:-}"' TERM INT
+
+wait_for_stack
 
 echo "Running: sbt $SBT_OPTS \"$SBT_COMMAND\""
 
