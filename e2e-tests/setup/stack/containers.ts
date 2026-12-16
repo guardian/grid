@@ -144,6 +144,8 @@ export function gridContainer(
       AWS_REGION: REGION,
       AWS_DEFAULT_REGION: REGION,
       AWS_CBOR_DISABLE: 'true',
+      // The entrypoint builds, then waits for GRID_READY_FILE before launching the services.
+      GRID_WAIT_FOR_STACK: 'true',
     })
     // Waiting on the healthchecks here would collapse every service into one opaque wait;
     // the first line of output is enough to hand over to the per-service checks below.

@@ -32,6 +32,27 @@ export const CHEKOV_HOSTS = [
   `chekov.${DOMAIN}`,
 ];
 
+/**
+ * The S3 bucket hosts Grid itself resolves: the image and image-origin URLs that
+ * `rewriteEndpoints` writes into its config. Its S3 client is path-style, so it reaches no
+ * other bucket by hostname. Hard-coded so the Grid container can start before LocalStack
+ * has created the buckets; `assertGridS3Hosts` checks them once it has.
+ */
+export const GRID_S3_HOSTS = [
+  `grid-dev-imagebucket.s3.${DOMAIN}`,
+  `grid-dev-imageoriginbucket.s3.${DOMAIN}`,
+];
+
+/** Fails if the provisioned image buckets are not the ones the Grid container was started with. */
+export function assertGridS3Hosts({ ImageBucket, ImageOriginBucket }: Record<string, string>): void {
+  const missing = [ImageBucket, ImageOriginBucket]
+    .map((bucket) => `${bucket}.s3.${DOMAIN}`)
+    .filter((host) => !GRID_S3_HOSTS.includes(host));
+  if (missing.length) {
+    throw new Error(`Update GRID_S3_HOSTS in e2e-tests/setup/chekov.ts: it is missing ${missing.join(', ')}`);
+  }
+}
+
 export function gridRouteLabels(): Record<string, string> {
   return {
     'devcontainer.metadata': JSON.stringify({

@@ -228,10 +228,13 @@ Chekov diagnostics are available at `https://chekov.local.dev-gutools.co.uk`.
 The proxy, aliases and generated leaf certificates are recreated on each fresh stack
 and torn down with it. Its built image is retained for Docker layer caching.
 
-The stack builds the OIDC and imgops images while Elasticsearch and LocalStack
-start. It provisions LocalStack and generates Grid's config before starting the
-Grid services. With Chekov enabled, it checks the LocalStack routes before launch
-and the remaining HTTPS routes once the services are ready.
+The Grid container starts straight away and builds Kahuna and stages the services while
+LocalStack, Elasticsearch and the OIDC and imgops images start. It is started with the two
+S3 bucket hosts Grid resolves (`GRID_S3_HOSTS` in [setup/chekov.ts](setup/chekov.ts)), which
+are checked once LocalStack is provisioned. The harness then generates Grid's config into the
+mounted config directory and, once Elasticsearch is up, writes `.stack-ready` there; the
+container launches the services when it appears. With Chekov enabled, it checks the
+LocalStack routes while the services start and the remaining HTTPS routes once they are ready.
 
 [Grid defines its startup and cleanup tasks](setup/stack/index.ts) using
 [its container definitions](setup/stack/containers.ts). The
