@@ -239,9 +239,17 @@ mise run dev:local                   # starts Chekov for HTTPS routing
 GRID_PROXY=false mise run dev:local  # use an existing external dev-nginx instead
 ```
 
-After building the `grid-e2e-ci` image as shown above, use `mise run dev:local:prod`
-for the same local stack with staged Grid services and the production Kahuna bundle.
-It does not enable Playwright's CI settings. Restart to pick up source changes.
+Use `mise run dev:local:prod` for the same local stack with staged Grid services and
+the production Kahuna bundle. The devcontainer builds only `grid-e2e-dev`; build the
+staged image separately from the repository root before using this mode:
+
+```bash
+DOCKER_BUILDKIT=1 docker build --target ci -f e2e-tests/container-images/Dockerfile -t grid-e2e-ci .
+mise run dev:local:prod
+```
+
+The command checks that the image exists before starting the stack. This mode does
+not enable Playwright's CI settings. Restart the stack to pick up source changes.
 `npm run dev:e2e` remains an alias for `npm run dev:local` inside this package.
 
 | Environment variable | Effect                                                                                                        |

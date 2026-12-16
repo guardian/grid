@@ -5,8 +5,9 @@
  * Set `GRID_PROXY=false` to use an external dev-nginx instead.
  */
 import { createStackDiagnostics } from '@guardian/end-to-end-testing';
+import { getContainerRuntimeClient, ImageName } from 'testcontainers';
 import {
-  API_KEY, E2E_LOG_ROOT, ELASTICSEARCH_URL, LOCALSTACK_URL, OIDC_CLIENT_SECRET, OIDC_ISSUER, SERVICE_CONFIGS,
+  API_KEY, E2E_LOG_ROOT, ELASTICSEARCH_URL, GRID_IMAGE, LOCALSTACK_URL, OIDC_CLIENT_SECRET, OIDC_ISSUER, SERVICE_CONFIGS,
 } from './constants.ts';
 import { probeStack, unavailableStackError } from './shared-stack.ts';
 import { startStack } from './stack/index.ts';
@@ -43,6 +44,20 @@ async function dev(): Promise<void> {
       throw new Error('Grid is already running. Stop that stack before starting another.');
     }
 
+    if (process.env.GRID_APP_MODE === 'prod') {
+      const { image } = await getContainerRuntimeClient();
+      const imageName = ImageName.fromString(GRID_IMAGE);
+      const exists = await image.exists(imageName);
+
+      shutdown.signal.throwIfAborted();
+      
+      if (!exists) {
+        throw new Error(
+          `Local Docker image ${imageName.string} is missing. Build it from the repository root and retry:\n` +
+          `DOCKER_BUILDKIT=1 docker build --target ci -f e2e-tests/container-images/Dockerfile -t ${imageName.string} .`,
+        );
+      }
+    }
 
     environment = await startStack({}, diagnostics, shutdown.signal);
 
