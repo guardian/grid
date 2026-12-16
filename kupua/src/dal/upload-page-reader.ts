@@ -10,7 +10,7 @@ export function otherUploadParams(scope: NonNullable<SearchParams["recentUploadS
 export class UploadPageReader {
   constructor(private source: ImageDataSource, private readCountedBatch?: (
     params: SearchParams, cursor: SortValues | null, signal: AbortSignal | undefined, reverse: boolean, total: number,
-  ) => Promise<SearchAfterResult>) {}
+  ) => Promise<SearchAfterResult>, private readFirstBatch?: (params: SearchParams, signal?: AbortSignal) => Promise<SearchAfterResult>) {}
 
   parts(params: SearchParams): [SearchParams, SearchParams] {
     const scope = params.recentUploadScope!;
@@ -24,11 +24,14 @@ export class UploadPageReader {
     ];
   }
 
-  async bounds(params: SearchParams, signal?: AbortSignal): Promise<UploadSections> {
+  async bounds(params: SearchParams, signal?: AbortSignal, firstBatch?: Promise<SearchAfterResult>): Promise<UploadSections> {
     signal?.throwIfAborted();
     const [batch, other] = this.parts({ ...params, ids: undefined });
     const counts = await Promise.allSettled([
-      batch.imageScope!.ids.length ? this.source.count(batch, signal) : Promise.resolve(0),
+      firstBatch ? firstBatch.then(page => page.total).catch(() => {
+        signal?.throwIfAborted();
+        return this.source.count(batch, signal);
+      }) : batch.imageScope!.ids.length ? this.source.count(batch, signal) : Promise.resolve(0),
       other.recentUploadScope!.uploadedBy ? this.source.count(other, signal) : Promise.reject(new Error("Human identity unavailable")),
     ]);
     signal?.throwIfAborted();
@@ -48,11 +51,18 @@ export class UploadPageReader {
   }
 
   async page(params: SearchParams, cursor: SortValues | null, signal?: AbortSignal, reverse = false): Promise<SearchAfterResult> {
-    const bounds = await this.bounds(params, signal);
-    return this.readPage(params, cursor, bounds, signal, reverse);
+    signal?.throwIfAborted();
+    const [batch] = this.parts(params);
+    const scope = batch.imageScope!;
+    const firstBatch = this.readFirstBatch && !cursor && !reverse && !params.offset && !params.ids && scope.submittedOrder && !batch.orderBy
+      && !scope.deletedDuplicateIds?.size && scope.ids.length > 0 && scope.ids.length <= Math.min(params.length ?? PAGE_SIZE, PAGE_SIZE)
+      && new Set(scope.ids).size === scope.ids.length
+      ? this.readFirstBatch(batch, signal) : undefined;
+    const bounds = await this.bounds(params, signal, firstBatch);
+    return this.readPage(params, cursor, bounds, signal, reverse, firstBatch ? { page: await firstBatch.catch(() => undefined) } : undefined);
   }
 
-  private async readPage(params: SearchParams, cursor: SortValues | null, bounds: UploadSections, signal?: AbortSignal, reverse = false): Promise<SearchAfterResult> {
+  private async readPage(params: SearchParams, cursor: SortValues | null, bounds: UploadSections, signal?: AbortSignal, reverse = false, firstBatch?: { page?: SearchAfterResult }): Promise<SearchAfterResult> {
     const parts = this.parts(params);
     const decoded = cursor ? this.decode(params, cursor) : null;
     const length = params.length ?? PAGE_SIZE;
@@ -70,9 +80,11 @@ export class UploadPageReader {
       try {
         const part = { ...parts[section], length: remaining, ...(!decoded && !reverse && offset > 0 ? { offset } : {}) };
         const raw = decoded?.section === section ? decoded.raw : null;
-        const page = section === 0 && part.imageScope?.submittedOrder && !part.orderBy && !part.ids && this.readCountedBatch
+        const page = section === 0 && firstBatch?.page ? firstBatch.page
+          : section === 0 && part.imageScope?.submittedOrder && !part.orderBy && !part.ids && this.readCountedBatch
           ? await this.readCountedBatch(part, raw, signal, reverse, count)
           : await this.source.searchAfter(part, raw, null, signal, reverse, reverse && !decoded);
+        if (section === 0 && firstBatch && page.hits.length !== count) throw new Error("Incomplete submitted page");
         pages.push({ ...page, sortValues: page.sortValues.map(values => [section, ...values]) });
         remaining -= page.hits.length;
       } catch (error) {

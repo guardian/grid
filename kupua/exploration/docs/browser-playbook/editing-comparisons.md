@@ -163,6 +163,29 @@ Its default stage requires 24 unset Rights targets and an idle mounted editor;
 its same-category and sequence options require the exact synthetic prior
 values. These are Rights-only runs, not mixed workloads.
 
+### Reuse the Isolated Browser Checks
+
+From the repository root, run `npm --prefix kupua run test:measurement`.
+The [opt-in suite](../../../e2e/measurement/mixed-edit-recorder.spec.ts) starts
+its own loopback fixture on an ephemeral port. It does not use the interactive
+app or write to a real Grid. Append `-- -g '<title substring>'` to select a case:
+
+| Title substring | What the check establishes |
+| --- | --- |
+| `bulk rollover uses free permits` | Later groups can send while a prior group's last write and indexed readback are held. |
+| `verified edit peers can save again` | Compare production with the old publication order. A peer without a write witness can save while Detail's full read is held; a normal witness already allows it. Stale Detail remains unconfirmed. |
+| `counted batch rows make` | Compare old/new/new/old on the mounted Upload Form. Confirm editability and the count-to-row request substitution with an injected count delay. |
+| `mixed-edit guard` | Check renewal resend interception and exact Rights/Description outcomes using the mounted editor. |
+
+These holds isolate dependencies; the timings are not live latency estimates.
+For the upload retry trade-off alone, run
+`node --test kupua/exploration/experiments/upload-tail-phase.test.mjs`. That
+[model](../../experiments/upload-tail-phase.test.mjs) shows how shifting a
+poll can improve one readiness phase while making another worse. It does not
+measure the browser, indexing, or loader capacity. The historical evidence
+ledger retains results from retired prototypes; do not rerun those as current
+checks.
+
 ### Description During Rights Run Card
 
 **Status: qualified in the browser fixture and disposable-local Grid.** See the
@@ -208,9 +231,8 @@ tab without the initialization script and verify cleanup. On timeout inspect
 the retained result; do not reload or rearm over unsettled writes.
 
 The early relay routes renewal's attempted resend through the same allowlist.
-The [opt-in renewal fixture](../../../e2e/measurement/mixed-edit-recorder.spec.ts) confirms that
-after a synthetic 419 and successful renewal, the guard sees the real wrapper's
-resend and blocks it before native fetch. The
+The `mixed-edit guard blocks a session renewal resend` case confirms that
+after a synthetic 419 and renewal, the guard blocks the resend before native fetch. The
 reported peak covers intercepted app fetches, not all browser requests or
 backend concurrency. Verification reads are counted separately.
 

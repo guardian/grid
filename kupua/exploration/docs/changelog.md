@@ -24,6 +24,20 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 15 December 2026 - Count fitting upload batches with their first page
+
+Use one fresh counted image page for the initial submitted-order Upload
+batch when it fits. Keep other uploads independently counted and leave the
+existing pagination path in place. On failed or incomplete upper reads,
+preserve the independently readable lower section at its known offset.
+
+### 15 December 2026 - Publish verified edits before standalone Detail finishes reading
+
+An edit batch now publishes independently verified images before waiting for
+the full projection of an image open in standalone Detail. This lets an
+eligible follow-up save on another image proceed without relaxing Detail's
+freshness checks or adding reads or writes.
+
 ### 15 December 2026 - Preserve restored edit failures during supersession
 
 Do not treat outcomes carried from a recovered save as unsent work. A newer

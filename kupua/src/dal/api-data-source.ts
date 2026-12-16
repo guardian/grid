@@ -77,7 +77,17 @@ function yieldToMain(): Promise<void> {
 export class ApiDataSource implements ImageDataSource {
   readonly supportsBucketNameMatching = true;
   readonly offsetReadLimit = API_WINDOW_OFFSET_LIMIT;
-  readonly uploadPage: UploadPageReader = new UploadPageReader(this, (params, cursor, signal, reverse, total) => this.submittedPage(params, cursor, signal, reverse, total));
+  readonly uploadPage: UploadPageReader = new UploadPageReader(this,
+    (params, cursor, signal, reverse, total) => this.submittedPage(params, cursor, signal, reverse, total),
+    async (params, signal) => {
+      const ids = params.imageScope!.ids;
+      const page = await apiSearchAfter({ ...params, length: ids.length, trackTotalHits: true }, null, signal, false, false);
+      const positions = new Map(ids.map((id, index) => [id, index]));
+      if (page.total !== page.hits.length || new Set(page.hits.map(image => image.id)).size !== page.total
+        || page.hits.some(image => !positions.has(image.id))) throw new Error("Incomplete submitted page");
+      const hits = [...page.hits].sort((left, right) => positions.get(left.id)! - positions.get(right.id)!);
+      return { ...page, hits, sortValues: hits.map(image => [positions.get(image.id)!, image.id]) };
+    });
 
   searchByAi(params: SearchParams, signal?: AbortSignal): Promise<AiSearchResult | null> {
     return apiSearchByAi(params, signal);

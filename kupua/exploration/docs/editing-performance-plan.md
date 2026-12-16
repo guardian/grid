@@ -1,5 +1,126 @@
 # Editing Performance: Evidence and Policy Plan
 
+## Next Editing Check (15 December)
+
+**Start with where Kahuna is faster on a correct, comparable outcome.**
+Prioritize metadata edits, uploads, and Delete/Undelete, not small crop batches.
+
+**Implemented: verified peers no longer wait for standalone Detail.** The
+[opt-in fixture](editing-performance-evidence.md#verified-peers-behind-standalone-detail-read-15-december)
+verified that a follow-up save actually sends on the peer during the held
+full read, with the same read and write count and exact results. Preserve
+the Detail freshness gate and keep verified-peer publication independent of
+that read. No typical live latency or broad throughput claim follows.
+The [transport control](editing-performance-evidence.md#browser-transport-discriminator)
+also reproduced six-at-a-time queueing on the local HTTP/1.1 proxy; do not
+tune product concurrency to compensate for it.
+
+**Implemented: one counted row request for a fitting Upload batch.** The
+[mounted Form comparison](editing-performance-evidence.md#counted-upload-form-page-15-december)
+proved the separate count can delay editability. Keep the optimization to
+one forward, unfiltered first submitted-order page, with strict exact-row
+validation and the existing lower-section fallback. The fixture isolates a
+held count; it does not establish a deployed latency estimate.
+
+1. **Keep both small Label Add reads.** The [ten-target pair](editing-performance-evidence.md#small-label-add-ten-target-pilot-13-december)
+  first sampled all ten correct at 2.145 s in Kupua and 1.198 s in Kahuna.
+  This was one pair, not a continuous visibility measurement; the singleton
+  did not show the same deficit. The [later startup attribution](editing-performance-evidence.md#ten-image-label-startup-and-indexed-readback-14-december)
+  places the first POST immediately after preflight and the owning GET.
+  [Kahuna posts from the image's existing label link](../../../kahuna/public/js/services/label.js#L44).
+  Kupua's fresh preflight is an indexed snapshot, not a substitute for the
+  owning service's validated label link and membership. An indexed list can
+  miss a newer add or retain a newer removal's old value. Keep no-op suppression
+  and the owning read; do not reopen generic polling retiming or copy Kahuna's
+  direct send on this evidence.
+2. **Large-file uploads: no read or transfer policy change on this evidence.**
+  The [15 December attribution](editing-performance-evidence.md#mixed-format-upload-transfer-and-processing-attribution-15-december)
+  found Kahuna transferred 12.2 s sooner, but the server's final processing
+  markers were only about 2.7 s apart from input and Kahuna missed two filename
+  Descriptions. Preserve observation through slow processing. Do not count
+  faster partial completion or higher poll traffic as parity. Reopen this path
+  only with a new discriminator for a material, correct user wait. Do not repeat
+  the small 20-file JPEG pair; its gap was small and its app signals differ.
+  In the [2 December comparison](editing-performance-evidence.md#matched-large-file-upload-comparison-2-december)
+  and [12 December bracket](editing-performance-evidence.md#upload-parity-local-bracket-12-december),
+  Kahuna reached the common status-or-filename acknowledgement boundary about
+  6-8 s sooner for 17 large mixed-format files, with exact final Descriptions
+  verified in those arms. Do not infer a transfer bottleneck from last storage time alone,
+  retune the rejected tail timer, or match Kahuna by adding unbudgeted reads.
+3. **Keep lifecycle overlap.** The [500-target repeat](editing-performance-evidence.md#shipped-source-shape-repeat-500-lifecycle-targets-14-december)
+  put Kupua ahead on Delete completion and near historical Kahuna on Undelete.
+  Its acknowledgement gap is not itself a confirmed-completion deficit. Reopen
+  only with comparable evidence of a material remaining user wait.
+
+**Parked for small Full frame batches: service discovery reuse.**
+The [opt-in comparison](editing-performance-evidence.md#full-frame-batch-discovery-reuse-15-december)
+removed 19 of 20 discovery requests with the same per-image checks and crop
+outcomes. A read-only local check found repeat lookups took 13-17 ms, too
+little to justify a small-batch implementation on this evidence. Reopen only
+for a workload where repeated lookups plausibly matter. Use one guarded,
+unmodified trace to separate discovery GET latency
+and overlap from per-image preflight, rendition and observed completion;
+count only lookup time on the critical path. Stop if it is immaterial. If
+it repeats across waves, qualify batch-only reuse of a validated successful
+destination; if only overlapping requests matter, prefer in-flight sharing.
+Keep all write/verification gates and independently verify exports and an
+untouched control. No reset or deployed TEST comparison needed.
+
+1. **Keep the Keywords arrow gated on observation.** The
+  [mounted check](editing-performance-evidence.md#form-keywords-arrow-with-held-observation-15-december)
+  confirmed the wait, but the ACK does not prove current effective Keywords or
+  authority. The existing same-image executor witness is for replacement
+  ordering, not copying a source value to peers. Do not reopen without a
+  different, sufficiently fresh source signal already available before
+  publication. Keep temporary trials out of the routine app suite; retain
+  durable regression coverage there only for behavior the product should keep.
+2. **Bulk: keep current rollover.** The
+  [offline reconstruction](editing-performance-evidence.md#offline-handler-reconstruction)
+  found all six reconstructed write handlers stalled together for 54-70 s
+  per 3,910-target arm; receipt still followed the last ACK by 1.45-1.87 s.
+  Neither interval is a savings estimate. The
+  [held-write fixture](editing-performance-evidence.md#bulk-rollover-with-held-write-and-readback-15-december)
+  confirmed that two later groups can write while the first group's last write
+  and observation are held. Reopen only with evidence of ready work waiting
+  despite free permits and fresh grants. If a new live comparison becomes
+  necessary, first specify how to separate browser send and service ingress
+  from handler time; browser-outstanding counts are not enough. Do not repeat
+  the bulk-label bracket.
+
+## Safe Speed Priorities (14 December)
+
+1. **Small edits: keep prerequisite reads serial for now.**
+  The [rendered local bracket](editing-performance-evidence.md#replacement-read-overlap-in-local-grid-14-december)
+  advanced first PUT at five and fifteen targets, but did not consistently
+  shorten independently verified completion. No live expansion or size cutoff
+  follows from this result.
+  The [controlled comparisons](editing-performance-evidence.md#small-edit-counterfactuals-14-december)
+  rejected the Label Add first-read hold and demonstrated earlier PUT
+  dispatch with the same healthy request count and replacement. Keep serial
+  as the default. The [volume sweep](editing-performance-evidence.md#replacement-read-overlap-by-volume-14-december)
+  tested 5 through 5,000 targets: unrestricted overlap roughly doubled peak
+  reads, while a fixed speculation budget retained some fixture benefit. If
+  new evidence warrants reopening, use one shared budget, not size thresholds
+  or field lists. A trial must retain the lock,
+  grant and witness checks, cancel unused reads, preserve Stop and session
+  outcomes, and measure independently confirmed completion and peak reads.
+  Do not enable bulk overlap or remove either read on this evidence. Before
+  expanding, check real service contention and browsing during a rendered
+  large save; a store-only fixture cannot establish either.
+2. **Upload: keep the current retry cadence.** The
+  [readiness witness](editing-performance-evidence.md#r040-result-serial-observer-readiness-witness-20-november)
+  proved a client-side tail in one run. The [retry phase check](editing-performance-evidence.md#upload-tail-retry-phase-check-14-december)
+  showed why moving one retry can worsen confirmation and keeping both can
+  add work. Reopen with a specific readiness signal or an explicit read
+  budget, not general polling concurrency. Signed duplicate
+  transfer avoidance stays parked because preparation writes status before the
+  current lookup can be used to skip it.
+
+Keep the verified Delete/Undelete improvement and the current Rights ordering,
+verification and recovery. Don't repeat a baseline unless it can distinguish
+specific causes. The [evidence ledger](editing-performance-evidence.md) owns
+the measurements and their limits.
+
 ## Current Direction (12 December)
 
 Keep observation and delivery separate; earlier latency results are not current
@@ -22,7 +143,7 @@ scheduling decisions. Relevant dispositions:
   The 12 December local probe supports that starting policy, not production
   hit rate, throughput, or server-side savings from browser cancellation.
 
-## Safe Speed Priorities (13 December)
+## Workflow Decisions and Acceptance Gates
 
 There is no one faster app. Compare when the update appears, when the service
 acknowledges it, and when an independent read proves the intended value. Never
@@ -31,9 +152,9 @@ following rows route decisions, not a mandate to rerun every workload.
 
 | Workflow | What the evidence supports | Next action |
 | --- | --- | --- |
-| Ordinary metadata | [Description](editing-performance-evidence.md#settled-singleton-description-13-december) showed that the existing PUT body and a separate by-ID read can match before Search. The field-only UI experiment did not shorten confirmed completion and was rejected. | Compare index lag with time waiting for Kupua's next read. Test a cadence or ownership change only if it can materially shorten confirmed completion across representative edits. Prefer reusing an existing read; price any added work against the service budget below. |
+| Ordinary metadata | [Description](editing-performance-evidence.md#settled-singleton-description-13-december) showed that the existing PUT body and a separate by-ID read can match before Search. Neither the field-only UI experiment nor the mixed retiming result established a repeatable confirmed speedup. | Keep the cadence. Reopen for a measured editor wait that an existing read can shorten without declaring Search current early. |
 | Labels and bulk metadata | [Small Label Add](editing-performance-evidence.md#small-label-add-ten-target-pilot-13-december) showed a modest repeatable first-send cost, but only 32 ms singleton settlement difference. In the [larger label series](editing-performance-evidence.md#label-add-scale-1162-image-corpus-12-december), independent completion was close at 100 and 500. | Keep current reads and batching; use bulk as a regression gate rather than multiply singleton GETs across selections. |
-| Rights and overlapping edits | The [100-target bracket](editing-performance-evidence.md#rights-parity-local-comparison-12-december) puts most of the comparable gap after the initial Rights write. [Current traces](editing-performance-evidence.md#rights-phase-attribution-13-december) found little delay once an indexed body matched, but advancing the optional check for all targets increased requested IDs beyond the trial budget and worsened the median. | Keep the existing check, later recovery, edit-grant verification and ordering. Reopen only for a way to identify earlier-matching targets or reduce grouped read work. No permit increase on this evidence. |
+| Rights and overlapping edits | The [100-target bracket](editing-performance-evidence.md#rights-parity-local-comparison-12-december) puts most of the comparable gap after the initial Rights write. The [phase traces](editing-performance-evidence.md#rights-phase-attribution-13-december) found little delay once an indexed body matched. The read-only review found no redundant read or removable wait supported by the evidence. | Park the gap. Keep the existing check, later recovery, edit-grant verification and ordering. No wider polling or permit increase on this evidence. |
 | Delete and Undelete | The committed one-group pipeline improved verified local completion in the [101/201 pairs](editing-performance-evidence.md#bounded-lifecycle-overlap-local-101-and-201-14-december) and [500-target repeat](editing-performance-evidence.md#shipped-source-shape-repeat-500-lifecycle-targets-14-december). Correctness was checked in the full browser suite. | Keep the committed bound. Reopen for a named regression or a shared-service decision, not another baseline. No wider pipeline or permit increase. |
 | Library and Upload | [Library](editing-performance-evidence.md#library-add-and-remove-1510-image-corpus) strongly favored Kupua at 100; [500 JPEG uploads](editing-performance-evidence.md#upload-scale-series-20-100-and-500-files-12-december) also settled sooner. A [mixed upload](editing-performance-evidence.md#mixed-upload-34-files-12-december) finished sooner in Kahuna only with missing follow-up descriptions. | Preserve these gains and verifications. Reopen transfer or admission only for a named workload gap. |
 | Collections, leases and crops | Existing [collection](editing-performance-evidence.md#collections-local-membership-and-tree-witness-12-december), [lease](editing-performance-evidence.md#leases-cross-client-replacement-witness-12-december) and [crop](editing-performance-evidence.md#manual-crop-cross-client-local-witness-12-december) witnesses cover distinct correctness contracts, not speed parity. | No shared timing policy implied; measure each when a specific bottleneck could change a decision. |
@@ -84,26 +205,32 @@ benefit and explicit budget.
 
 ## Candidate Follow-Up
 
-This is optional maintenance after acceptance, not a test mandate. Commission
-one question at a time, on disposable local Grid. Do not run shared-system
-mutations or treat an old single-machine timing as a production target.
+**Earlier round complete (14 December):** keep the
+verified Delete/Undelete improvement and current policies elsewhere. This is
+not a parity claim. Reopen for a repeatable user-visible wait, regression, or
+new evidence that names work we can remove while preserving correctness. Start
+with existing traces; don't run another baseline just to find a task. Commission
+one question at a time on disposable local Grid, not shared-system mutations.
 
-1. **Next: look for avoidable work in the 100-image Rights save.**
-  This is the clearest remaining [correct-versus-correct gap](editing-performance-evidence.md#rights-parity-local-comparison-12-december):
+1. **Measured and parked: the 100-image Rights save.**
+  The [correct-versus-correct gap](editing-performance-evidence.md#rights-parity-local-comparison-12-december) remains:
   independent verification took roughly 9.1-9.7 s in Kupua and 6.3-7.4 s in
-  Kahuna in one local bracket. Start with the existing traces and the path
-  from Rights acknowledgement through indexed observation to derived dispatch.
-  Look for one specific repeated read or serial wait that can be eliminated
-  using evidence the app already has, without weakening freshness or edit
-  grants. If none is identifiable, stop; don't repeat the baseline to fill
-  the gap. The [phase traces](editing-performance-evidence.md#rights-phase-attribution-13-december)
-  already found little dispatch delay after a matching indexed body and ruled
-  out globally advancing the optional check as a supported candidate.
-  If a candidate survives that review, compare current versus candidate on
-  disposable local Grid at 100 targets. Require faster independently verified
-  completion with exact Rights and derived values, unchanged unrelated fields,
-  and no unexplained extra work. Preserve browsing and a competing unrelated
-  edit, then apply the scale gates above before adopting shared policy.
+  Kahuna in one local bracket. Kupua releases the write permit during indexed
+  readback. That read checks both the new Rights and the edit grant; the final
+  receipt read comes after the derived write and cannot replace it. The
+  [24-target traces](editing-performance-evidence.md#rights-phase-attribution-13-december)
+  showed dispatch within 4 ms of a match, not what held up the 100-target tail.
+  The [100-target tail study](editing-performance-evidence.md#100-image-rights-tail-attribution-14-december)
+  found eight early matches outside the final eight derived acknowledgements.
+  On the final eight, a matching shadow response decoded only 22 ms before
+  the app's matching response. That does not show a material removable wait
+  on the tail; advancing the optional check previously exceeded the read budget.
+  Reopen only with a concrete way to reuse equivalent fresh evidence or remove
+  a measured wait. Then compare current versus candidate on disposable local
+  Grid at 100 targets. Require earlier independent confirmation of exact Rights
+  and derived values, unchanged unrelated fields and control, no unexplained
+  extra work, and usable browsing and unrelated editing. Apply the scale gates
+  above before adopting shared policy.
 2. **Measured: immediate Description then Credit on the same image.**
   [Kupua accepted Credit before Description ACK and preserved both edits](editing-performance-evidence.md#immediate-same-image-description-then-credit-14-december).
   Kahuna reached Credit Commit sooner but constructed a replacement missing
@@ -121,10 +248,22 @@ mutations or treat an old single-machine timing as a production target.
 4. **Upload: conditional repeat.** The [17-file matched bracket](editing-performance-evidence.md#matched-large-file-upload-comparison-2-december)
   has a reusable workload and endpoint. Rerun only to answer a transfer or
   follow-up question, with equivalent bytes, formats, embedded Description mix,
-  unique fresh identities and paired arms. To assess duplicate lookup overhead,
-  use a separate local known-match/fresh cohort and measure request cost and
-  on-time hit rate alongside transfer progress; don't repeat the small bracket
-  or infer backend savings from browser abort.
+  unique fresh identities and paired arms.
+5. **Reviewed and parked: signed duplicate transfer avoidance.** The
+  [no-wait lookup](editing-performance-evidence.md#signed-re-upload-lookup-timing-12-december)
+  answered before the storage PUT for known matches in the normal local arms,
+  not before `/prepare`. The [client](../../src/lib/upload-commands.ts#L165)
+  starts preparation without waiting for that lookup, and the
+  [loader](../../../image-loader/app/controllers/ImageLoaderController.scala#L273)
+  writes a `PREPARED` row keyed by the image hash before replying. Suppressing
+  the PUT at that point can leave a misleading status or overwrite another
+  attempt's status. Ordinary duplicates can also have requested preset labels
+  or a missing Description; silently dropping those follow-ups is not parity.
+  No local mutation trial on this candidate. Reopen only with fresh authorized
+  evidence available before preparation without deliberately delaying fresh
+  files, and an explicit outcome for requested metadata. Then compare known
+  matches and fresh controls for exact receipts, preserved fields, bytes
+  avoided and lookup work. No backend or direct-upload change is selected.
 
 Keep bug-finding separate from timing. Report a reproducible user-visible case
 and its smallest witness in the backlog or visual ledger; don't reopen editing

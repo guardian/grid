@@ -362,9 +362,11 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           for (const id of missingAuthority) noteRecoveryAuthorityOmission(id, started);
         }
         if (fullPending) {
+          if (batched) publishVerified();
+          if (settled) return;
           const pending = fullPending;
           let full: Image | undefined;
-          try { full = await pending.owner.read(controller.signal); }
+          try { if (pending.owner.isCurrent()) full = await pending.owner.read(controller.signal); }
           catch (error) { reloadRequired = observation!.onReadError?.(error) === true; full = undefined; }
           if (settled || !receipt) return;
           fullPending = undefined;

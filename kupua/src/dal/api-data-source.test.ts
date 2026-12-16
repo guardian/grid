@@ -86,10 +86,12 @@ describe("API query forwarding", () => {
     expect(counts.filter(call => (call.body.ids as string[] | undefined)?.at(-1) === ids.at(-1))).toHaveLength(1);
   });
 
-  it("retains the independently readable lower section when the upper page fails", async () => {
+  it.each(["refused", "short"])("retains the independently readable lower section when the upper page is %s", async mode => {
     stubMediaApi({
       "/images/count": body => ({ total: body.ids ? 2 : 130 }),
-      "/images/search-after": body => body.ids ? failure(503) : { data: [entity("other-0")], total: 130, sortValues: [[0, "other-0"]] },
+      "/images/search-after": body => body.ids
+        ? mode === "refused" ? failure(503) : { data: [entity("a".repeat(40))], total: 2, sortValues: [] }
+        : { data: [entity("other-0")], total: 130, sortValues: [[0, "other-0"]] },
     });
     const result = await new ApiDataSource().searchAfter({ length: 4, recentUploadScope: {
       key: "upload:page:failed", uploadedBy: "uploader@example.invalid", combined: true,
@@ -147,7 +149,8 @@ describe("API query forwarding", () => {
     } };
     const first = await source.searchAfter(scope, null);
     expect(first.hits.map(image => image.id)).toEqual([...batchIds, ...others.slice(0, 2)]);
-    expect(calls.filter(call => call.path === "/images/count" && call.body.ids)).toHaveLength(1);
+    expect(calls.filter(call => call.path === "/images/count" && call.body.ids)).toHaveLength(0);
+    expect(calls.filter(call => call.path === "/images/search-after" && call.body.ids)).toMatchObject([{ body: { countAll: true } }]);
     expect(first.total).toBe(132);
     expect(first.sortValues).toEqual([[0, 0, batchIds[0]], [0, 1, batchIds[1]], [1, 0, others[0]], [1, 1, others[1]]]);
     const second = await source.searchAfter(scope, first.sortValues.at(-1)!);

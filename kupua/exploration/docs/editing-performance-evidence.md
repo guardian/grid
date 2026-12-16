@@ -1,36 +1,737 @@
 # Editing Performance: Evidence Ledger
 
-## Immediate Same-Image Description Then Credit, 14 December
+## Full-Corpus Label Progress Without Concurrent Verification, 15 December
 
-Disposable-local Kupua Search Details and Kahuna Detail, using disjoint
-editable images matched on effective/raw Description and Credit and Rights
-category, with a shared untouched control. Description started blank. The
-[driver](../experiments/same-image-edit-local.js) used the mounted controls,
-with Kahuna's Credit row already hovered, and attempted Credit as soon as its
-editor was available. This is a scripted readiness check, not a typing-time
-comparison. The guard allowed only two whole-metadata PUTs with preserved
-overrides and required the Credit payload to include the new Description.
+The now-retired UI recorder selected
+3,910 of 3,911 disposable local Grid images with the rendered checkbox and
+Shift-click controls and used the visible Add Label button. Each arm used a
+fresh label on the same targets and retained the untouched control. A save-entry
+logpoint selected and reported the mode; the transport guard required that
+confirmation, exact payloads and one send per target. No independent verification
+requests ran before the app receipt finished. All 3,910 labels, checked unrelated
+fields and the control matched on the post-save sweep in every arm.
 
-| App | Description PUT / ACK | Credit editable / Commit | Credit PUT / ACK | Independent indexed result |
-| --- | ---: | ---: | ---: | --- |
-| Kupua | 111 / 158 ms | 33 / 33 ms | 241 / 296 ms | Both edits at 685 ms |
-| Kahuna | 3 / 79 ms | 10 / 11 ms | Blocked before transport | Description at 675 ms; Credit not sent |
+| Arm | Last write ACK | App receipt | Receipt publications | Post-receipt readback | Scroll gaps over 50 ms / max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 147.454 s | 149.322 s | 8,025 | 14.423 s | 22 / 258 ms |
+| On | 155.740 s | 157.483 s | 6,399 | 13.414 s | 21 / 250 ms |
+| On | 164.810 s | 166.259 s | 6,446 | 12.492 s | 21 / 218 ms |
+| Off | 163.823 s | 165.648 s | 8,023 | 14.911 s | 22 / 367 ms |
 
-Times are from Description Commit; fetch headers and XHR loadend are different
-ACK boundaries. Kupua accepted the next action before Description ACK and sent
-Credit with the new Description intact. Independent indexed readback verified
-both exact raw and effective edits and preserved fields. Kahuna constructed a
-Credit replacement missing the new Description; the guard refused it. No lost
-Description was observed because that write never reached the service. The
-control stayed unchanged. An earlier Kahuna driver attempt saved Description
-only because its generated Credit form did not match the selector; that arm
-was excluded. No writes were replayed and both guards restored their transports.
+Times through receipt start at the UI commit. Readback is separately timed;
+it confirms the result, not the index publication time. The six-second
+scripted scroll travelled 2,924-2,998 px. Peak outstanding label writes were
+20 in each arm. Batching removed about 20% of published receipt arrays but
+did not make the last acknowledgement or verified app receipt earlier in
+either adjacent comparison. Frame-gap counts were effectively the same.
 
-**Decision:** keep Kupua's same-image ordering. This workflow did not expose a
-wait for Search before the editor could submit Credit. Stop on the unsafe
-Kahuna payload, rather than treating a faster Commit as correct completion or
-continuing the counterordered speed bracket. No native-input, product policy,
-or deployment performance conclusion follows.
+In each timed window, metadata-editor logs accounted for 3,910 owning GETs
+and 3,910 label POSTs, all HTTP 200. Label POST medians were 72/72/74/72 ms,
+p99s 3.70/3.80/4.17/4.07 s, and 101/101/108/108 requests took at least 3 s.
+Media-api logged 172/175/175/175 successful mgets with p95s of
+645/732/814/649 ms; these are timed-window counts, not uniquely tagged calls.
+The multi-second handler tails are consistent with the previously documented
+[local stall](bug-backlog.md#grid-035), but the access logs do not isolate the
+cause or establish production saturation. Handler times and browser work
+can overlap and should not be added as a wall-clock decomposition.
+
+**Earlier controls:** a 3,910-target UI bracket with concurrent verification
+gave receipt times 137.224/144.579/157.877/157.330 s (off/on/on/off), with exact
+verification in every arm. A separate 50-target mode check proved the live
+switch controlled the production branch: off entered the scheduling path zero
+times and published 106 receipts; on entered it 52 times and published 83.
+That check used a scheduler logpoint and is not latency evidence. All
+instrumentation was removed and the browser reloaded after each bracket.
+
+**Decision recommendation:** the browser-work reduction is real, but there
+is no repeatable live save or browsing benefit in these workloads. Separate
+the validated correctness repairs from a default-on performance commit. The
+synthetic 5,000-target speedup remains valid only in its controlled topology.
+No product policy was changed or committed in this experiment.
+
+### Offline handler reconstruction
+
+Using the retained local access logs, estimate handler start as the logged
+completion timestamp minus the request duration. The four UTC windows below
+run from UI commit to receipt on 15 December. Each matched 3,910 distinct
+owning GET/label POST pairs, all HTTP 200, with neither route crossing the
+window boundaries. The last server POST completion was 2-4 ms before the
+browser's last ACK in every arm. Thrall's rotated and active segments were
+adjacent with no overlap in this window. No new requests were made.
+
+| Arm | UTC window | Slow POST clusters | Any slow POST active | Six slow POSTs active | Neither GET nor POST active, gaps of at least 100 ms | Last ACK to receipt |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A off | 02:43:08.935 to 02:45:38.257 | 17 | 62.919 s | 54.327 s | 0.727 s | 1.868 s |
+| B on | 02:46:07.381 to 02:48:44.864 | 17 | 66.792 s | 57.487 s | 0.715 s | 1.743 s |
+| C on | 02:49:13.223 to 02:51:59.482 | 18 | 73.361 s | 65.473 s | 0.575 s | 1.449 s |
+| D off | 02:52:24.215 to 02:55:09.864 | 18 | 76.374 s | 70.339 s | 2.451 s | 1.825 s |
+
+Slow means at least 3 s; a cluster is a contiguous union of slow handler
+intervals. Median spacing between cluster starts was 8.5-8.9 s. The inferred
+peak was six combined owning GET/POST handlers in every arm, distinct from
+20 browser-outstanding writes. POSTs under 3 s completed at 0.5-0.7/s during
+clusters versus 40.5-43.7/s outside; owning GETs and timed-window mgets still
+completed during clusters. Thrall processed 108-151 records during clusters
+and 13-19 after the last server POST completion per arm. Those downstream
+counts are temporal alignment, not per-write index visibility.
+
+The label handler waits for synchronous Kinesis publication, but the retained
+logs lack publication start/end markers. This is consistent with
+[GRID-035](bug-backlog.md#grid-035), not proof of the stalled phase or why only
+six handlers overlapped. The gaps are not measured scheduler idle time: logs
+lack browser dispatch readiness and group membership, and a handler can be
+active while other work waits. Neither the gaps nor the stall totals establish
+recoverable time. This bracket does not justify raising limits, changing
+rollover, or repeating the run against TEST.
+
+### Browser transport discriminator
+
+Read-only controls on the disposable local Vite metadata proxy returned HTTP
+200 and reported `http/1.1` in Chrome Resource Timing. With six concurrent
+root GETs, all six took about 1 ms from fetch start to request start. With
+12, the earlier six took 1-2 ms and the later six 16-30 ms; a second 12-GET
+control showed 14-18 ms versus 66-71 ms. This reproduces a local six-request
+transport queue without a save. It supports, but does not reconstruct, the
+browser-to-handler gap in the earlier write bracket. It does not identify
+the stalled server phase, establish a hosted transport limit, or justify
+higher write concurrency. No service changes or mutations.
+
+## Verified Peers Behind Standalone Detail Read, 15 December
+
+An [opt-in browser fixture](../../e2e/measurement/mixed-edit-recorder.spec.ts#L114)
+held the full read for a standalone Detail image after two acknowledged
+Credit writes returned matching indexed data. The current observer kept both
+images pending. A fixture-only counterfactual published the already-verified
+peer before waiting for the full read. The standalone image remained pending
+until its own full projection passed the existing checks. Both arms sent
+exactly two writes, read the same two indexed IDs and one full image, and
+published both exact Credit values with Byline preserved after release.
+The follow-up exercised the editor store and a second actual command. With
+the old ordering, a peer's Byline save did not send during a 350 ms window
+while the unrelated full read was held. With peer-first publication, the
+Byline command sent during that hold. The production change calls the same
+publication checks before awaiting the full read. Exact Credit and Byline
+values matched, and the compared arms made the same reads and writes. With
+a stale full response, Detail remained unconfirmed and the peer still saved.
+This is an isolated store/observer result, not a measured typical live gap
+or proof that all successors are affected; some already use an ACK witness.
+
+The focused peer and rollover browser checks and E2E typecheck passed. The
+first full unit run reported seven failures across startup and search tests;
+all 4,455 passed on the full two-worker rerun without test changes. The
+routine browser suite subsequently passed with both changes present, as noted
+below.
+
+Sol's cold review narrowed the scope: an ACK with a replayable metadata
+witness already unblocks the same successor under the old ordering. The
+updated browser comparison confirms that control, compares exact read
+batches rather than flattened IDs, and covers a stale full response. The
+final code checks that Detail still owns the request before starting it.
+The reviewed gain is for successors that need indexed confirmation, not
+ordinary witnessed Credit-to-Byline saves in general.
+
+## Counted Upload Form Page, 15 December
+
+The API datasource now gets the fitting first submitted-order batch page
+and its exact count in one request. The lower-section count stays fresh and
+independent. Pagination, ID probes, server sort, and deleted-duplicate cases
+retain their existing paths. Sol identified a short-response fallback hazard;
+the repair and regression case preserve the known lower-section offset rather
+than filling it with a row from the wrong section. A failed fused read can cost
+one extra request before fallback.
+
+In the opt-in mounted Form comparison, old/new/new/old editability was
+932/235/230/883 ms, with a synthetic 300 ms hold on the removed batch count.
+The preceding bracket measured 880/217/188/861 ms. Each old arm used one
+separate batch count, and each new arm instead used one counted row request.
+These timings show a dependency on the measured route in that fixture, not
+a live or typical speedup. The 129 owning DAL tests, E2E types, both focused
+browser checks and all 4,456 full unit tests passed. On 16 December the full
+routine browser suite passed 612/612 in 10.3 minutes. Port 9220 was occupied
+by the intended Kupua fixture Elasticsearch, not a conflicting listener.
+
+**Not selected:** journal projection caching preserved exact journal output
+but measured 26/27/23/21 ms at the 5,000-item receipt shape (old/new/new/old).
+Independent collection creates would need stronger protection against a
+later tree response missing a prior write. Skipping a re-upload's recovery
+baseline could forfeit recovery if an earlier positive becomes stale after
+external deletion. Replacing the bounded observation membership check with a
+set did not have evidence of a material app-level wait. None was shipped.
+
+## Form Keywords Arrow With Held Observation, 15 December
+
+A temporary mounted Form fixture held indexed readback after a source Keywords
+save was acknowledged. With and without a raw metadata write witness, the
+actual arrow stayed disabled and submitted no peer save while the Form still
+displayed old Keywords. After the updated image was published, the arrow
+submitted the exact updated Keywords to the peer. Both cases passed. The held
+interval was artificial, not a live latency measurement.
+
+The ACK's expected Keywords are computed before the write. The optional
+fingerprint covers returned overrides for write ordering, not the current
+effective source image or its grant. Independent review confirmed that even a
+matching response cannot rule out a newer source edit before applying to peers.
+Observation is a later check, not an atomic guarantee across images. Do not
+enable the arrow on ACK or queue a click merely to defer the same write. No
+product change; the temporary fixture was removed from the routine app suite.
+
+## Bulk Rollover With Held Write and Readback, 15 December
+
+An [opt-in browser fixture](../../e2e/measurement/mixed-edit-recorder.spec.ts#L30)
+submitted 201 Description edits through the real store and scheduler with four
+synthetic write permits. It held target 100's write acknowledgement, the first
+observation response, and group two's preflight separately. Group two's
+preflight started before target 100 acknowledged. While preflight was held,
+99 writes had completed, one was active, and no updated image had been
+published. Releasing preflight let groups two and three write: 200 writes
+completed with the same one write and observation still held. The first
+group-two write started 1 ms after preflight returned on the fixture clock.
+After releasing the remaining holds, all 201 expected values were published,
+with the unrelated Credit intact in the synthetic readback. Peak two write
+flights stayed within the fixture's four permits. The focused probe repeated
+and E2E typechecking passed.
+
+This refutes a rollover wait on the previous group's final ACK or observation
+in this representative disjoint case with observation capacity available. It
+does not measure real service latency, prove saturation behavior, or justify
+speculating past a preflight that has not returned fresh authority. No product
+changes, live requests, or restart.
+
+## Full Frame Batch Discovery Reuse, 15 December
+
+The now-retired opt-in fixture
+ran the real crop command at the configured concurrency on 20 synthetic
+targets per arm. Only the mocked Cropper root lookup was shared within an arm.
+In current/shared/shared/current order, root GET counts were 20/1/1/20; each
+arm still made 20 fresh image reads and exactly 17 expected POSTs. Revoked
+authority, an existing full frame and a refused sending mark caused no POST;
+a mismatched receipt remained uncertain and was not replayed.
+
+The command phase took 411/172/173/412 ms with an injected 25 ms root lookup
+and 15 ms crop POST. That demonstrates a mechanism, not a real speed estimate:
+the fixture does not exercise the batch runner, live rendition or indexing,
+or discovery failure and renewal under shared waiting. E2E typecheck passed.
+
+Cropper's authenticated root returns a configured destination, not image
+authority. Independent review favored batch-only successful discovery reuse
+over in-flight-only sharing if real serial lookup cost is material. Preserve
+per-command fresh image and crop-link checks, journal veto, exact receipts,
+and independent observation. Never retain discovery failures, carry the link
+into another batch or restored run, or retry a write. Shared discovery
+failure, throttling and session loss need explicit tests before adoption.
+
+**Disposable-local discovery check.** The reopened media-api app reported
+local topology, the API root advertised local Cropper, and six serial Cropper
+root GETs returned the expected destination. The first took 677 ms through
+body decoding; the next five took 13-17 ms. The cause of the first delay is
+unknown, and sharing successful discovery cannot eliminate that first lookup.
+At two workers, a 10-target batch has four subsequent idealized waves, or
+roughly 50-70 ms of repeat lookup time at these samples before other effects.
+This is a sizing estimate, not a bound or a measured crop speedup. No crop
+POSTs were sent. Keep current discovery unless a real workload shows repeated
+lookups on the critical path at a material scale.
+
+## Mixed-Format Upload: Transfer and Processing Attribution, 15 December
+
+Two fresh cohorts used the same 17 source files (10 JPEGs, six TIFFs, one PNG),
+412,721,356 bytes per arm, on the same disposable backend. ExifTool modified
+copies only; captions and dimensions matched. Fresh hashes were absent from
+media-api and loader. The now-retired opt-in recorder
+applied the staged files through each Upload input, with bounded local write
+guards and blocked fetch/XHR controls. The first Kahuna start was excluded:
+one successful bulk prepare, zero storage writes, then the guard refused the
+XHR-to-fetch capability handoff. The corrected recorder used a fresh cohort,
+not a replay. The valid arms ran serially and had no guard trips.
+
+| Boundary from input change | Kupua | Kahuna |
+| --- | ---: | ---: |
+| Last storage PUT acknowledged (17/17 in each) | 24.051 s | 11.871 s |
+| Last QUEUED update acknowledged (17/17 in each) | 24.089 s | 11.891 s |
+| Last app-observed COMPLETED | 176.069 s (17/17) | 97.414 s (15/17) |
+| Last filename Description acknowledged | 176.787 s (16/16) | 97.659 s (14/16) |
+| Captured app status GETs | 226 | 736 |
+
+Independent indexed readback found all 17 images in each arm. Kupua had 16
+exact filename Descriptions in raw and effective metadata plus one embedded
+Description without an override. Kahuna matched 15/17 effective and raw
+Description outcomes, including the embedded one, and lacked two filename
+Descriptions. Independent loader readback showed all 17 Kahuna files COMPLETED
+after its status requests had stopped; its mounted batch had 15 uploaded.
+This is an incomplete Kahuna workflow, not a correct-completion speed win.
+There was one extra diagnostic pass of 17 status reads during the Kupua tail,
+excluded from the app count. Neither arm continuously sampled exact indexed
+availability or edit control readiness. Both recorders restored their wrappers.
+
+The loader logs paired one QUEUED request, processing start and successful
+processing marker for every file in both arms. The last successful processing
+marker came 145.274 s after the final queue response in Kupua and 154.744 s in
+Kahuna. The respective last files waited 143.019/119.298 s from their own queue
+responses to processing start, then spent 2.255/35.446 s in processing. Allowing
+for differences in browser/server response boundaries, the final processing
+markers were roughly 169/167 s from each input change: the 12.2 s transfer lead
+did not carry through at the same size. Queue updates are a reference point,
+not proof of enqueue time or of what delayed processing. This one sequential
+local pair does not establish what caused the queue variation or prove a
+polling or transfer concurrency benefit. Retain current upload behavior.
+
+## UI Label Progress Comparison on Local Grid, 15 December
+
+On foreground Vite Kupua with 3,911 results on disposable local Grid, the
+now-retired recorder used the rendered
+first checkbox and Shift-clicked the last checkbox, then checked exact
+selection membership. The label was submitted through the visible Add Label
+control. Search seeking was setup only. An entry logpoint verified batching
+off/on/on/off in the same build and was removed before the tab reloaded.
+Each arm used a fresh label on the same 1,500 targets and an untouched control.
+
+| Arm | Last write acknowledged | App receipt finished | First exact sweep, start / return | Scroll gaps over 50 ms / max |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 44.990 s | 46.214 s | 45.662 / 49.711 s | 24 / 217 ms |
+| On | 47.369 s | 48.119 s | 47.600 / 51.848 s | 24 / 167 ms |
+| On | 46.112 s | 47.290 s | 46.876 / 51.046 s | 23 / 216 ms |
+| Off | 47.945 s | 49.170 s | 48.558 / 52.262 s | 24 / 126 ms |
+
+Times start at the label button click. The verifier swept sequential chunks
+of up to 200, so late starts slipped when the previous sweep was still running.
+The returned match is not an exact all-images indexing timestamp. Every arm
+recorded exactly 1,500 successful label POSTs, 20 peak outstanding writes, and
+1,572-1,575 instrumented app reads. Exact labels, checked unrelated fields, and
+the control verified independently in every arm. A scripted scroll from 5 to
+11 s covered 2,934-2,999 px, not a native wheel comparison. Both 10-target UI
+controls also verified (off/on first matching sweep returned at 2.171/2.051 s).
+A separate direct-store diagnostic on the same local stack gave mixed
+completion times and is not pooled with this UI comparison.
+
+**Decision:** no repeatable live completion or responsiveness gain at 1,500
+targets in this bracket. This does not invalidate the controlled 5,000-target
+browser result, but does not justify growing the corpus just to repeat it on
+live Grid. No scheduling policy changed.
+
+## Dispatch-Only Progress Prototype, 15 December
+
+Sol's review vetoed deferring per-image outcomes or relying on a bounded
+receipt that cannot represent every live group. The default-off prototype
+only delays queued-to-submitted publication for unbounded bulk receipts.
+Focused Chromium checks verified exact labels, transport-triggered Stop,
+successor ordering and obsolete callbacks, including a synthetic visibility
+event. They do not exercise real tab backgrounding or transport recovery.
+
+| Label targets | Immediate / prototype completion | Fixed scroll gaps over 50 ms |
+| ---: | ---: | ---: |
+| 5 | 547 / 545 ms | Not measured |
+| 999 | 3.472 / 3.334 s | 1 / 0 |
+| 5,000 | 46.031 / 34.778 s | 13 / 15 |
+
+All edits were verified in the mounted loopback fixture. At the cap,
+publication and synchronous subscriber time fell from 28.6 to 16.8 s.
+One pair per size, prototype first at 999 only. This supports a remaining
+completion lead, not smoother browsing or shared-service performance.
+Keep off pending a reversed cap pair and real hide/show and recovery checks.
+
+The next cold review found gaps in the browser witnesses, not a new
+write-ordering regression in the narrowed store. The strengthened label
+probe counts attempts before forwarding and distinguishes acknowledgement
+from observation. It verified the same-image successor, synthetic visibility
+flush and re-arm, and disposal of a known pending callback. In a separate
+mounted reload test, the fixture applied one write but dropped its response;
+the journal recorded it as uncertain and a peer as unsent. Reload sent only
+the peer, both stored labels were exact, and the journal closed. Headed
+Chromium tab switching left the saving document `visible`, so real hide/show
+was not verified and the reversed cap benchmark was not run in this round.
+An MCP tab switch produced no visibility event. A headed manual run reached
+the pending-frame prompt, but a physical tab switch and minimizing/restoring
+the window did not release its hide/show gate. That run was stopped without
+verifying final writes. It used synthetic data, not live Grid.
+
+A separate reversed-order timing pair ran the prototype first and verified
+5,000 exact label writes in each arm, all acknowledged and observed, with no
+duplicate attempts. Completion was 48.655 s immediate versus 35.131 s
+prototype. The fixed scroll window recorded 16 versus 15 gaps over 50 ms,
+with maxima of 100 versus 133 ms and travel of 2,272 versus 2,186 pixels.
+This replicates faster completion in the rendered fixture, not smoother
+browsing. Keep the prototype off: real hide/show remains unverified.
+
+### Frame-independent prototype
+
+Regular headed Chrome produced no visibility events in a two-page control.
+The prototype now has no visibility listener or visibility-based policy.
+In the mounted fixture, an acknowledgement published before any progress
+callback, a current callback published, and replaying that callback could
+not consume or replace a newer one. Successor ordering and exact labels
+held through settlement. A forced exception before final publication kept
+all 50 acknowledged outcomes, and a lost-response reload with a witnessed
+held frame did not replay the uncertain write. These are adversarial
+fixture checks, not observations of browser freezing or eviction.
+
+At 5,000 labels, prototype-first completion was 34.118 s versus 46.326 s
+immediate, with 5,000 acknowledged and observed writes in both arms and
+no duplicate attempts. The scroll window had 14 versus 11 gaps over 50 ms
+and maxima of 150 versus 183 ms (prototype versus immediate). Do not infer
+smoother browsing from those results.
+
+### Default enablement
+
+The shared metadata editor now batches only queued-to-submitted display
+progress by default for unbounded bulk receipts. Bounded receipts and
+per-image outcomes still publish immediately. This supersedes the earlier
+default-off decision. With no visibility listener or dependency on frame
+delivery for execution or settlement, real hide/show is no longer an adoption
+gate; browser freezing and eviction were not verified.
+
+Mounted checks covered pending, current and obsolete callbacks, exact writes
+for Stop and a same-image successor, disposal, and journal recovery after a
+lost response without replaying the uncertain write. On exceptional exit, a
+sent target with no recoverable outcome was reported as uncertain, and
+never-started targets as unsent. The fixed-duration rendered comparisons
+support faster verified completion at 5,000 labels in the loopback fixture,
+not smoother browsing or a live shared-service throughput claim.
+
+## Rejected Credit During Rights, 15 December
+
+The opt-in browser witness uses the real editor, scheduler and Rights
+continuation with stubbed commands and a controlled clock. One target's
+Credit write returns 403; a second target stays in flight to keep the bulk
+save open. The first target's derived Rights write then acknowledges.
+
+| Mode | Rejection shown before derived acknowledgement | First target writes after rejection | Final Credit on first target |
+| --- | --- | --- | --- |
+| Immediate publication | Yes | Derived only | Rights credit |
+| Deferred receipt used as authority | No | Derived, then extra Credit write | Manual credit |
+| Deferred receipt, reassertion reads active command result | No | Derived only | Rights credit |
+
+The peer's intended Credit completes in all three arms. This reproduces a
+wrong extra write and changed value in the unsafe prototype, not in current
+product behavior. The protected arm establishes that one authority decision
+can be separated from a deferred snapshot. It is not a proposal to delay
+user-visible errors and does not prove recovery, live transport uncertainty,
+other receipt consumers, or the protected implementation's performance.
+
+The rollover extension used 101/102 Credit targets with an initial group of
+100. Rights finished only after the rejected target's operation retired and
+while a later target was still held. With and without a later completed item,
+the production refusal record prevented a second Credit write and retained
+Rights credit. The unmodified display in these rollover controls also
+retained the rejection; the original active-group counterexample was not a
+reproduced rollover failure. Production display coalescing was still off
+when these controls ran.
+
+## Mounted Progress Correctness Checks, 14 December
+
+The opt-in mounted label fixture replayed 999 targets with intermediate
+display callbacks withheld. This models unavailable frame delivery without
+changing browser visibility or timer throttling. The tests invoke the mounted
+store and verify the independent fixture's stored label membership.
+
+- **Stop at transport:** both baseline and candidate stopped at 30 dispatches,
+  then observed exactly those 30, with no later sends. Both returned 370
+  explicit stopped entries and 599 untouched targets from never-started groups;
+  the existing UI counts omitted targets as not saved. The terminal receipt
+  stayed stable when obsolete callbacks were delivered after settlement.
+- **Overlapping saves and successor:** both modes submitted the other label
+  batch during dispatch and removed the first actually dispatched image's
+  label only after its add acknowledged. Both related saves were observed,
+  all 999 primary writes were sent once, and final sets were exact. Injecting
+  canceled callbacks during the active candidate did not publish a stale view.
+- **Active disposal:** the original experimental callback published after
+  disposal even though no further writes escaped; a `saving` state check is
+  insufficient. The hardened injection rejects disposed or stopped saves and
+  obsolete generations. Six deliberately delivered callbacks left the store
+  unchanged after disposal; dispatch stayed at the already-sent 30.
+
+These checks support a display-only design, not shipping the route patch. The
+product implementation must still validate actual hide/show behavior, journal
+recovery and session-loss/uncertain-write outcomes, with no frame dependency.
+The experiment does not prove production cancellation, live backend timing,
+or a shared implementation across independent stores.
+
+## Mounted Progress Coalescing Across Edit Families, 14 December
+
+Extended the same opt-in fixture and publication-only intervention to labels,
+Description replacement, and publisher Rights with derived metadata. All arms
+confirmed every intended target with zero exclusions and an untouched control.
+The fixture state also checked exact Description overrides (including retained
+domain metadata), Rights and derived replacements, and write counts for both
+non-label families. These are synthetic loopback runs of the rendered app.
+
+| Targets | Labels, baseline / coalesced | Description, baseline / coalesced | Rights, baseline / coalesced |
+| ---: | ---: | ---: | ---: |
+| 5 | 544 / 544 ms | 542 / 550 ms | 554 / 551 ms |
+| 50 | 569 / 619 ms | 589 / 592 ms | 623 / 617 ms |
+| 999 | 3.905 / 3.243 s | 5.029 / 4.194 s | 7.064 / 5.534 s |
+| 5,000 | 54.229 / 26.356 s | 52.177 / 33.776 s | 129.670 / 74.410 s |
+
+The 999-target row uses candidate-first runs with a fixed 1.5 s programmed
+scroll, at 750-2,250 ms from submit, and near-matched travel. Earlier
+baseline-first 999-target runs also gained in all three families. At 999,
+frame gaps over 50 ms in that fixed window were 0/0, 1/0 and 2/0 respectively.
+The 5,000-target label pair used the earlier progress-relative scroll; the
+5,000-target Description and Rights pairs used the fixed schedule. At the cap,
+fixed-window gap counts were 13/14 and 13/12 respectively; worst gaps were
+167/67 and 167/183 ms. Those results do not establish smoother browsing at the
+cap or represent physical input. At five and 50, publication cost was only
+about 0-10 ms at baseline, and no completion benefit was established.
+
+**Decision:** the large-save benefit is not label-specific. Design around
+intermediate publication, not field names. Keep immediate publication for
+interactive and terminal/control transitions; use existing bulk semantics as a
+starting point, not a new cutoff extrapolated from these sparse volumes. Tests
+cover representative accumulating, bounded, and two-stage receipts, not every
+field or operation. Grouped archive/photoshoot, collection/lease changes and
+separate lifecycle/crop/upload stores are not validated by these arms. The
+experimental route patch is not a product implementation. Keep multi-group
+ordering, successor, Stop and background/disposal checks before adoption.
+
+## Mounted Large Label Progress Coalescing, 14 December
+
+The [opt-in Chromium fixture](../../e2e/measurement/mixed-edit-recorder.spec.ts)
+rendered Grid and the selected metadata panel on loopback. Both arms used the
+real editor, wire commands, in-memory indexed fixture, and normal journal and
+gate paths. Only the experimental arm coalesced intermediate label progress
+publication by frame. Every successful arm observed the exact intended labels
+with zero exclusions and an untouched extra control.
+
+| Targets | Order | Save finished, baseline / candidate | Frame gaps over 50 ms, baseline / candidate |
+| ---: | --- | ---: | ---: |
+| 999 | Baseline first | 3.884 / 2.847 s | 0 / 0 |
+| 5,000 | Baseline first | 54.229 / 26.356 s | 433 / 129 |
+| 5,000 | Candidate first | 55.723 / 28.034 s | 448 / 168 |
+
+At 5,000, measured time in intermediate publication and synchronous subscribers
+fell from 29.1-29.8 s to 2.88-3.06 s. Pending-field time overlaps the publication
+measurement; do not add it. Key computation was much smaller. The scroll phase
+was delimited by outcome progress, so the arms did not scroll for equal times
+or distances. These are scripted frame callbacks with timing hooks, not paint,
+physical wheel, or live-service throughput. Separate 999-target Stop arms
+verified 278/280 saved and observed targets and 721/719 stopped targets (baseline
+/ candidate), exact stored membership, and terminal stability across two frames.
+Those arms called store Stop after published progress, not the same transport
+milestone; they are not equal cancellation-timing evidence.
+
+**Decision:** advance a product design for display-only progress coalescing.
+At flush, rebuild from current live chunks and completed items, never a captured
+receipt. Keep ordering, journal, Stop, halt, and terminal outcomes independent
+of frame delivery. Before shipping, verify multi-group and overlapping saves,
+successor ordering, Stop at a transport milestone, and hidden/disposed-tab
+behavior; then compare fixed-duration rendered browsing and verified completion.
+No live uploads were needed for this attribution.
+
+## Upload Tail Retry Phase Check, 14 December
+
+The [standalone model](../../experiments/upload-tail-phase.test.mjs) checks
+a last pending upload against the current initial two-second retry interval.
+Moving just the first retry from 2 s to 1 s while retaining the 4 s retry
+gains 1 s when readiness arrives by 1 s, but loses 2 s when it arrives
+between 1 s and 2 s. Keeping the 2 s retry avoids that loss at the cost of
+an extra status read, or an extra exact-image read if loader status has
+completed but the image is not visible. This is an analytical counterfactual
+with zero-duration reads, not a live workload distribution or a test of the
+editor's failure and follow-up paths. No mutations ran.
+
+**Decision:** reject an unconditional early retry without a read budget or
+a signal that distinguishes ready uploads from misses. The earlier usable-image
+witness still establishes an opportunity in individual runs; it does not
+justify the timer change.
+
+## Replacement Read Overlap in Local Grid, 14 December
+
+The now-retired mounted-browser probe
+compared serial/overlap/overlap/serial at five targets and reversed that order
+at fifteen. Same targets within each bracket, fresh grants, distinct synthetic
+Description replacements, and one untouched control. Vite Kupua in foreground
+on disposable local Grid; a transport counterfactual allowed four outstanding
+speculative owning reads, not a product implementation. The renewal-aware
+guard allowed exactly 80 successful PUTs. Each mounted receipt observed every
+target, and independent mgets confirmed exact raw/effective values, unrelated
+fields and control preservation. No trips or pending writes at teardown.
+
+| Targets | Policy | First PUT (ms) | Receipt finished (ms) | First matching independent sample returned (ms) | Peak prerequisite reads |
+| ---: | --- | --- | --- | --- | ---: |
+| 5 | Serial | 134 / 87 | 896 / 2,017 | 739 / 1,654 | 5 |
+| 5 | Overlap | 79 / 64 | 1,789 / 1,765 | 1,660 / 1,769 | 9 |
+| 15 | Serial | 162 / 264 | 1,986 / 1,604 | 1,707 / 1,717 | 15 |
+| 15 | Overlap | 126 / 209 | 1,245 / 3,103 | 1,252 / 3,693 | 19 |
+
+Both policies used two prerequisite GETs per target; background indexed read
+counts and requested IDs varied. Independent sampling is coarse and adds
+traffic; an exact match is not the publication instant. Overlap advanced the
+first PUT in all adjacent pairs but did not consistently shorten confirmed
+completion. The 15-target overlap acknowledgements also varied (746/1,451 ms
+versus serial 434/600 ms), with no causal load attribution from this bracket.
+**Decision:** retain serial; no size cutoff or live large-save expansion on
+this evidence. The separate fixture sweep is not a rendered 5,000-target
+browsing or shared-service capacity result.
+
+## Replacement Read Overlap by Volume, 14 December
+
+The opt-in Chromium fixture used the real editor, command, 100-target groups,
+write permits, and indexed receipt. Transport had fixed synthetic delays (8 ms
+original, 12 ms owning, 4 ms write/readback), immediate visibility after a write,
+and no service contention or rendered Grid. One arm per setting per size, with
+alternating serial/overlap order. Each arm sent one PUT and two prerequisite
+GETs per target. Independently inspecting the fixture's saved bodies verified
+every exact Description append and retained Credit; the real observer published
+every target with zero exclusions. Indexed read counts and IDs matched between
+settings at each size.
+
+| Targets | Receipt finished, serial / overlap | Peak outstanding reads, serial / overlap |
+| ---: | ---: | ---: |
+| 5 | 552 / 532 ms | 5 / 10 |
+| 15 | 542 / 532 ms | 15 / 30 |
+| 25 | 542 / 530 ms | 20 / 40 |
+| 50 | 542 / 530 ms | 21 / 41 |
+| 500 | 1,084 / 889 ms | 21 / 42 |
+| 1,000 | 1,769 / 1,345 ms | 22 / 42 |
+| 5,000 | 7,280 / 4,969 ms | 22 / 42 |
+
+First PUT moved 8-20 ms earlier. A third arm tried a fixed four-read budget:
+when all slots were occupied, the command used the existing serial path instead
+of waiting. At 15, 50 and 5,000 targets it settled at 530, 532 and 6,445 ms with
+peaks of 19, 25 and 26. These are browser-side concurrent fixture reads, not
+backend work or capacity. No callback gap exceeded 50 ms in this store-only
+fixture; this does not address the measured stalls with a rendered Grid.
+
+**Decision:** no evidence for a size cutoff or unrestricted overlap. The
+budgeted mechanism is a candidate across sizes, not a selected limit. Keep
+serial by default. Verify a meaningful gain for common small saves with live
+service timing before expanding, and keep a rendered large-save check for
+browsing, exact outcomes, Stop, and load. The fixture's generous parallel
+transport and immediate visibility cannot predict any of those outcomes.
+
+## Small-Edit Counterfactuals, 14 December
+
+Two isolated opt-in browser cases ran current command/observer code with
+experimental changes injected only into the served fixture modules. These
+are controlled-clock mechanism checks, not live timing or rollout evidence.
+
+- **Label first-read hold: rejected.** With a 100 ms cutoff, the same ten
+  exact writes and indexed publications settled at 737 rather than 1,160 ms
+  in one visibility phase, but at 737 rather than 660 ms in another. With a
+  slow acknowledgement, settlement stayed at 840 ms and the first read grew
+  from one to nine IDs. Keep current scheduling.
+- **Scalar read overlap: startup mechanism supported.** The command sent an
+  exact Description append preserving Credit and domain metadata at 106 rather
+  than 195 ms in a fixture with 70/90 ms original/owning read delays. Healthy
+  work stayed two GETs and one PUT. A missing full-image edit link blocked both
+  variants, but overlap spent an extra owning GET. Earlier local singleton read
+  spans imply only 20-25 ms of ideal idle overlap. Neither the fixture nor
+  those spans prove earlier indexed completion or a safe shared-service peak.
+  See the plan for the proposed singleton boundary and remaining gates.
+  The same experiment was extended without field-specific branches: Description
+  append, Credit overwrite back to its original (removing the override), Location
+  partial overwrite (preserving country), and Keywords add (preserving the
+  original member) all produced exact replacement maps with the same healthy
+  request count. First PUTs moved 84-89 ms earlier in that fixture run. This
+  supports the shared `edit-metadata` command as the candidate boundary, not
+  separate field policies or applying the mechanism to other command families.
+
+## Ten-Image Label Startup and Indexed Readback, 14 December
+
+Two Kupua-only diagnostic saves on the verified disposable local Grid, using
+the mounted Vite editor and a distinct synthetic label in each arm. The same
+ten targets had fresh edit grants, with one disjoint control. The startup relay
+guard allowed exactly ten label POSTs per arm, all successful, with no guard
+trips or pending writes. Independent mget verified all expected labels,
+unchanged unrelated fields and the untouched control. This is attribution,
+not a Kahuna repeat or a candidate-policy test.
+
+- **Startup arm:** the group preflight ran at 5-107 ms from submit (request to
+  decoded body). The first writer's owning GET ran at 113-168 ms, followed by
+  its POST at 169 ms. Ten owning GETs ran. All writes acknowledged by 328 ms;
+  the receipt settled at 2,405 ms and independent verification at 2,560 ms.
+  The startup path was dominated by the two sequential reads, not the time
+  between a decoded owning GET and dispatch.
+- **Visibility arm:** all writes acknowledged by 237 ms. The app's first
+  observation sampled one acknowledged target at 164-221 ms and missed. Its
+  10-target read at 666-774 ms also missed; an independent shadow mget at
+  789-847 ms matched all ten. The next app read at 1,167-1,258 ms matched all
+  ten and the receipt settled at 1,352 ms; independent verification finished
+  at 1,509 ms. The second shadow slot was cancelled because the save settled.
+  The shadow answer was available 320 ms before the app's next request began;
+  this is one interval with proven searchable state, not a publication
+  timestamp or a demonstrated speedup. The shadow read added work.
+
+**Decision:** retain fresh preflight, owning reads and the current cadence.
+For a bounded candidate, test whether reusing the existing first observation
+for an all-target check after a quickly dispatched small label batch changes
+confirmed completion, with a cutoff that retains early observation if dispatch
+has a slow tail. The first partial observation was a miss in this arm; it can
+be useful in other phases. Compare exact indexed state and receipt, slow and
+mixed outcomes, and read requests **and IDs**; a wider first read isn't free.
+Do not infer a net saving from this one visibility window or transfer a
+candidate policy to other edit kinds.
+
+## Browsing During a 999-Image Label Save, 14 December
+
+One bounded foreground Vite diagnostic on disposable local Grid, not a Kahuna
+comparison. Verified ApiDataSource, local topology and the JVM's loopback
+Elasticsearch connection. The mounted editor submitted 999 fresh-grant targets
+from a 1,510-result search; one more image was a disjoint control. The guarded
+save sent exactly 999 label POSTs, all successful, with no guard trips. The
+receipt finished at 25.624 s with no exclusions. Independent readback finished at
+29.028 s and confirmed exact labels on all 999, unchanged checked unrelated
+fields on all 1,000, and an unchanged control. Browser cleanup was verified.
+
+Compared a six-second, 1,500-pixel programmatic forward/reverse scroll before
+submit with the same programmed workload after at least 20 writes had started.
+Used frame callbacks, Long Tasks and Long Animation Frame script attribution;
+these are not native input, presented frames, or a matched performance campaign.
+
+| Window | Frame gaps over 50 / 100 ms | Maximum gap | Long tasks | Script time attributed to `useScrollEffects.ts` |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 16 / 0 | 67 ms | 10 | 643 ms |
+| Saving | 19 / 1 | 124 ms | 6 | 688 ms |
+
+The active window also attributed 203 ms to two `grid-api-search-adapter.ts`
+script entries. The save produced 2,050 subscribed store notifications and
+published up to 999 receipt items. Notification count is not CPU cost; script
+attribution can include callees and does not isolate receipt publication or
+React subscriber work. The idle window already had substantial scroll work.
+The active window was only an early slice and cannot rule out late or larger
+save stalls. **Decision:** no evidence here to change receipt publication or
+read/write policy. For a further responsiveness study, first isolate edit-only
+work from the same retained scroll workload and cover a later save window.
+
+## 100-Image Rights Tail Attribution, 14 December
+
+One authorized, instrumented Vite Kupua save on disposable local Grid. The
+foreground MCP Search tab used `ApiDataSource` and reported local topology;
+the local Grid JVM had loopback Elasticsearch connections. The mounted editor
+replaced only the Creator in an existing, freshly grant-checked cohort of 100
+equivalent Publisher Photography images. No setup writes, Kahuna arm, cadence
+change or restore. The renewal-aware guard passed its fetch/XHR control and
+allowed exactly 100 Rights PUTs and 100 derived POSTs, all HTTP 200, with zero
+trips. Peak guarded writes awaiting response headers was 20, not server
+concurrency. The receipt observed all 100 with no exclusions at 8,988 ms.
+Independent mget at 9,547 ms confirmed exact Rights and raw/effective Byline,
+Credit and Image Type; checked unrelated fields and the untouched control were
+unchanged. The guard restored with no pending writes.
+
+After the last Rights acknowledgement, up to five read-only shadow mgets
+could sample up to 20 recent acknowledgements still waiting after an app read
+miss. Three ran (20, 20 and 12 IDs; the last two slots had no eligible waiters).
+They never fed app state. App mgets in the capture separately totalled 29
+requests and 441 IDs. Eight targets had an exact Rights and grant match decoded
+by a shadow read before the app started its matching read; none were among
+the final eight derived acknowledgements. Times below are from submit:
+
+| Boundary for the final eight derived acknowledgements | Time |
+| --- | ---: |
+| Rights PUT acknowledgements | 6,099-6,311 ms |
+| Last negative sample started / decoded | 6,862 / 6,937 ms |
+| Matching shadow read started / decoded (12 pending targets, including these eight) | 7,262 / 7,419 ms |
+| App matching read started / decoded | 7,372 / 7,441 ms |
+| Derived POST dispatch after matching app body | 1-4 ms |
+| Derived POST acknowledgements | 7,570-7,689 ms |
+
+The last eight were absent from the negative sample. The next shadow read
+started 110 ms before the app's matching request, but had a confirmed answer
+only 22 ms before the app decoded its own. This brackets searchable visibility;
+it does not timestamp index publication or prove what an earlier app request
+would have returned. The shadow reads also add load and this is one arm, not a
+paired timing or capacity result. **Decision:** early searchable targets exist,
+but this run does not show a material observer delay on the completion tail.
+Neither additional polling nor a permit change is supported. Keep policy and
+do not repeat the arm without a new decision it can answer.
 
 ## Description During 100 Rights Edits: Disposable Local Grid
 
