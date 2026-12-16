@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { LocalstackContainer } from '@testcontainers/localstack';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedNetwork } from 'testcontainers';
-import { CHEKOV_IMAGE, gridRouteLabels } from '../chekov.ts';
+import { CHEKOV_IMAGE, gridRouteLabels } from './chekov.ts';
 import {
   DOMAIN, EMAIL_DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
   GRID_IMAGE, IMGOPS_ALIAS, IMGOPS_NGINX_CONF, IMGOPS_PORT,

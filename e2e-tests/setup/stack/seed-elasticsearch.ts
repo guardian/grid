@@ -10,8 +10,8 @@
  * `hits.hits[]` as `{ _id, _source }`. Each document is (re)indexed under its `_id` — the
  * stale `_index` recorded in the fixture is ignored in favour of the live alias.
  */
-import { loadImageFixtures } from './image-fixtures.ts';
-import { pollUntil } from './poll.ts';
+import { loadImageFixtures } from '../image-fixtures.ts';
+import { pollUntil } from '../poll.ts';
 
 /** Alias the Grid app assigns to the live images index (dev service-config `es.index.aliases.current`). */
 const IMAGES_ALIAS = 'Images_Current';

@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { StartedTestContainer } from 'testcontainers';
-import { DOMAIN, IMGOPS_HOST, OIDC_HOST, SERVICE_CONFIGS } from './constants.ts';
+import { DOMAIN, IMGOPS_HOST, OIDC_HOST, SERVICE_CONFIGS } from '../constants.ts';
 
 export const CHEKOV_IMAGE = 'ghcr.io/guardian/chekov/nginx:sha-4841ed355fb10451dc697ef164a59fba01f7dfbc';
 
