@@ -61,6 +61,11 @@ postCreateCommand:
     workingDirectory: "./e2e-tests"
   - cmd: "./node_modules/.bin/playwright install chromium --with-deps"
     workingDirectory: "./e2e-tests"
+  # Makes `# Evidence:` comments in feature files clickable. Not on the Marketplace, so fetch it
+  # (pinned to a commit) and package it with its installer, which needs fflate from `npm ci`.
+  - cmd: "base=https://raw.githubusercontent.com/guardian/end-to-end-testing/cd68d97649abf2fbb4b2b4f6fd9382ef70206471/vscode-evidence-links && curl -fsSL --create-dirs --output-dir node_modules/.vscode-evidence-links -o package.json $base/package.json -o extension.js $base/extension.js -o evidence.js $base/evidence.js -o install.mjs $base/install.mjs && node node_modules/.vscode-evidence-links/install.mjs || echo \"Skipping evidence links extension install\""
+    workingDirectory: "./e2e-tests"
+    logLine: "Install-evidence-links-extension"
   # VS Code picks up plugins installed by the Copilot CLI from ~/.copilot/installed-plugins.
   - cmd: "copilot plugin marketplace add guardian/agentsy && copilot plugin install feature-files@agentsy || echo \"Skipping feature-files plugin install\""
     workingDirectory: "."
