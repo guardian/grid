@@ -4,6 +4,12 @@ Playwright + [`playwright-bdd`](https://vitalets.github.io/playwright-bdd/) e2e 
 run against a full Grid stack. Scenarios live in [`features/`](features) (Gherkin) with the
 step definitions in [`steps/`](steps).
 
+Stack code lives in [`setup/`](setup), static data in [`fixtures/`](fixtures), and
+Dockerfiles and entrypoints in [`container-images/`](container-images). Search scenario
+planning notes live in [`docs/search/`](docs/search), and generated files go under
+`target/`. The stack also uses Grid's [`dev/`](../dev) CloudFormation templates, local
+OIDC provider, and imgops image, and builds Grid from the repository root.
+
 ## Running the tests
 
 Before starting the stack, run `mkcert -install`. Testcontainers pulls the published
@@ -14,12 +20,12 @@ in its workflow. Set `CAROOT` to select another mkcert CA directory.
 
 ### 1. CI (production mode)
 
-This is what [`.github/workflows/playwright.yml`](../.github/workflows/playwright.yml) does,
+This is what [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml) does,
 and how you reproduce a CI failure locally:
 
 ```bash
 # From the repo root: build the CI image the harness runs.
-DOCKER_BUILDKIT=1 docker build --target ci -f e2e-tests/images/Dockerfile -t grid-e2e-ci .
+DOCKER_BUILDKIT=1 docker build --target ci -f e2e-tests/container-images/Dockerfile -t grid-e2e-ci .
 
 cd e2e-tests
 npm ci
@@ -28,7 +34,7 @@ npx playwright install --with-deps chromium
 CI=true npm test
 ```
 
-`grid-e2e-ci` ([`images/Dockerfile`](images/Dockerfile)) bind-mounts the repo over
+`grid-e2e-ci` ([`container-images/Dockerfile`](container-images/Dockerfile)) bind-mounts the repo over
 `/build`, builds Kahuna's production bundle once (`bun install --frozen-lockfile` +
 `GRID_BROWSER_COVERAGE=true npm run dist`), stages
 the services with `sbt e2eStage` and runs the staged applications in production mode,
@@ -84,7 +90,7 @@ enable proxy trust.
 
 Sign-in happens once per run, in the `auth` setup project
 ([`setup/auth.setup.ts`](setup/auth.setup.ts)), which signs in every test account and saves
-their sessions to `playwright/.auth/`. Every `chromium` scenario starts from the full-access
+their sessions to `target/.auth/`. Every `chromium` scenario starts from the full-access
 account's session. Scenarios that need a different user's permissions call `switchAccount()`
 (or `openUploadPageAs()`), which swaps in that account's saved cookies, or signs in again if
 they have expired. In `npm run test:ui`, select the `auth` project as well, or the saved
@@ -95,7 +101,7 @@ sessions won't exist.
 For iterating on failing tests you can run the services from source with live reload using
 the dev image, which runs
 `sbt <svc>/run` (recompiling on change) and rebuilds Kahuna's webpack bundle via
-`npm run watch`. See [`images/README.md`](images/README.md) for how to build and run it.
+`npm run watch`. See [`container-images/README.md`](container-images/README.md) for how to build and run it.
 
 Useful commands:
 
@@ -106,13 +112,14 @@ npm run test:report     # open the last Playwright HTML report
 npm run test:ui         # open browser and test suite, run tests at your leisure
 ```
 
-Videos are saved under `test-results/` and attached to the HTML report. Playwright
+Videos are saved under `target/test-results/` and attached to the HTML report. Playwright
 clears previous test results on the next run, so move recordings elsewhere to archive them.
 
 ### Reports
 
-Every test run prints list output and generates a Playwright HTML report in
-`playwright-report/` and a Cucumber HTML report at `cucumber-report/index.html`.
+An unsharded run writes a Playwright HTML report to `target/playwright-report/`
+and a Cucumber HTML report to `target/cucumber-report/index.html`. A sharded run
+writes a blob report instead. CI merges the shard blobs to generate both HTML reports.
 
 Traces and videos are captured on the first retry, and screenshots only on failure.
 Local runs have no retries by default; use `npm test -- --retries=1` to capture
@@ -131,11 +138,11 @@ A fresh stack also saves Docker build output in `builds/` and container output i
 see build and container output in the terminal. When Chekov runs, its own file
 log is saved in `extra/chekov/chekov.log` inside the run directory.
 
-CI splits the suite into 4 shards with Playwright's native `--shard` option. Each shard
+CI splits the suite into 8 shards with Playwright's native `--shard` option. Each shard
 boots its own stack and writes a blob report instead of the HTML reports. A
 `merge-reports` job then combines the blobs with
 `playwright merge-reports --config playwright.config.ts`. To reproduce one shard locally,
-run, for example, `CI=true npm test -- --shard=2/4`. The `playwright-result` job passes
+run, for example, `CI=true npm test -- --shard=2/8`. The `playwright-result` job passes
 only when every shard passes, so use it as the required status check.
 
 CI installs the e2e-tests dependencies with `bun install --frozen-lockfile`, which reads
@@ -160,7 +167,7 @@ npm run features:serve
 ```
 
 Open the printed URL (normally `http://localhost:4173`) in a browser. The library
-uses the existing `features/` files and `playwright-report/`; it does not boot the
+uses the existing `features/` files and `target/playwright-report/`; it does not boot the
 Grid stack or run tests. Use `npm run test:video` first to capture fresh recordings,
 then restart the viewer to rebuild its snapshot. No recordings are required to
 browse the specifications, including scenarios marked `@todo`.
@@ -188,7 +195,7 @@ typecheck first. No React routing or server-side rendering framework is required
 The browser test uses temporary fixtures, needs Playwright Chromium installed
 (`npx playwright install chromium`), and does not start the Grid stack.
 
-The export is written to `dist/feature-library/`. Serve or archive the whole directory
+The export is written to `target/feature-library/`. Serve or archive the whole directory
 to keep its recordings independently of later test runs. It has no CDN or network
 dependencies, but needs an HTTP static host rather than opening `index.html` directly.
 Builds replace the snapshot and remove videos no longer referenced by it.
@@ -229,7 +236,7 @@ mounted config directory and, once Elasticsearch is up, writes `.stack-ready` th
 container launches the services when it appears. With Chekov enabled, it checks the
 LocalStack routes while the services start and the remaining HTTPS routes once they are ready.
 
-[Grid defines its startup and cleanup tasks](setup/stack-containers.ts) using
+[Grid defines its startup and cleanup tasks](setup/stack/index.ts) using
 [its container definitions](setup/stack/containers.ts). The
 [shared package](https://github.com/guardian/end-to-end-testing) runs the tasks,
 tracks the resources they start, and writes the logs.

@@ -1,7 +1,7 @@
 # Search chip fixture matrix
 
 The nine purpose-named records are implemented in
-[search-chips.ts](../../fixtures/elasticsearch/search-chips.ts) and appended after
+[search-chip-fixtures.ts](../../setup/search-chip-fixtures.ts) and appended after
 the captured images by the [shared loader](../../setup/image-fixtures.ts).
 The existing Elasticsearch and image-file seeders consume that combined list.
 Existing records and their lookup order are preserved.

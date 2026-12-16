@@ -6,7 +6,7 @@
  */
 import { ADMIN_API_KEY, MEDIA_API_PORT, mediaKeyHeaders, SERVICE_CONFIGS } from './constants.ts';
 import { pollUntil } from './poll.ts';
-import { SEARCH_CHIP_COLLECTION } from '../fixtures/elasticsearch/search-chips.ts';
+import { SEARCH_CHIP_COLLECTION } from './search-chip-fixtures.ts';
 
 export const E2E_COLLECTION = 'e2e-batch';
 

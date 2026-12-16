@@ -12,6 +12,7 @@ process.env.TZ = timezoneId;
 const testDir = defineBddConfig({
   features: './features/**/*.feature',
   steps: './steps/**/*.ts',
+  outputDir: './target/.features-gen',
   /* @todo marks scenarios that are specified but not yet implemented. Excluding them keeps
      bddgen's "undefined step" failures meaningful for the scenarios we do implement.
      @timing-sensitive scenarios rely on keystrokes beating Kahuna's 500ms search debounce;
@@ -31,6 +32,7 @@ const isShardRun = process.argv.some((arg) => arg.startsWith('--shard'));
  */
 export default defineConfig({
   testDir,
+  outputDir: './target/test-results',
   /* Run tests in files in parallel */
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
@@ -44,11 +46,11 @@ export default defineConfig({
     ...(process.env.CI ? [['github'] as ['github']] : []),
     ['list', { printFailuresInline: true }],
     ...(isShardRun
-      ? [['blob', { outputDir: 'blob-report' }] as ['blob', { outputDir: string }]]
+      ? [['blob', { outputDir: 'target/blob-report' }] as ['blob', { outputDir: string }]]
       : [
-          ['html', { outputFolder: 'playwright-report', open: 'never' }] as ['html', { outputFolder: string; open: 'never' }],
+          ['html', { outputFolder: 'target/playwright-report', open: 'never' }] as ['html', { outputFolder: string; open: 'never' }],
           cucumberReporter('html', {
-            outputFile: 'cucumber-report/index.html',
+            outputFile: 'target/cucumber-report/index.html',
             externalAttachments: true,
           }),
         ]),

@@ -35,7 +35,7 @@ image-embedder.zip
 image-embedder-lambda/__tests__/embedder/integration/test-data/
 image-embedder-lambda/__tests__/embedder/test-data
 
-# Playwright
+# Legacy e2e outputs (new outputs go under target/)
 /e2e-tests/.features-gen/
 /e2e-tests/test-results/
 /e2e-tests/playwright-report/
@@ -43,8 +43,9 @@ image-embedder-lambda/__tests__/embedder/test-data
 /e2e-tests/blob-report/
 /e2e-tests/all-blob-reports/
 /e2e-tests/coverage-reports/
-/e2e-tests/playwright/.cache/
+/e2e-tests/all-coverage/
 /e2e-tests/playwright/.auth/
+/e2e-tests/playwright/.cache/
 
 # Devcontainers
 .devcontainer/user/
