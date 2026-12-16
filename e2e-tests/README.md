@@ -18,8 +18,9 @@ from GHCR when it is not already cached locally; no Chekov checkout or image bui
 required. Network access to GHCR is required for the initial pull. CI installs the CA
 in its workflow. Set `CAROOT` to select another mkcert CA directory.
 
-Run `mise trust` once for this checkout, then run these commands from the repository root.
-The tasks delegate to npm in the standalone e2e package, which keeps its own lockfile.
+Run these commands from the repository root. Devcontainer setup runs `mise trust`
+for you. Outside the devcontainer, run `mise trust mise.toml` once from the repository
+root. The tasks delegate to npm in the standalone e2e package, which keeps its own lockfile.
 
 | Command                   | Purpose                                                                    |
 | ------------------------- | -------------------------------------------------------------------------- |
