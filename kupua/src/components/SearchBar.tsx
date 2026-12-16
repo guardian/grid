@@ -47,6 +47,7 @@ function uniqueFields(fields: string) {
 export function SearchBar() {
   const toolbarRef = useToolbarUploadFit();
   const uploadAccess = useUploadAccess();
+  const uploadPending = uploadAccess === "loading";
   const searchParams = useSearch({ from: "/search" });
   const updateSearch = useUpdateSearchParams();
   const navigate = useNavigate();
@@ -495,9 +496,9 @@ export function SearchBar() {
         aria-hidden="true"
       >●</span>
 
-      {UPLOAD_BROWSING_ENABLED && uploadAccess === "available" && !compactBrowser && <RecentUploadsEntry iconOnly={isCompact && installed} />}
+      {UPLOAD_BROWSING_ENABLED && (uploadAccess === "available" || uploadPending) && !compactBrowser && <RecentUploadsEntry iconOnly={isCompact && installed} pending={uploadPending} />}
       <UploadActivity toolbar />
-      {UPLOAD_BROWSING_ENABLED && uploadAccess === "available" && !compactBrowser && <div className="results-upload"><UploadEntry /></div>}
+      {UPLOAD_BROWSING_ENABLED && (uploadAccess === "available" || uploadPending) && !compactBrowser && <div className="results-upload"><UploadEntry reserveWhileLoading /></div>}
 
       {/* Settings menu — three-dot, far right */}
       <div className="results-settings shrink-0">

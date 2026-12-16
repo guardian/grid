@@ -3368,17 +3368,17 @@ test.describe("Unit B isolated continuation", () => {
     await actions.getByRole("button", { name: "Add to Library", exact: true }).click();
     await expect(page.getByText("Not sent - Add to Library", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => [...(window as CommandWindow).__kupua_selection_store__.getState().selectedIds])).toEqual(["local-0", "local-1"]);
-    const libraryWidth = async (name: string) => {
+    const actionWidth = async (name: string) => {
       const button = actions.getByRole("button", { name, exact: true });
       await expect(button.locator(".image-action-full")).toBeVisible();
       return (await button.boundingBox())!.width;
     };
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const addWidth = await libraryWidth("Add to Library");
+    const addWidth = await actionWidth("Add to Library");
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-2"]));
-    expect(await libraryWidth("Kept in Library")).toBeCloseTo(addWidth);
+    expect(await actionWidth("Kept in Library")).toBeCloseTo(addWidth);
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-1"]));
-    expect(await libraryWidth("Remove from Library")).toBeGreaterThan(addWidth);
+    expect(await actionWidth("Remove from Library")).toBeGreaterThan(addWidth);
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
     await page.setViewportSize({ width: 320, height: 852 });
     await page.getByRole("button", { name: "More image actions", exact: true }).click();
@@ -3389,12 +3389,26 @@ test.describe("Unit B isolated continuation", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "More image actions", exact: true })).toBeFocused();
 
+    await page.setViewportSize({ width: 1720, height: 960 });
+    await page.evaluate(() => localStorage.setItem("kupua-allow-editing", "true"));
+    await page.reload();
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const fullFrame = actions.getByRole("button", { name: "Crop full frame", exact: true });
+    await expect(fullFrame).toBeEnabled();
+    const cropWidth = await actionWidth("Crop full frame");
+    await fullFrame.click();
+    expect(await actionWidth("Confirm full frame")).toBeGreaterThan(cropWidth);
+    await page.getByRole("button", { name: "Deselect", exact: true }).click();
+    await expect(actions).toHaveCount(0);
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
+    expect(await actionWidth("Crop full frame")).toBeCloseTo(cropWidth);
+    expect(cropPosts).toBe(0);
+
     const touch = await page.context().newCDPSession(page);
     try {
       await page.setViewportSize({ width: 393, height: 852 });
       await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
-      await page.evaluate(() => localStorage.setItem("kupua-allow-editing", "true"));
-      await page.reload();
       await expect(page.locator("html")).toHaveAttribute("data-shell", "compact");
       await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
       const trigger = page.getByRole("button", { name: "2 selected — actions", exact: true });

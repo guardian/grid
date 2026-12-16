@@ -161,7 +161,7 @@ export function SettingsMenu({ inset = false, showViewControls = false, uploadMe
         aria-label="Settings"
         aria-expanded={open}
         aria-haspopup="menu"
-        className="tap-feedback relative w-11 h-11 flex items-center justify-center hover:bg-grid-hover transition-colors text-grid-text-muted hover:text-grid-text"
+        className="tap-feedback relative w-11 h-11 flex items-center justify-center cursor-pointer hover:bg-grid-hover transition-colors text-grid-text-muted hover:text-grid-text"
         title={isCompact && activity.visible ? `Settings - activity: ${activity.label}` : "Settings"}
         aria-description={isCompact && activity.visible ? `Activity: ${activity.label}` : undefined}
       >

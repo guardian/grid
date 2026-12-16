@@ -401,19 +401,29 @@ export function CqlSearchInput({
   }, [typeahead]);
 
   useEffect(() => {
-    const root = cqlInputRef.current?.shadowRoot;
-    if (!root || !identity || compact) return;
+    const input = cqlInputRef.current;
+    const root = input?.shadowRoot;
+    const view = (input as (HTMLElement & { editorView?: {
+      dom: HTMLElement;
+      hasFocus(): boolean;
+      state: { selection: { anchor: number; head: number } };
+      domAtPos(position: number): { node: Node };
+    } }) | null)?.editorView;
+    if (!root || !view || !identity || compact) return;
     const style = document.createElement("style");
     root.append(style);
-    const refresh = () => {
-      root.querySelectorAll(".Cql__OptionLabel, .Cql__OptionValue").forEach(option => {
-        const value = Array.from(option.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
-          .map(node => node.textContent).join("").trim();
-        option.toggleAttribute("data-kupua-own-email", value === identity);
-      });
-      const editor = root.querySelector(".ProseMirror");
+    const editor = view.dom;
+    const valueAt = (position: number) => {
+      const { node } = view.domAtPos(position);
+      return (node instanceof Element ? node : node.parentElement)?.closest("chip-value");
+    };
+    const refreshAliases = (clickedValue?: Element) => {
+      const { anchor, head } = view.state.selection;
+      const headValue = view.hasFocus() ? valueAt(head) : null;
+      const activeValue = clickedValue ?? (headValue && (anchor === head || valueAt(anchor) === headValue) ? headValue : null);
       const selectors: string[] = [];
-      editor?.querySelectorAll("chip-value").forEach(chip => {
+      editor.querySelectorAll("chip-value").forEach(chip => {
+        if (chip === activeValue) return;
         const key = chip.parentElement?.querySelector("chip-key > span")?.textContent ?? "";
         const value = chip.textContent ?? "";
         if (value !== identity || personalChipValue(key, value, identity) !== "me") return;
@@ -422,18 +432,50 @@ export function CqlSearchInput({
           const siblings = node.parentElement?.children;
           if (siblings) positions.unshift(`:nth-child(${Array.from(siblings).indexOf(node) + 1})`);
         }
-        selectors.push(`.ProseMirror:not(:focus-within) > ${positions.join(" > ")}`);
+        selectors.push(`.ProseMirror > ${positions.join(" > ")}`);
       });
       const css = `[data-kupua-own-email] { font-weight: 600; } [data-kupua-own-email] > * { font-weight: 400; }` + (selectors.length
         ? `:is(${selectors.join(",")}) > span { font-size: 0; } :is(${selectors.join(",")})::before { content: "me"; font-weight: 600; }`
         : "");
       if (style.textContent !== css) style.textContent = css;
     };
+    const refresh = () => {
+      root.querySelectorAll(".Cql__OptionLabel, .Cql__OptionValue").forEach(option => {
+        const value = Array.from(option.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
+          .map(node => node.textContent).join("").trim();
+        option.toggleAttribute("data-kupua-own-email", value === identity);
+      });
+      refreshAliases();
+    };
+    let selectionFrame: number | undefined;
+    const selectionChanged = () => {
+      if (selectionFrame !== undefined) return;
+      selectionFrame = requestAnimationFrame(() => {
+        selectionFrame = undefined;
+        refreshAliases();
+      });
+    };
+    const handleMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      if (isCqlChipDeleteEvent(event)) {
+        event.preventDefault();
+        return;
+      }
+      const value = event.target instanceof Element ? event.target.closest("chip-value") : null;
+      if (value && !event.shiftKey) refreshAliases(value);
+    };
     const observer = new MutationObserver(refresh);
     observer.observe(root, { childList: true, subtree: true, characterData: true });
+    editor.addEventListener("mousedown", handleMouseDown, true);
+    editor.addEventListener("focusout", selectionChanged);
+    editor.ownerDocument.addEventListener("selectionchange", selectionChanged);
     refresh();
     return () => {
       observer.disconnect();
+      if (selectionFrame !== undefined) cancelAnimationFrame(selectionFrame);
+      editor.removeEventListener("mousedown", handleMouseDown, true);
+      editor.removeEventListener("focusout", selectionChanged);
+      editor.ownerDocument.removeEventListener("selectionchange", selectionChanged);
       root.querySelectorAll("[data-kupua-own-email]").forEach(option => option.removeAttribute("data-kupua-own-email"));
       style.remove();
     };

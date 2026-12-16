@@ -25,7 +25,7 @@ export function PersonalSearchFilters({ active, onToggle, pending, inSheet }: Pe
   }, [inSheet, open]);
 
   const checkbox = (filter: PersonalFilter) => (
-    <label key={filter} title={!inSheet && filter === "uploads" ? PERSONAL_FILTERS[filter].label : undefined} className={`flex items-center gap-1.5 cursor-pointer select-none text-sm text-grid-text-muted ${inSheet ? "gap-3" : filter === "uploads" ? "whitespace-nowrap" : "whitespace-nowrap px-3 py-1 hover:bg-grid-hover/50"}`}>
+    <label key={filter} title={!inSheet && filter === "uploads" ? PERSONAL_FILTERS[filter].label : undefined} className={`flex items-center gap-1.5 ${pending ? "" : "cursor-pointer"} select-none text-sm text-grid-text-muted ${inSheet ? "gap-3" : filter === "uploads" ? "whitespace-nowrap" : "whitespace-nowrap px-3 py-1 hover:bg-grid-hover/50"}`}>
       <input type="checkbox" aria-label={PERSONAL_FILTERS[filter].label} disabled={pending}
         checked={active.has(filter)} onChange={event => onToggle(filter, event.currentTarget.checked)}
         className={`rounded border-grid-border bg-grid-bg text-grid-accent focus:ring-grid-accent focus:ring-offset-0 ${inSheet ? "w-5 h-5" : "w-3.5 h-3.5"}`} />
@@ -35,7 +35,7 @@ export function PersonalSearchFilters({ active, onToggle, pending, inSheet }: Pe
   );
 
   return (
-    <div ref={group} className={`results-personal relative shrink-0 ${pending ? "invisible" : ""}`} onKeyDown={event => {
+    <div ref={group} className={`results-personal relative shrink-0 ${pending ? "opacity-50" : ""}`} onKeyDown={event => {
       if (event.key !== "Escape" || !open) return;
       event.stopPropagation();
       setOpen(false);
@@ -46,7 +46,7 @@ export function PersonalSearchFilters({ active, onToggle, pending, inSheet }: Pe
         <button ref={trigger} type="button" aria-label="More personal filters" aria-expanded={open} aria-controls={open ? optionsId : undefined}
           disabled={pending} title={moreActive ? "More personal filters (active)" : "More personal filters"}
           onClick={() => setOpen(!open)}
-          className={`relative grid place-items-center text-grid-text-muted hover:text-grid-text-bright ${inSheet ? "w-11 h-9" : "w-7 h-7"}`}>
+          className={`relative grid place-items-center text-grid-text-muted enabled:hover:text-grid-text-bright enabled:cursor-pointer ${inSheet ? "w-11 h-9" : "w-7 h-7"}`}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.5" /></svg>
           {moreActive && <span role="status" aria-label="Additional personal filters active" className="absolute right-0 top-0 w-2 h-2 rounded-full bg-grid-accent" />}
         </button>

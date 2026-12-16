@@ -84,10 +84,10 @@ export function enterUploads(navigate: ReturnType<typeof useNavigate>) {
   pushNavigate(navigate, { to: "/upload", search: batch ? { batch } : {}, state: withFreshKupuaKey({ _uploadFresh: true }) });
 }
 
-export function RecentUploadsEntry({ iconOnly = false, shortLabel = false, onOpen }: { iconOnly?: boolean; shortLabel?: boolean; onOpen?: () => void }) {
+export function RecentUploadsEntry({ iconOnly = false, shortLabel = false, pending = false, onOpen }: { iconOnly?: boolean; shortLabel?: boolean; pending?: boolean; onOpen?: () => void }) {
   const navigate = useNavigate();
-  return <button type="button" aria-label="My recent uploads" title="My recent uploads"
-    className={`results-recent-uploads image-action flex shrink-0 items-center justify-center gap-1.5 text-sm hover:bg-grid-hover cursor-pointer text-grid-text-muted ${shortLabel ? "h-9 px-2" : iconOnly ? "size-9" : "h-11 px-2 border-l border-grid-separator"}`}
+  return <button type="button" aria-label="My recent uploads" title="My recent uploads" disabled={pending} inert={pending} aria-hidden={pending || undefined}
+    className={`results-recent-uploads image-action flex shrink-0 items-center justify-center gap-1.5 text-sm hover:bg-grid-hover cursor-pointer text-grid-text-muted ${pending ? "opacity-0" : ""} ${shortLabel ? "h-9 px-2" : iconOnly ? "size-9" : "h-11 px-2 border-l border-grid-separator"}`}
     onClick={() => { onOpen?.(); enterUploads(navigate); }}>
     <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2ZM11 12l2.03 2.71L16 11l4 5H8l3-4ZM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2Z" />
@@ -160,12 +160,15 @@ export function UploadDropzone({ children }: { children: ReactNode }) {
   </div>;
 }
 
-export function UploadEntry({ onSubmitted }: { onSubmitted?: () => void }) {
+export function UploadEntry({ onSubmitted, reserveWhileLoading = false }: { onSubmitted?: () => void; reserveWhileLoading?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const available = useUploadAvailable();
-  if (!available) return null;
-  return <div className="upload-primary">
+  const access = useUploadAccess();
+  const configured = !!siteSettings().upload;
+  const available = configured && access === "available";
+  const pending = configured && reserveWhileLoading && access === "loading";
+  if (!available && !pending) return null;
+  return <div className={`upload-primary${pending ? " opacity-0" : ""}`} inert={pending} aria-hidden={pending || undefined}>
     <input ref={input} type="file" multiple aria-label="Upload files" className="hidden" onChange={event => {
       const files = Array.from(event.target.files ?? []);
       event.target.value = "";

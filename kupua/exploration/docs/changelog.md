@@ -24,6 +24,21 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 16 December 2026 - Stabilize Search toolbar startup and polish controls
+
+The Search toolbar measures the actual responsive upload buttons while the session
+check is pending. They stay hidden and non-interactive until access is confirmed,
+so revealing them does not shift the search field or adjacent filters. Denied and
+unavailable controls still stay out of the toolbar. My uploads and its chevron
+appear dimmed and disabled while identity loads.
+
+Crop full frame no longer reserves room for its confirmation label. The My uploads
+chevron and Settings button show the pointer cursor. Desktop personal search chips
+stay shortened to `me` except while their value is being edited. The display follows
+settled keyboard selection, and a selection spanning multiple parts of the query
+does not expand a chip. Pressing a chip's close control does not move the caret or
+shift neighboring controls before the click.
+
 ### 16 December 2026 - Share Search and image detail metadata panel preferences
 
 Share Details, Usages, Additional metadata, and desktop sidebar width across Search

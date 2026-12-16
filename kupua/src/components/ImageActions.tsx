@@ -313,10 +313,6 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
       const softDisabled = shareOverLimit || (action === "full-frame" || action === "library" || action === "delete" || action === "undelete") && Boolean(description.reason)
         && !description.pending;
       const tooltip = partialDownload ? partialDownload : action === "full-frame" && !directFullFrame && !confirmingFullFrame && !description.reason ? `${label}${countSuffix}` : skipSummary ? `${label}; ${skipSummary}` : label;
-      const alternateLabel = action === "full-frame" && !directFullFrame ? confirmingFullFrame ? description.label : fullFrameConfirmation : undefined;
-      const labelReserve = !expanded && presentation !== "floaty" ? alternateLabel : undefined;
-      const stacked = (shown: string, other?: string) => other === undefined ? shown
-        : <span className="inline-grid"><span className="col-start-1 row-start-1">{shown}</span><span aria-hidden="true" className="invisible col-start-1 row-start-1">{other}</span></span>;
       return <button key={action} type="button" aria-label={label} data-confirm-action={confirming ? destructiveConfirmation ? "delete" : "positive" : undefined} data-running-lifecycle={running ? action : undefined} data-share-trigger={action === "share" ? "" : undefined} disabled={!softDisabled && Boolean(description.reason)} aria-disabled={softDisabled || undefined} onClick={event => activate(action, event.currentTarget)}
         onKeyDown={event => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
         aria-busy={description.pending || running || undefined}
@@ -328,10 +324,10 @@ export function ImageActions({ context, resolveContext, actions = IMAGE_ACTIONS,
             <LibraryIcon variant="added" className="group-hover/action:hidden group-focus-visible/action:hidden" />
             <LibraryIcon variant="remove" className="hidden group-hover/action:block group-focus-visible/action:block" />
           </> : <LibraryIcon variant={icon} />}
-        {!iconOnly && <span className={expanded ? "min-w-0 whitespace-normal wrap-anywhere" : "image-action-full"}>{action === "library" && presentation !== "floaty" ? <span className="library-toolbar-label"><span aria-hidden="true" /><span>{visibleLabel}</span></span> : stacked(visibleLabel, labelReserve)}
+        {!iconOnly && <span className={expanded ? "min-w-0 whitespace-normal wrap-anywhere" : "image-action-full"}>{action === "library" && presentation !== "floaty" ? <span className="library-toolbar-label"><span aria-hidden="true" /><span>{visibleLabel}</span></span> : visibleLabel}
           {expanded && ((showReasons && presentation !== "floaty") || shareOverLimit) && description.reason && !(lifecycleAction && lifecycleActivity) && <span className="block text-xs font-normal">{description.reason}</span>}
         </span>}
-        {!iconOnly && !expanded && <span className="image-action-short">{stacked(confirming || action === "full-frame" ? label : description.shortLabel, alternateLabel)}</span>}
+        {!iconOnly && !expanded && <span className="image-action-short">{confirming || action === "full-frame" ? label : description.shortLabel}</span>}
         {partialDownload && <span data-download-warning className="shrink-0" aria-hidden="true"><OutlineWarningGlyph size={16} /></span>}
         {shareOverLimit && !expanded && <span aria-hidden="true" className="pointer-events-none absolute top-full right-0 z-50 mt-1 hidden w-52 whitespace-normal rounded border border-grid-separator bg-grid-bg p-2 text-left text-xs text-grid-text shadow-lg group-focus-visible/action:block">{description.reason}</span>}
       </button>;

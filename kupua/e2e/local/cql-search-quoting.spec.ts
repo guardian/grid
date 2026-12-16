@@ -23,7 +23,8 @@ test("personal search shows me without changing the shared email filter", async 
     const uploader = "uploader@example.invalid";
     const query = () => new URL(page.url()).searchParams.get("query");
     let releaseSession = () => {};
-    const sessionGate = new Promise<void>(resolveSession => { releaseSession = resolveSession; });
+    const holdSession = () => new Promise<void>(resolveSession => { releaseSession = resolveSession; });
+    let sessionGate = holdSession();
     await page.addInitScript(() => localStorage.setItem("kupua-allow-uploads", "true"));
     await page.route("**/grid-auth/session", async route => {
       await sessionGate;
@@ -31,24 +32,42 @@ test("personal search shows me without changing the shared email filter", async 
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     const personal = page.locator(".results-toolbar .results-personal");
-    let reservedWidth: number;
+    const expectPersonalPending = async () => {
+      await expect(personal.getByText("My uploads", { exact: true })).toBeVisible();
+      await expect(personal.getByRole("checkbox", { name: "My uploads" })).toBeDisabled();
+      await expect(personal.getByRole("button", { name: "More personal filters" })).toBeDisabled();
+    };
+    const toolbarGeometry = () => page.locator(".results-toolbar").evaluate(toolbar => {
+      const bounds = (selector: string) => {
+        const { x, width } = toolbar.querySelector(selector)!.getBoundingClientRect();
+        return [Math.round(x), Math.round(width)];
+      };
+      return {
+        search: bounds(".results-query"),
+        personal: bounds(".results-personal"),
+        date: bounds('button[aria-label="Show date range filter"]'),
+        recent: bounds(".results-recent-uploads"),
+        upload: bounds(".results-upload button"),
+        fit: toolbar.getAttribute("data-upload-fit"),
+      };
+    });
+    let pendingGeometry: Awaited<ReturnType<typeof toolbarGeometry>>;
     try {
       await page.goto(`${fixture.origin}/search`);
-      await expect(personal).toBeAttached();
-      await expect(personal).toBeHidden();
-      reservedWidth = await personal.evaluate(element => element.getBoundingClientRect().width);
-      expect(reservedWidth).toBeGreaterThan(0);
+      await expectPersonalPending();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.clock.install();
       await page.locator("cql-input .ProseMirror").fill("portrait uploader:me");
       await page.clock.runFor(350);
       expect(query()).toBeNull();
+      pendingGeometry = await toolbarGeometry();
     } finally {
       releaseSession();
     }
     const uploads = page.getByRole("checkbox", { name: "My uploads", exact: true });
     await expect(uploads).toBeVisible();
     await expect(page.getByRole("button", { name: "My recent uploads", exact: true })).toBeVisible();
-    expect(await personal.evaluate(element => element.getBoundingClientRect().width)).toBe(reservedWidth);
+    await expect.poll(toolbarGeometry).toEqual(pendingGeometry);
     await expect.poll(query).toBe(`portrait uploader:${uploader}`);
     await uploads.uncheck();
     await expect.poll(query).toBe("portrait");
@@ -61,6 +80,8 @@ test("personal search shows me without changing the shared email filter", async 
     await expect.poll(() => ownChip.evaluate(chip => getComputedStyle(chip, "::before").fontWeight)).toBe("600");
 
     const more = page.getByRole("button", { name: "More personal filters", exact: true });
+    await expect(more).toHaveCSS("cursor", "pointer");
+    await expect(page.getByRole("button", { name: "Settings", exact: true })).toHaveCSS("cursor", "pointer");
     await more.click();
     const cropRow = page.locator("label").filter({ hasText: "Cropped by me" });
     const restingColor = await cropRow.evaluate(row => getComputedStyle(row).backgroundColor);
@@ -74,6 +95,58 @@ test("personal search shows me without changing the shared email filter", async 
     await expect(more).toHaveAttribute("title", "More personal filters (active)");
     await page.goBack();
     await expect(uploads).toBeChecked();
+
+    const uploaderChip = ownChip.first();
+    const cropChip = ownChip.last();
+    const alias = (chip: typeof ownChip) => chip.evaluate(value => getComputedStyle(value, "::before").content);
+    await page.locator("cql-input query-str").filter({ hasText: "portrait" }).click();
+    await expect.poll(() => alias(uploaderChip)).toBe('"me"');
+    await uploaderChip.click();
+    await expect.poll(() => alias(uploaderChip)).toBe("none");
+    await expect.poll(() => alias(cropChip)).toBe('"me"');
+    const selection = () => page.locator("cql-input").evaluate(input => {
+      const { editorView } = input as HTMLElement & { editorView: {
+        state: { selection: { anchor: number; head: number } };
+        domAtPos(position: number): { node: Node };
+      } };
+      const { anchor, head } = editorView.state.selection;
+      const field = (position: number) => {
+        const { node } = editorView.domAtPos(position);
+        return (node instanceof Element ? node : node.parentElement)?.closest("chip-value")
+          ?.parentElement?.querySelector("chip-key > span")?.textContent ?? null;
+      };
+      return { anchor, head, anchorField: field(anchor), headField: field(head) };
+    });
+    const moveUntil = async (key: string, field: string | null) => {
+      await expect.poll(async () => {
+        await page.keyboard.press(key);
+        return (await selection()).headField;
+      }, { intervals: [0] }).toBe(field);
+    };
+    await moveUntil("ArrowRight", null);
+    await expect.poll(() => alias(uploaderChip)).toBe('"me"');
+    await moveUntil("Shift+ArrowLeft", "uploader");
+    expect((await selection()).anchorField).toBeNull();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await alias(uploaderChip)).toBe('"me"');
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(() => selection().then(value => value.headField)).toBe("uploader");
+    await expect.poll(() => alias(uploaderChip)).toBe("none");
+
+    const closeCrop = page.locator("cql-input chip-wrapper").filter({ hasText: "croppedBy" }).locator(".Cql__ChipWrapperDeleteHandle");
+    const closeBox = (await closeCrop.boundingBox())!;
+    const beforePress = await selection();
+    await page.mouse.move(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
+    await page.mouse.down();
+    try {
+      expect(await selection()).toEqual(beforePress);
+      expect(await closeCrop.boundingBox()).toEqual(closeBox);
+    } finally {
+      await page.mouse.up();
+    }
+    await expect.poll(query).toBe(`uploader:${uploader} portrait`);
+    await more.focus();
+    await expect.poll(() => alias(uploaderChip)).toBe('"me"');
 
     const toolbar = page.getByRole("toolbar", { name: "Search and filter controls" });
     const fit = () => toolbar.getAttribute("data-upload-fit");
@@ -163,6 +236,23 @@ test("personal search shows me without changing the shared email filter", async 
       await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
       await touch.detach();
     }
+
+    await page.setViewportSize({ width: 1200, height: 900 });
+    sessionGate = holdSession();
+    try {
+      await page.reload();
+      await expect(toolbar.locator(".results-upload button")).toBeAttached();
+      await expectPersonalPending();
+      await expect(toolbar.getByRole("button", { name: "Upload files" })).toHaveCount(0);
+      await expect(toolbar.getByRole("button", { name: "My recent uploads" })).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await expect.poll(fit).not.toBe("full");
+      pendingGeometry = await toolbarGeometry();
+    } finally {
+      releaseSession();
+    }
+    await expect(toolbar.getByRole("button", { name: "Upload files" })).toBeVisible();
+    await expect.poll(toolbarGeometry).toEqual(pendingGeometry);
   } finally {
     await fixture.close();
   }
