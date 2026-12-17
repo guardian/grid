@@ -1,5 +1,5 @@
 # BuildKit uses this file (named <Dockerfile>.dockerignore) to trim the build
-# context for images/Dockerfile. Keeps build artefacts and caches out of the
+# context for container-images/Dockerfile. Keeps build artefacts and caches out of the
 # context sent to the daemon.
 **/target
 **/node_modules

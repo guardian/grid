@@ -10,19 +10,19 @@ import { createLibrary } from './library.ts';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 /** Fixed export location shared with the preview server and isolated browser tests. */
-export const outputDir = path.resolve(directory, '../dist/feature-library');
+export const outputDir = path.resolve(directory, '../target/feature-library');
 
 /**
- * @param reportDir - Playwright HTML report directory; defaults to e2e-tests/playwright-report.
- * @param coverageDir - Monocart coverage directory written by the e2e run; defaults to e2e-tests/coverage-reports.
+ * @param reportDir - Playwright HTML report directory; defaults to e2e-tests/target/playwright-report.
+ * @param coverageDir - Monocart coverage directory; defaults to e2e-tests/target/coverage-reports.
  * @returns The absolute output directory after writing the bundle, assets, manifest and videos.
  * Reuses Grid's logo/fonts, logs missing-media warnings and removes previously generated
  * videos no longer referenced by the snapshot. Source features and report files are untouched.
  * @throws If importing, bundling, copying or writing any required output fails.
  */
 export async function buildLibrary(
-  reportDir = path.resolve(directory, '../playwright-report'),
-  coverageDir = path.resolve(directory, '../coverage-reports'),
+  reportDir = path.resolve(directory, '../target/playwright-report'),
+  coverageDir = path.resolve(directory, '../target/coverage-reports'),
 ): Promise<string> {
   const { manifest, media, warnings } = await createLibrary({
     featuresDir: path.resolve(directory, '../features'), reportDir,

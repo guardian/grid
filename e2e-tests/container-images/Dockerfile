@@ -11,15 +11,15 @@
 #   * ci (grid-e2e-ci)   — CI. Builds the Kahuna frontend once (bun install + npm
 #                          run dist), stages the services with `sbt e2eStage`, then
 #                          runs the staged applications in production mode.
-#       docker build --target ci -f e2e-tests/images/Dockerfile -t grid-e2e-ci .
+#       docker build --target ci -f e2e-tests/container-images/Dockerfile -t grid-e2e-ci .
 #
 #   * dev (grid-e2e-dev) — local development. Runs the webpack watcher and the
 #                          Scala services from the mounted source with sbt (Play
 #                          dev mode) so host edits recompile live.
-#       docker build --target dev -f e2e-tests/images/Dockerfile -t grid-e2e-dev .
+#       docker build --target dev -f e2e-tests/container-images/Dockerfile -t grid-e2e-dev .
 #
 # `--target` is required: a plain `docker build` hits the `default` guard stage
-# below and fails with a reminder. See images/README.md for details.
+# below and fails with a reminder. See container-images/README.md for details.
 #
 # No application source or Kahuna output is baked into either image. The
 # repository is bind-mounted over /build at run time, and per-environment config
@@ -83,9 +83,9 @@ RUN --mount=type=cache,target=/mise/cache \
 # All entrypoint scripts ship in one shared layer (reused by both ci and dev);
 # --chmod sets the executable bit inline, avoiding separate chmod layers.
 COPY --chmod=0755 \
-    e2e-tests/images/entrypoint.common.sh \
-    e2e-tests/images/entrypoint.ci.sh \
-    e2e-tests/images/entrypoint.dev.sh \
+    e2e-tests/container-images/entrypoint.common.sh \
+    e2e-tests/container-images/entrypoint.ci.sh \
+    e2e-tests/container-images/entrypoint.dev.sh \
     /usr/local/bin/
 
 # Stage: CI image (grid-e2e-ci). Builds Kahuna once, stages the services with

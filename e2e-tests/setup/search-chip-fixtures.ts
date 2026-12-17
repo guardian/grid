@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { EMAIL_DOMAIN, TEST_ACCOUNTS } from '../../setup/constants.ts';
-import type { EsHit, ImageSource } from '../../setup/image-fixtures.ts';
+import { EMAIL_DOMAIN, TEST_ACCOUNTS } from './constants.ts';
+import type { EsHit, ImageSource } from './image-fixtures.ts';
 
 const CURRENT_USER = TEST_ACCOUNTS.fullAccess;
 const OTHER_USER = `search-chips-other@${EMAIL_DOMAIN}`;

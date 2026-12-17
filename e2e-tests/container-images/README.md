@@ -20,7 +20,7 @@ and bundling happen on first run against the mounted source.
 Build from the **repository root** (the build context must be the repo root):
 
 ```bash
-DOCKER_BUILDKIT=1 docker build --target <ci|dev> -f e2e-tests/images/Dockerfile -t grid-e2e-<ci|dev> .
+DOCKER_BUILDKIT=1 docker build --target <ci|dev> -f e2e-tests/container-images/Dockerfile -t grid-e2e-<ci|dev> .
 ```
 
 ## Runtime
@@ -49,7 +49,7 @@ The `--target dev` build is for local development. It runs the services under
 Build from the repository root:
 
 ```bash
-DOCKER_BUILDKIT=1 docker build --target dev -f e2e-tests/images/Dockerfile -t grid-e2e-dev .
+DOCKER_BUILDKIT=1 docker build --target dev -f e2e-tests/container-images/Dockerfile -t grid-e2e-dev .
 ```
 
 Run with the repo bind-mounted over `/build` so host edits are picked up live,

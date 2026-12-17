@@ -5,9 +5,9 @@ import {
 } from './constants.ts';
 import { describeCoreStack, provisioningClients } from './provision.ts';
 import { seedCollections } from './seed-collections.ts';
-import { seedElasticsearch } from './seed-elasticsearch.ts';
+import { seedElasticsearch } from './stack/seed-elasticsearch.ts';
 import { seedImageFiles } from './seed-image-files.ts';
-import { startStack, type StartStackOptions } from './stack-containers.ts';
+import { startStack, type StartStackOptions } from './stack/index.ts';
 import type { GridEnvironment } from './state.ts';
 
 const endpoints: [number, string][] = [

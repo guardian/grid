@@ -3,7 +3,8 @@ import * as path from 'path';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const E2E_ROOT = path.join(REPO_ROOT, 'e2e-tests');
-export const E2E_LOG_ROOT = path.join(E2E_ROOT, 'target', 'logs');
+export const E2E_TARGET_DIR = path.join(E2E_ROOT, 'target');
+export const E2E_LOG_ROOT = path.join(E2E_TARGET_DIR, 'logs');
 
 export const DOMAIN = 'local.dev-gutools.co.uk';
 export const EMAIL_DOMAIN = 'guardian.co.uk';
@@ -33,11 +34,11 @@ export const TEST_ACCOUNTS = {
 export type TestAccount = (typeof TEST_ACCOUNTS)[keyof typeof TEST_ACCOUNTS];
 /** Saved browser session for `account`, written by setup/auth.setup.ts. */
 export const authStatePath = (account: TestAccount) =>
-  path.join(E2E_ROOT, 'playwright', '.auth', `${account}.json`);
+  path.join(E2E_TARGET_DIR, '.auth', `${account}.json`);
 /** Saved browser session for TEST_ACCOUNTS.fullAccess, which every browser scenario starts from. */
 export const AUTH_STATE_PATH = authStatePath(TEST_ACCOUNTS.fullAccess);
 
-/** Pre-built application image (see e2e-tests/images/Dockerfile). Assumed to exist. */
+/** Pre-built application image (see e2e-tests/container-images/Dockerfile). Assumed to exist. */
 export const GRID_IMAGE = process.env.CI ? 'grid-e2e-ci' : 'grid-e2e-dev';
 export const ELASTICSEARCH_IMAGE = 'docker.elastic.co/elasticsearch/elasticsearch:8.18.3';
 export const LOCALSTACK_IMAGE = 'localstack/localstack:4.5.0';
@@ -67,7 +68,7 @@ export type ServiceConfig = {
   additionalHostnames: string[];
 };
 
-/** Service hostnames and HTTP ports, matching e2e-tests/images/entrypoint.ci.sh. */
+/** Service hostnames and HTTP ports, matching e2e-tests/container-images/entrypoint.ci.sh. */
 export const SERVICE_CONFIGS: Record<string, ServiceConfig> = {
   'media-api': { port: 9001, primaryHostname: 'api.media', additionalHostnames: [] },
   thrall: { port: 9002, primaryHostname: 'thrall.media', additionalHostnames: [] },

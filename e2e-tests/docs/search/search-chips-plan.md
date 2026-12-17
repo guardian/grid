@@ -24,7 +24,7 @@ dates, `leasedBy` and `supplier`.
 
 ## Fixtures
 
-[search-chips.ts](../../fixtures/elasticsearch/search-chips.ts) adds nine image
+[search-chip-fixtures.ts](../../setup/search-chip-fixtures.ts) adds nine image
 fixtures, appended after the captured images by the
 [shared loader](../../setup/image-fixtures.ts). They back the indexed suggestion
 lookups and the result cases; see the [fixture matrix](./search-chips-fixtures.md)
@@ -51,8 +51,8 @@ label for isolation: a label would itself change persistence behaviour.
 
 | Suite | Cases | Feature file | Step definitions |
 | --- | --- | --- | --- |
-| Interactions | 31 | [search-chips.feature](./search-chips.feature) | [search-chips.steps.ts](../../steps/search/search-chips.steps.ts), plus shared search steps |
-| Results | 7 | [search-chips-results.feature](./search-chips-results.feature) | [search-chips-results.steps.ts](../../steps/search/search-chips-results.steps.ts) |
+| Interactions | 31 | [search-chips.feature](../../features/search/search-chips.feature) | [search-chips.steps.ts](../../steps/search/search-chips.steps.ts), plus shared search steps |
+| Results | 7 | [search-chips-results.feature](../../features/search/search-chips-results.feature) | [search-chips-results.steps.ts](../../steps/search/search-chips-results.steps.ts) |
 
 ### Interactions
 
