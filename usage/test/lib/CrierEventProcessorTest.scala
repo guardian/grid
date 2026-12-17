@@ -8,18 +8,18 @@ import com.gu.mediaservice.model.usage.PublishedUsageStatus
 import com.gu.thrift.serializer.ThriftSerializer
 import model.{UsageGroup, UsageGroupOps}
 import org.joda.time.DateTime
-import org.mockito.ArgumentMatchers.{any, eq => eqTo}
+import org.mockito.ArgumentMatchers.{any, argThat, eq => eqTo}
 import org.mockito.Mockito.{doAnswer, doThrow, never, times, verify, when}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.mockito.MockitoSugar
-import software.amazon.kinesis.lifecycle.events.{ProcessRecordsInput, ShardEndedInput}
+import software.amazon.kinesis.lifecycle.events.{ProcessRecordsInput, ShardEndedInput, ShutdownRequestedInput}
 import software.amazon.kinesis.processor.RecordProcessorCheckpointer
 import software.amazon.kinesis.retrieval.KinesisClientRecord
 
 import java.time.Instant
 import java.util.concurrent.{CountDownLatch, TimeUnit}
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 import scala.collection.mutable.ListBuffer
 import scala.concurrent.duration._
 import scala.concurrent.{Await, ExecutionContext, Future, Promise}
@@ -29,7 +29,7 @@ import scala.util.Try
 class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSugar {
   private val modified = DateTime.parse("2026-11-01T12:00:00Z")
 
-  private class Fixture {
+  private class Fixture(isStopping: () => Boolean = () => false) {
     val ops = mock[UsageGroupOps]
     val capi = mock[UsageContentApiClient]
     val checkpointer = mock[RecordProcessorCheckpointer]
@@ -39,7 +39,7 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
       onDelivery()
       delivered += group.value.grouping
     })
-    val processor = new CrierEventProcessor(mock[UsageConfig], ops, recorder) {
+    val processor = new CrierEventProcessor(mock[UsageConfig], ops, recorder, isStopping) {
       override val contentApiClient: UsageContentApiClient = capi
       override def getContentItem(content: Content, time: DateTime): ContentContainer = LiveContentItem(content, time)
     }
@@ -214,5 +214,41 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
         response.trySuccess(ItemResponse.unsafeEmpty.copy(content = None))
       }
     }
+  }
+
+  test("a conversion failure is skipped without blocking later records or checkpointing") {
+    val f = new Fixture
+    when(f.ops.build(
+      argThat((c: Content) => c.id == "bad"),
+      eqTo(PublishedUsageStatus),
+      any[DateTime],
+      eqTo(false)
+    )(any[LogMarker])).thenThrow(new IllegalArgumentException("malformed webUrl"))
+
+    f.observe { f.run("bad", "good") }
+
+    f.delivered.toList shouldBe List("good")
+    verify(f.checkpointer).checkpoint("good", 0L)
+  }
+
+  test("a retrying delivery aborts on shutdown without checkpointing") {
+    val stopping = new AtomicBoolean(false)
+    val f = new Fixture(() => stopping.get())
+    val failedOnce = new CountDownLatch(1)
+    f.onDelivery = () => {
+      failedOnce.countDown()
+      throw new IllegalStateException("delivery failed")
+    }
+
+    f.observe {
+      val processing = Future(f.run("record"))(ExecutionContext.global)
+      failedOnce.await(5, TimeUnit.SECONDS) shouldBe true
+      stopping.set(true)
+      Await.result(processing, 5.seconds)
+      f.processor.shutdownRequested(ShutdownRequestedInput.builder().checkpointer(f.checkpointer).build())
+    }
+
+    verify(f.checkpointer, never()).checkpoint("record", 0L)
+    verify(f.checkpointer, never()).checkpoint()
   }
 }

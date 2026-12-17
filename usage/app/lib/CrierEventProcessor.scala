@@ -14,10 +14,12 @@ import software.amazon.kinesis.exceptions.ShutdownException
 import software.amazon.kinesis.leases.exceptions.InvalidStateException
 import software.amazon.kinesis.lifecycle.events._
 import software.amazon.kinesis.processor.ShardRecordProcessor
+import software.amazon.kinesis.retrieval.KinesisClientRecord
 
 import java.util.UUID
+import scala.annotation.tailrec
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.duration.Duration
+import scala.concurrent.duration._
 import scala.concurrent.{Await, Future}
 import scala.jdk.CollectionConverters._
 import scala.util.{Failure, Success, Try}
@@ -34,7 +36,7 @@ trait ContentContainer extends GridLogging {
   def emitAsUsageGroup(
     usageRecorder: UsageGroupRecorder, usageGroupOps: UsageGroupOps
   )(implicit logMarker: LogMarker): Future[Unit] = {
-    usageGroupOps.build(
+    Try(usageGroupOps.build(
       content,
       status = this match {
         case PreviewContentItem(_,_,_) => PendingUsageStatus
@@ -42,11 +44,14 @@ trait ContentContainer extends GridLogging {
       },
       lastModified,
       isReindex
-    ) match {
-      case None =>
+    )) match {
+      case Failure(error) =>
+        logger.error(logMarker, s"Failed to build usage group for content ID ${content.id}", error)
+        Future.unit
+      case Success(None) =>
         logger.debug(logMarker, s"No fields in content of crier update for payload with content ID ${content.id}")
         Future.unit
-      case Some(usageGroup) =>
+      case Success(Some(usageGroup)) =>
         val groupingLogMarker = logMarker ++ Map("usageGroup" -> usageGroup.grouping)
         val recorded = usageRecorder.record(WithLogMarker(groupingLogMarker, usageGroup))
 
@@ -71,7 +76,8 @@ case class PreviewContentItem(content: Content, lastModified: DateTime, isReinde
 abstract class CrierEventProcessor(
   config: UsageConfig,
   usageGroupOps: UsageGroupOps,
-  usageRecorder: UsageGroupRecorder
+  usageRecorder: UsageGroupRecorder,
+  isStopping: () => Boolean = () => false
 ) extends ShardRecordProcessor with GridLogging {
 
   implicit val codec: ThriftStructCodec[Event] = Event
@@ -84,29 +90,41 @@ abstract class CrierEventProcessor(
 
   override def processRecords(processRecordsInput: ProcessRecordsInput): Unit = {
     val records = processRecordsInput.records.asScala
-    records.foreach { record =>
+
+    @tailrec
+    def deliverWithRetry(event: Event, retryDelayMs: Long): Unit =
+      if (!isStopping()) {
+        Try(Await.result(processEvent(event), 30.seconds)) match {
+          case Success(_) => ()
+          case Failure(error) if NonFatal(error) =>
+            logger.error(s"Failed to process crier event ${event.payloadId}; retrying", error)
+            if (!isStopping()) {
+              Thread.sleep(retryDelayMs)
+              deliverWithRetry(event, (retryDelayMs * 2).min(5000L))
+            }
+          case Failure(fatal) => throw fatal
+        }
+      }
+
+    def processRecord(record: KinesisClientRecord): Unit =
       ThriftDeserializer.deserialize(record.data).fold(
         error => logger.error("Failed to deserialize crier event", error),
-        event => {
-          var retryDelay = 100L
-          var processed = false
-          while (!processed) {
-            try {
-              Await.result(processEvent(event), Duration.Inf)
-              processed = true
-            } catch {
-              case NonFatal(error) =>
-                logger.error(s"Failed to process crier event ${event.payloadId}; retrying", error)
-                Thread.sleep(retryDelay)
-                retryDelay = (retryDelay * 2).min(5000L)
-            }
-          }
-        }
+        event => deliverWithRetry(event, 100L)
       )
+
+    @tailrec
+    def processBatch(remaining: List[KinesisClientRecord]): Unit = remaining match {
+      case _ if isStopping() => ()
+      case Nil =>
+        records.lastOption.foreach { lastRecord =>
+          processRecordsInput.checkpointer.checkpoint(lastRecord.sequenceNumber(), lastRecord.subSequenceNumber())
+        }
+      case head :: tail =>
+        processRecord(head)
+        processBatch(tail)
     }
-    records.lastOption.foreach { lastRecord =>
-      processRecordsInput.checkpointer.checkpoint(lastRecord.sequenceNumber(), lastRecord.subSequenceNumber())
-    }
+
+    processBatch(records.toList)
   }
 
   override def leaseLost(leaseLostInput: LeaseLostInput): Unit = {
@@ -124,12 +142,14 @@ abstract class CrierEventProcessor(
   }
 
   override def shutdownRequested(shutdownRequestedInput: ShutdownRequestedInput): Unit = {
-    try {
-      shutdownRequestedInput.checkpointer.checkpoint()
-      logger.debug("Shutdown requested, so stopping processing Crier")
-    } catch {
-      case _: ShutdownException | _: InvalidStateException =>
-        ()
+    if (!isStopping()) {
+      try {
+        shutdownRequestedInput.checkpointer.checkpoint()
+        logger.debug("Shutdown requested, so stopping processing Crier")
+      } catch {
+        case _: ShutdownException | _: InvalidStateException =>
+          ()
+      }
     }
   }
 
@@ -194,8 +214,9 @@ abstract class CrierEventProcessor(
 private class CrierLiveEventProcessor(
   config: UsageConfig,
   usageGroupOps: UsageGroupOps,
-  usageRecorder: UsageGroupRecorder
-) extends CrierEventProcessor(config, usageGroupOps, usageRecorder) {
+  usageRecorder: UsageGroupRecorder,
+  isStopping: () => Boolean = () => false
+) extends CrierEventProcessor(config, usageGroupOps, usageRecorder, isStopping) {
 
   def getContentItem(content: Content, date: DateTime): ContentContainer = LiveContentItem(content, date)
 
@@ -205,8 +226,9 @@ private class CrierLiveEventProcessor(
 private class CrierPreviewEventProcessor(
   config: UsageConfig,
   usageGroupOps: UsageGroupOps,
-  usageRecorder: UsageGroupRecorder
-) extends CrierEventProcessor(config, usageGroupOps, usageRecorder) {
+  usageRecorder: UsageGroupRecorder,
+  isStopping: () => Boolean = () => false
+) extends CrierEventProcessor(config, usageGroupOps, usageRecorder, isStopping) {
 
   def getContentItem(content: Content, date: DateTime): ContentContainer = PreviewContentItem(content, date)
 
