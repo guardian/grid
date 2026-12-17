@@ -1,6 +1,7 @@
 package lib.elasticsearch
 
 import com.gu.mediaservice.lib.ImageFields
+import com.gu.mediaservice.lib.config.OrQueryConfig
 import com.gu.mediaservice.lib.elasticsearch.filters
 import com.gu.mediaservice.lib.formatting.printDateTime
 import com.gu.mediaservice.lib.logging.GridLogging
@@ -137,6 +138,18 @@ class QueryBuilder(matchFields: Seq[String], overQuotaAgencies: () => List[Agenc
         matchNoneQuery()
     }
 
+  val orQueries = new OrQueries(config.orQueryConfigs, config.orQueryMaxPerRequest)
+
+  def validateOrQueries(params: SearchParams): Either[List[InvalidUriParams], SearchParams] =
+    orQueries.validate(params.orQueries).left.map(List(_)).map(_ => params)
+
+  // Clauses are re-parsed per request so relative dates (e.g. date:today) stay current.
+  // minimumShouldMatch is explicit because ES makes should optional when must/filter clauses are present.
+  def makeOrQuery(orQuery: OrQueryConfig): Query =
+    boolQuery()
+      .should(orQuery.clauses.map(clause => makeQuery(Parser.parse(clause))))
+      .minimumShouldMatch(1)
+
   def makeQuery(conditions: List[Condition]) = conditions match {
     case Nil => matchAllQuery()
     case condList => {
@@ -218,6 +231,9 @@ class QueryBuilder(matchFields: Seq[String], overQuotaAgencies: () => List[Agenc
 
     val syndicationStatusFilter = params.syndicationStatus.map(status => syndicationFilter.statusFilter(status))
 
+    // Names are validated before searching (see validateOrQueries); unknown ones are ignored here
+    val orQueryFilters = params.orQueries.flatMap(orQueries.available.get).map(makeOrQuery)
+
     // Port of special case code in elastic1 sorts. Using the dateAddedToCollection sort implies an additional filter for reasons unknown
     val dateAddedToCollectionFilter = {
       params.orderBy match {
@@ -255,6 +271,7 @@ class QueryBuilder(matchFields: Seq[String], overQuotaAgencies: () => List[Agenc
         ++ syndicationStatusFilter
         ++ dateAddedToCollectionFilter
         ++ printUsageFilter
+        ++ orQueryFilters
       ).toNel.map(filter => filter.list.toList.reduceLeft(filters.and(_, _))).toOption
     filterOpt
   }

@@ -513,6 +513,18 @@ query.controller('SearchQueryCtrl', [
     );
     //-end permissions filter-
 
+    //-or queries-
+    // Proof of concept: pick a config-defined OR query (search.orQueries). The selection lives on
+    // ctrl.filter.orQuery, so the existing ctrl.filter watcher syncs it to the URL like other filters.
+    ctrl.orQueryOptions = window._clientConfig.orQueries || [];
+
+    ctrl.onOrQueryChange = () => {
+      disarmDefaultNonFreeFilter();
+      // The "no restriction" option yields null; undefined removes the param from the URL
+      ctrl.filter.orQuery = ctrl.filter.orQuery || undefined;
+    };
+    //-end or queries-
+
     ctrl.resetQuery = resetQuery;
 
     // Note that this correctly uses local datetime and returns

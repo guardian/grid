@@ -6,6 +6,7 @@ import com.sksamuel.elastic4s.requests.common.Operator
 import com.sksamuel.elastic4s.requests.searches.queries._
 import com.sksamuel.elastic4s.requests.searches.queries.matches.{MatchPhraseQuery, MatchQuery, MultiMatchQuery, MultiMatchQueryBuilderType}
 import lib.querysyntax.{Match, Negation, Phrase, SingleField, Words}
+import com.gu.mediaservice.lib.auth.Internal
 import com.sksamuel.elastic4s.handlers.searches.queries.QueryBuilderFn
 import com.sksamuel.elastic4s.requests.searches.queries.compound.BoolQuery
 import com.sksamuel.elastic4s.requests.searches.term.{TermQuery, TermsQuery}
@@ -360,6 +361,60 @@ class QueryBuilderTest extends AnyFunSpec with Matchers with ConditionFixtures w
 
       val expected = overQuotaAgencies.map(_.supplier)
       notQuery.values shouldEqual expected
+    }
+  }
+
+  describe("or queries") {
+    def orQueryConfig(name: String, clauses: String*) =
+      Map("name" -> name, "label" -> name, "clauses" -> clauses.toList)
+
+    val orConfig = buildMediaApiConfig(Map("search" -> Map(
+      "orQueryMaxPerRequest" -> 2,
+      "orQueries" -> List(
+        orQueryConfig("illustrators", "category:staff-illustrator", "category:contract-illustrator credit:\"Thor\""),
+        orQueryConfig("staff", "category:staff-photographer", "category:staff-illustrator"),
+        orQueryConfig("other", "category:agency"),
+        orQueryConfig("bad-syntax", "category:agency", "cats\tdogs"),
+        orQueryConfig("deleted", "category:agency", "is:deleted"),
+        orQueryConfig("similar", "similar:abc")
+      )
+    )))
+    val orQueryBuilder = new QueryBuilder(matchFields, () => Nil, orConfig)
+
+    def filterFor(names: String*) = orQueryBuilder.buildFilterOpt(
+      SearchParams(tier = Internal, orQueries = names.toList),
+      new SearchFilters(orConfig),
+      new SyndicationFilter(orConfig)
+    )
+
+    it("skips whole entries containing an unusable clause") {
+      orQueryBuilder.orQueries.available.keys.toList shouldBe List("illustrators", "staff", "other")
+    }
+
+    it("rejects unknown names and more queries than the configured maximum") {
+      def validate(names: String*) = orQueryBuilder.validateOrQueries(SearchParams(tier = Internal, orQueries = names.toList))
+
+      validate().isRight shouldBe true
+      validate("illustrators", "staff").isRight shouldBe true
+      validate("illustrators", "bad-syntax").left.map(_.map(_.message)) shouldBe
+        Left(List("Unknown orQuery bad-syntax (available: illustrators, staff, other)"))
+      validate("illustrators", "staff", "other").left.map(_.map(_.message)) shouldBe
+        Left(List("orQuery cannot combine more than 2 queries"))
+    }
+
+    it("turns each clause into a should requiring at least one match, keeping multi-term clauses as ANDs") {
+      val orQuery = filterFor("illustrators").get.asInstanceOf[BoolQuery]
+
+      orQuery.minimumShouldMatch shouldBe Some("1")
+      orQuery.should.size shouldBe 2
+      orQuery.should.map(_.asInstanceOf[BoolQuery].must.size) shouldBe List(1, 2)
+    }
+
+    it("ANDs multiple or queries together") {
+      val combined = filterFor("illustrators", "staff").get.asInstanceOf[BoolQuery]
+
+      combined.must.size shouldBe 2
+      combined.must.map(_.asInstanceOf[BoolQuery].minimumShouldMatch) shouldBe List(Some("1"), Some("1"))
     }
   }
 

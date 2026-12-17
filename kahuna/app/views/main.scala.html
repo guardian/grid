@@ -16,7 +16,8 @@
   kahunaConfig: KahunaConfig,
   featureSwitches: String,
   imageTypes: String,
-  agencyPicksIngredients: String
+  agencyPicksIngredients: String,
+  orQueries: String
 )
 <!DOCTYPE html>
 <html>
@@ -99,6 +100,8 @@
           announcements: @Html(announcements),
           imageTypes: @Html(imageTypes),
           agencyPicksIngredients: @Html(agencyPicksIngredients),
+          orQueries: @Html(orQueries),
+          orQueryMaxPerRequest: @kahunaConfig.orQueryMaxPerRequest,
         }
     </script>
 

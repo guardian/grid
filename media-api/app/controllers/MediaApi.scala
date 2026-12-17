@@ -103,7 +103,8 @@ class MediaApi(
     "countAll",
     "persisted",
     "useAISearch",
-    "vecWeight"
+    "vecWeight",
+    "orQuery"
   ).mkString(",")
 
   private val searchLinkHref = s"${config.rootUri}/images{?$searchParamList}"
@@ -832,26 +833,32 @@ class MediaApi(
       }
     }
 
-    if (_searchParams.useAISearch.contains(true) && config.aiSearchEnabled) {
-      // Short-circuit polling requests (length=0) to avoid unnecessary Bedrock/KNN calls.
-      // Everything else is handled by performAiSearchAndRespond, which falls back to
-      // filter-pool counts when there's no query to rank by.
-      if (_searchParams.length == 0) emptyAiSearchResponse
-      else performAiSearchAndRespond(_searchParams)
-    } else {
-      val searchParams = if (canViewDeletedImages) {
-        _searchParams.copy(uploadedBy = Some(Authentication.getIdentity(request.user)))
-      } else {
-        _searchParams
-      }
-      SearchParams.validate(searchParams).fold(
-        // TODO: respondErrorCollection?
-        errors => Future.successful(respondError(UnprocessableEntity, InvalidUriParams.errorKey,
-          errors.map(_.message).mkString(", "))
-        ),
-        params => performSearchAndRespond(params)
-      )
-    }
+    elasticSearch.queryBuilder.validateOrQueries(_searchParams).fold(
+      errors => Future.successful(respondError(UnprocessableEntity, InvalidUriParams.errorKey,
+        errors.map(_.message).mkString(", "))
+      ),
+      _ =>
+        if (_searchParams.useAISearch.contains(true) && config.aiSearchEnabled) {
+          // Short-circuit polling requests (length=0) to avoid unnecessary Bedrock/KNN calls.
+          // Everything else is handled by performAiSearchAndRespond, which falls back to
+          // filter-pool counts when there's no query to rank by.
+          if (_searchParams.length == 0) emptyAiSearchResponse
+          else performAiSearchAndRespond(_searchParams)
+        } else {
+          val searchParams = if (canViewDeletedImages) {
+            _searchParams.copy(uploadedBy = Some(Authentication.getIdentity(request.user)))
+          } else {
+            _searchParams
+          }
+          SearchParams.validate(searchParams).fold(
+            // TODO: respondErrorCollection?
+            errors => Future.successful(respondError(UnprocessableEntity, InvalidUriParams.errorKey,
+              errors.map(_.message).mkString(", "))
+            ),
+            params => performSearchAndRespond(params)
+          )
+        }
+    )
   }
 
   private def getImageResponseFromES(

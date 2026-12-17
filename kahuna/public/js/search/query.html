@@ -82,6 +82,16 @@
             </li>
 
 
+            <li ng-if="searchQuery.orQueryOptions.length" class="search__modifier-item">
+                <select class="search__or-query-select"
+                        aria-label="Restrict results"
+                        ng-model="searchQuery.filter.orQuery"
+                        ng-change="searchQuery.onOrQueryChange()"
+                        ng-options="option.name as option.label for option in searchQuery.orQueryOptions">
+                    <option value="">No restriction</option>
+                </select>
+            </li>
+
             <li class="search__modifier-item">
                 <gu-date-range class="search__date"
                                gu:start-date="searchQuery.dateFilter.since"

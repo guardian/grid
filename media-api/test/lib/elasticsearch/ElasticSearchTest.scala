@@ -617,6 +617,39 @@ class ElasticSearchTest extends ElasticSearchTestBase with Eventually with Elast
     }
   }
 
+  describe("or queries") {
+    def orQueryConfig(name: String, clauses: String*) =
+      Map("name" -> name, "label" -> name, "clauses" -> clauses.toList)
+
+    lazy val orES = new ElasticSearch(
+      buildMediaApiConfig(Map("search" -> Map("orQueries" -> List(
+        orQueryConfig("illustrators", "category:staff-illustrator", "category:contract-illustrator"),
+        orQueryConfig("staff", "category:staff-photographer", "category:staff-illustrator")
+      )))),
+      mediaApiMetrics, elasticConfig, () => List.empty, mock[Scheduler]
+    )
+
+    def searchIds(params: SearchParams) =
+      whenReady(orES.search(params.copy(length = 50)), timeout, interval)(_.hits.map(_._1).toSet)
+
+    it("returns images matching any clause of the chosen or query") {
+      searchIds(SearchParams(tier = Internal, orQueries = List("illustrators"))) shouldBe
+        Set("green-giant", "hammer-hammer-hammer")
+    }
+
+    it("ANDs the or query with the user's query") {
+      searchIds(SearchParams(
+        tier = Internal,
+        structuredQuery = Parser.run("category:contract-illustrator"),
+        orQueries = List("illustrators")
+      )) shouldBe Set("hammer-hammer-hammer")
+    }
+
+    it("ANDs multiple or queries together") {
+      searchIds(SearchParams(tier = Internal, orQueries = List("illustrators", "staff"))) shouldBe Set("green-giant")
+    }
+  }
+
   describe("has field filter") {
     it("can filter images which have a specific field") {
       val hasTitleCondition = Match(HasField, HasValue("title"))

@@ -2,6 +2,15 @@
 
     <permissions-filter class="permissions-filter" props="searchQuery.permissionsProps"></permissions-filter>
 
+    <select ng-if="searchQuery.orQueryOptions.length"
+            class="search__or-query-select"
+            aria-label="Restrict results"
+            ng-model="searchQuery.filter.orQuery"
+            ng-change="searchQuery.onOrQueryChange()"
+            ng-options="option.name as option.label for option in searchQuery.orQueryOptions">
+        <option value="">No restriction</option>
+    </select>
+
     <div class="search__modifier-container">
         <button class="search__modifier-toggle"
                 type="button"
