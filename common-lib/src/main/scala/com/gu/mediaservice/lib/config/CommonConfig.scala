@@ -238,6 +238,32 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientBui
   val agencyPicksColour: String = stringDefault("agencyPicks.colour", "#7d0068")
   val enforceUploadImagesPermission: Boolean = booleanOpt("enforceUploadImagesPermission").getOrElse(false)
 
+  /**
+   * Named sets of search clauses that are combined with OR and then ANDed with the user's query.
+   * Clients select them on the search API with `orQuery=<name>[,<name>...]`. Each clause uses the
+   * normal search query syntax. Invalid entries are logged and skipped. For example:
+   * {{{
+   * search.orQueries = [
+   *   {
+   *     name = "chargeable-categories"
+   *     label = "Chargeable categories"
+   *     clauses = ["category:chargeable", "category:commissioned-agency"]
+   *   }
+   * ]
+   * search.orQueryMaxPerRequest = 3 # optional, defaults to 3
+   * }}}
+   */
+  val orQueryConfigs: Seq[OrQueryConfig] =
+    Try(configuration.getOptional[Seq[OrQueryConfig]]("search.orQueries").getOrElse(Seq.empty)).recover {
+      case e =>
+        logger.warn(s"Ignoring invalid search.orQueries config: ${e.getMessage}")
+        Seq.empty
+    }.get
+  val orQueryMaxPerRequest: Int = Try(intOpt("search.orQueryMaxPerRequest")).toOption.flatten.filter(_ > 0).getOrElse {
+    if (configuration.has("search.orQueryMaxPerRequest")) logger.warn("Ignoring invalid search.orQueryMaxPerRequest; using 3")
+    3
+  }
+
   private def getKinesisConfigForStream(streamName: String) = KinesisSenderConfig(awsRegion, awsCredentials, awsLocalEndpointUri, isDev, streamName)
 
   final def getOptionalStringSet(key: String): Option[Set[String]] = Try {

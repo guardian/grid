@@ -171,7 +171,8 @@ case class SearchParams(
   shouldFlagGraphicImages: Boolean = false,
   useAISearch: Option[Boolean] = None,
   vecWeight: Option[Double] = None,
-  queryParseError: Option[String] = None
+  queryParseError: Option[String] = None,
+  orQueries: List[String] = List.empty
 ) {
   lazy val aiQueryParts: Either[AiQueryError, AiQueryParts] = AiQueryParts.from(structuredQuery)
 }
@@ -272,7 +273,8 @@ object SearchParams {
       shouldFlagGraphicImages = false,
       request.getQueryString("useAISearch") flatMap parseBooleanFromQuery,
       request.getQueryString("vecWeight") flatMap parseBoundedDoubleFromQuery,
-      queryParseError = queryParseError
+      queryParseError = queryParseError,
+      orQueries = commaSep("orQuery").map(_.trim).filter(_.nonEmpty).distinct
     )
   }
 
@@ -301,7 +303,8 @@ object SearchParams {
       "hasMetadata"       -> listToCommas(searchParams.hasMetadata),
       "persisted"         -> searchParams.persisted.map(_.toString),
       "usageStatus"       -> listToCommas(searchParams.usageStatus.map(_.toString)),
-      "usagePlatform"     -> listToCommas(searchParams.usagePlatform)
+      "usagePlatform"     -> listToCommas(searchParams.usagePlatform),
+      "orQuery"           -> listToCommas(searchParams.orQueries)
     ).foldLeft(Map[String, String]()) {
       case (acc, (key, Some(value))) => acc + (key -> value)
       case (acc, (_,   None))        => acc

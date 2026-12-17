@@ -65,6 +65,7 @@ class KahunaController(
         Html("undefined")
     val imageTypes = Json.toJson(config.imageTypes).toString()
     val agencyPicksIngredients = Json.toJson(config.agencyPicksIngredients).toString()
+    val orQueries = Json.toJson(config.orQueryConfigs).toString()
 
     Ok(views.html.main(
       s"${config.authUri}/login?redirectUri=$returnUri",
@@ -81,7 +82,8 @@ class KahunaController(
       config,
       featureSwitchesJson,
       imageTypes,
-      agencyPicksIngredients
+      agencyPicksIngredients,
+      orQueries
     ))
   }
 

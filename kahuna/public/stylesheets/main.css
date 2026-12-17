@@ -1044,6 +1044,26 @@ textarea.ng-invalid {
   margin-right: 6px;
 }
 
+.search__or-query-select {
+    align-self: center;
+    margin: 0 8px;
+    max-width: 240px;
+    padding: 2px 4px;
+    color: #ccc;
+    background-color: transparent;
+    border: none;
+    cursor: pointer;
+}
+
+.search__or-query-select:hover {
+    color: white;
+}
+
+.search__or-query-select option {
+    color: #ccc;
+    background-color: #333;
+}
+
 @media screen and (max-width: 850px) {
     .search__advanced-toggle {
         display: none;

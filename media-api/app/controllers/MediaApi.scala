@@ -111,7 +111,8 @@ class MediaApi(
     "countAll",
     "persisted",
     "useAISearch",
-    "vecWeight"
+    "vecWeight",
+    "orQuery"
   ).mkString(",")
 
   private val searchLinkHref = s"${config.rootUri}/images{?$searchParamList}"
@@ -847,7 +848,9 @@ class MediaApi(
       }
     }
 
-    SearchParams.validateQuerySyntax(searchParams).fold(
+    SearchParams.validateQuerySyntax(searchParams)
+      .flatMap(elasticSearch.queryBuilder.validateOrQueries)
+      .fold(
       errors => Future.successful(respondError(UnprocessableEntity, InvalidUriParams.errorKey,
         errors.map(_.message).mkString(", "))
       ),

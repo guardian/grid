@@ -633,6 +633,7 @@ results.controller('SearchResultsCtrl', [
                 hasCrops: $stateParams.hasCrops,
                 syndicationStatus: $stateParams.syndicationStatus,
                 persisted: $stateParams.persisted,
+                orQuery: $stateParams.orQuery,
                 countAll
             }));
         }

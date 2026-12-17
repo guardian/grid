@@ -49,6 +49,12 @@ declare global {
       agencyPicksIngredients: {
         [field: string]: string[];
       };
+      orQueries: Array<{
+        name: string;
+        label: string;
+        clauses: string[];
+      }>;
+      orQueryMaxPerRequest: number;
     };
   }
 }

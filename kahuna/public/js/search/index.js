@@ -184,6 +184,7 @@ search.config(['$stateProvider', '$urlMatcherFactoryProvider',
             'hasCrops',
             'syndicationStatus',
             'persisted',
+            'orQuery',
             ...extraQueryParamsNotUsedByGridDirectly // otherwise router will drop them
         ].join('&'),
         // Non-URL parameters
