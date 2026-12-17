@@ -196,5 +196,12 @@ export const test = base.extend<{
   }]
 });
 
-export const { Given, When, Then, Before, After } = createBdd(test);
+export const { Given, When, Then, Before, After, AfterStep } = createBdd(test);
 export { expect };
+
+const stepDelayMs = Number(process.env.STEP_DELAY ?? 0);
+if (Number.isFinite(stepDelayMs) && stepDelayMs > 0) {
+  AfterStep(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, stepDelayMs));
+  });
+}
