@@ -121,6 +121,13 @@ Then('the upload shows the keyword(s) {quotedList}', async ({ page }, keywords: 
   await expectOnlyUploadKeywordsShown(nthUploadKeywords(page, 0), keywords);
 });
 
+Then(
+  'the {uploadOrdinal} upload shows the keyword(s) {quotedList}',
+  async ({ page }, index: number, keywords: string[]) => {
+    await expectOnlyUploadKeywordsShown(nthUploadKeywords(page, index), keywords);
+  },
+);
+
 Then('the upload shows no keywords', async ({ page }) => {
   const field = nthUploadKeywords(page, 0);
   await expect(addUploadKeywordsButton(field)).toBeVisible();

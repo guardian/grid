@@ -57,7 +57,10 @@ Feature: Keywords in the search info panel and upload page
       When I add the keyword "Coastline" from the info panel
       Then the first image's keywords are saved as "Harbour" and "Coastline"
       And the second image's keywords are saved as "Pier" and "Coastline"
+      And the keywords in the info panel are listed as "Harbour", "Pier" and "Coastline"
+      And "Coastline" is shown as applying to all of the selection
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1162-1170
+    # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-22
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-241, 301-310, 318-326
     # Evidence: kahuna/public/js/edits/service.js lines 345-352
 
@@ -150,7 +153,8 @@ Feature: Keywords in the search info panel and upload page
       And the second upload has the keywords "Pier"
       When I apply the first upload's keywords to all current uploads
       Then the second uploaded image's keywords are saved as "Pier", "Harbour" and "Coastline"
-    # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 2-7
+      And the second upload shows the keywords "Pier", "Harbour" and "Coastline"
+    # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 2-7, 17-22
     # Evidence: kahuna/public/js/edits/list-editor.js lines 67-88, 119-141
     # Evidence: kahuna/public/js/edits/image-editor.js lines 117-132, 159
 
@@ -160,6 +164,8 @@ Feature: Keywords in the search info panel and upload page
       And I have removed the keyword "Coastline" from the first upload
       When I apply the first upload's keywords to all current uploads
       Then the second uploaded image's keywords are saved as only "Harbour"
+      And the second upload shows the keywords "Harbour"
+    # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 17-22
     # Evidence: kahuna/public/js/edits/list-editor.js lines 67-88, 90-95, 127-141
     # Evidence: kahuna/public/js/edits/image-editor.js lines 117-132
 
@@ -169,7 +175,8 @@ Feature: Keywords in the search info panel and upload page
       When I apply the first upload's keywords to all current uploads
       Then I am asked to confirm "Remove ALL keywords in job?"
       And the second uploaded image's keywords are saved as "Harbour"
-    # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 9-14
+      And the second upload shows the keywords "Harbour"
+    # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 9-14, 17-22
     # Evidence: kahuna/public/js/edits/list-editor.js lines 132-140
 
     Scenario: Confirming removes every keyword from every current upload
