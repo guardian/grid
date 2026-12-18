@@ -79,8 +79,11 @@ container's JVM and OS trust stores. Only Chekov receives the CA private-key dir
 The proxy also mounts the Docker socket for discovery, so run only a trusted image
 against a local development Docker daemon.
 
-Chekov joins only the stack's user-defined network, without network aliases. Grid's
-HTTPS service hostnames use `host-gateway` mappings to reach its published port 443.
+Chekov joins only the stack's user-defined network, without network aliases. It publishes
+ports 80 and 443 on `127.0.0.1` only, for the browser and test process: some GitHub-hosted
+runners have an egress proxy listening on `127.0.0.2:443`, which blocks a bind to every
+host address. Before the services launch, the harness maps Grid's HTTPS service hostnames
+to Chekov's address on the stack network in the Grid container's `/etc/hosts`.
 With Testcontainers 12.2, adding network aliases also attaches Chekov to Docker's
 default bridge, where it can discover Ryuk as a shared-network upstream whose name
 cannot resolve. Keep Ryuk enabled and keep Chekov off that bridge. The proxy smoke
@@ -98,8 +101,8 @@ settings and permissions from [`fixtures/`](fixtures), and builds the local prov
 OIDC as `grid-e2e-account@guardian.co.uk`; authentication is not bypassed. The provider
 is served through Chekov at `https://oidc.local.dev-gutools.co.uk`, which forwards to
 the provider's HTTP port 9014. Chekov discovers the `oidc` hostname directly, without
-an extra alias. Grid resolves the issuer through `host-gateway`, not a provider network
-alias. Stack startup checks OIDC discovery over verified HTTPS,
+an extra alias. Grid resolves the issuer to Chekov's address on the stack network, not a
+provider network alias. Stack startup checks OIDC discovery over verified HTTPS,
 and only Chekov mode sets `OIDC_TRUST_PROXY=true` for secure cookies and redirects.
 With `GRID_PROXY=false`, OIDC retains its direct `http://oidc.localhost:9014` issuer
 and container network alias; no OIDC dev-nginx mapping is needed. Use the same
@@ -269,10 +272,9 @@ The proxy, aliases and generated leaf certificates are recreated on each fresh s
 and torn down with it. Its built image is retained for Docker layer caching.
 
 The Grid container starts straight away and builds Kahuna and stages the services while
-LocalStack, Elasticsearch and the OIDC and imgops images start. It is started with the two
-S3 bucket hosts Grid resolves (`GRID_S3_HOSTS` in [setup/chekov.ts](setup/chekov.ts)), which
-are checked once LocalStack is provisioned. The harness then generates Grid's config into the
-mounted config directory and, once Elasticsearch is up, writes `.stack-ready` there; the
+LocalStack, Elasticsearch, Chekov and the OIDC and imgops images start. The harness then
+generates Grid's config into the mounted config directory and, once Elasticsearch is up and
+the Chekov hostnames are mapped, writes `.stack-ready` there; the
 container launches the services when it appears. With Chekov enabled, it checks the
 LocalStack routes while the services start and the remaining HTTPS routes once they are ready.
 
