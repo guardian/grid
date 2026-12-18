@@ -115,15 +115,14 @@ function dependencyCacheBindMounts(): { source: string; target: string; mode: 'r
  * All Grid services under test run inside this single container and talk to each
  * other over its localhost. Chekov uses the service labels and published host
  * ports for routing. The same ports are used with the developer's dev-nginx.
+ * With Chekov, its hostnames are added before the services launch (`routeGridThroughChekov`).
  */
 export function gridContainer(
   network: StartedNetwork,
   configDir: string,
-  proxyHosts: string[],
 ): GenericContainer {
   return new GenericContainer(GRID_IMAGE)
     .withNetwork(network)
-    .withExtraHosts(proxyHosts.map((host) => ({ host, ipAddress: 'host-gateway' })))
     .withLabels({ [ROLE_LABEL]: 'the Grid services', ...gridRouteLabels() })
     .withExposedPorts(
       ...Object.values(SERVICE_CONFIGS).map(({ port }) => ({ container: port, host: port })),
@@ -185,12 +184,29 @@ export function oidcContainer(image: GenericContainer, network: StartedNetwork, 
   return proxy ? container : container.withNetworkAliases(OIDC_LOCAL_HOST);
 }
 
+/** Testcontainers can only publish fixed ports on every host address. */
+class LoopbackPublishedContainer extends GenericContainer {
+  withLoopbackPorts(...ports: { container: number; host: number }[]): this {
+    this.withExposedPorts(...ports);
+    for (const { container, host } of ports) {
+      this.hostConfig.PortBindings![`${container}/tcp`] = [{ HostIp: '127.0.0.1', HostPort: String(host) }];
+    }
+    return this;
+  }
+}
+
+/**
+ * Chekov is published on loopback only, as in docker-compose.yml. A wildcard bind fails
+ * when anything listens on 80 or 443 at another address, such as the 127.0.0.2:443
+ * egress proxy on some GitHub-hosted runners. The Grid container reaches Chekov over
+ * the stack network instead.
+ */
 export function chekovContainer(
   network: StartedNetwork,
   caRoot: string,
   logsDir?: string,
 ): GenericContainer {
-  return new GenericContainer(CHEKOV_IMAGE)
+  return new LoopbackPublishedContainer(CHEKOV_IMAGE)
     .withName('grid-chekov-nginx')
     .withNetwork(network)
     .withExtraHosts([{ host: 'host.docker.internal', ipAddress: 'host-gateway' }])
@@ -210,7 +226,7 @@ export function chekovContainer(
       LOCAL_CA_KEY: '/etc/nginx/mkcert/rootCA-key.pem',
       DEBOUNCE_MS: '500',
     })
-    .withExposedPorts({ container: 80, host: 80 }, { container: 443, host: 443 })
+    .withLoopbackPorts({ container: 80, host: 80 }, { container: 443, host: 443 })
     .withWaitStrategy(Wait.forHealthCheck())
     .withStartupTimeout(120_000);
 }

@@ -32,27 +32,6 @@ export const CHEKOV_HOSTS = [
   `chekov.${DOMAIN}`,
 ];
 
-/**
- * The S3 bucket hosts Grid itself resolves: the image and image-origin URLs that
- * `rewriteEndpoints` writes into its config. Its S3 client is path-style, so it reaches no
- * other bucket by hostname. Hard-coded so the Grid container can start before LocalStack
- * has created the buckets; `assertGridS3Hosts` checks them once it has.
- */
-export const GRID_S3_HOSTS = [
-  `grid-dev-imagebucket.s3.${DOMAIN}`,
-  `grid-dev-imageoriginbucket.s3.${DOMAIN}`,
-];
-
-/** Fails if the provisioned image buckets are not the ones the Grid container was started with. */
-export function assertGridS3Hosts({ ImageBucket, ImageOriginBucket }: Record<string, string>): void {
-  const missing = [ImageBucket, ImageOriginBucket]
-    .map((bucket) => `${bucket}.s3.${DOMAIN}`)
-    .filter((host) => !GRID_S3_HOSTS.includes(host));
-  if (missing.length) {
-    throw new Error(`Update GRID_S3_HOSTS in e2e-tests/setup/chekov.ts: it is missing ${missing.join(', ')}`);
-  }
-}
-
 export function gridRouteLabels(): Record<string, string> {
   return {
     'devcontainer.metadata': JSON.stringify({
@@ -75,15 +54,39 @@ export function s3BucketHosts(coreStackProps: Record<string, string>): string[] 
     });
 }
 
-export function prepareChekov(configDir: string): string {
+/** The local mkcert CA directory that Chekov signs its certificates with. */
+export function findCaRoot(): string {
   const caRoot = process.env.CAROOT ?? execFileSync('mkcert', ['-CAROOT'], { encoding: 'utf8' }).trim();
   for (const file of ['rootCA.pem', 'rootCA-key.pem']) {
     if (!fs.existsSync(path.join(caRoot, file))) {
       throw new Error(`Missing ${file} in ${caRoot}. Run mkcert -install before starting the stack.`);
     }
   }
-  fs.copyFileSync(path.join(caRoot, 'rootCA.pem'), path.join(configDir, 'ca.crt'));
   return path.resolve(caRoot);
+}
+
+/** Give the Grid services the CA certificate, so they trust Chekov. */
+export function prepareChekov(configDir: string): void {
+  fs.copyFileSync(path.join(findCaRoot(), 'rootCA.pem'), path.join(configDir, 'ca.crt'));
+}
+
+/**
+ * Resolve the proxied hostnames in the Grid container to Chekov's address on the stack
+ * network, since Chekov's host ports are published on loopback only. Runs before the
+ * services launch, so the container can be created before Chekov has an address.
+ */
+export async function routeGridThroughChekov(
+  grid: StartedTestContainer,
+  chekov: StartedTestContainer,
+  networkName: string,
+  coreStackProps: Record<string, string>,
+): Promise<void> {
+  const hosts = [...CHEKOV_HOSTS, ...s3BucketHosts(coreStackProps)];
+  const entry = `${chekov.getIpAddress(networkName)} ${hosts.join(' ')}`;
+  const { exitCode, output } = await grid.exec(['sh', '-c', 'printf "%s\\n" "$1" >> /etc/hosts', 'sh', entry]);
+  if (exitCode !== 0) {
+    throw new Error(`Could not route the Grid container through Chekov: ${output}`);
+  }
 }
 
 export async function registerLocalstackAliases(

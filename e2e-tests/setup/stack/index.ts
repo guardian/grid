@@ -9,7 +9,7 @@ import {
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
-  assertGridS3Hosts, CHEKOV_HOSTS, GRID_S3_HOSTS, prepareChekov, registerChekovAliases, registerLocalstackAliases,
+  findCaRoot, prepareChekov, registerChekovAliases, registerLocalstackAliases, routeGridThroughChekov,
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
@@ -82,8 +82,8 @@ interface StartupContext {
   aws: ReturnType<typeof provisioningClients>;
   core: StackProps;
   auth: StackProps;
+  grid: StartedTestContainer;
   /** Only set when the Chekov proxy is enabled. */
-  caRoot?: string;
   chekov?: StartedTestContainer;
 }
 
@@ -199,11 +199,10 @@ export async function startStack(
         parallel('Grid prerequisites', [
           // The container builds Kahuna and stages the services while LocalStack and
           // Elasticsearch start, then waits for release:grid before launching them.
-          step('start:grid', async ({ network }) => {
-            const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...GRID_S3_HOSTS] : [];
-            const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyHosts));
+          step('start:grid', async (ctx) => {
+            ctx.grid = await startContainer('grid', gridContainer(ctx.network, CONFIG_DIR));
 
-            void watchGridExit(grid, startup);
+            void watchGridExit(ctx.grid, startup);
           }),
           sequence('LocalStack', [
             step('start:localstack', async (ctx) => {
@@ -228,14 +227,31 @@ export async function startStack(
               createKclSeedTask('ThrallLowPriorityMessageStream'),
             ]),
             step('generate:config', async (ctx) => {
-              if (proxy) assertGridS3Hosts(ctx.core);
               generateServiceConfig(CONFIG_DIR, ctx.core, ctx.auth, proxy);
-              ctx.caRoot = proxy ? prepareChekov(CONFIG_DIR) : undefined;
+              if (proxy) prepareChekov(CONFIG_DIR);
             }),
           ]),
           step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
+          {
+            ...step('start:chekov', async (ctx) => {
+              let logsDir: string | undefined;
+              try {
+                logsDir = diagnostics.createExtraLogDirectory('chekov');
+              } catch (error) {
+                diagnostics.error('chekov:log-directory', error);
+              }
+              ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, findCaRoot(), logsDir));
+            }),
+            enabled: proxy,
+          },
         ]),
         sequence('Grid services', [
+          {
+            ...step('route:grid', ({ grid, chekov, network, core }) => (
+              routeGridThroughChekov(grid, chekov!, network.getName(), core)
+            )),
+            enabled: proxy,
+          },
           step('release:grid', async () => writeFileSync(join(CONFIG_DIR, GRID_READY_FILE), '')),
           parallel('Service readiness', [
             ...otherServices.map(createServiceHealthCheckTask),
@@ -249,18 +265,7 @@ export async function startStack(
               enabled: seed,
             },
             {
-              ...sequence('Chekov', [
-                step('start:chekov', async (ctx) => {
-                  let logsDir: string | undefined;
-                  try {
-                    logsDir = diagnostics.createExtraLogDirectory('chekov');
-                  } catch (error) {
-                    diagnostics.error('chekov:log-directory', error);
-                  }
-                  ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!, logsDir));
-                }),
-                step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
-              ]),
+              ...step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
               enabled: proxy,
             },
           ]),
