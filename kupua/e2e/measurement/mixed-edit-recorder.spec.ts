@@ -521,8 +521,8 @@ test("upload comparison guards a supervised hosted file-input journey", async ({
       "access-control-allow-methods": "GET, POST, PUT, OPTIONS", "access-control-allow-headers": "content-type, x-amz-meta-media-id" };
     const json = (body: unknown, status = 200) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) });
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    if (url.origin === "https://example.test") { escapedRedirects++; return route.fulfill({ status: 200, headers }); }
-    if (url.origin === app && url.pathname === "/redirect-control") { redirectRequests++; return route.fulfill({ status: 307, headers: { ...headers, location: "https://example.test/redirected" } }); }
+    if (url.origin === redirectTarget.origin) { escapedRedirects++; return route.fulfill({ status: 200, headers }); }
+    if (url.href === redirectSource) { redirectRequests++; return route.fulfill({ status: 307, headers: { ...headers, location: redirectTarget.href } }); }
     if (request.url() === `${app}/upload`) return route.fulfill({ contentType: "text/html", body: `<!doctype html><input type="file" multiple><button aria-label="Activity: idle"></button>
       <script>
         window.__KUPUA_CONFIG__ = { mediaApiUri: '${api}' };
@@ -587,21 +587,18 @@ test("upload comparison guards a supervised hosted file-input journey", async ({
   }, controlId);
   await page.locator("#upload-comparison-files").setInputFiles({ name: "fixture.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abc") });
   expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true, count: 1, controlVerified: true, guardControlled: true });
-  const redirectControl = await page.evaluate(app => new Promise<{ blocked: boolean; status: number; blockedURI: string }>(resolve => {
-    let blocked = false;
-    let blockedURI = "";
+  const redirectControl = await page.evaluate(redirectSource => new Promise<{ blockedURI: string; status: number }>(resolve => {
     const request = new XMLHttpRequest();
-    const finish = () => { clearTimeout(timer); removeEventListener("securitypolicyviolation", violation); resolve({ blocked, status: request.status, blockedURI }); };
-    const timer = setTimeout(finish, 1000);
+    const finish = (blockedURI: string) => { clearTimeout(timer); removeEventListener("securitypolicyviolation", violation); resolve({ blockedURI, status: request.status }); };
+    const timer = setTimeout(() => finish(""), 1000);
     const violation = (event: SecurityPolicyViolationEvent) => {
-      if (event.effectiveDirective === "connect-src" && !event.blockedURI.startsWith("https://example.invalid")) {
-        blocked = true; blockedURI = event.blockedURI; finish();
-      }
+      // Chromium reports the original request URL in the event, not the cross-origin redirect target.
+      if (event.effectiveDirective === "connect-src" && event.blockedURI === redirectSource) finish(event.blockedURI);
     };
     addEventListener("securitypolicyviolation", violation);
-    request.open("GET", `${app}/redirect-control`); request.send();
-  }), app);
-  expect({ ...redirectControl, redirectRequests, escapedRedirects }).toMatchObject({ blocked: true, redirectRequests: 1, escapedRedirects: 0 });
+    request.open("GET", redirectSource); request.send();
+  }), redirectSource);
+  expect({ ...redirectControl, redirectRequests, escapedRedirects }).toEqual({ blockedURI: redirectSource, status: 0, redirectRequests: 1, escapedRedirects: 0 });
   expect(await page.evaluate(() => (window as any).uploadComparison.run())).toMatchObject({ started: true });
   await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ receiptMs: expect.any(Number), guard: { pending: 0, byKind: { status: { completed: 1 }, description: { ok: 1 } } } });
   const result = await page.evaluate(() => (window as any).uploadComparison.finish());
@@ -823,4 +820,5 @@ test("mixed-edit guard fixture observes mounted Rights and Description saves", a
       expect(row.data.userMetadata.data.metadata.data.description).toBe("Synthetic description 04");
     } else expect(row).toEqual(before.find(item => item.data.id === controlId));
   }
-});
+});  const redirectSource = `${app}/redirect-control`;
+  const redirectTarget = new URL("https://example.test/redirected");

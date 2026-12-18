@@ -266,14 +266,16 @@
       return new Promise(resolve => {
         const finish = passed => { clearTimeout(timer); removeEventListener('securitypolicyviolation', violation); resolve(passed); };
         const violation = event => {
-          if (event.effectiveDirective === 'connect-src' && event.originalPolicy === policy.content && event.blockedURI.startsWith('https://example.invalid')) finish(true);
+          if (event.effectiveDirective === 'connect-src' && event.originalPolicy === policy.content &&
+              URL.parse(event.blockedURI)?.origin === controlUrl.origin) finish(true);
         };
         const timer = setTimeout(() => finish(false), 1000);
         addEventListener('securitypolicyviolation', violation);
-        void native.call(window, 'https://example.invalid/upload-comparison-control', { mode: 'no-cors' }).catch(() => {});
+        void native.call(window, controlUrl.href, { mode: 'no-cors' }).catch(() => {});
       });
     };
     const stopMonitor = () => {
+      const controlUrl = new URL('https://example.invalid/upload-comparison-control');
       if (!metrics) return;
       metrics.active = false;
       cancelAnimationFrame(metrics.frame);

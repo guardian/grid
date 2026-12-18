@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 19 December 2026 - Match upload CSP probe URLs precisely
+
+Match the exact control origin in the upload comparator and the original
+request URL Chromium reports in the redirect fixture. Unrelated violations no
+longer count as evidence of containment; the connection policy is unchanged.
+
 ### 18 December 2026 - Admit equivalent shared reads in bulk scalar preflight
 
 Capture overtaking reads at shared image acceptance during the final bounded
