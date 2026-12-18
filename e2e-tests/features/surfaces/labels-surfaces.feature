@@ -137,7 +137,7 @@ Feature: Labels across the search info panel, search result cards and upload pag
       Then the upload shows the label "harbour"
       And the uploaded image's labels are saved as "harbour"
     # Evidence: kahuna/public/js/edits/image-editor.html lines 266-288
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 135-155
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 135-157
     # Evidence: kahuna/public/js/services/label.js lines 45-62
     # Evidence: kahuna/public/js/upload/jobs/upload-jobs.html lines 40-43
 
@@ -160,7 +160,7 @@ Feature: Labels across the search info panel, search result cards and upload pag
       And each uploaded image's labels are saved as "harbour" and "sunset"
     # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 2-8
     # Evidence: kahuna/public/js/edits/list-editor.js lines 67-88, 119-141
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 135-144
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 135-146
 
     Scenario: Labels removed from the first upload are also removed from the others when applied
       Given I have uploaded 2 images
@@ -170,7 +170,7 @@ Feature: Labels across the search info panel, search result cards and upload pag
       Then both uploads show only the label "harbour"
       And each uploaded image's labels are saved as "harbour"
     # Evidence: kahuna/public/js/edits/list-editor.js lines 67-88, 90-105, 127-141
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 135-144
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 135-146
 
     Scenario: Applying from an upload with no labels asks to confirm removing all labels
       Given I have uploaded 2 images
@@ -190,7 +190,7 @@ Feature: Labels across the search info panel, search result cards and upload pag
       Then neither uploaded image has any labels
     # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 9-14
     # Evidence: kahuna/public/js/edits/list-editor.js lines 107-115, 122-126, 143-146
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 146-151
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 148-153
 
     @fake-clock
     Scenario: The remove-all confirmation is withdrawn after 5 seconds

@@ -157,4 +157,4 @@ Feature: Leases across the search info panel and upload page
     When I select a metadata template with leases for the first upload
     Then the first upload does not show the apply-to-all button
   # Evidence: kahuna/public/js/leases/leases.html lines 16
-  # Evidence: kahuna/public/js/edits/image-editor.js lines 233-248
+  # Evidence: kahuna/public/js/edits/image-editor.js lines 235-250

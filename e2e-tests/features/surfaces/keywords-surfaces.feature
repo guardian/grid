@@ -118,7 +118,7 @@ Feature: Keywords in the search info panel and upload page
       When I upload the same image again
       Then the upload shows the keywords "Harbour"
     # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 17-23
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 157-158
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 159-160
 
     Scenario: Removing a keyword from an upload
       Given I have uploaded 1 image with the keywords "Harbour" and "Coastline"
@@ -127,7 +127,7 @@ Feature: Keywords in the search info panel and upload page
       And the uploaded image's keywords are saved as only "Harbour"
     # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 24-29
     # Evidence: kahuna/public/js/edits/list-editor.js lines 90-105
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 92-115, 160
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 92-115, 162
 
     Scenario: Following a keyword link on an upload searches for that keyword
       Given I have uploaded 1 image with the keywords "Harbour"
@@ -156,7 +156,7 @@ Feature: Keywords in the search info panel and upload page
       And the second upload shows the keywords "Pier", "Harbour" and "Coastline"
     # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 2-7, 17-22
     # Evidence: kahuna/public/js/edits/list-editor.js lines 67-88, 119-141
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 117-132, 159
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 117-132, 161
 
     Scenario: Keywords removed from the source upload are removed from the others when applied
       Given I have uploaded 2 images
@@ -187,7 +187,7 @@ Feature: Keywords in the search info panel and upload page
       Then neither uploaded image has any keywords
     # Evidence: kahuna/public/js/edits/list-editor-upload.html lines 9-14
     # Evidence: kahuna/public/js/edits/list-editor.js lines 107-115, 125, 143-146
-    # Evidence: kahuna/public/js/edits/image-editor.js lines 104-115, 160
+    # Evidence: kahuna/public/js/edits/image-editor.js lines 104-115, 162
     # Evidence: kahuna/public/js/edits/image-editor.html lines 306
 
     @fake-clock

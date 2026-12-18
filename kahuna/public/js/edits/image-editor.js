@@ -132,13 +132,15 @@ imageEditor.controller('ImageEditorCtrl', [
     };
 
     //-labels-
-    function addLabelToImagesFn(images, addedX, fieldName, removedElements = []) {
+    async function addLabelToImagesFn(images, addedX, fieldName, removedElements = []) {
       if (fieldName && fieldName !== "labels") {
-        return Promise.resolve(ctrl.imageAsArray);
+        return ctrl.imageAsArray;
       }
 
-      if (removedElements.length > 0) {
-          removedElements.forEach(element => labelService.batchRemove(images, element));
+      // One label change at a time: concurrent changes to an image's labels can reach search
+      // out of order, leaving it showing labels that have since been removed.
+      for (const element of removedElements) {
+          await labelService.batchRemove(images, element);
       }
       return labelService.batchAdd(images, addedX);
     }
