@@ -76,7 +76,7 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-052](#kup-052) | Incidental keys reveal unwanted focus rings on pointer-used controls | Operator-observed; UX policy/options pending, no implementation | Independent app-wide interaction polish; preserve keyboard focus visibility |
 | [KUP-056](#kup-056) | Editing-enabled Table uses more renderer time while scrolling | Measured in matched loopback builds; attribution open | Parked performance investigation, not a queue gate |
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
-| [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Open residual; reproduced in a mounted-store receipt after the bounded authority repair | Editing correctness; original UI exclusions remain unattributed |
+| [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Controlled ordering gaps repaired; historical partial batches remain unattributed | Editing correctness |
 | [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
@@ -983,6 +983,14 @@ Bulk scalar preflight now revalidates and uses the newer observation when the
 reread agrees on metadata and grant. An older version, denied grant or failed
 read still excludes the peer. This adds no requests or waits and does not
 attribute either recorded partial batch.
+
+**Repair (18 December 2026):** The final bulk scalar reread now captures
+accepted overtakers through shared freshness, including selection hydration,
+for only the pending targets. It still requires an equivalent versioned body
+and matching current edit grant. An intervening session loss blocks the held
+edit even if the same session is restored before the response. The controlled
+ordering gap is closed; neither the earlier 17 exclusions nor the original
+19 are attributed by this repair.
 
 **Hosted follow-up (2 December):** an instrumented 99-image Search overlap on
 the later bundle completed both fields 99/99, with independent values matching.

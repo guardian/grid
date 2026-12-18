@@ -116,6 +116,7 @@ function renderReadbackControls() {
 
 export const labelEditorFixture = {
   appReceipts: () => receiptsOf(appStore),
+  appEditor: () => appStore,
   stopQueued(index: number) { const save = [...appStore.getState().saves.values()].filter(item => item.intent.fieldId === "labels")[index]; if (save) appStore.getState().stop(save.id); },
   async prepareReadback() {
     continuation = location.pathname === "/__continuation";

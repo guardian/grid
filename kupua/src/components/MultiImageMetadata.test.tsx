@@ -31,7 +31,7 @@ import { useUsageRightsCatalogue } from "@/lib/usage-rights-catalogue";
 import * as typeahead from "@/lib/typeahead-fields";
 import * as gridSession from "@/lib/grid-api-instance";
 import type { GridCommandResult, LabelCommand } from "@/lib/grid-commands";
-import { acceptEnrichedImage, attachEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
+import { acceptEnrichedImage, attachedEnrichment, attachEnrichment, useEnrichmentStore } from "@/stores/enrichment-store";
 import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, isLabelAuthorityCurrent, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 
 const fixture = vi.hoisted(() => {
@@ -516,8 +516,8 @@ describe("metadata field preparation", () => {
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it.each(["renewed grant", "denied grant", "overtaken final reread", "older final body", "denied final grant", "failed final reread"] as const)("refreshes authority superseded by a pending Description observation before sending Byline (%s)", async scenario => {
-    const granted = scenario === "renewed grant" || scenario === "overtaken final reread";
+  it.each(["renewed grant", "denied grant", "overtaken final reread", "external overtaker", "session lost and restored", "older final body", "denied final grant", "failed final reread"] as const)("refreshes authority superseded by a pending Description observation before sending Byline (%s)", async scenario => {
+    const granted = scenario === "renewed grant" || scenario === "overtaken final reread" || scenario === "external overtaker";
     const contend = scenario !== "renewed grant" && scenario !== "denied grant";
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
@@ -603,14 +603,27 @@ describe("metadata field preparation", () => {
         expect(heldRereads).toHaveLength(2);
         await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
         expect([...editor.getState().saves.values()][0].items.find(item => item.imageId === last)?.observation).toBe("observed");
+        if (scenario === "session lost and restored") {
+          gridSession.invalidateGridSession(419);
+          expect(gridSession.isGridSessionInvalidated()).toBe(true);
+          gridSession.restoreGridSession({ identity: null, permissions: {} });
+        }
+        if (scenario === "external overtaker" || scenario === "session lost and restored") {
+          const [fresh] = await readImages([last]);
+          expect(acceptEnrichedImage(fresh)).toBe(fresh);
+          const resource = attachedEnrichment(fresh)?.resource;
+          expect(resource && isLabelAuthorityCurrent(last, resource)).toBe(true);
+        }
         heldRereads[1]();
       }
       await vi.runAllTimersAsync();
       const saves = [...editor.getState().saves.values()];
-      expect(saves.map(save => [save.excluded, save.items.filter(item => item.observation === "observed").length])).toEqual([[0, 2], granted ? [0, 2] : [1, 1]]);
+      const sessionLost = scenario === "session lost and restored";
+      expect(saves.map(save => [save.excluded, save.items.filter(item => item.observation === "observed").length])).toEqual([[0, 2], sessionLost ? [0, 0] : granted ? [0, 2] : [1, 1]]);
+      if (sessionLost) expect(saves[1].items.map(item => item.result)).toEqual(peers.map(() => ({ outcome: "blocked", reason: "reload-required" })));
       expect(execute.mock.calls.filter(([command]) => command.fieldId === "metadata_description").map(([command]) => command.imageId)).toEqual(peers);
-      expect(execute.mock.calls.filter(([command]) => command.fieldId === "metadata_byline").map(([command]) => command.imageId).sort()).toEqual((granted ? [...peers] : [first]).sort());
-    } finally { releaseLast(); releasePreflight?.(); heldRereads.forEach(release => release()); editor.getState().dispose(); vi.useRealTimers(); }
+      expect(execute.mock.calls.filter(([command]) => command.fieldId === "metadata_byline").map(([command]) => command.imageId).sort()).toEqual((sessionLost ? [] : granted ? [...peers] : [first]).sort());
+    } finally { releaseLast(); releasePreflight?.(); heldRereads.forEach(release => release()); editor.getState().dispose(); if (scenario === "session lost and restored") gridSession.resetGridSessionForTests(); vi.useRealTimers(); }
   });
 
   it.each([["archived", true], ["archived", false], ["photoshoot", true], ["photoshoot", false], ["metadata_byline", false], ["metadata_byline", true]] as const)("accounts for every grouped target: %s, interrupted %s", async (fieldId, missing) => {

@@ -117,6 +117,12 @@ interface ImageFact {
 
 const facts = new Map<string, ImageFact>();
 const queuedReservations = new Map<string, number>();
+const watchedReads = new Set<Map<string, Image | undefined>>();
+
+export function watchAcceptedImageReads(candidates: Map<string, Image | undefined>): () => void {
+  watchedReads.add(candidates);
+  return () => { watchedReads.delete(candidates); };
+}
 
 /** Image fields the user has edited since this page loaded; recorded work from before a reload must not overwrite them. */
 const editedSinceLoad = new Set<string>();
@@ -501,14 +507,14 @@ function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: num
   else advanceLease(fact, stamp);
   fact.availability = undefined;
   if (confirmedCollections || (fact.collections && collectionCurrent(fact.collections, stamp))) observeCollections(fact, stamp);
-  else if (fact.collections) {
-    if (image.collections === fact.collections.members) return image;
+  else if (fact.collections && image.collections !== fact.collections.members) {
     const repaired = { ...image, collections: fact.collections.members };
     copyImageRead(image, repaired);
     const overlay = attachedEnrichment(image);
     if (overlay) attachEnrichment(repaired, collectionOverlay(fact, overlay));
-    return repaired;
+    image = repaired;
   }
+  if (watchedReads.size) for (const candidates of watchedReads) if (candidates.has(image.id)) candidates.set(image.id, image);
   return image;
 }
 
@@ -581,6 +587,7 @@ export function resetImageFreshnessForTests(): void {
   facts.clear();
   editedSinceLoad.clear();
   queuedReservations.clear();
+  watchedReads.clear();
   activeGroups.clear();
   selectionRepairWaiters.clear();
   capacityWaiters.length = 0;

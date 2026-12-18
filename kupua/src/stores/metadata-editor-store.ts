@@ -13,7 +13,7 @@ import { rightsValueSchema, type MetadataCommand } from "@/lib/grid-commands";
 import { leaseChangeSchema, type LeaseChange } from "@/lib/lease-change";
 import { attachedEnrichment } from "./enrichment-store";
 import { useCollectionStore } from "./collection-store";
-import { acceptImageOverlay, acceptImageRead, captureImageRead, editKey, ensureImageRead, getImageReadSequence, getMetadataWriteWitness, isEquivalentOvertakenRead, isLabelAuthorityCurrent, noteEditedSinceLoad, wasEditedSinceLoad, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { acceptImageOverlay, acceptImageRead, captureImageRead, editKey, ensureImageRead, getImageReadSequence, getMetadataWriteWitness, isEquivalentOvertakenRead, isLabelAuthorityCurrent, noteEditedSinceLoad, wasEditedSinceLoad, watchAcceptedImageReads, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
 import type { Image } from "@/types/image";
 import { useMetadataDrafts } from "./metadata-drafts-store";
 import { getLastGridSessionLoss, invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
@@ -242,7 +242,6 @@ export function createMetadataEditorStore(
 ) {
   const { gate, scheduler, limitReads } = shared ?? createEditingCoordination();
   const observation = unlimitedObservation && limitReads(unlimitedObservation);
-  const finalScalarRereads = new Set<Map<string, Image | undefined>>();
   const sessionReadError = (error: unknown) => {
     if (!sessionReadFailure(error)) return false;
     invalidateGridSession();
@@ -1023,12 +1022,9 @@ export function createMetadataEditorStore(
       for (const other of chunks) if (other !== self) other.stopRemaining();
     };
     const releaseGates = () => { for (const member of group) { gates.get(member.id)?.release(); gates.delete(member.id); } };
-    const turnObservation = { ...observation, onReadError: sessionReadError, publishImages: (images: Image[]) => {
-      for (const candidates of finalScalarRereads) {
-        for (const image of images) if (candidates.has(image.id)) candidates.set(image.id, image);
-      }
-      observation.publishImages(images);
-    } };
+    const turnObservation = { ...observation, onReadError: sessionReadError };
+    const sessionAtStart = getLastGridSessionLoss();
+    const sessionLost = () => isGridSessionInvalidated() || getLastGridSessionLoss() !== sessionAtStart;
     try {
       await Promise.all(group.map(member => gates.get(member.id)?.ready));
       group = group.filter(member => !stopped.has(member.id));
@@ -1059,7 +1055,7 @@ export function createMetadataEditorStore(
         const carried = offset === 0 ? resumed?.restored : undefined;
         const ids = allIds.slice(offset, offset + BATCH_POLICY.maxTargets).filter(imageId => !dropped(imageId));
         if (!ids.length && !carried?.size) continue;
-        if (isGridSessionInvalidated()) { notSent(allIds.slice(offset), "reload-required"); break; }
+        if (sessionLost()) { notSent(allIds.slice(offset), "reload-required"); break; }
         const issued = captureImageRead();
         let images: Awaited<ReturnType<typeof observation.readImages>>;
         const timeout = AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs);
@@ -1068,14 +1064,14 @@ export function createMetadataEditorStore(
         const preflightRead = priority === "interactive" ? unlimitedObservation!.readImages : observation.readImages;
         try { images = ids.length ? await preflightRead([...ids], detailsTurn && detailsPreflight ? AbortSignal.any([timeout, detailsPreflight.controller.signal]) : timeout) : []; }
         catch (error) {
-          if (!disposed && !(detailsTurn && stopped.has(id))) notSent(allIds.slice(offset), turnObservation.onReadError(error) ? "reload-required" : "unavailable");
+          if (!disposed && !(detailsTurn && stopped.has(id))) notSent(allIds.slice(offset), turnObservation.onReadError(error) || sessionLost() ? "reload-required" : "unavailable");
           break;
         } finally { if (detailsTurn) detailsPreflight = undefined; }
         if (disposed) break;
-        if (isGridSessionInvalidated()) { notSent(allIds.slice(offset), "reload-required"); break; }
+        if (sessionLost()) { notSent(allIds.slice(offset), "reload-required"); break; }
         const targets = new Map<string, MetadataEditTarget>();
         const overtakingReads = new Map<string, Image | undefined>();
-        for (let retry = 0, rereadFailed = false; !disposed && !isGridSessionInvalidated(); retry++) {
+        for (let retry = 0, rereadFailed = false; !disposed && !sessionLost(); retry++) {
           targets.clear();
           const stale = new Set<string>();
           for (let image of images) {
@@ -1113,9 +1109,10 @@ export function createMetadataEditorStore(
           }
           if (!stale.size || retry === 2 || rereadFailed) break;
           const again = captureImageRead();
+          let stopWatching: (() => void) | undefined;
           if (retry === 1 && priority === "bulk" && scalarFields.has(save.intent.fieldId)) {
             for (const imageId of stale) overtakingReads.set(imageId, undefined);
-            finalScalarRereads.add(overtakingReads);
+            stopWatching = watchAcceptedImageReads(overtakingReads);
           }
           try {
             const fresh = await preflightRead([...stale], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs));
@@ -1127,11 +1124,11 @@ export function createMetadataEditorStore(
             // Recheck the remaining targets once after a failed reread; do not retry the failed request.
             rereadFailed = true;
           } finally {
-            finalScalarRereads.delete(overtakingReads);
+            stopWatching?.();
           }
         }
         if (disposed) break;
-        if (isGridSessionInvalidated()) { notSent(allIds.slice(offset), "reload-required"); break; }
+        if (sessionLost()) { notSent(allIds.slice(offset), "reload-required"); break; }
         for (const imageId of ids) {
           const owner = owners.get(imageId)!;
           if (!targets.has(imageId) && !dropped(imageId)) progress.get(owner.id)!.excluded++;

@@ -24,6 +24,16 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 18 December 2026 - Admit equivalent shared reads in bulk scalar preflight
+
+Capture overtaking reads at shared image acceptance during the final bounded
+bulk scalar reread, rather than only at the editor's publication hook. Require
+the same versioned projection and current matching grant before dispatch.
+Fence held metadata preflight across an intervening session loss, even after
+sign-in restores access. Cover the overlap with held-response regressions and
+exercise real selection hydration in the mounted app fixture. This does not
+attribute the historical partial batches.
+
 ### 16 December 2026 - Stabilize Search toolbar startup and polish controls
 
 The Search toolbar measures the actual responsive upload buttons while the session

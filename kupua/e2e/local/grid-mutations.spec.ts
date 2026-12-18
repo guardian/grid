@@ -349,6 +349,65 @@ test.describe("U3 isolated uploads", () => {
     expect(await writes()).toEqual(["local-0", "local-1", "local-2"]);
   });
 
+  test("bulk scalar rereads admit a peer overtaken by mounted selection hydration", async ({ page }) => {
+    const peers = ["a".repeat(40), "b".repeat(40)];
+    const overtaken = peers[1];
+    await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true, visible: true,
+      members: peers.map((id, index) => ({ id, name: `peer-${index}.jpg` })) } });
+    for (const id of peers) {
+      const seeded = await page.request.put(`${origin}/grid-metadata/metadata/${id}/metadata`, { data: { data: { description: "Batch caption" } } });
+      expect(seeded.ok()).toBe(true);
+    }
+    await page.goto(`${origin}/__readback`);
+
+    const control = await page.evaluateHandle(({ peers, overtaken }) => {
+      const app = window as CommandWindow;
+      const source = app.__kupua_store__.getState().dataSource;
+      const original = source.getByIds;
+      let remaining = 3;
+      let release: (() => void) | undefined;
+      const reads: string[][] = [];
+      source.getByIds = async (ids, signal) => {
+        const images = await original.call(source, ids, signal);
+        if (remaining && signal && ids.includes(overtaken) && ids.every(id => peers.includes(id))) {
+          remaining--;
+          reads.push(ids);
+          await new Promise<void>(resolve => { release = resolve; });
+        }
+        return images;
+      };
+      app.__kupua_selection_store__.setState({ selectedIds: new Set([overtaken]) });
+      const editor = app.editorFixture.appEditor();
+      editor.getState().submitArrow({ fieldId: "metadata_byline", action: "overwrite",
+        value: "Batch author", targetIds: peers }, "byline-arrow");
+      if (!editor.getState().arrowSaves.has("byline-arrow")) throw new Error("Mounted editor refused the batch arrow");
+      return { reads, async overtake() {
+        const selection = app.__kupua_selection_store__.getState();
+        const preceding = selection.metadataCache.get(overtaken);
+        await selection.hydrate();
+        const accepted = selection.metadataCache.get(overtaken);
+        if (!accepted || accepted === preceding || accepted.metadata.description !== "Batch caption") throw new Error("Selection did not publish a new peer body");
+        release?.();
+      }, stop() { source.getByIds = original; release?.(); } };
+    }, { peers, overtaken });
+    try {
+      for (const [index, ids] of [peers, [overtaken], [overtaken]].entries()) {
+        await expect.poll(() => control.evaluate(value => value.reads.length)).toBe(index + 1);
+        expect(await control.evaluate((value, index) => value.reads[index], index)).toEqual(ids);
+        await control.evaluate(value => value.overtake());
+      }
+      await expect.poll(async () => {
+        const { metadataWrites } = await (await page.request.get(`${origin}/__upload-control`)).json();
+        return metadataWrites.filter((write: { data: { byline?: string } }) => write.data.byline === "Batch author")
+          .map((write: { id: string }) => write.id).sort();
+      }).toEqual(peers);
+    } finally {
+      await control.evaluate(value => value.stop());
+      await control.dispose();
+    }
+  });
+
   test("U5 saves Form and Details metadata and captures only the open upper batch", async ({ page }) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.addInitScript(() => {
