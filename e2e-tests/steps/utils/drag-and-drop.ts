@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { expect } from '../setup.ts';
 import type { TestImage } from '../setup.ts';
 
 /**
@@ -15,6 +16,9 @@ interface DragPayload {
 }
 
 const dispatchDragEvent = async (page: Page, eventName: string, payload: DragPayload = {}) => {
+  // Its handlers are bound once Kahuna knows the user can upload; until then, events go unheard.
+  await expect(page.getByRole('region', { name: 'Drag and drop uploader' })).toBeAttached();
+
   const files = (payload.files ?? []).map((file) => ({
     name: file.fileName,
     base64: readFileSync(file.path).toString('base64'),

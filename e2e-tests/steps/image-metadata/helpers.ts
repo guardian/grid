@@ -194,7 +194,11 @@ export const cancelButton = (scope: Page | Locator) => imageMetadata(scope).getB
 /** Open `field`'s editor and enter `value`, without saving it. */
 export async function enterValue(scope: Page | Locator, field: MetadataField, value: string): Promise<void> {
   await startEditing(scope, field);
-  await editorInput(scope, field.label!).fill(value);
+  const input = editorInput(scope, field.label!);
+  // xeditable focuses the input just after it opens; filling before then can append to the old value.
+  await expect(input).toBeFocused();
+  await input.fill(value);
+  await expect(input).toHaveValue(value);
 }
 
 /** The link that searches for other images with `value` in `field`. */
