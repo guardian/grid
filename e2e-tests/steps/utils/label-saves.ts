@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { SAVE_SEND_MS } from './metadata-saves.ts';
 
 export interface LabelSave {
   imageId: string;
@@ -25,8 +26,14 @@ export const isLabelSaveUrl = (url: URL): boolean =>
 export class LabelSaves {
   /** Changes in the order the metadata editor answered them. */
   readonly saves: LabelSave[] = [];
+  /** How many changes Kahuna has sent, whether or not they have been answered yet. */
+  private sentCount = 0;
 
-  constructor(page: Page) {
+  constructor(private readonly page: Page) {
+    page.on('request', (request) => {
+      if (request.method() !== 'POST' && request.method() !== 'DELETE') return;
+      if (isLabelSaveUrl(new URL(request.url()))) this.sentCount++;
+    });
     page.on('response', (response) => {
       const request = response.request();
       const url = new URL(request.url());
@@ -44,8 +51,9 @@ export class LabelSaves {
     return answered().at(-1)!.status;
   }
 
-  /** No label change has been made. */
-  expectNone(): void {
-    expect(this.saves, 'label changes').toEqual([]);
+  /** No label change is sent, even given time for one Kahuna had just started to go out. */
+  async expectNone(): Promise<void> {
+    await this.page.waitForTimeout(SAVE_SEND_MS);
+    expect(this.sentCount, 'label changes sent').toBe(0);
   }
 }

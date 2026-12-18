@@ -76,6 +76,10 @@ Then("the info panel's {string} region lists no collections", async ({ page }, n
   await expectNoneListed(infoPanel(page).getByRole('region', { name, exact: true }));
 });
 
+Then('I see a(n) {string} region in the info panel', async ({ page }, name: string) => {
+  await expect(infoPanel(page).getByRole('region', { name, exact: true })).toBeVisible();
+});
+
 Then('I do not see a(n) {string} region in the info panel', async ({ page }, name: string) => {
   // Once a sibling section has rendered, a missing section is not one still loading.
   await expect(infoPanel(page).getByRole('region', { name: 'Rights and restrictions', exact: true })).toBeVisible();

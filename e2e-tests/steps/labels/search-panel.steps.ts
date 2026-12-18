@@ -85,15 +85,16 @@ Then('only the label(s) {quotedList} is/are shown in the info panel', async ({ p
   await expectOnlyLabelsShown(infoPanelLabels(page), labels);
 });
 
-// A label only some selected images have is marked partial (element--partial), which styles it apart.
+// A label only some selected images have offers to be applied to all. Anyone signed in can edit labels,
+// which the remove button confirms, so the absence of that offer means the label is on every image.
 Then('the label {string} is shown in full in the info panel', async ({ page }, label: string) => {
   const item = labelItem(infoPanelLabels(page), label);
-  await expect(item).toBeVisible();
-  await expect(item).not.toHaveClass(/\belement--partial\b/);
+  await expect(removeLabelButton(item)).toBeVisible();
+  await expect(applyLabelToAllButton(item)).toHaveCount(0);
 });
 
 Then('the label {string} is shown as partial in the info panel', async ({ page }, label: string) => {
-  await expect(labelItem(infoPanelLabels(page), label)).toHaveClass(/\belement--partial\b/);
+  await expect(applyLabelToAllButton(labelItem(infoPanelLabels(page), label))).toBeVisible();
 });
 
 Then('I am offered to apply the label {string} to all selected images', async ({ page }, label: string) => {

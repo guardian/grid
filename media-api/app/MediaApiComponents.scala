@@ -22,12 +22,14 @@ class MediaApiComponents(context: Context) extends GridComponents(context, new M
   lazy val usageQuota: UsageQuota = new UsageQuota(config, actorSystem.scheduler,
     id => { implicit val lm = com.gu.mediaservice.lib.logging.MarkerMap(); elasticSearch.quotaCountBySupplier(id) }
   )
+
+  lazy val elasticSearch = new ElasticSearch(config, mediaApiMetrics, config.esConfig, () => usageQuota.usageStore.overQuotaAgencies, actorSystem.scheduler)
+  // The usage store queries the images alias as soon as it's scheduled, so it must exist first.
+  elasticSearch.ensureIndexExistsAndAliasAssigned()
+
   usageQuota.quotaStore.update()
   usageQuota.scheduleUpdates()
   applicationLifecycle.addStopHook(() => Future{usageQuota.stopUpdates()})
-
-  lazy val elasticSearch = new ElasticSearch(config, mediaApiMetrics, config.esConfig, () => usageQuota.usageStore.overQuotaAgencies, actorSystem.scheduler)
-  elasticSearch.ensureIndexExistsAndAliasAssigned()
 
   val imageResponse = new ImageResponse(config, s3Client, usageQuota)
 

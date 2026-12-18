@@ -99,9 +99,20 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
     {
-      name: 'chromium',
+      name: 'features',
       dependencies: ['auth'],
+      grepInvert: /@fail/,
       use: { ...devices['Desktop Chrome'], storageState: AUTH_STATE_PATH },
+    },
+    /* @fail scenarios document known bugs and are expected to fail, so fail them fast rather
+       than waiting out the full expect timeout. A shorter test timeout wouldn't do: a test that
+       times out is reported as "timedOut", not the "failed" that test.fail() expects. */
+    {
+      name: 'expected-failures',
+      dependencies: ['auth'],
+      grep: /@fail/,
+      expect: { timeout: 5_000 },
+      use: { ...devices['Desktop Chrome'], storageState: AUTH_STATE_PATH, actionTimeout: 5_000 },
     },
   ],
   timeout: 60 * 1000,
