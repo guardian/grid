@@ -170,7 +170,7 @@ Feature: Viewing and editing an image's labels
       Then the add label form closes
       And no label change is saved
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.html lines 28
-    # Evidence: kahuna/public/js/forms/datalist.js lines 53-57, 167-182, 210-221
+    # Evidence: kahuna/public/js/forms/datalist.js lines 53-63, 174-189, 217-228
 
     # Note: trackAll never rejects, so a failed save resolves with no updated images, the
     # "Something went wrong when saving" alert in gr-add-label is unreachable, and the form
@@ -201,7 +201,7 @@ Feature: Viewing and editing an image's labels
       Then "harbour" and "harbour wall" are offered as label suggestions
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.html lines 18-30
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.js lines 60-68, 76-79
-    # Evidence: kahuna/public/js/forms/datalist.js lines 53-57, 210-221
+    # Evidence: kahuna/public/js/forms/datalist.js lines 53-63, 217-228
     # Evidence: kahuna/public/js/services/api/media-api.js lines 111-113
     # Evidence: media-api/app/controllers/MediaApi.scala lines 141
     # Evidence: media-api/app/controllers/SuggestionController.scala lines 35-43
@@ -217,7 +217,7 @@ Feature: Viewing and editing an image's labels
       Then the label field contains "sunset, harbour wall"
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.html lines 29-30
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.js lines 70-79
-    # Evidence: kahuna/public/js/forms/datalist.js lines 59-64, 201-208
+    # Evidence: kahuna/public/js/forms/datalist.js lines 65-70, 208-215
 
     Scenario: Choosing a label suggestion with the keyboard does not save it yet
       Given other images have the labels "harbour" and "harbour wall"
@@ -228,7 +228,7 @@ Feature: Viewing and editing an image's labels
       Then the label field contains "harbour wall"
       And the add label form is still open
       And no label change is saved
-    # Evidence: kahuna/public/js/forms/datalist.js lines 42-47, 143-165
+    # Evidence: kahuna/public/js/forms/datalist.js lines 42-47, 150-172
 
     Scenario: Pressing Escape with suggestions shown only closes the suggestions
       Given other images have the labels "harbour" and "harbour wall"
@@ -238,7 +238,7 @@ Feature: Viewing and editing an image's labels
       When I press Escape in the label field
       Then no label suggestions are offered
       And the add label form is still open
-    # Evidence: kahuna/public/js/forms/datalist.js lines 143-148, 167-182, 223-226
+    # Evidence: kahuna/public/js/forms/datalist.js lines 53-63, 103-107, 150-155, 174-189, 230-233
 
   Rule: Labels can be removed from an image
 
