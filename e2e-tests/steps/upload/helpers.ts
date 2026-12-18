@@ -9,6 +9,7 @@ import { openUploadPageAs } from '../common.steps.ts';
 import type { TestContext, TestImage } from '../setup.ts';
 import { failRequests, holdRequests } from '../utils/routes.ts';
 import { metadataTemplateSelect } from '../utils/metadata-templates.ts';
+import { escapeRegExp } from '../utils/text.ts';
 import type { HeldRequests, RequestMatch } from '../utils/routes.ts';
 
 
@@ -101,6 +102,15 @@ export const holdPastUploads = (heldRequests: HeldRequests) =>
 /** The collections/labels/keywords/photoshoot section of an image-editor. */
 export const grouping = (job: Locator) =>
   job.getByRole('region', { name: 'Organisation and grouping' });
+
+/**
+ * The prompt a list's apply-to-all button turns into for an upload with none of its elements,
+ * e.g. "Remove ALL keywords in job?" (ui-list-editor-upload), or of any list when not given.
+ */
+export const removeAllPrompt = (job: Locator, prompt?: string): Locator =>
+  grouping(job).getByRole('button', {
+    name: prompt ? new RegExp(escapeRegExp(prompt)) : /Remove ALL \w+ in job\?/,
+  });
 
 /** The nth current upload's image editor, in the order the page lists them. */
 export const nthUpload = (page: Page, index: number) => uploadPage(page).imageEditorJob.nth(index);

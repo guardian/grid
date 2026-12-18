@@ -3,7 +3,6 @@ import type { Page } from '@playwright/test';
 import { storedLabels } from '../../setup/seed-labels.ts';
 import { Given, Then, When, expect } from '../setup.ts';
 import { nthUpload, uploadedImageIds } from '../upload/helpers.ts';
-import { pauseClock } from '../utils/clock.ts';
 import {
   addLabelButton,
   addLabels,
@@ -101,25 +100,8 @@ Then('I am not offered to apply the labels to all current uploads', async ({ pag
   await expect(applyLabelsToAllUploadsButton(upload)).toHaveCount(0);
 });
 
-Then('I am asked to confirm {string}', async ({ page }, prompt: string) => {
-  const upload = nthUpload(page, 0);
-  await expect(removeAllLabelsPrompt(upload)).toContainText(prompt);
-  await expect(applyLabelsToAllUploadsButton(upload)).toBeHidden();
-});
-
-Then('I am no longer asked to confirm {string}', async ({ page }, prompt: string) => {
-  await expect(nthUploadLabels(page, 0).getByRole('button', { name: prompt })).toBeHidden();
-});
-
 When('I confirm removing all labels in the job', async ({ page }) => {
   await removeAllLabelsPrompt(nthUpload(page, 0)).click();
-});
-
-// The prompt reverts on Kahuna's timer (ListEditorCtrl.batchApply), so run the paused clock on.
-When('{int} seconds pass without confirming', async ({ page }, seconds: number) => {
-  await pauseClock(page);
-  await expect(removeAllLabelsPrompt(nthUpload(page, 0))).toBeVisible();
-  await page.clock.runFor(seconds * 1_000);
 });
 
 Then('I am offered to apply the labels to all current uploads again', async ({ page }) => {
