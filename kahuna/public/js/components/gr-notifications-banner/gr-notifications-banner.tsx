@@ -2,6 +2,7 @@ import * as React from "react";
 import * as angular from "angular";
 import {react2angular} from "react2angular";
 import {useEffect, useState} from "react";
+import {pollWhileVisible} from "./visible-polling";
 
 import "./gr-notifications-banner.css";
 
@@ -195,8 +196,7 @@ const NotificationsBanner: React.FC = () => {
 
     setNotifications(current_notifs);
 
-    // trigger server call to check notifications
-    const checkNotificationsRef:NodeJS.Timeout = setInterval(checkNotifications, checkNotificationsInterval);
+    const stopCheckingNotifications = pollWhileVisible(checkNotifications, checkNotificationsInterval);
 
     document.addEventListener("mouseup", autoHideListener);
     document.addEventListener("scroll", autoHideListener);
@@ -219,7 +219,7 @@ const NotificationsBanner: React.FC = () => {
       document.removeEventListener("keydown", autoHideListener);
       window.removeEventListener("newNotification", newNotification);
       window.removeEventListener("removeNotification", removeNotification);
-      clearInterval(checkNotificationsRef);
+      stopCheckingNotifications();
     };
 
   }, []);
