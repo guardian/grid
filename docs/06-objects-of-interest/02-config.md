@@ -736,6 +736,15 @@ data.
     <td>Syndication denied</td>
   </tr>
   <tr>
+    <td>
+      <code>hiddenIdentifiers</code><br/>
+      Image identifier keys to hide from the identifiers list in the image metadata panel
+    </td>
+    <td>true</td>
+    <td><code>string[]</code></td>
+    <td><code>[]</code></td>
+  </tr>
+  <tr>
     <td><code>scriptsToLoad</code></td>
     <td>true</td>
     <td>

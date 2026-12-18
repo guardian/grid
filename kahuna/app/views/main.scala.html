@@ -16,6 +16,7 @@
   kahunaConfig: KahunaConfig,
   featureSwitches: String,
   imageTypes: String,
+  hiddenIdentifiers: String,
   agencyPicksIngredients: String,
   sentryClientConfig: String
 )
@@ -98,6 +99,7 @@
           maybeUploadLimitInBytes: @kahunaConfig.maybeUploadLimitInBytes.getOrElse(0),
           announcements: @Html(announcements),
           imageTypes: @Html(imageTypes),
+          hiddenIdentifiers: @Html(hiddenIdentifiers),
           agencyPicksIngredients: @Html(agencyPicksIngredients),
           sentry: @Html(sentryClientConfig),
           // We merge in any test-specific client configuration overrides from playwright

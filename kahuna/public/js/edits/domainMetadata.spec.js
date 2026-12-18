@@ -3,6 +3,7 @@ import {
   findDomainMetadataFieldAlias,
   getDistinctDomainMetadataValues,
   getNewDomainMetadataFieldValue,
+  filterVisibleDomainMetadataSpecs,
   readDomainMetadataFieldValue,
   supportsEditOptions
 } from './domainMetadata';
@@ -200,6 +201,51 @@ describe('supportsEditOptions', () => {
 
   it('requires the flag to be a boolean true rather than merely truthy', () => {
     expect(supportsEditOptions({ fieldType: 'string', allowEditOptions: 'true' })).toBe(false);
+  });
+});
+
+describe('filterVisibleDomainMetadataSpecs', () => {
+  it('keeps fields visible when hidden is not configured', () => {
+    const specifications = [
+      {
+        name: 'programmes',
+        fields: [{ name: 'title' }]
+      }
+    ];
+
+    expect(filterVisibleDomainMetadataSpecs(specifications)).toStrictEqual(specifications);
+  });
+
+  it('filters hidden fields regardless of value and omits empty specifications', () => {
+    const specifications = [
+      {
+        name: 'imagesToolkit',
+        fields: [
+          { name: 'origin', hidden: true, value: true },
+          { name: 'noReuse', hidden: true, value: false },
+          { name: 'unknown', hidden: true }
+        ]
+      },
+      {
+        name: 'programmes',
+        fields: [
+          { name: 'title' },
+          { name: 'channel', hidden: false }
+        ]
+      },
+      { name: 'empty', fields: [] }
+    ];
+
+    expect(filterVisibleDomainMetadataSpecs(specifications)).toStrictEqual([
+      {
+        name: 'programmes',
+        fields: [
+          { name: 'title' },
+          { name: 'channel', hidden: false }
+        ]
+      }
+    ]);
+    expect(specifications[0].fields).toHaveLength(3);
   });
 });
 
