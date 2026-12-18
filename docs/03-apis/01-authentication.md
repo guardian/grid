@@ -126,9 +126,11 @@ API keys have four tiers of access:
 - syndication - Only allows GET requests on endpoints specifically required for the syndication workflows
 
 V2 keys store their tier in the `tier` field and default to `readonly` when it is absent.
-The old `--permissions` option is no longer accepted. Existing V2 keys with a permissions
-list but no tier are read-only; when both fields exist, the tier takes precedence. Expiry
-still applies.
+The old `--permissions` option is no longer accepted. V2 key configurations containing
+a `permissions` field are invalid, even if they also contain a tier. Before deploying
+this change, migrate affected keys by removing `permissions` and setting an appropriate
+`tier`. Otherwise, key-store refresh logs an error and skips them, so clients using
+those keys cannot authenticate. Expiry still applies.
 
 V1 keys set their tier on the *second* line of the key file and default to `internal` when
 it is absent. Before issuing tier-based V2 keys, ensure all Grid services have been updated

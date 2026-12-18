@@ -16,9 +16,20 @@ class ApiKeyConfigTest extends AnyFunSuiteLike with Matchers {
     }
   }
 
-  test("missing V2 tier defaults to read-only, even for legacy permission lists") {
-    val json = Json.parse("""{"name":"test","principalType":"Machine","permissions":["delete_image"]}""")
+  test("missing V2 tier defaults to read-only") {
+    val json = Json.parse("""{"name":"test","principalType":"Machine"}""")
     json.as[ApiKeyConfig].tier shouldEqual ReadOnly
+  }
+
+  test("rejects V2 configurations containing permissions, regardless of value or tier") {
+    List(
+      """{"name":"test","principalType":"Machine","permissions":["delete_image"]}""",
+      """{"name":"test","principalType":"Machine","permissions":[]}""",
+      """{"name":"test","principalType":"Machine","permissions":null}""",
+      """{"name":"test","principalType":"Machine","tier":"internal","permissions":[]}"""
+    ).foreach { content =>
+      Json.parse(content).validate[ApiKeyConfig].isError shouldBe true
+    }
   }
 
   test("developer keys default to a one-day expiry when no expiryDays is given") {

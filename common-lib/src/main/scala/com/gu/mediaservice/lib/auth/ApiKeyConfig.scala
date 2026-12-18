@@ -91,9 +91,13 @@ object ApiKeyConfig {
         a => (a.name, a.tier, a.expiresAt, a.principalType))
     OFormat(
       Reads { json =>
-        (json \ "tier").toOption match {
-          case Some(JsNull) => JsError("Invalid access tier")
-          case _ => format.reads(json)
+        if ((json \ "permissions").toOption.isDefined) {
+          JsError("The permissions field is no longer supported; use tier instead")
+        } else {
+          (json \ "tier").toOption match {
+            case Some(JsNull) => JsError("Invalid access tier")
+            case _ => format.reads(json)
+          }
         }
       },
       format

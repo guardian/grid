@@ -30,23 +30,22 @@ class ApiAccessorTest extends AnyFunSpec {
     }
 
     describe("v2 key format") {
-      it("permission-only keys default to read-only while preserving expiry and version") {
-        val apiAccessor = ApiAccessor(TestKeys.v2KeyWithPermissions)
+      it("defaults keys without a tier or permissions to read-only while preserving expiry and version") {
+        val apiAccessor = ApiAccessor("""{"name":"name","principalType":"machine","expiresAt":"2027-02-01T00:00:00Z"}""")
         assert(apiAccessor.identity == "name")
         assert(apiAccessor.tier == ReadOnly)
         assert(apiAccessor.version == 2)
         assert(apiAccessor.expiresAt.contains(java.time.Instant.parse("2027-02-01T00:00:00Z")))
       }
-      it("ApiAccessor should parse a key with an empty permissions") {
-        val apiAccessor = ApiAccessor(TestKeys.v2KeyNoPermissions)
-        assert(apiAccessor.identity == "name")
-        assert(apiAccessor.tier == ReadOnly)
-        assert(apiAccessor.version == 2)
+      it("rejects legacy keys with non-empty or empty permissions") {
+        List(TestKeys.v2KeyWithPermissions, TestKeys.v2KeyNoPermissions).foreach { key =>
+          intercept[IllegalArgumentException](ApiAccessor(key))
+        }
       }
-      it("uses explicit tiers in preference to legacy permissions and sets the principal type") {
+      it("uses explicit tiers and sets the principal type") {
         val tiers = List("internal" -> Internal, "administrator" -> Administrator, "readonly" -> ReadOnly, "syndication" -> Syndication)
         tiers.foreach { case (name, tier) =>
-          val key = s"""{"name":"test","principalType":"machine","tier":"$name","permissions":["unknown"]}"""
+          val key = s"""{"name":"test","principalType":"machine","tier":"$name"}"""
           val accessor = ApiAccessor(key)
           assert(accessor.tier == tier)
           assert(accessor.version == 2)
@@ -58,6 +57,8 @@ class ApiAccessorTest extends AnyFunSpec {
           """{"name":"test","principalType":"machine","tier":"unknown"}""",
           """{"name":"test","principalType":"machine","tier":42}""",
           """{"name":"test","principalType":"machine","tier":null}""",
+          """{"name":"test","principalType":"machine","tier":"internal","permissions":[]}""",
+          """{"name":"test","principalType":"machine","permissions":null}""",
           """{"name":"test","principalType":"invalid"}""",
           """{"name":"test","principalType":"machine","expiresAt":"invalid"}""",
           """{"name":"test","tier":"internal"}""",
