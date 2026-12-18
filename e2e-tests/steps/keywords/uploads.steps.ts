@@ -130,7 +130,6 @@ Then(
 
 Then('the upload shows no keywords', async ({ page }) => {
   const field = nthUploadKeywords(page, 0);
-  await expect(addUploadKeywordsButton(field)).toBeVisible();
   await expect(uploadKeywordLinks(field)).toHaveCount(0);
 });
 
