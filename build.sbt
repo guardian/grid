@@ -54,14 +54,35 @@ val commonSettings = Seq(
   Test / testOptions ++= Seq(Tests.Argument(TestFrameworks.ScalaTest, "-o"), Tests.Argument(TestFrameworks.ScalaTest, "-u", "logs/test-reports")),
   libraryDependencies ++= Seq(
     "org.scalatest" %% "scalatest" % "3.2.19" % Test,
-    "org.scalatestplus.play" %% "scalatestplus-play" % "7.0.1" % Test,
+    "org.scalatestplus.play" %% "scalatestplus-play" % "7.0.2" % Test,
     "org.scalatestplus" %% "mockito-3-4" % "3.1.4.0" % Test,
     "org.mockito" % "mockito-core" % "2.18.0" % Test,
     "org.scalamock" %% "scalamock" % "5.1.0" % Test,
   ),
+  // The tests do not use Play's browser integration or its legacy LZ4 dependency.
+  excludeDependencies ++= Seq(
+    ExclusionRule(organization = "io.fluentlenium"),
+    ExclusionRule(organization = "net.sourceforge.htmlunit"),
+    ExclusionRule(organization = "org.eclipse.jetty"),
+    ExclusionRule(organization = "org.lz4"),
+  ),
   dependencyOverrides ++= jacksonOverrides ++ Seq(
     "com.google.guava" % "guava" % guavaVersion,
     "org.xerial.snappy" % "snappy-java" % snappyJavaVersion,
+    "ch.qos.logback" % "logback-classic" % "1.5.34",
+    "ch.qos.logback" % "logback-core" % "1.5.34",
+    "com.github.luben" % "zstd-jni" % "1.5.6-4",
+    "com.squareup.wire" % "wire-compiler" % "6.3.0",
+    "com.squareup.wire" % "wire-runtime" % "6.3.0",
+    "com.squareup.wire" % "wire-schema" % "6.3.0",
+    "io.opentelemetry" % "opentelemetry-api" % "1.67.0",
+    "io.opentelemetry" % "opentelemetry-context" % "1.67.0",
+    "org.apache.kafka" % "kafka-clients" % "3.9.2",
+    "org.json" % "json" % "20260719",
+    "org.apache.commons" % "commons-lang3" % "3.18.0",
+    "commons-io" % "commons-io" % "2.21.0",
+    "commons-beanutils" % "commons-beanutils" % "1.11.0",
+    "org.apache.commons" % "commons-compress" % "1.27.1",
   ),
 
   Compile / doc / sources := Seq.empty,
@@ -147,7 +168,6 @@ lazy val commonLib = project("common-lib").settings(
     "at.yawk.lz4" % "lz4-java" % "1.11.4",
     "org.testcontainers" % "elasticsearch" % "1.21.4" % Test,
   ),
-  dependencyOverrides += "ch.qos.logback" % "logback-classic" % "1.2.13" % Test
 )
 
 lazy val restLib = project("rest-lib").settings(
@@ -212,7 +232,7 @@ lazy val mediaApi = playProject("media-api", 9001, extraApkPackages = imageTooli
       "com.gu" %% "content-api-client-aws" % "1.0.1",
       "software.amazon.awssdk" % "sts" % awsSdkV2Version,
       "org.parboiled" %% "parboiled" % "2.1.7",
-      "org.http4s" %% "http4s-core" % "0.23.17",
+      "org.http4s" %% "http4s-core" % "0.23.35",
       "com.github.blemale" %% "scaffeine" % "5.3.0"
     )
   )
