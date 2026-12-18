@@ -72,8 +72,8 @@ Given('other images have the photoshoots {string} and {string}', async ({ seedIm
   await Promise.all([first, second].map((title) => seedPhotoshootImage(seedImage, { title })));
 });
 
-// Media-api offers the first few matches in alphabetical order, so these sort after the
-// "Harbour Shoot" and "Harbour Sunset" that scenarios running alongside expect to be offered.
+// Media-api offers only the first 5 matches, so a prefix shared with scenarios running alongside
+// could crowd out the suggestions they expect.
 Given('ten other images have distinct photoshoots starting with {string}', async ({ seedImage }, prefix: string) => {
   const titles = Array.from({ length: 10 }, (_, index) => `${prefix} View ${String(index + 1).padStart(2, '0')}`);
   await Promise.all(titles.map((title) => seedPhotoshootImage(seedImage, { title })));
