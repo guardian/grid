@@ -74,11 +74,17 @@ Then('no usage meter should be shown for {string}', async ({ page }, supplier: s
   await expect(supplierMeter(page, supplier)).toHaveCount(0);
 });
 
-Then('the usage meter for {string} should be {word}', async ({ page }, supplier: string, colour: string) => {
-  const meter = supplierMeter(page, supplier);
-  await expect(meter).toBeVisible();
-  await expect(meter).toHaveAttribute('data-colour', colour);
-});
+Then(
+  'the usage meter for {string} should be defined with:',
+  async ({ page }, supplier: string, table: DataTable) => {
+    const meter = supplierMeter(page, supplier);
+    await expect(meter).toBeVisible();
+    // Attributes rather than properties, as the browser clamps the properties between min and max.
+    for (const [attribute, expected] of Object.entries(table.rowsHash())) {
+      await expect.soft(meter).toHaveAttribute(attribute, expected);
+    }
+  },
+);
 
 Then('the quotas page should show {string}', async ({ page }, message: string) => {
   await expect(page.locator('#root')).toHaveText(message);
