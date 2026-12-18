@@ -16,7 +16,7 @@ Feature: Syndication rights in the search results panel
     Then the syndication rights section shows "Syndication rights have been acquired for this image."
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1129-1138
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 74-75, 456-460
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 74-75, 460-464
   # Evidence: kahuna/public/js/components/gr-syndication-rights/gr-syndication-rights.html lines 6-8
   # Evidence: kahuna/public/js/components/gr-syndication-rights/gr-syndication-rights.js lines 21-26
 
@@ -28,4 +28,4 @@ Feature: Syndication rights in the search results panel
     But I do not see a "Syndication rights" region
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 355, 1129
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 74-75, 456-460
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 74-75, 460-464

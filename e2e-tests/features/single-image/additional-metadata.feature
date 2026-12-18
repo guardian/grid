@@ -15,7 +15,7 @@ Feature: Viewing an image's additional metadata
       Then I see the additional metadata section
       And the additional metadata section is collapsed
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 743
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 80, 86-88, 456-459, 662-668
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 80, 86-88, 460-463, 666-672
     # Evidence: kahuna/public/js/image/view.html lines 169-172
 
     Scenario: The additional metadata section is hidden when the image has no additional metadata
@@ -23,14 +23,14 @@ Feature: Viewing an image's additional metadata
       When I open the single image view of the image
       Then I do not see the additional metadata section
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 743
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 342-347, 439-443, 662-668
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 346-351, 443-447, 666-672
 
     Scenario: The additional metadata section is hidden when several images are selected
       Given two images with the supplier's reference "ABC123" are shown in search results
       When I select both images
       Then I do not see the additional metadata section
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 743
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 456-459
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 460-463
     # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
 
   Rule: The user can open and close the section, and it remembers its state
@@ -42,7 +42,7 @@ Feature: Viewing an image's additional metadata
       When I show the additional metadata section
       Then the "Suppliers Reference" additional metadata field shows "ABC123"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 744-760
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 427-435
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 431-439
 
     Scenario: Hiding the additional metadata section collapses it again
       Given I have opened the single image view of the image
@@ -50,7 +50,7 @@ Feature: Viewing an image's additional metadata
       When I hide the additional metadata section
       Then the additional metadata section is collapsed
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 744-752
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 427-435
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 431-439
 
     Scenario: A shown additional metadata section stays shown after a reload
       Given I have opened the single image view of the image
@@ -58,7 +58,7 @@ Feature: Viewing an image's additional metadata
       When I reload the page
       Then the "Suppliers Reference" additional metadata field shows "ABC123"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 744-752
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 363, 385-391, 427-435
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 367, 389-395, 431-439
 
   Rule: Metadata is listed under a readable name, deduplicated, and searchable where applicable
 
@@ -74,7 +74,7 @@ Feature: Viewing an image's additional metadata
         | source               | Rex Features   | Source              |
         | byline title         | Staff reporter | Byline Title        |
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 752-760
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 80, 439-443, 515-524
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 80, 443-447, 519-528
     # Evidence: kahuna/public/js/main.js lines 443-450
 
     Scenario: Metadata shown elsewhere in the info panel is not repeated
@@ -82,7 +82,7 @@ Feature: Viewing an image's additional metadata
       When I view the image's additional metadata
       Then I do not see the "Credit" additional metadata field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 753
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 342-347, 439-443
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 346-351, 443-447
 
     Scenario Outline: Searching by a metadata value finds images sharing it
       Given the image has the <field> "<value>"
@@ -110,7 +110,7 @@ Feature: Viewing an image's additional metadata
         | narrow  | boats suppliersReference:ABC123  |
         | exclude | boats -suppliersReference:ABC123 |
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 756-758
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 670
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 674
     # Evidence: kahuna/public/js/search/query-filter.js lines 24-52
     # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
 
@@ -124,13 +124,13 @@ Feature: Viewing an image's additional metadata
       When I view the image's additional metadata
       Then the "Fixture reference" additional metadata field shows "ABC123"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 762-769
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 353-361, 558
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 357-365, 562
 
     Scenario: A search alias not configured for additional metadata is not listed
       Given a "Fixture reference" search alias for the supplier's reference is not shown in additional metadata
       When I view the image's additional metadata
       Then I do not see the "Fixture reference" additional metadata field
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 353-361, 558
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 357-365, 562
 
     Scenario: Searching by a search alias value searches by the alias
       Given a "Fixture reference" search alias for the supplier's reference is shown in additional metadata
@@ -138,7 +138,7 @@ Feature: Viewing an image's additional metadata
       When I search by the "Fixture reference" additional metadata value
       Then I see search results for the query "fixtureReference:ABC123"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 765-767
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 353-361
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 357-365
     # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
 
   Rule: Identifiers are listed, and those naming other images link to them
@@ -149,7 +149,7 @@ Feature: Viewing an image's additional metadata
       Then the "Picdar URN" additional metadata field shows "GD*12345"
       And the "Picdar URN" additional metadata field does not lead to another image
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 771-774, 782
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 351
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 355
     # Evidence: kahuna/public/js/main.js lines 443-447
 
     Scenario: Each image an image was derived from is listed separately

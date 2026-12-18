@@ -27,7 +27,7 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
     Given the image has the "Agency - subscription" usage rights category
     Then the rights and restrictions section shows "Agency - subscription"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 29-32
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 63, 69-73, 446-472
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 63, 69-73, 450-476
   # Evidence: kahuna/app/views/main.scala.html lines 93
   # Evidence: kahuna/app/lib/KahunaConfig.scala lines 50
   Scenario: The mapped category name is shown for an image with a legacy usage right
@@ -38,7 +38,7 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
   # Evidence: media-api/app/lib/ImageResponse.scala lines 127, 361-389
   # Evidence: common-lib/src/main/scala/com/gu/mediaservice/model/UsageRights.scala lines 213-217
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 29-32
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 485-494
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 489-498
   Scenario: The mapped category name and fields are shown for an image with a legacy usage rights and a suppliers field
     Given the image has the "composite" usage rights category
     And the usage rights suppliers is "Alamy, Getty Images"
@@ -49,12 +49,12 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
   # Evidence: media-api/app/lib/ImageResponse.scala lines 127, 361-389
   # Evidence: common-lib/src/main/scala/com/gu/mediaservice/model/UsageRights.scala lines 231-249
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 29-32
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 485-494
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 489-498
   Scenario: An image without a usage rights category is shown as Unknown
     Given the image has no usage rights category
     Then the rights and restrictions section shows "Unknown"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 30-32
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 462-472
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 466-476
 
 
 
@@ -118,7 +118,7 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
     When I choose to edit the rights and restrictions
     Then the rights editor is shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 40-44
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 658
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 662
   # Evidence: kahuna/public/js/image/view.html lines 169-172
   # Evidence: kahuna/public/js/image/controller.js lines 180-182
   # Evidence: kahuna/public/js/edits/service.js lines 244-247
@@ -169,7 +169,7 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
     And the rights and restrictions section shows "Agency - subscription"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 21-32
   # Evidence: kahuna/public/js/usage-rights/usage-rights-editor.js lines 175-189, 201-218, 285-289
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 69-73, 167-172
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 69-73, 171-176
   Scenario: Cancelling the rights editor leaves the rights unchanged
     Given I am signed in with edit metadata permission
     And the image has the "Agency - subscription" usage rights category
@@ -274,7 +274,7 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
     Then the rights editor shows the template's usage rights as a locked preview
     And the rights editor offers no save or cancel buttons
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2-15, 21-27
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 565-570, 596-606
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 569-574, 600-610
   # Evidence: kahuna/public/js/usage-rights/usage-rights-editor.html lines 4, 24, 210
   # Evidence: kahuna/public/js/usage-rights/usage-rights-editor.js lines 289
   Scenario: Choosing a template with the same category keeps the rights editor closed
@@ -284,7 +284,7 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
     When I choose a metadata template that sets the "Pay to use" usage rights category
     Then the rights editor is not shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 21-29
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 565-570, 596-601
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 569-574, 600-605
   Scenario: Applying a template closes the rights preview
     Given I am signed in with edit metadata permission
     And metadata templates are configured
@@ -294,7 +294,7 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
     Then the rights editor closes
     And the rights and restrictions section shows the template's usage rights category
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 10-11, 21-32
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 615-622
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 619-626
   Scenario: Cancelling a template restores the original rights
     Given I am signed in with edit metadata permission
     And metadata templates are configured
@@ -304,4 +304,4 @@ Feature: Viewing and editing an image's rights and restrictions in the single im
     Then the rights editor closes
     And the rights and restrictions section shows "Unknown"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 12, 21-32
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 624-632
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 628-636

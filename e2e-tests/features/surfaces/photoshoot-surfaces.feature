@@ -30,7 +30,7 @@ Feature: Photoshoot across the search info panel and upload page
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 2-18
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 68-74
     # Evidence: kahuna/public/js/services/photoshoot.js lines 18-35
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182
     # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
 
     Scenario: Following the photoshoot link from the info panel searches for that photoshoot
@@ -102,7 +102,7 @@ Feature: Photoshoot across the search info panel and upload page
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1124
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 39-55, 68-74
     # Evidence: kahuna/public/js/services/photoshoot.js lines 18-35
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182
 
     Scenario: Saving a blank photoshoot for several selected images removes it from each one
       When I set the photoshoot to be blank from the info panel and save

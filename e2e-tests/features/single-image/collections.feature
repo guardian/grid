@@ -87,7 +87,7 @@ Feature: Viewing and managing an image's collections in the single image view
     # Evidence: kahuna/public/js/components/gr-collections-panel/gr-collections-panel-node.html lines 23-27
     # Evidence: kahuna/public/js/components/gr-collections-panel/gr-collections-panel.js lines 180-184
     # Evidence: kahuna/public/js/services/api/collections-api.js lines 90-110
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-176
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-180
     # Evidence: collections/app/controllers/ImageCollectionsController.scala lines 36-43
 
     Scenario: Closing the collection picker leaves the image's collections unchanged
@@ -154,7 +154,7 @@ Feature: Viewing and managing an image's collections in the single image view
       When I remove the image from the "Sport ▸ Football" collection
       Then the collection shows "Removing…" instead of its remove control
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1083-1091
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 560-564
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 564-568
 
     Scenario: Removing an image from a collection takes it out of that collection
       Given an image is in the collections "Sport/Football" and "News"
@@ -163,7 +163,7 @@ Feature: Viewing and managing an image's collections in the single image view
       Then only the "News" collection is listed
       And the image is no longer saved in the collection "Sport/Football"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1084-1091
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-176, 560-564
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-180, 564-568
     # Evidence: kahuna/public/js/services/api/collections-api.js lines 122-143
     # Evidence: media-api/app/lib/ImageResponse.scala lines 487-494
     # Evidence: collections/app/controllers/ImageCollectionsController.scala lines 46-63
@@ -193,7 +193,7 @@ Feature: Viewing and managing an image's collections in the single image view
       Then "Football" is listed first, highlighted as a preview
       And the existing collection is still listed, by name only, as "Cricket"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1064-1072
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-589, 608-617
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-593, 612-621
     # Evidence: kahuna/public/js/metadata-templates/metadata-templates.js lines 85-98, 129-138
 
     Scenario: Collections cannot be changed while a metadata template is previewed
@@ -212,7 +212,7 @@ Feature: Viewing and managing an image's collections in the single image view
       When I select that metadata template
       Then the collection is listed as "Sport ▸ Football" with a remove control
       And I see an "Add image to a collection" button
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 608-617
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 612-621
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1074-1091
 
     Scenario: Clearing the metadata template selection ends the collection preview
@@ -223,7 +223,7 @@ Feature: Viewing and managing an image's collections in the single image view
       Then only the "News" collection is listed, as a link with a remove control
       And I see an "Add image to a collection" button
     # Evidence: kahuna/public/js/metadata-templates/metadata-templates.js lines 129-130, 140-148
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-649
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 651-653
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1064, 1074-1091
 
     Scenario: Applying a metadata template adds the image to its collection
@@ -234,7 +234,7 @@ Feature: Viewing and managing an image's collections in the single image view
       Then the collection is listed as "Sport ▸ Football" with a remove control
       And the image is saved in the collection "Sport/Football"
     # Evidence: kahuna/public/js/metadata-templates/metadata-templates.js lines 151, 166-168, 194
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-176, 638-640
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-180, 642-644
     # Evidence: kahuna/public/js/services/api/collections-api.js lines 90-110
 
   Rule: A metadata template naming a missing collection previews no collection
@@ -247,4 +247,4 @@ Feature: Viewing and managing an image's collections in the single image view
       When I select that metadata template
       Then only the "News" collection is listed, as a link with a remove control
     # Evidence: kahuna/public/js/metadata-templates/metadata-templates.js lines 85-98, 132
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 589, 608
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 593, 612

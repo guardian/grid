@@ -32,7 +32,7 @@ Feature: Keywords in the search info panel and upload page
       When I select both images
       Then I see a "Keywords" region in the info panel
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1140-1141
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 338-340
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 342-344
 
   Rule: Editing the keywords of several selected images changes every one
 
@@ -49,7 +49,7 @@ Feature: Keywords in the search info panel and upload page
       And "Harbour" is shown as applying to all of the selection
     # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 4-9
     # Evidence: kahuna/public/js/edits/list-editor.js lines 67-88
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 301-310, 318-326, 334
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 305-314, 322-330, 338
 
     Scenario: Adding a keyword to several selected images keeps each image's own keywords
       Given 2 images with the keywords "Harbour" and "Pier" are shown in search results
@@ -61,7 +61,7 @@ Feature: Keywords in the search info panel and upload page
       And "Coastline" is shown as applying to all of the selection
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1162-1170
     # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-22
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-241, 301-310, 318-326
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 233-245, 305-314, 322-330
     # Evidence: kahuna/public/js/edits/service.js lines 345-352
 
     Scenario: Removing a keyword shared by the selected images removes it from all of them
@@ -72,7 +72,7 @@ Feature: Keywords in the search info panel and upload page
       And both images still have the keyword "Harbour"
     # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 17-22
     # Evidence: kahuna/public/js/edits/list-editor.js lines 90-105
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 301-316, 333
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 305-320, 337
 
   Rule: Keywords can be added to and removed from each upload
 

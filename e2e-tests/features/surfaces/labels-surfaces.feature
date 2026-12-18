@@ -85,7 +85,7 @@ Feature: Labels across the search info panel, search result cards and upload pag
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1101-1104
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.js lines 25-47
     # Evidence: kahuna/public/js/services/label.js lines 45-62
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182
 
     Scenario: Removing a shared label removes it from every selected image
       Given 2 images both with the labels "harbour" and "sunset" are shown in search results

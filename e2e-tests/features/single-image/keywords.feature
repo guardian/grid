@@ -19,7 +19,7 @@ Feature: Viewing and editing an image's keywords
       And the keywords are listed as "Harbour" and "Summer Heatwave"
       And I cannot add or remove keywords
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1140-1153, 1171-1178
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 332, 338-340
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 336, 342-344
     # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-4, 10-15, 17-18
     # Evidence: kahuna/public/js/edits/list-editor.js lines 38, 50-51, 58-59
     # Evidence: kahuna/public/js/image/view.html lines 169-172
@@ -31,7 +31,7 @@ Feature: Viewing and editing an image's keywords
       When I open the single image view of that image
       Then I do not see a "Keywords" region
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1140-1141
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 332, 338-340
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 336, 342-344
     # Evidence: common-lib/src/main/scala/com/gu/mediaservice/model/ImageMetadata.scala lines 22
 
     Scenario: An editor sees the keywords section, with an add button, when the image has no keywords
@@ -87,7 +87,7 @@ Feature: Viewing and editing an image's keywords
       Then the keywords are listed as "Harbour" and "Coastline"
       And the image's keywords are saved as "Harbour" and "Coastline"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1162-1170
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-241, 301-310, 318-326, 334
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 233-245, 305-314, 322-330, 338
     # Evidence: kahuna/public/js/edits/service.js lines 254-292, 345-352
     # Evidence: kahuna/public/js/edits/list-editor.js lines 40-56
 
@@ -97,7 +97,7 @@ Feature: Viewing and editing an image's keywords
       When I add the keyword text "Harbour ,  Coastline,Pier"
       Then the keywords are listed as "Harbour", "Coastline" and "Pier"
       And the image's keywords are saved as "Harbour", "Coastline" and "Pier"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 238-241, 318-326
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 242-245, 322-330
     # Evidence: kahuna/public/js/edits/service.js lines 277-282
 
     Scenario: Saving an empty keyword adds nothing
@@ -106,7 +106,7 @@ Feature: Viewing and editing an image's keywords
       When I add the keyword text ""
       Then the keywords are listed as only "Harbour"
       And the image's keywords are saved as only "Harbour"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 318-326
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 322-330
     # Evidence: kahuna/public/js/edits/service.js lines 277-282
 
     Scenario: Adding a keyword the image already has does not duplicate it
@@ -115,7 +115,7 @@ Feature: Viewing and editing an image's keywords
       When I add the keyword "Harbour"
       Then the keywords are listed as only "Harbour"
       And the image's keywords are saved as only "Harbour"
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 318-326
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 322-330
     # Evidence: kahuna/public/js/edits/service.js lines 277-292
     # Evidence: common-lib/src/main/scala/com/gu/mediaservice/model/ImageMetadata.scala lines 22, 72, 95
 
@@ -130,7 +130,7 @@ Feature: Viewing and editing an image's keywords
       And the image's keywords are saved as only "Harbour"
     # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 17-22
     # Evidence: kahuna/public/js/edits/list-editor.js lines 90-105
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 301-316, 333
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 305-320, 337
     # Evidence: kahuna/public/js/edits/service.js lines 254-292, 345-352
 
   Rule: Keywords cannot be added while a metadata template is being previewed
@@ -144,11 +144,11 @@ Feature: Viewing and editing an image's keywords
       When I choose that metadata template
       Then I am not offered to add a keyword
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1150
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-597
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-601
 
     Scenario: The add keyword button returns when the metadata template preview is cancelled
       Given I have chosen that metadata template
       When I cancel the metadata template
       Then I am offered to add a keyword
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1150
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-655
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 651-659

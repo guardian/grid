@@ -17,7 +17,7 @@ Feature: Viewing and editing an image's labels
       When I open the single image view of that image
       Then the labels "harbour" and "sunset" are shown
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1097-1118
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 297-299
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 301-303
     # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-3, 10-16
     # Evidence: kahuna/public/js/edits/list-editor.js lines 36-59
     # Evidence: kahuna/public/js/services/image-accessor.js lines 26-29
@@ -98,7 +98,7 @@ Feature: Viewing and editing an image's labels
     # Evidence: kahuna/public/js/components/gr-add-label/gr-add-label.js lines 25-58
     # Evidence: kahuna/public/js/services/label.js lines 45-62
     # Evidence: kahuna/public/js/edits/list-editor.js lines 42-56
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182
     # Evidence: metadata-editor/app/controllers/EditsController.scala lines 123-136
     # Evidence: metadata-editor/conf/routes lines 14
 

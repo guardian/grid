@@ -20,7 +20,7 @@ Feature: Viewing and managing an image's leases in the single image view
     And I see an "Add lease to image" button
   # Evidence: kahuna/public/js/leases/leases.html lines 4-15
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 113-127
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 541
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 545
   # Evidence: kahuna/public/js/image/view.html lines 169-172
   # Evidence: kahuna/public/js/image/controller.js lines 180-182
   # Evidence: kahuna/public/js/edits/service.js lines 245-248
@@ -34,7 +34,7 @@ Feature: Viewing and managing an image's leases in the single image view
     And I do not see a delete control on the lease
   # Evidence: kahuna/public/js/leases/leases.html lines 6, 142-163
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 113-127
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 541
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 545
   # Evidence: kahuna/public/js/edits/service.js lines 245-248
 
   Scenario: A user without edit permission can edit their own leases
@@ -50,7 +50,7 @@ Feature: Viewing and managing an image's leases in the single image view
     When I open the single image view of the image
     Then I do not see a "Leases" region
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 113
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 541
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 545
 
   # ---------------------------------------------------------------------------
   # Lease display
@@ -314,7 +314,7 @@ Feature: Viewing and managing an image's leases in the single image view
     And the existing "Allow use" lease is still shown
     And no delete controls are shown on the leases
   # Evidence: kahuna/public/js/leases/leases.html lines 126-141
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-606
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-610
   # Evidence: kahuna/public/js/leases/leases.css lines 169-171
 
   Scenario: A replacing metadata template previews only its own leases
@@ -325,7 +325,7 @@ Feature: Viewing and managing an image's leases in the single image view
     When I select that metadata template
     Then only the "Deny use" lease is shown, highlighted as a preview
   # Evidence: kahuna/public/js/leases/leases.html lines 126-141
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 600-606
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 604-610
 
   Scenario: A non-replacing metadata template previews its own leases alongside existing leases
     Given I am signed in with edit metadata permission
@@ -335,7 +335,7 @@ Feature: Viewing and managing an image's leases in the single image view
     When I select that metadata template
     Then the existing lease should be shown alongside the "allow-use" lease, highlighted as a preview
   # Evidence: kahuna/public/js/leases/leases.html lines 126-141
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 600-606
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 604-610
 
   Scenario: Applying a metadata template shows the leases updating
     Given I am signed in with edit metadata permission
@@ -346,4 +346,4 @@ Feature: Viewing and managing an image's leases in the single image view
   # Evidence: kahuna/public/js/leases/leases.html lines 11-13
   # Evidence: kahuna/public/js/leases/leases.js lines 330
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 119-127
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 631-644
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 635-648
