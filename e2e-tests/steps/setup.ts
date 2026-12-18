@@ -11,6 +11,8 @@ import { HeldRequests } from './utils/routes.ts';
 import { LabelSaves } from './utils/label-saves.ts';
 import { MetadataSaves } from './utils/metadata-saves.ts';
 import { PhotoshootSaves } from './utils/photoshoot-saves.ts';
+import { ContentApi } from './utils/content-api.ts';
+import { UsageService } from './utils/usage-service.ts';
 import { removeCollection } from '../setup/seed-collections.ts';
 import type { CollectionPath } from '../setup/seed-collections.ts';
 import type { AdditionalMetadataContext } from './additional-metadata/context.ts';
@@ -97,6 +99,10 @@ export const test = base.extend<{
   metadataSaves: MetadataSaves;
   /** Records the photoshoot changes Kahuna makes, for steps to wait on. */
   photoshootSaves: PhotoshootSaves;
+  /** Answers media-api's `capiUsages` endpoint with the web articles steps choose. */
+  contentApi: ContentApi;
+  /** Stands in for the usage service, which isn't in the stack. */
+  usageService: UsageService;
   coverage: void;
 }>({
   page: async ({ page }, use) => {
@@ -162,6 +168,16 @@ export const test = base.extend<{
   },
   photoshootSaves: async ({ page }, use) => {
     await use(new PhotoshootSaves(page));
+  },
+  contentApi: async ({ page }, use) => {
+    const contentApi = new ContentApi(page);
+    await contentApi.install();
+    await use(contentApi);
+  },
+  usageService: async ({ page }, use) => {
+    const usageService = new UsageService(page);
+    await usageService.install();
+    await use(usageService);
   },
   coverage: [async ({ page, browserName }, use, testInfo) => {
     if (process.env.GRID_ENABLE_COVERAGE !== 'true') {
