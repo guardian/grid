@@ -12,7 +12,7 @@
 > Q1/Q4 and C2 retain useful constraints: service origins differ, startup/configuration has
 > operational consequences, loader discovery is permission-gated, and supplier-reference
 > resolution must not silently stop at one page. These are carried into the
-> [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md); original receipts and
+> [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md); original receipts and
 > deployment-observation limits remain historical and unchanged.
 
 ## 1. Decision

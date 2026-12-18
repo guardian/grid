@@ -7,7 +7,7 @@
 > [hosted guide](../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md).
 > The [backlog](../../bug-backlog.md) supersedes old pending-merge/unfixed-status prose,
 > including the recorded PR #4957 merge and KUP-029/030 dispositions. The
-> [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md) now routes write preparation;
+> [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md) now routes write preparation;
 > its image-capability and on-demand session foundation is complete, not its write transport.
 > Original decisions, section 7, measurements and receipts below remain historical evidence.
 

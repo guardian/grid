@@ -127,9 +127,7 @@ Home retains its existing search-before-navigation and dedup ownership.
 
 This gate precedes both direct ES and media-api. It does not fetch permissions,
 wait for optional services, alter authorization/fallback policy or suppress useful
-page/count/ticker discovery. Defaults remain centralized for future permission
-derivation. Local replay/adapter proof does not establish production savings or
-backend cancellation.
+page/count/ticker discovery. Defaults remain centralized.
 
 ## Guiding philosophy
 
@@ -183,10 +181,9 @@ apply additional history-skipping rules, including Chromium's
 [history manipulation intervention](https://chromium.googlesource.com/chromium/src/+/main/docs/history_manipulation_intervention.md).
 Keyboard-driven app-close tests do not establish untouched-page browser-Back behavior.
 
-The restored guard's cold-link case is operator-verified in desktop Chrome: opening a
-direct image URL over another site, then using native Back/swipe without a page click,
-returns to search. The equivalent Firefox case still returns to the referring site;
-this remains an accepted prototype limitation, not a cross-browser guarantee.
+Application-triggered `history.back()` and browser Back UI are distinct. Browser UI
+may apply browser-specific history-skipping behavior, so a cold-link return to Kupua
+is not guaranteed across browsers.
 
 The mechanism: `useUpdateSearchParams()` in `useUrlSearchSync.ts` accepts
 `options?: { replace?: boolean }` defaulting to `false` (push). Only SearchBar's

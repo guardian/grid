@@ -2,8 +2,7 @@
 
 Kupua is a React Grid client prototype using Zustand and TanStack Router/Table/Virtual.
 Its state model supports browsing an ordered result set without tying the data's
-lifetime to the currently mounted view. This describes the implementation today,
-not a proposed replacement architecture.
+lifetime to the currently mounted view.
 
 ## The Product Constraints
 

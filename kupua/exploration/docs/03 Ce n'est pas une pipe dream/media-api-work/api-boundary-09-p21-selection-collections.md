@@ -10,7 +10,7 @@
 > and the existing own/shared/attached precedence ([current contract](../../../../src/dal/grid-api/README.md)).
 > F3's limit distinction and F4's available-metadata qualification remain important: 5,000
 > bounds a range walk/cache, not the accumulated selected-ID set, and a panel summary may be
-> incomplete. The [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md) now explicitly
+> incomplete. The [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md) now explicitly
 > counts the full captured set and resolves every write target. No new selection cap, generic
 > freshness guarantee or revalidation of the original receipts follows.
 

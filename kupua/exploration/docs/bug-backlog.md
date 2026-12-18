@@ -76,7 +76,6 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-052](#kup-052) | Incidental keys reveal unwanted focus rings on pointer-used controls | Operator-observed; UX policy/options pending, no implementation | Independent app-wide interaction polish; preserve keyboard focus visibility |
 | [KUP-056](#kup-056) | Editing-enabled Table uses more renderer time while scrolling | Measured in matched loopback builds; attribution open | Parked performance investigation, not a queue gate |
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
-| [KUP-060](#kup-060) | Overlapping batch edits can finish with peers excluded | Controlled ordering gaps repaired; historical partial batches remain unattributed | Editing correctness |
 | [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
@@ -87,17 +86,24 @@ KUP-011 has no closure evidence from continuity work and remains separately scop
 | --- | --- | --- | --- |
 | [KAH-001](#kah-001) | Late uploads exhaust polling and miss filename Descriptions | Reproduced twice on disposable local Grid | Kahuna legacy behavior; not a Kupua defect or measured universal size limit |
 | [KAH-002](#kah-002) | Library batch changes repeatedly refresh every selected image's leases | Reproduced at 10 and 100 targets; bounded counterfactual measured | Kahuna legacy performance; preserve lease freshness in any repair |
+| [KAH-003](#kah-003) | Editing Credit during upload can erase the filename Description | Reproduced on disposable local Grid | Kahuna same-client metadata replacement; repair separately |
+
+#### KAH-003
+**A Credit edit during upload can erase an acknowledged filename Description.**
+- **Observed locally:** during a 500-file upload, the target's automatic filename Description PUT returned 200 before a scripted Credit change. Its Credit PUT also returned 200. After the batch, indexed readback found 499/500 expected Descriptions; the edited target lacked its Description but kept Credit. A separate owning-metadata read contained Credit without Description. All 500 filename writes acknowledged; no write was replayed. [Comparison and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#500-files-with-an-overlapping-credit-edit).
+- **Mechanism lead:** [the upload job](../../../kahuna/public/js/upload/jobs/upload-jobs.js) submits a filename follow-up, while [the metadata editor](../../../kahuna/public/js/upload/jobs/required-metadata-editor.js) builds a replacement from its displayed metadata. The submitted Credit body was not retained; the precise stale-value interleaving is not directly observed. Whole-map replacement is the shared [GRID-020](#grid-020) contract, but this witness involves automatic and manual work in one Kahuna tab.
+- **Disposition:** OPEN legacy correctness bug. Investigate and fix separately; this local witness does not establish production incidence or authorize backend changes.
 
 #### KAH-002
 **Kahuna Library batches can trigger quadratic lease-refresh reads.**
-- **Observed locally:** a 10-image add produced ten image-update events, ten full ten-image lease refresh calls and 120 selected-image GETs. A normal 100-image removal produced 100 update events, 100 full 100-image lease refreshes and 10,130 selected-image GETs; its batch event took 31.024s. In a separate temporary no-lease counterfactual on the same targets, reusing already refreshed lease values for those 100 calls left 130 selected-image GETs and the add event took 7.615s. Both independently preserved the checked data and control. [Measurements and limitations](editing-performance-evidence.md#library-add-and-remove-1510-image-corpus).
+- **Observed locally:** a 10-image add produced ten image-update events, ten full ten-image lease refresh calls and 120 selected-image GETs. A normal 100-image removal produced 100 update events, 100 full 100-image lease refreshes and 10,130 selected-image GETs; its batch event took 31.024s. In a separate temporary no-lease counterfactual on the same targets, reusing already refreshed lease values for those 100 calls left 130 selected-image GETs and the add event took 7.615s. Both independently preserved the checked data and control. [Measurements and limitations](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#library-add-and-remove-1510-image-corpus).
 - **Large-selection consequence:** deselecting one image from 1,500 selected initiated one refresh of 1,499 images; 149 target GETs failed with status zero and the refresh rejected, with browser resource-exhaustion errors. A positive-controlled read-only guard observed no mutation. An incorrect visible lease summary was not established.
 - **Mechanism:** [archive operations](../../../kahuna/public/js/services/archive.js#L11) emit an image update per successful item; [search results](../../../kahuna/public/js/search/results.js#L831) republish the updated selection. The [lease editor's selection watcher](../../../kahuna/public/js/leases/leases.js#L299) refreshes leases, and [that service](../../../kahuna/public/js/services/api/leases.js#L31) fetches every supplied image. The in-page attribution counted these calls; it did not trace every GET to a stack.
 - **Disposition:** OPEN legacy performance finding. Coalesce or scope refresh work only with verified lease freshness and concurrent-change behavior. The counterfactual used an already checked empty-lease cohort and is not a shippable cache, a production incidence estimate or an approved code change.
 
 #### KAH-001
 **Kahuna abandons slow upload observation and skips filename Descriptions.**
-- **Observed:** in a fresh 34-file mixed-format local upload, all storage and queued-status requests returned 200, but 14 jobs reported polling exhaustion and remained in error. All 34 images later became readable and their loader statuses COMPLETED; 13 of the errored jobs still lacked their expected filename Descriptions, while the other errored image retained its embedded Description. A separate earlier 34-file trial saw nine polling errors and nine missing filename Descriptions. No uncertain upload or metadata write was replayed. [Detailed comparison and limits](editing-performance-evidence.md#mixed-upload-34-files-12-december).
+- **Observed:** in a fresh 34-file mixed-format local upload, all storage and queued-status requests returned 200, but 14 jobs reported polling exhaustion and remained in error. All 34 images later became readable and their loader statuses COMPLETED; 13 of the errored jobs still lacked their expected filename Descriptions, while the other errored image retained its embedded Description. A separate earlier 34-file trial saw nine polling errors and nine missing filename Descriptions. No uncertain upload or metadata write was replayed. [Detailed comparison and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#mixed-upload-34-files-12-december).
 - **Mechanism:** [bounded `apiPoll`](../../../kahuna/public/js/util/async.js#L56) eventually rejects continued nonterminal responses. [Upload job handling](../../../kahuna/public/js/upload/jobs/upload-jobs.js#L61) records an error on that rejection; the filename Description write is inside the later successful image-read branch. Slow processing can therefore leave a successfully ingested image without that follow-up.
 - **Disposition:** OPEN legacy finding. Preserve the distinction between an uncertain/late upload and a failed transfer; do not blindly replay a write. This is two local witnesses, not production incidence or proof of a fixed file-count threshold.
 
@@ -111,7 +117,7 @@ legacy-category expansion remains accepted lag.
 ### Optional Performance Follow-ups
 
 #### KUP-056
-**Table uses more renderer time for the same scroll and reversal after inline editing changes.** Four matched runs per arm, with the editor closed, reached the same 6,000 px and returned to zero. Median renderer task time increased from 3,405.5 to 3,865.5 ms (+13.5%) over six seconds; the ranges did not overlap. Neither Table arm had a sampled frame interval over 25 ms. This is reduced headroom, not demonstrated visible stutter and not attribution to any single component. [Workload, revision fingerprints and limits](editing-performance-evidence.md#client-batch-progress-and-browsing-26-november).
+**Table uses more renderer time for the same scroll and reversal after inline editing changes.** Four matched runs per arm, with the editor closed, reached the same 6,000 px and returned to zero. Median renderer task time increased from 3,405.5 to 3,865.5 ms (+13.5%) over six seconds; the ranges did not overlap. Neither Table arm had a sampled frame interval over 25 ms. This is reduced headroom, not demonstrated visible stutter and not attribution to any single component. [Workload, revision fingerprints and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#client-batch-progress-and-browsing-26-november).
 
 **Disposition: OPEN, parked.** Compare one candidate at a time, starting with Badges and Labels/Collections cells, under the same workload and achieved movement. Do not drop useful editing controls to improve a synthetic number. Distinct from KUP-048's render-time store update. No Table work is part of queue generalisation.
 
@@ -120,7 +126,7 @@ legacy-category expansion remains accepted lag.
 #### KUP-057
 **Crop full frame should still act on a fully cropped selection when embedded in Composer.** Kupua disables the button when every selected image already has a full frame, as Kahuna does, because creation would be a no-op. In Composer, the same action also sends the selected full frames to the parent. A fully cropped selection must therefore still be sendable, reusing existing exports with zero POSTs.
 
-**Disposition: OPEN, deferred to Composer integration.** Keep the standalone behaviour. When the embedding receiver is verified, enable the action for already cropped targets and deliver existing and newly created full frames together. See the [Step 13 Composer handoff](gradually-growing-teeth.kupua-edits-steps.md#step-13-save-crops-create-full-frame-exports-and-browse-their-results).
+**Disposition: OPEN, deferred to Composer integration.** Keep the standalone behaviour. When the embedding receiver is verified, enable the action for already cropped targets and deliver existing and newly created full frames together. See the [Step 13 Composer handoff](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#step-13-save-crops-create-full-frame-exports-and-browse-their-results).
 
 #### Earlier Cancellation of Obsolete Window Reads
 
@@ -702,7 +708,7 @@ never started to make the missing work actionable after a verified recheck,
 without automatically replaying an uncertain transfer or edit, overwriting an
 existing Description, or assuming a copied tab owns the work. The exact recovery
 action remains to be selected. The status wording and reselect guidance for
-never-sent siblings belong to [Upload Activity](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
+never-sent siblings belong to [Upload Activity](zz%20Archive/editing/2026-12-consolidation/editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
 
 **Disposition: DONE for reporting (2 December 2026), `9f7efc97b`.** Read-only
 recheck now treats the visible image as available and reports a missing
@@ -735,12 +741,12 @@ patched Chromium fixture recorded one transfer, POST, DELETE, and no replay;
 the label stayed removed. Rows missing a saved ID explicitly say the outcome
 is unknown and cannot be checked automatically. A refused browser write can
 still lose information that never reached storage. Persistent batch warnings
-and manual review belong to [Upload Activity](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
+and manual review belong to [Upload Activity](zz%20Archive/editing/2026-12-consolidation/editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions).
 
 **Hosted large-batch check (2 December):** the compact descriptor retained the
 exact status ID for each of 3,000 acknowledged local transfers, at 1,233,528
 bytes including the key. This is one local workload, not a guarantee against a
-browser storage refusal or other descriptor mixes. [Method and limits](editing-performance-evidence.md#kup-062-3000-file-hosted-repeat-2-december).
+browser storage refusal or other descriptor mixes. [Method and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-062-3000-file-hosted-repeat-2-december).
 
 #### KUP-062
 **A large upload can finish indexing after observation times out without
@@ -758,15 +764,15 @@ completed; an independent read confirmed its filename Description. The other
 uncertain attempts were not rechecked, and no upload was replayed. Investigate
 how to make progress and preserve needed follow-ups for verified images without
 replaying uncertain transfers or weakening readiness and authorization checks.
-[Activity evidence](editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions);
-[request counts and limits](editing-performance-evidence.md#3480-file-hosted-upload-1-december).
+[Activity evidence](zz%20Archive/editing/2026-12-consolidation/editing-activity-ui-and-journal.md#uploads-activity-and-interruption-questions);
+[request counts and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#3480-file-hosted-upload-1-december).
 
 **Earlier boundary repair (1 December 2026), `3f268f61c`.** A `COMPLETED` response gets one normal visibility
 check even at or after expiry. This does not extend polling for uploads still
 processing or establish how many of the original misses were due to the
-boundary. A [30-file full-resolution diagnostic](editing-performance-evidence.md#kup-062-full-resolution-upload-diagnostic-1-december)
+boundary. A [30-file full-resolution diagnostic](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-062-full-resolution-upload-diagnostic-1-december)
 verified every Description; the last image was visible within 32.6 seconds of
-its observation start. The prior [500-file diagnostic](editing-performance-evidence.md#post-fix-500-file-upload-and-overlap-1-december)
+its observation start. The prior [500-file diagnostic](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#post-fix-500-file-upload-and-overlap-1-december)
 also verified all expected Descriptions. Neither run establishes a production
 limit. Defer explicit batch recheck to Activity; revisit polling only with
 evidence that ordinary uploads hit the remaining gap.
@@ -778,7 +784,7 @@ images whose inputs had no embedded Description still had no Description. All
 400 completed captionless images had their filename Descriptions. Ten affected
 images returned COMPLETED from the loader on a later read. No upload or metadata
 write was replayed. This reproduces the slow-batch residual, not its cause or a
-production frequency; [the evidence](editing-performance-evidence.md#kup-062-3000-file-hosted-repeat-2-december)
+production frequency; [the evidence](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-062-3000-file-hosted-repeat-2-december)
 describes the fixture mix, timing and limits. This was the residual before
 the observation repair below; batch recheck is still deferred to Activity.
 
@@ -788,7 +794,7 @@ while the real loader and independent read already showed the image available.
 Kupua stopped checking and sent no Description. After the override ended, 69.934
 seconds passed without an automatic recheck; explicit **Check again** then
 observed COMPLETED and saved the filename Description once. No transfer or
-uncertain edit was replayed. [Methods and limits](editing-performance-evidence.md#kup-062-controlled-late-processing-and-recheck-2-december).
+uncertain edit was replayed. [Methods and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-062-controlled-late-processing-and-recheck-2-december).
 
 **Disposition: DONE locally (2 December 2026) for accepted-upload observation.**
 Accepted uploads stay pending through slow or temporarily unavailable reads;
@@ -952,7 +958,7 @@ Byline, while all 19 later returned with edit links and the intended Description
 The UI disclosed the partial result. These 19 were exactly the last 19 Description
 acknowledgements, but the original Byline preflight's missing, stale and authority
 decisions were not captured. The earlier single-peer upload exclusion had an unknown
-cause and a smaller follow-up did not reproduce it. [Evidence and timing](editing-performance-evidence.md#receipt-observed-repeat-100-uploads-1-december).
+cause and a smaller follow-up did not reproduce it. [Evidence and timing](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#receipt-observed-repeat-100-uploads-1-december).
 
 **Disposition: DONE (1 December 2026) for the demonstrated authority race.** A
 held-response regression showed that a Description observation can supersede a
@@ -962,10 +968,10 @@ as for rejected bodies. A current denial still excludes the target, and no
 mutation is replayed. Post-fix hosted Upload overlaps observed both edits on all
 99 and 499 peers, with independent reads matching all 100 and 500 images. The
 100-image live capture did not identify whether the repaired reread fired; the
-original 19 decisions remain unknown. [100-image witness](editing-performance-evidence.md#kup-060-post-fix-live-upload-witness-1-december),
-[500-image comparison](editing-performance-evidence.md#post-fix-500-file-upload-and-overlap-1-december).
+original 19 decisions remain unknown. [100-image witness](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-060-post-fix-live-upload-witness-1-december),
+[500-image comparison](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#post-fix-500-file-upload-and-overlap-1-december).
 
-**Residual: OPEN (1 December 2026).** In a later instrumented local Vite run
+**Historical residual (1 December 2026).** In a later instrumented local Vite run
 through the mounted store (not UI clicks), Description finished 99/99 and
 Byline finished 82/99. Independent reads confirmed the 17 excluded Bylines
 were unchanged. Those targets exhausted the bounded rereads and failed the
@@ -973,8 +979,8 @@ final body-freshness check; the exact predicate was not captured. A separate
 trace found matching-version, matching-projection bodies rejected by read
 ordering and admitted on reread. That does not identify the final 17's
 predicate or explain the original 19 UI exclusions.
-[Recorded preflight](editing-performance-evidence.md#recorded-preflight-overlapping-batch-edits-1-december),
-[freshness trace](editing-performance-evidence.md#freshness-predicate-follow-up-1-december).
+[Recorded preflight](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#recorded-preflight-overlapping-batch-edits-1-december),
+[freshness trace](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#freshness-predicate-follow-up-1-december).
 
 **Deterministic repair:** A held-response test reproduced one way to exhaust
 the rereads: Description observation twice advances authority, then publishes
@@ -984,6 +990,16 @@ reread agrees on metadata and grant. An older version, denied grant or failed
 read still excludes the peer. This adds no requests or waits and does not
 attribute either recorded partial batch.
 
+**Current-code investigation (18 December):** A controlled variation of that
+existing held-response test accepted a later, equivalent image and current edit
+grant through the shared enrichment path while Byline's final reread was held.
+Description reached both peers, but Byline excluded that peer and sent only to
+the other. The metadata editor's temporary candidate map tracks its own
+observation publications, while Search and selection can accept reads outside
+that hook. This is a synthetic witness for a remaining ordering gap, not proof
+that Search or selection caused the earlier 17 exclusions. No product change or
+live mutation was made. [Method and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-060-external-freshness-overtaker-18-december).
+
 **Repair (18 December 2026):** The final bulk scalar reread now captures
 accepted overtakers through shared freshness, including selection hydration,
 for only the pending targets. It still requires an equivalent versioned body
@@ -992,26 +1008,41 @@ edit even if the same session is restored before the response. The controlled
 ordering gap is closed; neither the earlier 17 exclusions nor the original
 19 are attributed by this repair.
 
+**Disposition: DONE (18 December 2026) for the reproduced ordering gap.** A
+controlled hosted Upload Form witness held three real preflight responses while
+the mounted selection store hydrated the same peer. The repaired final-reread
+watcher captured the equivalent newer image and current grant; both arrows
+finished 99/99 with exact checked fields and unrelated metadata preserved. This
+is a forced interleaving on disposable local Grid, not natural-incidence evidence
+or an explanation of the earlier 17 and 19 exclusions.
+[Method and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-060-controlled-hosted-selection-overtaker-18-december).
+
+**Overall disposition: CLOSED (18 December 2026).** The operator closed KUP-060
+after the demonstrated ordering gaps were repaired and the remaining historical
+partial outcomes could not be reproduced in the current follow-up. The original
+17 and 19 exclusions were real and their exact causes remain unattributed; closure
+does not establish that every possible overlap is safe.
+
 **Hosted follow-up (2 December):** an instrumented 99-image Search overlap on
 the later bundle completed both fields 99/99, with independent values matching.
 Both logged preflights admitted all targets without stale reads; Byline's
 preflight followed all Description PUT acknowledgements. This did not exercise
-the repaired races or establish the cause of either earlier exclusion. The
-residual remains open. [Methods and invalid controlled attempts](editing-performance-evidence.md#kup-060-hosted-preflight-follow-up-2-december).
+the repaired races or establish the cause of either earlier exclusion; the
+residual was still open at that point. [Methods and invalid controlled attempts](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#kup-060-hosted-preflight-follow-up-2-december).
 
 #### KUP-059
 **A manual publisher-field edit made about one request-latency after a Rights save starts could erase the derived Credit and Image type, with the receipt still reporting success.**
 - **Cause:** Grid's metadata PUT and its derived-from-Rights POST each read-merge-write the whole metadata map with no precondition (`EditsController.scala` `setMetadata`, `setMetadataFromUsageRights`), so the last to land wins. Rights and publisher-field edits ran concurrently by design (`gateKeys` in `metadata-editor-store.ts`, decision 5). A manual edit whose source read preceded the derived POST but whose PUT followed it replaced the map with a pre-derived body. The re-assert only re-sets the edited field, found it already stored, and sent nothing, so Credit and Image type were never restored.
-- **Evidence before the fix:** a one-image sweep (Rights save, then a manual Byline after a delay) lost the derived Credit and Image type in 6/8 repeats at 5 ms and 5/5 at 20 ms (fake latency 5 and 20 ms), 0 at other delays, so the window was about one to two request latencies; the seeded B6 fuzz failed on 3 of the first 8 seeds with the same trace. Four 100-image browser trials on the local stack never hit the window (real writes took 46-124 ms) and the metadata-editor log showed no errors, so the loss is invisible there. Method and numbers: [editing-performance-evidence.md](editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november).
+- **Evidence before the fix:** a one-image sweep (Rights save, then a manual Byline after a delay) lost the derived Credit and Image type in 6/8 repeats at 5 ms and 5/5 at 20 ms (fake latency 5 and 20 ms), 0 at other delays, so the window was about one to two request latencies; the seeded B6 fuzz failed on 3 of the first 8 seeds with the same trace. Four 100-image browser trials on the local stack never hit the window (real writes took 46-124 ms) and the metadata-editor log showed no errors, so the loss is invisible there. Method and numbers: [editing-performance-evidence.md](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november).
 - **Repair:** `lockImageMetadata` ([image-read-freshness.ts](../../src/lib/image-read-freshness.ts)), used by the command executor in [metadata-operation.ts](../../src/lib/metadata-operation.ts), makes every manual `edit-metadata` command (source read through write acknowledgement) and the derived write (from the matching Rights read until the command returns) mutually exclusive on one image. A manual edit is still sent at once while Rights waits for indexing; it waits only for a derived write already in flight (about one write latency), and the derived write waits for a manual write already in flight.
 - **Validation:** failing-first unit test "never overlaps a manual publisher write with the derived write" (both orders) in `metadata-edit-execution.test.ts`; the sweep then lost 0 at every delay and the fuzz had 0 mismatches over 32 seeds x 300 operations; full unit and e2e suites passed apart from known flaky cases that pass alone.
 - **Disposition: DONE (29 November 2026).** Limits: the lock is per tab, so two tabs or Kahuna can still interleave on the server; not verified on the real stack, where the window was never hit; the model-based check covers Description, Title, keywords, labels, Rights, Byline and Credit only.
 
 #### KUP-058
-**The work journal re-serialised its whole record on every item event, so write volume was quadratic in the number of targets.** A real-browser label add of 5,000 images wrote 10,103 journal records carrying 9.06G characters, about 58s of main-thread time in `setItem` and `stringify` over a 185s save, with 500 frames over 100ms; 2,000 images cost about 7.4s; 1,000 was mild. Measurements and method: [editing-performance-evidence.md](editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november).
+**The work journal re-serialised its whole record on every item event, so write volume was quadratic in the number of targets.** A real-browser label add of 5,000 images wrote 10,103 journal records carrying 9.06G characters, about 58s of main-thread time in `setItem` and `stringify` over a 185s save, with 500 frames over 100ms; 2,000 images cost about 7.4s; 1,000 was mild. Measurements and method: [editing-performance-evidence.md](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november).
 - **Repair:** metadata work is stored as a header, one state character per target (a plain string) and detail pages of 64 targets, with everything not recorded restoring as unknown; Full frame (at most 50 images) keeps its JSON record. Design, safety rules and terminal code table: [editing-journal-layout.md](zz%20Archive/editing/editing-journal-layout.md). Also fixed on the way: a missing item restored as unsent (metadata and Full frame), and a resumed Full frame record that could not be rewritten or removed did not veto the send.
 - **Validation:** failing-first tests for the missing item; a crash-injection test restoring from the storage contents after every write of a three-image Rights, derived and re-assert save (nothing sent twice; fails if the `sending` mark is skipped); a write-volume bound test; codec and tear-point tests; full unit and e2e suites. Real browser after the repair: 5,000 images wrote 15,293 small values totalling 57M characters, `setItem` 0.33s and large `stringify` 0.67s (previously 35s and 23s), largest value 215K characters (previously 1.31M), frames over 100ms 227 (previously 500).
-- **Disposition: DONE (29 November 2026).** Limits: one run per size; the page still has about 200 long tasks over 100ms at 5,000 images, so the journal was not the only source (receipt rebuild and observation are not separated); concurrent large saves against the quota are untested. Known residual: when two Rights saves for one image are both restored after a reload, a manual Byline edit may not be set again after the second derived write (the first restored save's re-assert child marks the field as edited since the reload, so the second filters out its own marker); the displayed outcome of an item restored as unknown is coarser than before for results the codec cannot reproduce. Activity slice 1 must not copy the old write pattern ([activity doc section 10](editing-activity-ui-and-journal.md)).
+- **Disposition: DONE (29 November 2026).** Limits: one run per size; the page still has about 200 long tasks over 100ms at 5,000 images, so the journal was not the only source (receipt rebuild and observation are not separated); concurrent large saves against the quota are untested. Known residual: when two Rights saves for one image are both restored after a reload, a manual Byline edit may not be set again after the second derived write (the first restored save's re-assert child marks the field as edited since the reload, so the second filters out its own marker); the displayed outcome of an item restored as unknown is coarser than before for results the codec cannot reproduce. Activity slice 1 must not copy the old write pattern ([activity doc section 10](zz%20Archive/editing/2026-12-consolidation/editing-activity-ui-and-journal.md)).
 
 ### Completed Query Repairs
 
@@ -1525,7 +1556,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 **Potential improvement: explain unavailable saved crops instead of implying there are none**
 - **Component / owner:** Kahuna image crop rail and Kupua saved-crop presentation; frontend UX ownership to confirm.
 - **Current behaviour:** Kahuna loads saved crops through the advertised `crops` relation; without it the list does not populate, including a saved-crop deep link. Kupua preserves that boundary. An unavailable list can therefore look like a successful empty list. Missing relation is not itself evidence of a particular user permission failure: server validity also controls whether the relation is advertised.
-- **Evidence / limits:** [governing UI reference](gradually-growing-teeth.kahuna-editing-ui-reference.md#58-cropping-full-frame-and-saved-results), [Kahuna list lookup](../../../kahuna/public/js/image/controller.js#L270), [server crop relation](../../../media-api/app/lib/ImageResponse.scala#L149), [Kupua access boundary](../../src/lib/crop/crop-policy.ts). Source-backed presentation concern and operator request, not a new live-system reproduction or an authorization defect.
+- **Evidence / limits:** [governing UI reference](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kahuna-editing-ui-reference.md#58-cropping-full-frame-and-saved-results), [Kahuna list lookup](../../../kahuna/public/js/image/controller.js#L270), [server crop relation](../../../media-api/app/lib/ImageResponse.scala#L149), [Kupua access boundary](../../src/lib/crop/crop-policy.ts). Source-backed presentation concern and operator request, not a new live-system reproduction or an authorization defect.
 - **Potential improvement:** show a restrained unavailable/disabled explanation distinct from a genuinely empty saved list. Greyed presentation is an option, not an approved design. Do not fetch or reveal withheld exports, infer a specific denial reason without authoritative facts, relax creation/selection policy or add polling.
 - **Smallest acceptance check if selected:** distinguish an admitted empty list from a withheld list and from pending/failed data; keep Original inspectable and preserve the existing deep-link access boundary. Reuse existing detail fixtures without extra permission requests.
 - **Disposition:** POTENTIAL IMPROVEMENT, independently parked; no implementation or policy change authorized by recording it.
@@ -1617,7 +1648,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 - **Trigger / expected / actual:** two editors read the same override object, change different fields, then submit replacement objects. The later replacement can discard the other editor's field change. A fresh read immediately before saving reduces the window but cannot close it.
 - **Contract:** the [metadata read and setter](../../../metadata-editor/app/controllers/EditsController.scala#L146) accept and write the whole ordinary override map without an expected-version condition. This does not replace the whole image, and it is not the write contract for independent label additions.
 - **Local reproduction, 26 November:** two Kupua tabs with separate stores, using the same authenticated identity, read the same seeded override. Both real PUTs were held after construction. A's Title PUT was released and acknowledged; two independent reads observed its change. B's already-constructed Description PUT was released once, without refreshing or retrying. Both acknowledgement bodies matched their respective replacements. B's Description and the unrelated seed survived, but A's Title reverted to baseline. Four successive checks of owning source, indexed raw override and effective fields agreed; a strongly consistent local DynamoDB read confirmed storage loss, not just stale search. Under the same ordering on distinct images both edits and seeds survived. These are command acknowledgements, not a claim about both tabs' rendered indicators. This forced overlap establishes possibility, not frequency, production incidence or a regression caused by local priority. Three disposable images retained their trial values; there was no unconditional cleanup write.
-- **Same-client stale-read window (19 November):** [the owning read](../../../metadata-editor/app/controllers/EditsController.scala#L73) uses [DynamoDB get](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/DynamoDB.scala#L39) without strong consistency. A successor can therefore receive pre-write overrides even after its predecessor is acknowledged; a separate GET alone does not prove freshness. Source-supported limitation, not a reproduced live Dynamo inconsistency. Kupua's rejected early-release candidate would expose this window; its current visibility barrier mitigates it without establishing a strong guarantee. The existing setter already returns ALL_NEW-derived overrides: the [frontend-only probe](editing-performance-evidence.md#frontend-only-research-and-stale-read-probe-19-november) demonstrated refusing a stale replacement base using that acknowledgement content, not fixing the backend or cross-client race.
+- **Same-client stale-read window (19 November):** [the owning read](../../../metadata-editor/app/controllers/EditsController.scala#L73) uses [DynamoDB get](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/DynamoDB.scala#L39) without strong consistency. A successor can therefore receive pre-write overrides even after its predecessor is acknowledged; a separate GET alone does not prove freshness. Source-supported limitation, not a reproduced live Dynamo inconsistency. Kupua's rejected early-release candidate would expose this window; its current visibility barrier mitigates it without establishing a strong guarantee. The existing setter already returns ALL_NEW-derived overrides: the [frontend-only probe](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#frontend-only-research-and-stale-read-probe-19-november) demonstrated refusing a stale replacement base using that acknowledgement content, not fixing the backend or cross-client race.
 - **Improvement ideas, not prerequisites:** a narrowly scoped strongly consistent read could close that stale-own-read window at increased read capacity cost; conditional/field-level writes would address different concurrent-write guarantees. The operator explicitly prohibits backend changes at this stage (19 November). Document these only; pursue frontend work within current contracts.
 - **Dependency / disposition:** OPEN; the operator explicitly accepts this existing limitation for the single-operator prototype (10 November). Preserve fresh reads and same-client serialization on hookup, but do not claim concurrent-editor protection or make a new conflict API a blanket UI gate. Any server repair remains separately authorized.
 
@@ -1641,7 +1672,7 @@ and browse-only repair direction; they do not approve wider API implementation o
 **Replacing leases can discard restrictions and change attribution on retained leases**
 - **Owner:** Grid leases service. [Syndication add](../../../leases/app/controllers/MediaLeaseController.scala#L71) also takes the replacement path, even for a single image.
 - **Consequence:** [replacement](../../../leases/app/controllers/MediaLeaseController.scala#L93) assigns new identities and `leasedBy`, clears existing leases, then stores the new set. Failure between clear and put can leave prior restrictions missing; successful replacement can reattribute ordinary leases whose terms did not change. Source finding, not a reproduced outage.
-- **Local success witness, 12 December:** sequential confirmed syndication replacements through Kupua and Kahuna each changed an unrelated allow-use lease's ID while preserving its checked terms; the actor stayed the same in this single-user trial. See the [lease witness](editing-performance-evidence.md#leases-cross-client-replacement-witness-12-december). This did not induce a failure or demonstrate reattribution.
+- **Local success witness, 12 December:** sequential confirmed syndication replacements through Kupua and Kahuna each changed an unrelated allow-use lease's ID while preserving its checked terms; the actor stayed the same in this single-user trial. See the [lease witness](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#leases-cross-client-replacement-witness-12-december). This did not induce a failure or demonstrate reattribution.
 - **Next check:** fail the owning store after clear and inspect the durable set; on success compare identity and author of an untouched ordinary lease. Kupua checking the approved syndication UUID before POST narrows the race, but neither protects the interval after that check nor makes a rollback safe.
 
 #### GRID-028

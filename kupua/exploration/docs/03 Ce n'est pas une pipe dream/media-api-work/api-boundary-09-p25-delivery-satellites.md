@@ -13,7 +13,7 @@
 > Signed-rendition renewal, write-time freshness, nested write controls and service-specific
 > mutation handling remain separate work. F6/F7's distinct empty-response contracts, lease
 > constraints, download side effects and cropper full-GET dependency remain relevant to the
-> [editing steps](../../gradually-growing-teeth.kupua-edits-steps.md). Historical bug claims
+> [editing steps](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md). Historical bug claims
 > below take their present disposition from the [backlog](../../bug-backlog.md), not this receipt.
 
 ## 1. Decision

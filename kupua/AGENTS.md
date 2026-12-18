@@ -80,17 +80,22 @@ Check relevant implementation and tests before relying on a behavioural claim;
 an unarchived file is not automatically current. Archived material is historical
 context, not the default starting point.
 
+Documents under `exploration/docs/00 Architecture and philosophy/` describe
+the system as-is only: current structure, behavior, contracts and limitations.
+Keep implementation history, dated experiments, superseded designs and future
+plans outside Architecture, in their owning evidence, changelog or work plan.
+
 | Topic | Start here |
 |---|---|
 | State ownership and lifetimes | [State management](exploration/docs/00%20Architecture%20and%20philosophy/state-management.md) for a compact engineer-facing overview of the current implementation. |
-| Product intent and interaction design | [Frontend philosophy](exploration/docs/00%20Architecture%20and%20philosophy/01-frontend-philosophy.md) for intent; distinguish proposals and older implementation notes from current behaviour. |
+| Product intent and interaction design | [Frontend philosophy](exploration/docs/00%20Architecture%20and%20philosophy/01-frontend-philosophy.md) for the current interaction principles. |
 | Scrolling, tiers and scrubber | [Scroll architecture](exploration/docs/00%20Architecture%20and%20philosophy/03-scroll-architecture.md) and [scrubber reference](exploration/docs/00%20Architecture%20and%20philosophy/scrubber-ticks-and-labels.md). |
 | Thumbnail arrival, buffer-edge blocking and boundary stability | [Scroll continuity](exploration/docs/scroll-horizons-thumbs-and-blocking.md) distinguishes shipped policies, proposals and unresolved questions; [research evidence](exploration/docs/scroll-horizons-thumb-lookahead-results.json) holds comparisons and exclusions. |
 | Focus, density and position preservation | [Focus and position guide](exploration/docs/00%20Architecture%20and%20philosophy/02-focus-and-position-preservation.md), [target choosers](src/lib/layout-anchor-policy.ts), [Justified geometry](exploration/docs/00%20Architecture%20and%20philosophy/component-detail.md#justified-density-componentsjustifiedgridtsx-libwindowed-justified-layoutts) and [destination-seek policy](exploration/docs/00%20Architecture%20and%20philosophy/03-scroll-architecture.md#destination-seek-preparation). |
 | URL and browser history | [History architecture](exploration/docs/00%20Architecture%20and%20philosophy/04-browser-history-architecture.md) for detail-entry guards and browser-specific native Back limits. |
 | Selection and shared metadata | [Selections guide](exploration/docs/00%20Architecture%20and%20philosophy/05-selections.md) and [field catalogue](exploration/docs/00%20Architecture%20and%20philosophy/field-catalogue.md). |
-| Editing queue, write ordering and reload recovery | [Editing queue design](exploration/docs/editing-queue-design.md) owns the scheduler, work journal and write-ordering model; [component reference](exploration/docs/00%20Architecture%20and%20philosophy/component-detail.md#metadata-field-owners) lists the editor owners. |
-| Editing scope and publication | [Editing roadmap](exploration/docs/gradually-growing-teeth.kupua-edits-steps.md) for remaining scope; [mutation architecture](exploration/docs/00%20Architecture%20and%20philosophy/mutation-architecture.md) for publication and freshness. |
+| Editing scope, scheduling and recovery | [Mutation architecture](exploration/docs/00%20Architecture%20and%20philosophy/mutation-architecture.md) owns capability scope, admission, dispatch, write conflicts, publication and recovery; [component reference](exploration/docs/00%20Architecture%20and%20philosophy/component-detail.md#metadata-field-owners) lists the editor owners. |
+| Editing comparison and improvement | [Graphical overview](exploration/docs/editing-performance-evidence.md) owns findings and coverage; [work plan](exploration/docs/editing-performance-plan.md) orders performance/correctness work; [comparison playbook](exploration/docs/browser-playbook/editing-comparisons.md) owns operating procedures. Old queue, Activity, editing and Upload plans are archived history, not extra execution gates. |
 | Detail, fullscreen, gestures, panels or data adapters | The relevant subsystem in the [component reference](exploration/docs/00%20Architecture%20and%20philosophy/component-detail.md). |
 | CQL editing and suggestions | [CQL integration](exploration/docs/00%20Architecture%20and%20philosophy/component-detail.md#cql) and [deviations](exploration/docs/deviations.md) describe upstream versus local responsibilities. |
 | Query and label suggestions | [Shared suggestion providers](src/lib/typeahead-fields.ts) own field matching and scope; the [U6c build plan](exploration/docs/03%20Ce%20n'est%20pas%20une%20pipe%20dream/api-build/api-build-00-plan.md) owns the endpoint contract. |

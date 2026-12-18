@@ -1,6 +1,6 @@
 # Scroll Architecture — How Kupua Browses Millions
 
-> **Audience:** Staff Engineers reviewing the approach, future agents, and
+> **Audience:** Engineers, maintainers, and
 > anyone inheriting this codebase.
 >
 > **§0** frames why the architecture has this shape.
@@ -18,11 +18,12 @@ and fullscreen preview are **different densities** of the same list — not
 separate pages. Transitions between them feel like zooming, not navigating.
 (See `frontend-philosophy.md` for the full design philosophy.)
 
-This has an architectural consequence: **the user's context must survive
-every transition.** We call this the "Never Lost" principle — focus,
-selection, scroll position, and eventually edit state all persist across
-density changes, sort changes, and filter changes. The scroll architecture
-below exists to uphold that principle at the scale of millions.
+Focus, selection, viewport position and editing drafts have distinct lifetimes.
+Density transitions share placement ownership; sort and query changes follow the
+[focus and position rules](02-focus-and-position-preservation.md), while
+[selection](05-selections.md) has its own membership policy. The scroll
+architecture maintains bounded result windows and placement across those
+transitions at the scale of millions.
 
 The central constraint is the **buffer architecture.** We can hold at most
 ~1,000 images in memory (bounded by `BUFFER_CAPACITY`). For a result set

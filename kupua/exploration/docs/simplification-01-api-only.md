@@ -141,7 +141,7 @@ read the selected unit, not the whole historical literature again.
 | Configuration and launch | [Vite configuration](../../vite.config.ts), [startup script](../../scripts/start.sh), [package scripts](../../package.json) |
 | Existing API proof | [API datasource tests](../../src/dal/api-data-source.test.ts), [API store tests](../../src/stores/search-store-api-mode.test.ts), [recorded request contracts](../../src/dal/ordered-read-bodies.test.ts) |
 | Browser topology | [Playwright configuration](../../playwright.config.ts), [shared browser fixture](../../e2e/shared/helpers.ts), [E2E guide](../../e2e/README.md) |
-| Editing and service boundaries | [API contract](../../src/dal/grid-api/README.md), [editing plan](gradually-growing-teeth.kupua-edits-steps.md) |
+| Editing and service boundaries | [API contract](../../src/dal/grid-api/README.md), [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md) |
 | Existing performance evidence | [campaign guide](../../e2e-perf/README.md), [measurement contracts](../../e2e-perf/measurement-reference.md), [findings](scroll-horizons-thumbs-and-blocking.md) |
 
 Do not read or print authentication storage, cookies, private keys or environment

@@ -4,7 +4,7 @@ Status: BUILT 29 November 2026 (KUP-058; see "As built" at the end). Design deci
 
 ## Problem and evidence
 
-One record per action is re-serialised and written on every item event, so a 5,000-image save writes about 9G characters (measured in the real browser: `setItem` 35 s plus `stringify` 23 s inside a 185 s save, 500 frames over 100 ms). Numbers, method and limits: [editing-performance-evidence.md](../../editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november). The journal's job is unchanged: after a reload nothing is sent twice, and anything uncertain restores toward `unknown`, never `unsent`.
+One record per action is re-serialised and written on every item event, so a 5,000-image save writes about 9G characters (measured in the real browser: `setItem` 35 s plus `stringify` 23 s inside a 185 s save, 500 frames over 100 ms). Numbers, method and limits: [editing-performance-evidence.md](2026-12-consolidation/editing-performance-evidence.md#editing-baseline-m1-m5-and-new-cases-29-november). The journal's job is unchanged: after a reload nothing is sent twice, and anything uncertain restores toward `unknown`, never `unsent`.
 
 ## How the design was reached
 
@@ -50,7 +50,7 @@ Header about 215K (40-character ids), state 5K, detail 0 to about 110K, so label
 
 ## Interface for the Activity build
 
-Needed by slices 0 and 3 of [editing-activity-ui-and-journal.md](../../editing-activity-ui-and-journal.md): `inspectRecordedWork(kind)` returning decoded unclaimed views; `classify(view)` returning counts and bounded ids for safe, not applied, may have landed and unknown (section 12.2 of that document), a single pass over the state string; `discardRecordedWork(reason)` that classifies then deletes, replacing the bare `forgetRecordedWork` and version-guard deletes; `openJournal(..., { onAbandon(info) })` with `{ id, kind, count, lastCheckpointAt }` for A12; and the time upper bound for `sentAt`. Activity must not copy: per-item writes, stored fingerprints, per-id key schemes or prefix scans. The owner of that document must update sections 3.1 (key and record rows, unload row, missing item restores as unknown), 5 and slice 0 (`at` becomes an upper bound) and 10.1 (the `write()` row).
+Needed by slices 0 and 3 of [editing-activity-ui-and-journal.md](2026-12-consolidation/editing-activity-ui-and-journal.md): `inspectRecordedWork(kind)` returning decoded unclaimed views; `classify(view)` returning counts and bounded ids for safe, not applied, may have landed and unknown (section 12.2 of that document), a single pass over the state string; `discardRecordedWork(reason)` that classifies then deletes, replacing the bare `forgetRecordedWork` and version-guard deletes; `openJournal(..., { onAbandon(info) })` with `{ id, kind, count, lastCheckpointAt }` for A12; and the time upper bound for `sentAt`. Activity must not copy: per-item writes, stored fingerprints, per-id key schemes or prefix scans. The owner of that document must update sections 3.1 (key and record rows, unload row, missing item restores as unknown), 5 and slice 0 (`at` becomes an upper bound) and 10.1 (the `write()` row).
 
 ## Build stages (each leaves the tree green)
 

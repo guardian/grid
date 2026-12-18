@@ -9,7 +9,7 @@ correctness is information for a decision, not automatic authorization to implem
 
 **Current routing, 4 November 2026:** this folder preserves detailed migration research,
 not a list of unfinished features. The [hosted guide](../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md)
-describes the implemented deployment/data paths; the [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md)
+describes the implemented deployment/data paths; the [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md)
 owns future editing sequence. Its read-only step 1 is complete: image URI/edits/crops
 capabilities survive normalization, and user-session permission facts can be read on demand.
 See the [shared API contract](../../../../src/dal/grid-api/README.md) for exact limits.
@@ -152,7 +152,7 @@ not scheduled. Kupua stays read-only; no new write API, metric rewrite, campaign
 | Purpose | Document | Authority |
 |---|---|---|
 | Implemented reads and historical build sequence | [API build plan](../api-build/api-build-00-plan.md) | Completion/decision record; hosted guide owns current hosting. |
-| Editing prerequisites and sequence | [Gradually growing teeth](../../gradually-growing-teeth.kupua-edits-steps.md) | Read-only step 1 complete; subsequent work requires separate approval. |
+| Editing prerequisites and sequence | [Gradually growing teeth](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md) | Read-only step 1 complete; subsequent work requires separate approval. |
 | Migration contract background | [Candidate 11](api-boundary-11-candidate-plan.md) | Dated planning baseline, superseded by build decisions and current source. |
 | Historical query-alignment unit | [Post-merge query alignment](api-boundary-11-candidate-plan.md#15-post-merge-prototype-query-alignment-workplan) | Completed bounded alignment and residuals are recorded in the current backlog. |
 | Completed D3 amendments | [Findings and amendment workplan](d3-search-after-01-readiness-findings.md) | Agreed scope complete; Section 6 records the executed plan and Section 7 the verification. |

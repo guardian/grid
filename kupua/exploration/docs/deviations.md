@@ -94,7 +94,7 @@ between settled groups. This is bounded interleaving, not increased concurrency
 or priority over an admitted shared waiter. A safely witnessed acknowledgement
 can let the group after it dispatch before individual visibility; an unwitnessed
 or unresolved result cannot use that early release. A draft on a future bulk
-recipient waits its turn. See R35 in the [Upload workplan](gradually-growing-teeth.upload-workplan.md).
+recipient waits its turn. See R35 in the [Upload workplan](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.upload-workplan.md).
 
 ### Captured Metadata Propagation And Session Budget
 
@@ -135,7 +135,7 @@ unavailable links after their loss, not durable batch history. Reload restores
 known members/outcomes, never transfers, bytes or authority. U1's boundary witnesses use
 fixtures; U3 now supplies route-independent jobs and representative local and
 deployed TEST ingestion witnesses, not durable transfer recovery or form saves. The
-[Upload workplan](gradually-growing-teeth.upload-workplan.md)
+[Upload workplan](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.upload-workplan.md)
 owns those capabilities, the interruption policy and scope-specific acceptance limits.
 
 The legacy direct-ES mode deliberately gains no Upload parity. It displays an
@@ -305,7 +305,7 @@ unchanged/reverted input; other date/time changes zero them unless explicitly ed
 Mixed dates activate the groups or clear directly. The existing conversion preserves
 the initial instant's local UTC offset when disambiguating a repeated hour, instead
 of blindly accepting JavaScript's earlier-fold choice. No backend timezone, conflict
-or save guarantee follows. The [UI register](gradually-growing-teeth.kupua-edits-steps.md#ordinary-metadata-ui-coverage)
+or save guarantee follows. The [UI register](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#ordinary-metadata-ui-coverage)
 owns field/control coverage and the unavailable domain-schema boundary.
 
 ### Guarded Metadata Succession (19 November 2026)
@@ -396,7 +396,7 @@ again at admission. Grouped same-slot publication preserves browsing geometry an
 selection membership. The trade-off is bounded prototype observation and explicit
 uncertainty, not production write capacity, cross-tab freshness or exact rank repair.
 Editing remains disconnected unless explicitly enabled. The [A3 checkpoint](zz%20Archive/editing/gradually-growing-teeth.step-4-publication-plan.md#a3-checkpoint)
-owns the simulated foundation; [Step 5](gradually-growing-teeth.kupua-edits-steps.md#step-5-give-one-label-operation-real-teeth)
+owns the simulated foundation; [Step 5](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#step-5-give-one-label-operation-real-teeth)
 owns the connected scope and selected local-topology evidence.
 
 Step 6 deliberately does not copy Kahuna's independent 30-task batches. One common
@@ -1358,7 +1358,7 @@ positions: reporting and spatial navigation must use item geometry. A focused
 loaded editor is included in the virtual range through compensation renders.
 Tall-form interior placement is retained separately from thumbnail visibility
 clamping; ordinary density and history policies are unchanged. See the
-[U2-proto decision](gradually-growing-teeth.upload-workplan.md#prototype-decision-record-13-november-2026).
+[U2-proto decision](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.upload-workplan.md#prototype-decision-record-13-november-2026).
 
 ### Registry-Rendered Table Body Cells (25 October 2026)
 

@@ -4,7 +4,7 @@
 > singleton/bounded-mget integration are complete, including selection datasource wiring
 > and result-owned enrichment. D8/PIT remains deferred by decision, not an editing prerequisite.
 > The later [API build record](../api-build/api-build-00-plan.md) supersedes the unbuilt-status
-> language below; the [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md) owns new
+> language below; the [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md) owns new
 > write preparation. Do not recreate the retired hybrid adapter or publish mget enrichment
 > into the shared search map; see the [current contract](../../../../src/dal/grid-api/README.md).
 

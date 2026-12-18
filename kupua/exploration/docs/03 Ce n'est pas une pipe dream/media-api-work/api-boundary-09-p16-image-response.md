@@ -10,7 +10,7 @@
 > nested write controls and download-link consumers remain future work. See the
 > [current API contract](../../../../src/dal/grid-api/README.md),
 > [hosted guide](../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md) and
-> [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md).
+> [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md).
 > F1/F2/F5 still matter: validity, downloadability and deletability differ, lean responses omit
 > original metadata, and cropper needs full expanded singleton data. No historical measurement
 > or receipt is promoted to new runtime/deployment evidence by this correction.

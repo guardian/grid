@@ -1,6 +1,6 @@
 # How much should we trust editing in Kupua?
 
-Archived assessment. For current guarantees and open work, see the [editing roadmap](../../../gradually-growing-teeth.kupua-edits-steps.md).
+Archived assessment. For current guarantees and open work, see the [editing roadmap](../2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md).
 
 23 November 2026, checkout `efbbe024e`. Companion reports: [correctness and data integrity](editing-integrity-ledger.md), [performance](editing-cost-ledger.md).
 
@@ -49,6 +49,6 @@ History anchors: `13e000e80` default-off boundary; `feecf097f` simulated readbac
 | User intent / feedback | Labels, scalar, date, location, pills, creator suggestions, rights, lease and individual removal controls; Details drafts/departure, Form and batch actions, issue disclosure, selection indicator; editing branches of single/multi-image metadata, standalone detail, MeasuredGrid and search route. |
 | Upload | Commands, jobs, error classification/redaction, local batch storage, file entry/presets, activity, progress, sections, page reader, application follow-up registration. |
 | Grid / Kahuna | Owning metadata and lease handlers, Dynamo replacement and set operations, lease store/notifier, rights mapper, lease projection scripts, capability production, soft-delete handler/status table; corresponding Kahuna edit, rights, lease and takedown paths. Targeted branches, not a review of every Grid service. |
-| Prior evidence | [Roadmap](../../../gradually-growing-teeth.kupua-edits-steps.md), [UI decisions](../gradually-growing-teeth.editing-ui-decisions.md), [Upload plan](../../../gradually-growing-teeth.upload-workplan.md), [capacity analysis](../batch-editing-at-scale.md), [performance evidence](../../../editing-performance-evidence.md) and [backlog](../../../bug-backlog.md). |
+| Prior evidence | [Roadmap](../2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md), [UI decisions](../gradually-growing-teeth.editing-ui-decisions.md), [Upload plan](../2026-12-consolidation/gradually-growing-teeth.upload-workplan.md), [capacity analysis](../batch-editing-at-scale.md), [performance evidence](../../../editing-performance-evidence.md) and [backlog](../../../bug-backlog.md). |
 
 This review followed the current write families through their decision-making code. It was **not** a line-by-line review of every historical diff, every shared layout/navigation change, every test, or discarded iterations. The integration review was branch-specific. Three local mocked suites passed (70 tests); the ledgers identify separate probes and their limits. No browser mutation, remote installation, infrastructure query, fresh performance campaign or production change was used. Historical runs are attributed to their own records.

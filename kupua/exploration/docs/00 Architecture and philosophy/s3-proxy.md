@@ -1,7 +1,7 @@
-# S3 Thumbnail Proxy (Temporary)
+# S3 Thumbnail Proxy
 
-> **Status:** Temporary local-dev solution for Phase 1–2.
-> Will be replaced by Grid media-api signed URLs in Phase 3.
+The S3 proxy is a local-development image-delivery path. It is separate from
+hosted canonical media delivery and does not select the image datasource.
 
 ## What it does
 
@@ -103,30 +103,16 @@ export VITE_S3_PROXY_ENABLED=true
 cd kupua && npm run dev
 ```
 
-## How to replace this (Phase 3)
+<a id="how-to-replace-this-phase-3"></a>
 
-When kupua connects to the Grid media-api (Phase 3), the API responses
-will include signed S3 URLs for each image. At that point:
+## Image Delivery Boundary
 
-1. **Delete `scripts/s3-proxy.mjs`** — no longer needed
-2. **Remove the `/s3` proxy from `vite.config.ts`** — no longer needed
-3. **Update `src/lib/image-urls.ts`** — change `getThumbnailUrl()` to
-   read the signed URL from the API response instead of building a
-   `/s3/thumb/<id>` path. The function signature stays the same, so
-   `ImageTable.tsx` doesn't need to change.
-4. **Remove bucket discovery from `start.sh`** — the S3 proxy steps
-   (3/5 and 4/5 in TEST mode) can be deleted
-5. **Remove `VITE_S3_PROXY_ENABLED`** from `vite-env.d.ts` — thumbnails
-   will always be available via the API
-6. **Uninstall `@aws-sdk/client-s3` and `@aws-sdk/credential-providers`**
-   from devDependencies — no longer needed
-7. **Update this doc** — or delete it
-
-The key design choice that makes replacement easy:
-- `getThumbnailUrl(image)` is the **single point of URL generation**
-- `ImageTable.tsx` calls it and renders an `<img>` — it doesn't know
-  how URLs are built
-- The proxy is entirely server-side; no browser code knows about S3
+Thumbnail URL construction belongs to
+[image-urls.ts](../../../src/lib/image-urls.ts). Views render the resolved
+image URLs without using AWS credentials. The proxy performs S3 requests on
+the development server; credentials do not enter the browser. Canonical API
+media delivery is a separate configured path described in the
+[hosting guide](09-deployed-via-Kahuna.md).
 
 ## Caching
 

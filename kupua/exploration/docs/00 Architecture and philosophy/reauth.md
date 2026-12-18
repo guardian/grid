@@ -74,7 +74,10 @@ Halted work that never started stays unsent and is never replayed.
 - Another tab renewing between a refusal and the first probe is treated as unrelated (no resend). A refusal from a service in another environment costs one extra probe. The popup keeps its opener so closing can be detected. A `Request` sent with overriding `init` fields is replayed from the original `Request`.
 - The return address is the current origin plus `/ok`: Kahuna's own route when hosted. For Vite, whether the auth service accepts the Vite origin as a return address is not verified.
 
-The first three limits and the last-but-one are owned by the Activity work: [editing-activity-ui-and-journal.md](../editing-activity-ui-and-journal.md) section 16.
+The [mutation architecture](mutation-architecture.md#3-what-is-remembered-and-where)
+owns per-operation session/recovery records; the
+[visual ledger](../mutation-ui-visual-ledger.md) owns unresolved presentation
+questions.
 
 ## Tests
 

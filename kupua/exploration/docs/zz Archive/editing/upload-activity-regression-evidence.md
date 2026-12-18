@@ -308,7 +308,7 @@ Current checkout: `82230d3e2e`; comparison baseline before the six Activity
 commits: `28b36eff7f`. The browser used Vite and the disposable local Grid,
 not the hosted bundle used in the earlier 2 December comparison. The selected
 17-file cohort matched its format and Description mix and almost its byte total,
-but was not proven to be the same subset. See the [earlier evidence ledger](../../editing-performance-evidence.md#matched-large-file-upload-comparison-2-december).
+but was not proven to be the same subset. See the [earlier evidence ledger](2026-12-consolidation/editing-performance-evidence.md#matched-large-file-upload-comparison-2-december).
 
 ## Confirmed Regressions
 

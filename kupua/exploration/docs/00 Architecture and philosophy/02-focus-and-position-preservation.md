@@ -138,7 +138,7 @@ follows the destination, and only ready placement consumes that navigation.
 
 ### 3.3 Placement Values
 
-**Placement contract (operator, 7 November 2026).** Section 2 decides *when* and *which*
+**Placement contract.** Section 2 decides *when* and *which*
 anchor is preserved; these rules decide *where* it lands, in every view, zoom, viewport
 size and scroll tier:
 
@@ -150,11 +150,10 @@ size and scroll tier:
    top (below any header) and bottom of the results area. Never assume a header height.
 4. **No drift:** repeated do/undo, density/panel/sort switching, Back/Forward and detail
    open/close return to the same pixel every round; a one-time visibility clamp is
-   allowed, accumulation is a bug. Live-verified 7 November across Grid/Table/Justified.
+  allowed, accumulation is a bug.
 
 Deliberate navigation (Home/End, scrubber, new search, logo) goes where asked and is
-not preservation. Differing per-writer ratio formulas below are implementation debt to
-converge on this contract, not product policy.
+not preservation.
 
 A placement is an anchor plus a viewport ratio. Four captures exist:
 
@@ -194,16 +193,15 @@ Owned prepend, eviction and variable-window
 compensation refresh applied coordinates when the target survives. The retained record cannot
 initiate scrolling or fetch a missing target; it only supplies the next density handoff.
 History capture and panel/resize anchoring retain their separate policies. The record contains
-no density name or thumbnail-size preset; future sizing controls can reuse its placement model
-but still require integration with the mounted reflow owner.
+no density name or thumbnail-size preset.
 
 Edge rules: header/full-row visibility clipping and physical DOM clamping are
 independent of semantic result edges. Density snaps only when the captured source edge
 was the actual start/end: indexed geometry spans the result set; local geometry reaches
 start only at offset zero and end only when the buffer covers the total. Temporary
-buffer limits cannot elect an unrelated tail. Target choices and row-top placement
-remain provisional; density retains the browsed neighbourhood and offscreen bookmark
-for later arrow snap-back. These placement rules govern vertical position.
+buffer limits cannot elect an unrelated tail. Density retains the browsed neighbourhood
+and offscreen bookmark for later arrow snap-back. These placement rules govern vertical
+position.
 
 ### 3.4 Ownership and Cancellation
 
@@ -253,8 +251,6 @@ their separate rules; detail-return identity and cancellation are described in Â
 | Browser Back / Forward | Destination snapshot supplies represented anchor, placement and focus/NONE in CURRENT density; distinct same-query native entries restore too | Missing/mismatched/null snapshot or genuine missing anchor: top/no focus, no departing neighbour. Marked origin/detail transition retains native list |
 | Logo (Home) | none | Top of default search; focus/selection cleared, grid reset after owned data unless newer density intent wins |
 | New-images ticker | none | Top of refreshed results |
-
-Undecided relaxation candidates are ledger decisions, not behaviour.
 
 ### 4.1 Search Context Change
 

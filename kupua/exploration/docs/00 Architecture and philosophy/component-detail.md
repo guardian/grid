@@ -56,9 +56,8 @@ search toolbar, selection controls and list panels; shared Grid/Table/Justified,
 detail and crop navigate within the admitted route. It mounts no second engine.
 Empty/missing membership cannot become an unrestricted batch query. Job-owned batches default
 to submitted-filename order through bounded, search-qualified ID pages in the same
-API datasource; explicit library sorts stay server-owned. The
-[Upload workplan](../gradually-growing-teeth.upload-workplan.md#u1-route-safe-browsing-and-scope-admission)
-owns those boundaries.
+API datasource; explicit library sorts stay server-owned. Route admission and
+departure stay with the browsing-context and browsing-navigation owners above.
 
 `lib/upload-commands.ts` owns the separately admitted configured direct/signed
 ingestion contracts. `stores/upload-jobs-store.ts` retains submissions, per-file
@@ -83,7 +82,7 @@ not files, grants or images. Reload restores known members and interrupted attem
 storage failure is visible and protects unretained work. Retrying local storage is
 not an upload retry. Recent uploads uses an identity-scoped library query, not batch
 or submission history. Form density is available in Upload; metadata saves and
-applicators remain U5.
+applicators use the shared metadata editor.
 
 Upload renders one open batch above My other uploads in the same scroll container.
 `dal/upload-page-reader.ts` composes the independent source orders and tagged cursors
@@ -108,11 +107,8 @@ checks only where an eligible status ID exists. Recent successes are in memory;
 batches remain independently available. See the [mutation UI visual ledger](../mutation-ui-visual-ledger.md) for current visible actions and the [mutation architecture](mutation-architecture.md) for ownership.
 The
 [upload contract](../../../src/dal/grid-api/README.md#upload-transport-and-jobs)
-owns target validation, interruption and no-replay semantics. Representative local
-hosted/Vite and deployed TEST uploads reached readable/indexed identity; deployed
-processing completed after navigation to Search. The
-[U3 evidence boundary](../gradually-growing-teeth.upload-workplan.md#actual-upload-evidence-and-deployment-checkpoint)
-separates those results from blocked laptop-to-TEST and broader unverified workflows.
+owns target validation, interruption and no-replay semantics. Upload jobs retain
+processing and visibility ownership across in-page navigation.
 
 Upload is API-only under the existing startup mode. Direct-ES visits show an
 unavailable state and admit empty membership to cancel old work without reads;
@@ -241,9 +237,9 @@ normalizer and extracts envelope actions/enrichment once. Missing/hidden (404) o
 resolve `undefined`; other request failures reject. ImageDetail handles these quietly as unavailable,
 owns cancellation and keeps standalone enrichment/actions in its requested-ID-bound state, not the
 shared enrichment store. Resident traversal makes no singleton request; no `include=fileMetadata`.
-Current normalization flattens nested metadata resources, dropping their resource links/actions.
-Future editing must deliberately preserve the required nested capabilities and use that same
-standalone owner. Server/permission-aware action absence is not authorization to construct writes.
+Normalization flattens nested metadata resources rather than exposing their resource
+links/actions in the image. Write commands obtain and validate their own required
+resources. Server/permission-aware action absence is not authorization to construct writes.
 
 **Discovery and reserved infrastructure:** `grid-api-instance.ts` retains private session-scoped
 `ServiceDiscovery`, `initGridApi()` on search-route mount and `apiAiSearchAvailable()` for API-mode
@@ -311,8 +307,9 @@ Touched resource descriptors retain issuance evidence, checked again by label ad
 at prepare/confirm. Neither a missed rerender nor a newer explicit editing context permits
 editing stale displayed metadata. Current negative authority remains meaningful when the
 metadata body is below its floor or has no retained replacement.
-Media links keep their separate delivery path. Nested metadata controls remain deferred until
-a write consumer needs them; the `crops` link identifies the crop list, not a creation endpoint.
+Media links keep their separate delivery path. The image descriptor does not
+substitute for nested command resources; the `crops` link identifies the crop
+list, not a creation endpoint.
 
 Fresh API pages and committed first-page fallbacks replace the overlay map. Fill, extensions,
 focus/restore buffers and seeks merge their contributing overlays. An inserted target contributes
@@ -835,8 +832,8 @@ through the existing newest-batch/top/Form fresh-entry policy, without its own b
 Its popup is capped at 560px and constrained to viewport gutters. No metadata saves, batch
 arrows, Templates or additional editing families are enabled by this presentation layer.
 
-The [Upload workplan](../gradually-growing-teeth.upload-workplan.md#u45-unified-upload-page-and-navigation)
-owns the broader entry/return and section contracts.
+The browsing-context/navigation owners and upload-page reader own entry, return
+and section contracts.
 
 ## AI Search Input (`components/AiSearchInput.tsx`)
 
@@ -903,12 +900,14 @@ retain full ticker names.
 
 `ImageActions` shares Share URL, Full frame, Download, Delete and Library controls with
 image detail and the floaty. `image-actions.ts` evaluates operation-specific readiness
-and captures immutable Not sent previews; `image-action-store.ts` owns only their
-dismissible latest-20 ledger, not execution. `ImageActivityFrame` preserves stable activity
+and captures immutable targets. Full frame execution belongs to
+`image-action-store.ts`; lifecycle, metadata and download actions use their
+respective [mutation owners](mutation-architecture.md#2-who-owns-the-work).
+`ImageActivityFrame` preserves stable activity
 DOM/disclosures and shares panel chrome
 with existing Label receipts. Pending actions remain blocked while retaining only settled
-visual opacity. Full-frame skip counts, Library state and unavailable Crop entry are
-described in the [editing checkpoint](../gradually-growing-teeth.kupua-edits-steps.md#action-hookup-boundary).
+visual opacity. Full-frame skip/unchanged outcomes, Library state and Crop
+availability retain their operation-specific meaning.
 
 When adding an action, first decide whether it follows selection or owns explicit targets.
 `SelectionImageActions` observes membership, metadata readiness, resident results and enrichment,
@@ -1137,8 +1136,7 @@ is distinct from full natural height, and density handoffs can retain an interio
 form position. Drafts survive disposal, density and route changes in memory; tab
 closure/reload warns while drafts exist but does not persist them. The DEV-only
 `__kupua_form__` fixture controls activate this same renderer without exposing Form
-in ordinary Search's UI. The [U2-proto decision](../gradually-growing-teeth.upload-workplan.md#prototype-decision-record-13-november-2026)
-retains its historical proof/performance limits; it is not real-editor performance evidence.
+in ordinary Search's UI.
 
 ## Results Zoom (`lib/results-zoom.ts`, `stores/zoom-store.ts`)
 
@@ -1420,7 +1418,9 @@ lets a Rights save release its permit while its new Rights become visible. The
 a reload continues unsent work and never resends a write that may have been sent;
 writes use keepalive so a sent write survives the reload. Full frame crops run on their
 own plane and neither wait for nor hold up this work. The
-[editing queue design](../editing-queue-design.md) owns the model and its measurements.
+[mutation architecture](mutation-architecture.md#admission-dispatch-and-observation)
+owns the current model; the [comparison overview](../editing-performance-evidence.md)
+owns measurements and their source-shape limits.
 A field is never locked for its own pending save: a later edit of it supersedes the earlier
 one if that has not been sent and otherwise follows it, and a manual edit of Byline, Credit
 or Image type during a Rights save is sent at once and re-set once after the derived write.
@@ -1430,7 +1430,8 @@ the editor's `editable` and `available`); each save still rereads the image and
 rechecks the grant when it is sent. Form has revisioned
 pause/blur autosave outside row lifetimes; panels retain explicit Commit. Upper-Form
 arrows receive explicit batch provenance and retain captured receipts by operation ID.
-Collections/Photoshoot and other excluded editors remain preparation-only. The
+Collections and Photoshoot use their own connected commands under the
+[capability scope](mutation-architecture.md#capability-scope). The
 [U5 command contract](../../../src/dal/grid-api/README.md#u5-ordinary-metadata) owns transport,
 capacity, no-replay and original/override semantics.
 
@@ -1444,8 +1445,8 @@ capacity, no-replay and original/override semantics.
 | [useTypeaheadSuggestions](../../../src/hooks/useTypeaheadSuggestions.ts) | Metadata/Refine debounce, fixed-array matching, bounded dynamic results and abort/stale suppression. Provider matching/order is retained; CQL and Labels keep their separate lifetime owners over shared providers. |
 
 Shared field layout and Add/pill actions remain presentation helpers, not authorization
-or a generic command framework. [The roadmap's UI register](../gradually-growing-teeth.kupua-edits-steps.md#ordinary-metadata-ui-coverage)
-owns field coverage. Source, configured aliases without schema and system fields
+or a generic command framework. The [visual ledger](../mutation-ui-visual-ledger.md#integrated-current-inventory)
+owns current UI coverage. Source, configured aliases without schema and system fields
 do not become writable by inference.
 
 Compact selection editing keeps Labels and Keywords inline: value text searches,

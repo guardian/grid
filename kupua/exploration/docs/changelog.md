@@ -34,6 +34,17 @@ sign-in restores access. Cover the overlap with held-response regressions and
 exercise real selection hydration in the mounted app fixture. This does not
 attribute the historical partial batches.
 
+### 18 December 2026 - Reuse supervised local upload comparisons
+
+Add a bounded upload-only comparison tool for local Kupua and Kahuna. It checks
+staged file identities, exact signed storage capabilities, per-app completion
+signals and independent target/control readback. Keep uncertain sends fenced
+and document the browser transport and verification limits in the existing
+editing-comparison playbook. A browser connection policy bounds fetch/XHR
+redirect destinations; final verification rechecks the guard before cleanup,
+and first-completed status timing excludes repeated responses for one image.
+No application upload policy changes.
+
 ### 16 December 2026 - Stabilize Search toolbar startup and polish controls
 
 The Search toolbar measures the actual responsive upload buttons while the session
@@ -577,7 +588,7 @@ Editors ask the metadata editor store whether any selected image has queued or r
 
 ### 28 November 2026 - Shared editing scheduler, recorded work across reloads and field-level availability
 
-Metadata and label saves share one ordering gate and one tab-wide write pool ([scheduler](../../src/lib/edit-scheduler.ts)) in place of the single-active batch queue, following the [editing queue design](editing-queue-design.md). A save waits only for earlier unfinished saves that touch the same image (plus the photoshoot/Rights ordering); independent saves start at once, so a manual edit or an upload follow-up no longer waits for a 100-image group boundary. One-image user saves are interactive, upload follow-ups automatic and multi-image saves bulk, with a reserved interactive share and a guaranteed bulk share. A same-image successor starts once the earlier save has finished or its witnessed metadata writes are acknowledged, so fresh merges do not wait for indexing; a label save waits for a same-image metadata save to complete. Uncertain writes lock the image's lane for a bounded period and later conflicts stay unsent. The busy ceiling, group-boundary loans and turns, and the experimental filename turn are gone; up to 32 operations observe concurrently. Write-pool size, reserved permits and the batch policy are tuning constants.
+Metadata and label saves share one ordering gate and one tab-wide write pool ([scheduler](../../src/lib/edit-scheduler.ts)) in place of the single-active batch queue, following the [editing queue design](zz%20Archive/editing/2026-12-consolidation/editing-queue-design.md). A save waits only for earlier unfinished saves that touch the same image (plus the photoshoot/Rights ordering); independent saves start at once, so a manual edit or an upload follow-up no longer waits for a 100-image group boundary. One-image user saves are interactive, upload follow-ups automatic and multi-image saves bulk, with a reserved interactive share and a guaranteed bulk share. A same-image successor starts once the earlier save has finished or its witnessed metadata writes are acknowledged, so fresh merges do not wait for indexing; a label save waits for a same-image metadata save to complete. Uncertain writes lock the image's lane for a bounded period and later conflicts stay unsent. The busy ceiling, group-boundary loans and turns, and the experimental filename turn are gone; up to 32 operations observe concurrently. Write-pool size, reserved permits and the batch policy are tuning constants.
 
 A Rights item returns its permit while its new Rights become visible, then takes a continuation permit, ahead of new work, for the derived Byline/Credit/Image type write. Visibility checks for every Rights save share one batched readback with the exact Rights, metadata and edit-grant checks, and one bounded earlier read after an initial miss (extra backend reads are a deliberate cost, not an accepted deployment policy). Editing reads share a bounded budget across both editors; a user's own preflight read is exempt. While a Rights save's derived write is pending, its Byline, Credit and Image type fields are read-only. Stop also prevents items that already hold a permit but have not sent. Session invalidation halts the pool: queued work reports not sent with a reload prompt, nothing is replayed, and work started before the halt never continues after resume.
 
@@ -684,7 +695,7 @@ Upload Activity reports file transfers and automatic metadata follow-ups, not ma
 
 ### 24 November 2026 - Offer single-image Details commits a turn between bulk metadata groups
 
-A newly committed ordinary scalar field on one image can use the next eligible settled group boundary. An overlapping recipient must already have its preceding bulk change observed. Form autosave retains its separate draft and release rules; repeating an existing receipt cannot promote it. Read-side session loss preserves acknowledged writes as unconfirmed, distinguishes unsent targets, and prevents further dispatch until reload. See the [paired local measurements and bulk-tail trade-off](editing-performance-evidence.md#current-decisions-and-open-questions).
+A newly committed ordinary scalar field on one image can use the next eligible settled group boundary. An overlapping recipient must already have its preceding bulk change observed. Form autosave retains its separate draft and release rules; repeating an existing receipt cannot promote it. Read-side session loss preserves acknowledged writes as unconfirmed, distinguishes unsent targets, and prevents further dispatch until reload. See the [paired local measurements and bulk-tail trade-off](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#current-decisions-and-open-questions).
 
 In paired local Search trials during a 300-image Title edit, a manual Credit change became visible in **4.00 s instead of 9.22 s** on an outside image, and **1.43 s instead of 7.36 s** on an already-confirmed recipient. All bulk changes became visible about **2.1 s later** in both runs. The late recipient correctly waited. Each trial sent 301 writes, peaked at five simultaneous writes, and verified the final values; these are single-run comparisons, not latency guarantees.
 
@@ -731,7 +742,7 @@ longer rewrites the batch descriptor. Settling bulk edits appends privately with
 
 ### 23 November 2026 - Manual leases and batch editing in Upload
 
-Editors can add manual leases in Search, Detail and Upload, remove an individual lease, and copy or clear a whole lease set across an open upload batch. Paid images remain marked as paid when leased. Upload opens missing Rights for editing and shows cost, usability and Library status below the image. Labels, Keywords and People batch arrows propagate additions and explicit removals without overwriting unrelated pills. Returning from Detail highlights the image briefly; Form paging moves one image at a time, and the My other uploads scrubber shows upload dates. See the [editing roadmap](gradually-growing-teeth.kupua-edits-steps.md#step-15-upload-import-and-post-upload-editing) for scope and remaining work.
+Editors can add manual leases in Search, Detail and Upload, remove an individual lease, and copy or clear a whole lease set across an open upload batch. Paid images remain marked as paid when leased. Upload opens missing Rights for editing and shows cost, usability and Library status below the image. Labels, Keywords and People batch arrows propagate additions and explicit removals without overwriting unrelated pills. Returning from Detail highlights the image briefly; Form paging moves one image at a time, and the My other uploads scrubber shows upload dates. See the [editing roadmap](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#step-15-upload-import-and-post-upload-editing) for scope and remaining work.
 
 ### 22 November 2026 - Keep selection frequencies ranked and disclose the full Creator list
 
@@ -973,7 +984,7 @@ gain cannot be attributed to that change. On the same settled 300-image batch,
 Credit and Byline writes acknowledged in **11.0s and 21.6s** in Kupua versus
 **19.9s and 30.5s** in Kahuna; both final states verified. During upload overlap,
 Kupua acknowledged edits more slowly in the measured comparison, while Kahuna
-lost five descriptions. See the [performance summary](editing-performance-evidence.md#executive-summary-20-november)
+lost five descriptions. See the [performance summary](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#executive-summary-20-november)
 for workload differences, verification and remaining gates.
 
 ### 18 November 2026 - Separate Upload field presentation from Details

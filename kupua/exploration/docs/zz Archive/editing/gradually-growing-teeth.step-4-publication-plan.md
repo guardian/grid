@@ -7,7 +7,7 @@ Step-4 simulated foundation on 7 November after integrated validation and indepe
 review. Units A-D are complete within the documented scope and limits. Step 5 and
 live activation require separate authorization. Earlier blocked/spike narratives
 and historical checkpoint authority statements are superseded by this acceptance.**
-This expands [editing Step 4](../../gradually-growing-teeth.kupua-edits-steps.md#step-4-resolve-kup-043-with-simulated-writes-before-enabling-real-ones)
+This expands [editing Step 4](2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#step-4-resolve-kup-043-with-simulated-writes-before-enabling-real-ones)
 and [KUP-043](../../bug-backlog.md#kup-043), after the completed disconnected desktop editor.
 The original proposal rested on independent read-only source reviews. Implementation
 checkpoints below record subsequent executed evidence, not deployed-service certification
@@ -1969,7 +1969,7 @@ opportunities exposed by A2, not a fresh whole-store audit or performance study.
 Read these first; they supply current contracts, not a mandate to repeat the old
 research programme:
 
-1. [AGENTS](../../../../AGENTS.md), [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md), [KUP-043](../../bug-backlog.md#kup-043), and this plan's authority/policy sections.
+1. [AGENTS](../../../../AGENTS.md), [editing plan](2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md), [KUP-043](../../bug-backlog.md#kup-043), and this plan's authority/policy sections.
 2. [State ownership](../../00%20Architecture%20and%20philosophy/state-management.md), [focus/position](../../00%20Architecture%20and%20philosophy/02-focus-and-position-preservation.md), [scrolling](../../00%20Architecture%20and%20philosophy/03-scroll-architecture.md), [history](../../00%20Architecture%20and%20philosophy/04-browser-history-architecture.md), [selections](../../00%20Architecture%20and%20philosophy/05-selections.md).
 3. [Component reference](../../00%20Architecture%20and%20philosophy/component-detail.md), [keyboard navigation](../../00%20Architecture%20and%20philosophy/keyboard-navigation.md), [scrubber/null-zone reference](../../00%20Architecture%20and%20philosophy/scrubber-ticks-and-labels.md).
 4. [API contract](../../../../src/dal/grid-api/README.md), [hosting/data modes](../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md), [capabilities](../../hosted-rights-and-capabilities-review.md), [safeguards](../../infra-safeguards.md).

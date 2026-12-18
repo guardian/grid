@@ -45,7 +45,9 @@ The `actions` field in a search response (top level of `CollectionResponse`) car
 
 `subCounts` for agency picks: buckets sorted descending by count, with an `"other"` key for the ES `otherDocCount` (`ElasticSearch.scala:351-357`). `"other"` is omitted if 0.
 
-**Note:** Kupua does not consume media-api ticker data. It computes ticker counts directly from ES, so the wire format above is informational only. `SearchResponseActions.tickerCounts` in `types.ts` has a latent type mismatch (`TickerCount[]` should be a map), but it is unused.
+Kupua decodes ticker counts from media-api search/count and AI responses. Direct-ES
+mode computes counts from its configured ticker definitions; both paths feed the
+same store and display components.
 
 ---
 
@@ -95,15 +97,15 @@ The `$$state.value` unwrap is needed because Kahuna uses AngularJS `$resource`, 
 
 ## Section 4: Kupua Implementation
 
-Kupua computes ticker counts directly from ES rather than consuming media-api, so
-tickers work in all setups (standalone, dev, prod) with no Grid API dependency.
+Kupua uses ticker counts returned by media-api in API mode and computes them from
+Elasticsearch aggregations in direct-ES mode.
 
 | Component | Status | Location |
 |-----------|--------|----------|
 | `gridConfig.tickerDefinitions` array | ✅ Implemented | `grid-config.ts` |
 | `is:gnm-owned` CQL compilation | ✅ Implemented | `cql.ts` |
 | `is:agency-pick` CQL compilation | ✅ Implemented | `cql.ts` — bool/should of match_phrase across `agencyPicksIngredients` fields |
-| `is:` case-insensitive matching | ✅ Fixed | `cql.ts` `buildIsQuery` lowercases both sides; ES standard analyser lowercases at index time |
+| `is:` case-insensitive matching | ✅ Present | `cql.ts` `buildIsQuery` lowercases both sides; ES standard analyser lowercases at index time |
 | Ticker filter aggs in `_doSearch` | ✅ Implemented | `es-adapter.ts` — injected on initial search only (`includeTickers=true`), not on `searchRange` page-fills |
 | `countWithTickers` for polling | ✅ Implemented | `es-adapter.ts` — `size:0` + ticker filter aggs; replaces `count()` |
 | `getFilterAggregations` in `ImageDataSource` | ✅ Implemented | `es-adapter.ts` — fires named `filter` aggs for composite queries (not simple terms fields); used by `fetchAggregations` (parallel with main agg) and typeahead cold path |
@@ -113,8 +115,8 @@ tickers work in all setups (standalone, dev, prod) with no Grid API dependency.
 | StatusBar ticker badges | ✅ Implemented | `StatusBar.tsx` — hides when 0 or equals total; native tooltip with "last updated X ago" + subCounts table |
 | Filters panel `Is` section | ✅ Implemented | `FacetFilters.tsx` — all `is:` values from `buildIsOptions()`; ticker-backed values annotated with counts; zero-count values hidden unless active/excluded |
 | `is:` typeahead counts | ✅ Implemented | `typeahead-fields.ts` — ticker store (ticker-backed), category agg buckets (photo/illustration), `isFilterCounts` cache (warm path); direct `getFilterAggregations` cold fallback issues 4 requests (deleted, under-quota, photo, illustration) |
-| `is:reapable` | ❌ Not implemented | `useReaper: false` in mock config; `buildIsQuery` has no reapable case (would need `persistenceIdentifiers` in `gridConfig` to build the query) |
-| OrgOwned checkbox | ❌ Deferred | Ticker click achieves the same effect; checkbox is a persistent-filter convenience |
+| `is:reapable` | ❌ Unsupported | `buildIsQuery` has no reapable case, so this unrecognized `is:` value compiles to `match_none`; the mock config also disables the reaper option |
+| OrgOwned checkbox | ❌ Unsupported | Kupua has no persistent checkbox; the `GNM-owned` ticker and `Is` filter provide the query filter |
 
 **`gridConfig.tickerDefinitions` shape** (`grid-config.ts`):
 ```ts
@@ -150,15 +152,13 @@ This is bounded accounting, not an immutable metadata or exact historical snapsh
 
 ---
 
-## Section 5: Known Gaps
+## Section 5: Current Capability Boundaries
 
-**`is:reapable`**: The Scala-side `IsReapable` query uses `persistenceIdentifiers` (a list of collection/label identifiers marking images as "do not delete") and optionally `maybePersistOnlyTheseCollections`. These config values are not in `gridConfig`. Without them, `buildIsQuery("reapable")` falls through to `match_none`. `useReaper: false` in the mock config keeps the option hidden. Implementing it properly requires adding those config values and a `reapable` case in `buildIsQuery`.
+**`is:reapable`**: Kupua does not implement the Scala-side reaper query. The `is:reapable` token is unrecognized by `buildIsQuery` and compiles to `match_none`; the mock configuration also disables the reaper option.
 
-**OrgOwned checkbox**: Kahuna has a persistent checkbox that injects `is:GNM-owned` as a CQL chip. The ticker badge in StatusBar and the `Is` section chip in the Filters panel both achieve the same effect via click. The checkbox adds persistent-filter UX but is not blocked on anything — deferred.
+**OrgOwned checkbox**: Kahuna has a persistent checkbox that injects `is:GNM-owned` as a CQL chip. Kupua does not expose that checkbox; users can apply the same query through the StatusBar ticker or the Filters panel's `Is` section.
 
-**Stale counts when editing an `is:` chip**: When a user edits an existing `is:X` chip (e.g. removes the value to change it), the `@guardian/cql` ProseMirror resolver fires *before* the `queryChange` event reaches the store. At resolver time, `tickerCounts` and `isFilterCounts` still reflect the previous query, so displayed counts may be stale for one render cycle. Two fixes were attempted and reverted (the store params haven't updated yet at resolver time in both cases). Declared an acceptable edge case — the counts correct themselves as soon as the new search completes.
-
-**Overquota ticker concept**: If an overquota ticker were ever added, it would *hide* results rather than highlight them (images over-quota should not be surfaced, not counted). This is the inverse of the current model. The `tickerDefinitions` shape may eventually need a `filterMode: "include" | "exclude"` discriminant — do not add it until a concrete case exists.
+**Stale counts when editing an `is:` chip**: While an existing `is:X` chip is being edited, the displayed ticker and `Is` counts can still reflect the preceding query until the next search completes.
 
 ---
 
@@ -166,9 +166,9 @@ This is bounded accounting, not an immutable metadata or exact historical snapsh
 
 **Home state**: When the query is empty (match_all), ticker counts represent global totals across the entire index — same as Kahuna. No special-casing needed; `buildQuery(params)` on an empty query produces match_all, and filter aggs run over that.
 
-**Performance**: Filter aggs on the main search add negligible cost. ES builds the doc set once (for the top-level query) and each filter agg is a post-filter over that set — no additional index scan. There are three layers: (1) 2 ticker filter aggs injected into `_doSearch` (`buildTickerAggs()`); (2) 2 filter aggs for `is:deleted` / `is:under-quota` fired in parallel with the main agg request (`getFilterAggregations`); (3) the agency-picks sub-agg (terms on `usageRights.supplier`, size 9) adds one small cardinality count on top of the agency-picks filter agg. The poll request (`size:0` + ticker filter aggs over the tiny `since` window) is similarly trivial.
+**Direct-ES aggregation layout**: `_doSearch` attaches configured ticker filter aggs; `getFilterAggregations` fetches the `is:deleted` and `is:under-quota` counts alongside the main aggregation request; the agency-picks ticker can include a `usageRights.supplier` sub-aggregation. Polling uses a separate size-zero search with ticker filter aggs.
 
-**Why not consume media-api ticker data**: Kupua uses direct-to-ES as its data layer. Computing tickers from ES avoids a dependency on the Grid API proxy being available, which would break standalone mode, Playwright tests, and any setup without a running media-api. The computation is cheap and the result is identical.
+**Data-source boundary**: Media-api mode uses ticker metadata returned with API responses. Direct-ES mode computes counts from configured definitions and ES filter aggregations. API mode does not fall back to direct ES when ticker data or another API response is unavailable.
 
 **Ticker visibility rule** (matches Kahuna): hidden when value = 0 or when value equals total results (the ticker matches everything — adding the filter would be a no-op).
 

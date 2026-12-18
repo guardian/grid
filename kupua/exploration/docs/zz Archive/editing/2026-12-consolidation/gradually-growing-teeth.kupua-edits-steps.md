@@ -1,3 +1,11 @@
+> Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
+> Start with the [comparison overview](../../../editing-performance-evidence.md),
+> [work plan](../../../editing-performance-plan.md),
+> [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
+> and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
+
+---
+
 # Gradually Growing Teeth: Kupua Editing Steps
 
 **24 November 2026 — Collection membership and original/saved-crop drags connected.** Guardian Rights
@@ -63,8 +71,8 @@ and [guided takedown](#step-19-guided-takedown-including-the-hard-delete-decisio
 for context, not authorization to implement or run destructive operations.
 Other historical parity proposals are not an active backlog.
 
-**Optional follow-up:** use the [bug backlog](bug-backlog.md) and
-[visual ledger](mutation-ui-visual-ledger.md#appendix-findings-and-gaps) for
+**Optional follow-up:** use the [bug backlog](../../../bug-backlog.md) and
+[visual ledger](../../../mutation-ui-visual-ledger.md#appendix-findings-and-gaps) for
 specific defects and UI evidence, and the [performance plan](editing-performance-plan.md#candidate-follow-up)
 for repeatable comparisons. These are improvement opportunities, not acceptance gates.
 
@@ -74,7 +82,7 @@ Library and Photoshoot capture one action across groups. Each group requires fre
 
 **Experimental rights readback (27 November):** one earlier read after an initial miss preserves the original later opportunities, deadline and authority and fingerprint checks. The [local comparison](editing-performance-evidence.md#rights-readback-timing-local-candidate-comparison-27-november) records faster completion alongside extra requests; shared-service capacity and deployment acceptance remain undecided. A session failure stops pending readbacks without replay.
 
-**Manual priority (26 November):** the metadata and native label editors share a queue and a [compatibility rule](../../src/lib/batch-execution.ts). At a settled, nonfinal group boundary either owner can give one turn to a user-initiated, single-image save outside its entire captured selection. This includes Details commits, Form drafts, one-recipient batch arrows, inline edits and collection membership controls. Duplicates joining an existing automatic save and multi-target candidates do not acquire that entitlement. An experimental local candidate also lends a rights boundary to a bounded group of independent automatic filename descriptions; other automatic follow-ups remain excluded. Its measured rights-tail trade-off is not yet an accepted deployment policy. The legacy ordinary Form/Details exceptions for already-observed recipients and witnessed Form dispatch retain their existing scope. Priority is not another queue slot: a later label can receive the existing busy refusal if older work already needs the available capacity.
+**Manual priority (26 November):** the metadata and native label editors share a queue and a [compatibility rule](../../../../../src/lib/batch-execution.ts). At a settled, nonfinal group boundary either owner can give one turn to a user-initiated, single-image save outside its entire captured selection. This includes Details commits, Form drafts, one-recipient batch arrows, inline edits and collection membership controls. Duplicates joining an existing automatic save and multi-target candidates do not acquire that entitlement. An experimental local candidate also lends a rights boundary to a bounded group of independent automatic filename descriptions; other automatic follow-ups remain excluded. Its measured rights-tail trade-off is not yet an accepted deployment policy. The legacy ordinary Form/Details exceptions for already-observed recipients and witnessed Form dispatch retain their existing scope. Priority is not another queue slot: a later label can receive the existing busy refusal if older work already needs the available capacity.
 
 **Compatibility:** ordinary metadata (including lists and location), Library, Labels, Collections and Leases are image-scoped for disjoint-target scheduling. Usage rights includes its derived ordinary metadata step; a Photoshoot edit can affect syndication rights across images. Do not lend Photoshoot to Photoshoot or between Photoshoot and rights in either direction. Unknown effects wait. For a new handoff the borrower runs alone, through its readback, before the parent can start another group. A session halt stops the unsent suffix; a local rejection is not permission to replay. Execution, authority and receipts still belong to the respective command paths. See the [scalar comparison](editing-performance-evidence.md#manual-scalar-priority-matched-decision-26-november) and [cross-editor label comparison](editing-performance-evidence.md#manual-label-during-library-26-november).
 
@@ -82,11 +90,11 @@ Library and Photoshoot capture one action across groups. Each group requires fre
 
 | Operation | What can conflict |
 | --- | --- |
-| Ordinary metadata, including Subjects and keywords | Replaces one image's **entire ordinary override map**. Even different fields can overwrite each other across clients. See the [two-tab reproduction](bug-backlog.md#grid-020). |
+| Ordinary metadata, including Subjects and keywords | Replaces one image's **entire ordinary override map**. Even different fields can overwrite each other across clients. See the [two-tab reproduction](../../../bug-backlog.md#grid-020). |
 | Usage rights | Replaces the rights object; a separate derived-metadata action can also replace ordinary overrides. One successful step does not establish the other's success. |
 | Labels | Adds/removes set members. Opposite changes on the same member are order-dependent; a multi-step clear is not atomic. |
-| Collections | Appending a membership differs from removing one by reading, filtering and replacing the list ([GRID-011](bug-backlog.md#grid-011)). |
-| Leases | Creating/removing an individual record differs from clearing and recreating a set. Even a syndication lease addition can use replacement ([GRID-027](bug-backlog.md#grid-027)). |
+| Collections | Appending a membership differs from removing one by reading, filtering and replacing the list ([GRID-011](../../../bug-backlog.md#grid-011)). |
+| Leases | Creating/removing an individual record differs from clearing and recreating a set. Even a syndication lease addition can use replacement ([GRID-027](../../../bug-backlog.md#grid-027)). |
 | Library | Sets/removes one explicit flag. Opposite changes conflict; other retention reasons are separate. |
 | Photoshoot | Changes membership and recalculates syndication rights across old and new shoots. Different target IDs alone do not prove independence. |
 
@@ -114,9 +122,9 @@ own the Upload-specific evidence and remaining work.
 
 For bounded work in one tab, a save captures its target IDs; changing selection does not retarget it. A completed autosave clears only its own draft revision. Kupua distinguishes an acknowledged write from a change observed in search and does not automatically replay an uncertain write.
 
-These are client guarantees, not transactions. Two editors changing different fields on one image can still lose an edit ([GRID-020](bug-backlog.md#grid-020)). Syndication replacement checks the lease UUID the user approved, but cannot make the subsequent server replacement atomic ([GRID-027](bug-backlog.md#grid-027)). Label authorization remains a service-owner decision ([GRID-028](bug-backlog.md#grid-028)). [Soft Delete and Undelete](#step-17-soft-delete-and-restore) are connected. Grid now awaits the delete handoff before 202, but absence from search is not proof and cross-client lifecycle ordering remains open ([GRID-012](bug-backlog.md#grid-012), [GRID-010](bug-backlog.md#grid-010)).
+These are client guarantees, not transactions. Two editors changing different fields on one image can still lose an edit ([GRID-020](../../../bug-backlog.md#grid-020)). Syndication replacement checks the lease UUID the user approved, but cannot make the subsequent server replacement atomic ([GRID-027](../../../bug-backlog.md#grid-027)). Label authorization remains a service-owner decision ([GRID-028](../../../bug-backlog.md#grid-028)). [Soft Delete and Undelete](#step-17-soft-delete-and-restore) are connected. Grid now awaits the delete handoff before 202, but absence from search is not proof and cross-client lifecycle ordering remains open ([GRID-012](../../../bug-backlog.md#grid-012), [GRID-010](../../../bug-backlog.md#grid-010)).
 
-For the dated review and its companion ledgers, see the [23 November editing audit](zz%20Archive/editing/2026-11-23-editing-audit/editing-trust-assessment.md). The [changelog](changelog.md) records the client repairs.
+For the dated review and its companion ledgers, see the [23 November editing audit](../2026-11-23-editing-audit/editing-trust-assessment.md). The [changelog](../../../changelog.md) records the client repairs.
 
 ### Known recorded-work limits (28 November review)
 
@@ -159,7 +167,7 @@ Cold reviews of the write, queue and reload paths produced these items. They are
 
 ### Cross-workflow performance evidence
 
-The [performance plan](editing-performance-plan.md) and [evidence ledger](editing-performance-evidence.md)
+The [performance plan](../../../editing-performance-plan.md) and [evidence ledger](../../../editing-performance-evidence.md)
 own tuning questions and measured results. Local trials are not shared capacity or rollout approval.
 
 <details>
@@ -204,7 +212,7 @@ not all have to wait for one another. The numbered order is not a linear program
 
 - Hosted search, windows, singleton reads, selections, counts and service discovery exist.
   The read migration is a foundation to preserve, not a project to restart. The
-  [hosted guide](00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md), read in full,
+  [hosted guide](../../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md), read in full,
   describes the current data ownership and canonical media delivery.
 - Server image responses already carry capabilities. Step 1 now retains image URI and
    edits/crops links alongside actions; future nested write controls remain consumer-scoped.
@@ -213,7 +221,7 @@ not all have to wait for one another. The numbered order is not a linear program
 - Crop geometry, request construction and disconnected eligibility/notices exist; actual
   creation and export publication do not. Do not replace the working crop engine to add submission.
 - The current host implementation admits DEV/TEST, not PROD, and excludes iframe pickers:
-  [KupuaPage.scala](../../../kahuna/app/lib/KupuaPage.scala). Full replacement includes a later
+  [KupuaPage.scala](../../../../../../kahuna/app/lib/KupuaPage.scala). Full replacement includes a later
   deployment/integration decision, not just finishing the editor panels.
 
 ### Corrections Needed Before Turning Research Into Instructions
@@ -222,7 +230,7 @@ not all have to wait for one another. The numbered order is not a linear program
    can still race between GET and PUT. Never promise that it cannot overwrite another editor.
 2. **Concurrency is not requests per second.** The group of 100 targets and three
    per-image executions are prototype ceilings, not a capacity certificate. Shared capacity, rate and
-   multi-step actions also matter; [GRID-019](bug-backlog.md#grid-019) remains relevant.
+   multi-step actions also matter; [GRID-019](../../../bug-backlog.md#grid-019) remains relevant.
 3. **The Vite guard does not protect hosted requests.** Hosted calls go straight to service
    origins. Current guard comments claiming a universal browser boundary are stale.
 4. **GET does not mean side-effect-free.** Downloads can record usage; administrative GETs
@@ -232,7 +240,7 @@ not all have to wait for one another. The numbered order is not a linear program
    not which operation caused it, persistence, event delivery or completion of every substep.
 6. **Current Kahuna does expose exceptional hard deletion.** The batch report's "not exposed
    in the UI" statement is superseded by the current
-   [takedown workflow](../../../kahuna/public/js/takedown/delete-from-grid-step.tsx).
+   [takedown workflow](../../../../../../kahuna/public/js/takedown/delete-from-grid-step.tsx).
    Keep "never hard delete" for ordinary/batch editing. Full Kahuna parity needs a separately
    authorized, single-image takedown decision, not a hard-delete toolbar button.
 
@@ -264,13 +272,13 @@ the later connected label and Upload paths are described above. Both parts were 
 and passed the full unit, build and browser checks. No live-service verification was performed.
 
 **Still consumer-scoped:** nested write controls. Steps 2-3 subsequently defined and
-implemented label write outcomes; new operation families need their own contracts. The [component reference](00%20Architecture%20and%20philosophy/component-detail.md)
-explains where these responsibilities live; the [API contract](../../src/dal/grid-api/README.md)
+implemented label write outcomes; new operation families need their own contracts. The [component reference](../../../00%20Architecture%20and%20philosophy/component-detail.md)
+explains where these responsibilities live; the [API contract](../../../../../src/dal/grid-api/README.md)
 defines the technical details. The instructions below retain the intended contract, not a
 request to reimplement the completed preparation.
 
-Review [hosted rights and capabilities](hosted-rights-and-capabilities-review.md), then resolve
-[KUP-044](bug-backlog.md#kup-044). Preserve needed image URI, links and actions, and selected
+Review [hosted rights and capabilities](../../../hosted-rights-and-capabilities-review.md), then resolve
+[KUP-044](../../../bug-backlog.md#kup-044). Preserve needed image URI, links and actions, and selected
 nested resource controls through page/window/AI, singleton and selection reads. Extend the
 existing enrichment ownership; do not introduce a second permissions cache or retain every
 raw response by default. An accepted response without a capability must remove the old one.
@@ -296,9 +304,9 @@ Direct-ES mode stays read-only and gains no satellite reads for permission appro
 Ordinary service-root links locate a service; their presence is not blanket permission to
 mutate its resources. Persistence reasons also differ from deletability: an archived image
 is not necessarily protected from deletion, while usages/exports affect deletion eligibility.
-Sources: [P16 policy distinctions](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p16-image-response.md#f1-canonical-image-creation-is-policy-and-delivery-work-not-a-free-envelope),
-[media-api root](../../../media-api/app/controllers/MediaApi.scala),
-[auth session](../../../auth/app/auth/AuthController.scala).
+Sources: [P16 policy distinctions](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p16-image-response.md#f1-canonical-image-creation-is-policy-and-delivery-work-not-a-free-envelope),
+[media-api root](../../../../../../media-api/app/controllers/MediaApi.scala),
+[auth session](../../../../../../auth/app/auth/AuthController.scala).
 
 **Write-outcome policy:** the standing directive now requires explicit acknowledgement,
 rejection and uncertainty, not silent `null` on mutation failure. Transport loss after
@@ -310,14 +318,14 @@ introduced. Required-read failures remain distinguishable from empty results; op
 enrichment may be omitted. No ES fallback, general retry framework or live-write approval
 follows from this policy.
 
-**Executor pointers:** [mapper](../../src/dal/grid-api-search-adapter.ts),
-[Argo helpers](../../src/dal/grid-api/argo.ts), [API types](../../src/dal/grid-api/types.ts),
-[enrichment store](../../src/stores/enrichment-store.ts),
-[derivation](../../src/lib/derive-enriched-image.ts),
-[enrichment hook](../../src/hooks/useEnrichedImage.ts),
-[discovery](../../src/dal/grid-api/service-discovery.ts),
-[Kahuna session caller](../../../kahuna/public/js/services/api/media-api.js),
-[auth response](../../../auth/app/auth/AuthController.scala).
+**Executor pointers:** [mapper](../../../../../src/dal/grid-api-search-adapter.ts),
+[Argo helpers](../../../../../src/dal/grid-api/argo.ts), [API types](../../../../../src/dal/grid-api/types.ts),
+[enrichment store](../../../../../src/stores/enrichment-store.ts),
+[derivation](../../../../../src/lib/derive-enriched-image.ts),
+[enrichment hook](../../../../../src/hooks/useEnrichedImage.ts),
+[discovery](../../../../../src/dal/grid-api/service-discovery.ts),
+[Kahuna session caller](../../../../../../kahuna/public/js/services/api/media-api.js),
+[auth response](../../../../../../auth/app/auth/AuthController.scala).
 
 **Done when:** existing mapper, enrichment, detail and selection tests cover allowed-to-absent
 replacement, standalone ownership, off-screen selection, session absence and uploader-only
@@ -332,7 +340,7 @@ common facts needed by crop notices; it does not itself enable cropping.
 named `add-labels` operation now uses the authoritative edits/labels resource,
 with default-off global/per-operation rollout, validated metadata/auth origins,
 local guarded proxies and Kahuna-injected hosted settings. No UI caller or live
-activation is present. [The API contract](../../src/dal/grid-api/README.md#step-2-command-boundary)
+activation is present. [The API contract](../../../../../src/dal/grid-api/README.md#step-2-command-boundary)
 owns exact outcomes, reload policy and fixture/deployment limits. The temporary
 rollout gates are intended to be removable once editing is verified, not a permanent
 configuration framework. **Step 6 supersedes those rollout/address dependencies with
@@ -379,14 +387,14 @@ not a revalidation merely because a caller awaits it again; no silent background
 or automatic write replay is selected by this requirement.
 Never send credentials to an unvalidated discovered origin or log signed resource URLs.
 
-**Executor pointers:** [Vite guards/proxies](../../vite.config.ts),
-[read-POST allowlist](../../src/dal/grid-api/read-via-post.ts),
-[transport target](../../src/dal/grid-api/proxy-target.ts),
-[hosted validation](../../src/lib/hosted-config.ts),
-[Kahuna config injection](../../../kahuna/app/lib/KupuaPage.scala),
-[Kahuna CSP](../../../kahuna/app/KahunaComponents.scala),
-[shared HTTP filters](../../../rest-lib/src/main/scala/com/gu/mediaservice/lib/play/GridComponents.scala),
-[safeguards](infra-safeguards.md#8-grid-api-write-protection--method-guard-at-proxy-boundary).
+**Executor pointers:** [Vite guards/proxies](../../../../../vite.config.ts),
+[read-POST allowlist](../../../../../src/dal/grid-api/read-via-post.ts),
+[transport target](../../../../../src/dal/grid-api/proxy-target.ts),
+[hosted validation](../../../../../src/lib/hosted-config.ts),
+[Kahuna config injection](../../../../../../kahuna/app/lib/KupuaPage.scala),
+[Kahuna CSP](../../../../../../kahuna/app/KahunaComponents.scala),
+[shared HTTP filters](../../../../../../rest-lib/src/main/scala/com/gu/mediaservice/lib/play/GridComponents.scala),
+[safeguards](../../../infra-safeguards.md#8-grid-api-write-protection--method-guard-at-proxy-boundary).
 
 **Done when:** fake local and hosted transports prove default-off/unknown actions dispatch nothing,
 only implemented commands with exact capabilities can dispatch, reads retain their exceptions, and expiry
@@ -444,7 +452,7 @@ case-insensitive prefix matching preserves popularity within the bounded shortli
 Editor scope is explicitly the accessible library, not selected IDs or browsing
 filters. Selection replaces only the active comma token without submitting other
 labels; unavailable suggestions leave free entry usable. Shortlist omissions were
-accepted for this step. The later [U6c enhancement](zz%20Archive/better-suggestions-aggregation-endpoint-enhancement.md)
+accepted for this step. The later [U6c enhancement](../../better-suggestions-aggregation-endpoint-enhancement.md)
 adds discovery beyond the shortlist in API mode without changing the editing workflow.
 The route supplies current selection ownership separately from its retained panel;
 cold detail supplies its requested-ID-owned overlay. No permission reads are added.
@@ -475,7 +483,7 @@ browser-policy certification; no performance campaign or live write was performe
 **Historical Step-3 boundary:** mobile editing UX was deferred at this checkpoint.
 The separately selected Step-7 expansion subsequently integrated actual desktop/mobile
 metadata controls; see the [current implementation checkpoint](#current-implementation-checkpoint)
-and [UI decisions](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md). Physical-phone
+and [UI decisions](../gradually-growing-teeth.editing-ui-decisions.md). Physical-phone
 keyboard/native-picker acceptance remains distinct from browser emulation. Direct-ES
 editing remains unavailable.
 
@@ -487,7 +495,7 @@ been implemented at their recorded scopes; retain this schedule as the original 
 | Work | When it is tackled | Boundary |
 | --- | --- | --- |
 | Mobile metadata-editing UX and phone preview access | Subsequently implemented at the selected app-UI scope under Step 7 | Standalone studies are retired; physical-phone input acceptance and new save hookups are not implied. Direct-ES remains read-only. |
-| Improved suggestion discovery beyond the popularity shortlist | Completed separately on 21 November | API-backed search and entry share the [enhanced U6c lookup](zz%20Archive/better-suggestions-aggregation-endpoint-enhancement.md); the original editor step required no backend change. |
+| Improved suggestion discovery beyond the popularity shortlist | Completed separately on 21 November | API-backed search and entry share the [enhanced U6c lookup](../../better-suggestions-aggregation-endpoint-enhancement.md); the original editor step required no backend change. |
 | Removal command support and fake-executor lifecycle coverage | At the start of step 5, before connecting any live editing | Explicitly authorize the bounded transport extension; keep it default-off and verify the same editor/receipt path with fixtures first. The step-3 removal UI currently prepares intent only. |
 | Post-write publication and visibility | Step 4, after step-3 validation closes | Initially use simulated addition. Removal transport is not a new gate for beginning this work. |
 | Real single-image addition and removal | Step 5, after its preparation and steps 1-4 pass | Separate target/session/action authorization and live-activation safeguards still apply. |
@@ -524,13 +532,13 @@ Hold responses and simulate partial failure, expiry and duplicate clicks. No aut
 for non-idempotent actions. Even apparently idempotent actions need action-specific review
 because persistence and event publication are not transactional.
 
-**Executor pointers:** [single metadata](../../src/components/ImageMetadata.tsx),
-[multi metadata](../../src/components/MultiImageMetadata.tsx),
-[selection owner](../../src/stores/selection-store.ts),
-[search route](../../src/routes/search.tsx),
-[crop precedent](../../src/components/crop/CropEditor.tsx),
-[Kahuna labels](../../../kahuna/public/js/services/label.js),
-[Kahuna batch tracking](../../../kahuna/public/js/util/batch-tracking.js).
+**Executor pointers:** [single metadata](../../../../../src/components/ImageMetadata.tsx),
+[multi metadata](../../../../../src/components/MultiImageMetadata.tsx),
+[selection owner](../../../../../src/stores/selection-store.ts),
+[search route](../../../../../src/routes/search.tsx),
+[crop precedent](../../../../../src/components/crop/CropEditor.tsx),
+[Kahuna labels](../../../../../../kahuna/public/js/services/label.js),
+[Kahuna batch tracking](../../../../../../kahuna/public/js/util/batch-tracking.js).
 
 **Done when:** desktop keyboard actions, retained touch safeguards and selection changes work, exactly one fake
 command per captured target is admitted per action, partial outcomes remain accessible, and network assertions
@@ -543,7 +551,7 @@ mobile UX is not a claim of mobile completion, and closeout does not enable savi
 
 **Depends on:** completed steps 1-3 and the bounded execution authority below.
 
-**Execution scope, 7 November:** the [implementation plan](zz%20Archive/editing/gradually-growing-teeth.step-4-publication-plan.md)
+**Execution scope, 7 November:** the [implementation plan](../gradually-growing-teeth.step-4-publication-plan.md)
 owns accepted choices, rationale, freshness, performance and proof details. Units A-B
 have completed their checkpoints; separately authorized Unit C is implemented and
 validated at its operator checkpoint. Unit D was separately confirmed on 7 November
@@ -603,7 +611,7 @@ The policy must explicitly cover these cases:
    In particular, root `lastModified`, root `userMetadataLastModified` and nested
    `userMetadata.lastModified` have different meanings; use the metadata source/projection
    version for metadata, not "last human edit" inferred from the root clock. See
-   [P23 timestamp provenance](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p23-query-mapping-s1.md#f4-identity-and-edited-date-provenance-are-now-joined).
+   [P23 timestamp provenance](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p23-query-mapping-s1.md#f4-identity-and-edited-date-provenance-are-now-joined).
 - **Membership/order:** labels, rights, archive and metadata can change the active filter;
   every relevant write can move an image under `lastModified` sorting. Preserve the current
   mounted order until an explicit rebase, but mark affected totals/maps/distributions stale.
@@ -638,20 +646,20 @@ Do not add N concurrent singleton polling loops, and do not treat zero results a
 successful deletion or lost permission as successful convergence.
 
 The 5 November review found literal-label predicate and projection limits. The
-[detailed plan](zz%20Archive/editing/gradually-growing-teeth.step-4-publication-plan.md#52-readback-documents-first-for-the-initial-label-proof)
+[detailed plan](../gradually-growing-teeth.step-4-publication-plan.md#52-readback-documents-first-for-the-initial-label-proof)
 records the accepted mget-first observation path for the initial label proof,
 with count remaining a separately justified optimization. Implementation follows
 the Unit-A session checkpoints above; this choice authorizes no backend repair
 or later unit.
 
-**Executor pointers:** [KUP-043](bug-backlog.md#kup-043),
-[search store](../../src/stores/search-store.ts),
-[selection store](../../src/stores/selection-store.ts),
-[detail](../../src/components/ImageDetail.tsx),
-[API datasource](../../src/dal/api-data-source.ts),
-[request mapper](../../src/dal/grid-api-search-adapter.ts),
-[selection drift/extension design](00%20Architecture%20and%20philosophy/05-selections.md),
-[position contracts](00%20Architecture%20and%20philosophy/02-focus-and-position-preservation.md).
+**Executor pointers:** [KUP-043](../../../bug-backlog.md#kup-043),
+[search store](../../../../../src/stores/search-store.ts),
+[selection store](../../../../../src/stores/selection-store.ts),
+[detail](../../../../../src/components/ImageDetail.tsx),
+[API datasource](../../../../../src/dal/api-data-source.ts),
+[request mapper](../../../../../src/dal/grid-api-search-adapter.ts),
+[selection drift/extension design](../../../00%20Architecture%20and%20philosophy/05-selections.md),
+[position contracts](../../../00%20Architecture%20and%20philosophy/02-focus-and-position-preservation.md).
 
 **Done when:** amend existing store/API-mode/detail/selection tests and owning browser suites
 with representative delayed-read, off-screen selection, filter-exit, changed-sort and deletion
@@ -691,7 +699,7 @@ disposable database. No broad test suite against TEST and no PROD trial by impli
 Starting a local Grid backend against shared ES is not a read-only setup step: startup can
 create an index or assign an alias. Use isolated local targets or an already separately
 approved service; do not launch a shared-target backend just to inspect it. The controlling
-source and boundary are in [P24 F5](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p24-backend-admission.md#f5-startup-ordinary-target-and-pit-admission-differ).
+source and boundary are in [P24 F5](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p24-backend-admission.md#f5-startup-ordinary-target-and-pit-admission-differ).
 
 Observe command admission, source response, projected visibility and stable publication.
 Re-read capabilities immediately before dispatch where they can have become stale. Confirm
@@ -699,10 +707,10 @@ the actual installed backend/configuration; checkout code does not identify a de
 Disable the operation again if handoff or outcome accounting is ambiguous. Cleanup is another
 authorized write, not an automatic right to mutate the environment.
 
-**Executor pointers:** [Kahuna label service](../../../kahuna/public/js/services/label.js),
-[metadata-editor routes](../../../metadata-editor/conf/routes),
-[EditsController](../../../metadata-editor/app/controllers/EditsController.scala),
-[write lifecycle evidence](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md).
+**Executor pointers:** [Kahuna label service](../../../../../../kahuna/public/js/services/label.js),
+[metadata-editor routes](../../../../../../metadata-editor/conf/routes),
+[EditsController](../../../../../../metadata-editor/app/controllers/EditsController.scala),
+[write lifecycle evidence](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md).
 
 **Done when:** one add and one explicitly authorized removal have truthful outcomes and stable
 readback through the real chosen topology; unavailable/denied/unknown cases are covered locally.
@@ -726,7 +734,7 @@ shared TEST/PROD service or image deletion was changed. This is local-topology e
 not deployed CSP/CORS/CSRF/login-return certification. Hosted activation and production
 batching require separate authorization.
 The brief existing-label colour flash reported during the trial was reproduced and fixed
-as [KUP-050](bug-backlog.md#kup-050); it was a presentation defect, not a persistence failure.
+as [KUP-050](../../../bug-backlog.md#kup-050); it was a presentation defect, not a persistence failure.
 
 **API-topology admission alignment:** implementing a named operation includes aligning
 the shared client and exact Vite transport guard, with focused tests,
@@ -743,7 +751,7 @@ Step 6 removes that temporary producer policy and satellite-address injection af
 rewiring consumers to discovery. The existing Scala suite preserves bootstrap, opt-in,
 stage/iframe and CSP guarantees; compiled-hosted fixtures exercise add/remove without
 the removed fields. See the
-[hosted guide](00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md#editing-support-by-frontend)
+[hosted guide](../../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md#editing-support-by-frontend)
 for the current support matrix, exact script flags and configuration locations.
 No real hosted/shared-system activation follows from this alignment.
 
@@ -760,8 +768,8 @@ Apply the selection and execution policy above. Enforce selection size independe
 range walk and metadata LRU. Never truncate a captured action to the first execution group.
 Account for each item's multiple reads/writes, not just item count.
 Check the actual captured set size even when it exceeds the metadata cache. See
-[P21 F3/F4](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p21-selection-collections.md#f3-range-retry-lifetime-and-limits-need-composed-assertions)
-and the current [selection add/toggle actions](../../src/stores/selection-store.ts).
+[P21 F3/F4](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p21-selection-collections.md#f3-range-retry-lifetime-and-limits-need-composed-assertions)
+and the current [selection add/toggle actions](../../../../../src/stores/selection-store.ts).
 
 Add explicit pacing and backoff on throttling, a shared queue for overlapping Kupua operations,
 and serialization of conflicting changes to the same image. A per-tab limit cannot protect
@@ -776,10 +784,10 @@ does not provide a general per-item retry workflow. Appending text, adding lease
 creating crops and collection appends must not be blindly replayed. Use batched convergence,
 bounded mget and coalesced publication; keep browsing responsive during progress updates.
 
-**Executor pointers:** [batch report section 0](zz%20Archive/editing/batch-editing-at-scale.md#0-realistic-next-steps),
-[GRID-019](bug-backlog.md#grid-019), [tuning constants](../../src/constants/tuning.ts),
-[mget implementation](../../src/dal/grid-api-search-adapter.ts),
-[Kahuna batch reference](../../../kahuna/public/js/util/batch-tracking.js).
+**Executor pointers:** [batch report section 0](../batch-editing-at-scale.md#0-realistic-next-steps),
+[GRID-019](../../../bug-backlog.md#grid-019), [tuning constants](../../../../../src/constants/tuning.ts),
+[mget implementation](../../../../../src/dal/grid-api-search-adapter.ts),
+[Kahuna batch reference](../../../../../../kahuna/public/js/util/batch-tracking.js).
 
 **Done when:** existing selection/store/browser fixtures prove the boundary, fixed targets,
 mixed permissions, stop-remaining, throttling and partial completion. Full relevant product
@@ -808,7 +816,7 @@ hard observation cap. After one early read, remaining attempts wait for dispatch
 Waiting operations start clocks only on activation. Slow/throttled work can still finish
 with explicit unsent stopped items. Early partial readback and grouped canonical publication
 preserve selection and geometry. Stopped unsent reservations are released without rolling
-back newer read evidence. The [command contract](../../src/dal/grid-api/README.md#step-6-bounded-label-execution)
+back newer read evidence. The [command contract](../../../../../src/dal/grid-api/README.md#step-6-bounded-label-execution)
 owns the precise composition and adjustable policy location.
 
 Isolated ordinary local-proxy and compiled-hosted workflows exercise multi-image add/remove,
@@ -1010,7 +1018,7 @@ Live throttling, transport/authentication faults, multiple clients and mobile ed
 were not established by these checks. Existing isolated fixtures cover failure outcomes;
 any real fault exercise needs an agreed bounded mechanism. No per-image polling system,
 forced ES refresh, durable job service, automatic retry or wider editing family follows
-from this addendum. The [command contract](../../src/dal/grid-api/README.md#step-6-bounded-label-execution)
+from this addendum. The [command contract](../../../../../src/dal/grid-api/README.md#step-6-bounded-label-execution)
 continues to own the precise behavior and limits.
 
 </details>
@@ -1055,7 +1063,7 @@ their operation implementations or authorizing activation.
 | 20: Share and drag | Captured-ID link preparation; original and saved-crop drag payloads with canonical grants. | Clipboard delivery and feedback, embedding and external consumer acceptance. |
 
 Other later-step families are unchanged by these UI batches. The
-[UI decisions](zz%20Archive/editing/gradually-growing-teeth.editing-ui-decisions.md) own selected interactions
+[UI decisions](../gradually-growing-teeth.editing-ui-decisions.md) own selected interactions
 and deferred badge ideas; the [Kahuna reference](gradually-growing-teeth.kahuna-editing-ui-reference.md)
 retains source/local observations useful for finishing the remaining families. Neither
 document authorizes a later command or live trial.
@@ -1167,7 +1175,7 @@ remains the source reference; it is not Kupua's completion record.
 | Description | Multiline, independent Overwrite/Add before/Add after drafts; string. |
 | Special instructions | Multiline user addition only; upstream Usage instructions remain a separate read-only value. |
 | By, Credit, Copyright | Text entry; Credit uses the existing suggestion provider, other fields stay plain textboxes without invented catalogs. |
-| Taken on | Numeric day/month/year/time/millisecond groups with auto-selection, digit-group navigation and a separate whole-second native calendar. Existing fractions survive unchanged/reverted entry; changing other date/time groups resets them to zero, while manual fraction edits remain possible. Mixed dates initially show italic Multiple dates; activation reveals/focuses the groups. Clearing is temporarily disabled under [GRID-025](bug-backlog.md#grid-025), including empty mixed-date submission. Existing ambiguous-hour offset handling and formatted readout remain; prepares a valid ISO instant only. |
+| Taken on | Numeric day/month/year/time/millisecond groups with auto-selection, digit-group navigation and a separate whole-second native calendar. Existing fractions survive unchanged/reverted entry; changing other date/time groups resets them to zero, while manual fraction edits remain possible. Mixed dates initially show italic Multiple dates; activation reveals/focuses the groups. Clearing is temporarily disabled under [GRID-025](../../../bug-backlog.md#grid-025), including empty mixed-date submission. Existing ambiguous-hour offset handling and formatted readout remain; prepares a valid ISO instant only. |
 | Image type | Select from configured image types; hidden without a catalog. Mixed placeholder differs from an explicit Unknown/clear choice. |
 | Location | One four-component form. Intent contains only changed components. Trashcan actions explicitly mark individual mixed components for clearing; untouched mixed components are preserved. Italic `Multiple cities`-style placeholders denote differing values, without the parentheses used in comma-separated reading text. There is no whole-location Clear action. |
 | People, Keywords | Existing editable-pill presentation; named add/remove preparation. |
@@ -1191,15 +1199,15 @@ file/system fields and Usage instructions remain read-only. Other workflow
 families retain their separately selected roadmap steps. Direct-ES remains read-only;
 its projection and safeguards are unchanged by this API-mode editor work.
 
-The scalar control catalog is in [MetadataTextEditor](../../src/components/MetadataTextEditor.tsx),
-the list catalog in [MetadataPillEditor](../../src/components/MetadataPillEditor.tsx),
-and composite preparation in [MetadataLocationEditor](../../src/components/MetadataLocationEditor.tsx).
+The scalar control catalog is in [MetadataTextEditor](../../../../../src/components/MetadataTextEditor.tsx),
+the list catalog in [MetadataPillEditor](../../../../../src/components/MetadataPillEditor.tsx),
+and composite preparation in [MetadataLocationEditor](../../../../../src/components/MetadataLocationEditor.tsx).
 
 This does **not** complete archive/unarchive, connect new metadata or membership
 writes, implement collection-tree CRUD, or settle the final desktop/collection UX.
 The operator accepts existing single-operator prototype concurrency limits for
-future hookup: [GRID-011](bug-backlog.md#grid-011) and
-[GRID-020](bug-backlog.md#grid-020) remain recorded, not new blanket editing gates.
+future hookup: [GRID-011](../../../bug-backlog.md#grid-011) and
+[GRID-020](../../../bug-backlog.md#grid-020) remain recorded, not new blanket editing gates.
 No server repair, shared-environment mutation or broader rollout is authorized here.
 
 </details>
@@ -1209,12 +1217,12 @@ explicit target states, not a blind toggle across mixed values. Archive is persi
 policy, not soft deletion. Selection additions use an existing collection's canonical path
 identity and fresh capability information. Do not replay an ambiguous addition.
 
-**Executor pointers:** [labels](../../../kahuna/public/js/services/label.js),
-[archive](../../../kahuna/public/js/services/archive.js),
-[collections caller](../../../kahuna/public/js/services/api/collections-api.js),
-[Kupua tree](../../src/components/CollectionTree.tsx),
-[collection store](../../src/stores/collection-store.ts),
-[collection controller](../../../collections/app/controllers/ImageCollectionsController.scala).
+**Executor pointers:** [labels](../../../../../../kahuna/public/js/services/label.js),
+[archive](../../../../../../kahuna/public/js/services/archive.js),
+[collections caller](../../../../../../kahuna/public/js/services/api/collections-api.js),
+[Kupua tree](../../../../../src/components/CollectionTree.tsx),
+[collection store](../../../../../src/stores/collection-store.ts),
+[collection controller](../../../../../../collections/app/controllers/ImageCollectionsController.scala).
 
 **Done when:** each action works singly and at its approved batch cap, updates detail/selection
 and search display, and preserves the viewport under a matching label/archive/collection filter.
@@ -1233,14 +1241,14 @@ publication. Equality with an original removes that override; no separate Reset 
 is introduced. The configured-domain schema/editors described below remain future work.
 Subjects editing was selected separately under KUP-051 and now uses this shared save path.
 
-**Temporary date restriction (operator, 18 November 2026):** [GRID-025](bug-backlog.md#grid-025)
+**Temporary date restriction (operator, 18 November 2026):** [GRID-025](../../../bug-backlog.md#grid-025)
 records that the backend cannot explicitly clear an embedded Taken on date. Clearing
 is disabled in Form and single/multi-image Details; setting/replacing dates is connected
 through U5. A separately authorized backend PR
 and verified deployed support must precede re-enabling it. The clear requirements
 below remain the target capability, not a claim that today's backend supports dates.
 
-**Related scope:** [KUP-051](bug-backlog.md#kup-051) covers bounded add/remove and confirmed batch clear. The Upload plan's
+**Related scope:** [KUP-051](../../../bug-backlog.md#kup-051) covers bounded add/remove and confirmed batch clear. The Upload plan's
 [U5 review](gradually-growing-teeth.upload-workplan.md#u5-required-metadata-saving-and-batch-propagation)
 also routes draft handoff, discard and changed-canonical-value candidates to this
 shared work without preselecting new UX or weakening the accepted GRID-020 boundary.
@@ -1262,7 +1270,7 @@ Lean browse/mget responses omit original metadata; their defaulted empty value i
 that an image had no original metadata. When reset/diff behavior needs original values, fetch
 the existing full singleton together with the fresh owning edits resource, rather than deriving
 an override from that lean cache. Do not slim or globally flatten the shared GET response to
-make it match Kupua's internal model. See [P16 F2/F5](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p16-image-response.md#f2-lean-projection-requires-two-representations-and-a-scoped-parser).
+make it match Kupua's internal model. See [P16 F2/F5](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p16-image-response.md#f2-lean-projection-requires-two-representations-and-a-scoped-parser).
 
 For a single-operator prototype, that residual may be explicitly accepted, as section 0
 recommends. Before claiming concurrent-editor protection, choose a separately approved
@@ -1270,13 +1278,13 @@ field-level update or version/conditional-write contract. A patch of one field p
 unrelated fields; append/prepend and same-field conflicts still require their own semantics.
 Do not make a new conflict API a blanket gate for unrelated label/crop work.
 
-**Executor pointers:** [Kahuna editor fields](../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html),
-[edit service](../../../kahuna/public/js/edits/service.js),
-[override diff](../../../kahuna/public/js/edits/metadataDiff.js),
-[domain metadata](../../../kahuna/public/js/edits/domainMetadata.js),
-[metadata controller](../../../metadata-editor/app/controllers/EditsController.scala),
-[field registry](../../src/lib/field-registry.tsx),
-[host config](../../../kahuna/app/lib/KahunaConfig.scala).
+**Executor pointers:** [Kahuna editor fields](../../../../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html),
+[edit service](../../../../../../kahuna/public/js/edits/service.js),
+[override diff](../../../../../../kahuna/public/js/edits/metadataDiff.js),
+[domain metadata](../../../../../../kahuna/public/js/edits/domainMetadata.js),
+[metadata controller](../../../../../../metadata-editor/app/controllers/EditsController.scala),
+[field registry](../../../../../src/lib/field-registry.tsx),
+[host config](../../../../../../kahuna/app/lib/KahunaConfig.scala).
 
 **Done when:** a fresh intervening change to another override survives; the selected concurrency
 contract has a real regression test, not only a serialized happy path. Add allowlisted domain
@@ -1287,7 +1295,7 @@ passes step 4's continuity policy. Do not infer an edit permission from a regist
 
 **Depends on:** step 5; step 6 for batch additions.
 
-**Connected at local fixture scope:** see the [manual editing guide](00%20Architecture%20and%20philosophy/07-syndication-and-leases.md#manual-editing-in-api-backed-kupua). Manual leases follow the connected Guardian rights editor as an
+**Connected at local fixture scope:** see the [manual editing guide](../../../00%20Architecture%20and%20philosophy/07-syndication-and-leases.md#manual-editing-in-api-backed-kupua). Manual leases follow the connected Guardian rights editor as an
 independent family. Category-triggered lease automation is BBC-specific and is
 excluded even when configured on TEST. Templates remain deferred.
 
@@ -1295,15 +1303,15 @@ Add the four access types (allow/deny use and syndication), notes and applicable
 Support add, multiple additions, individual deletion and the replace/clear operations needed
 by existing workflows/templates. Replacement needs fresh state and explicit whole-set intent.
 Do not impose one lease per type: current service rules are narrower, especially for syndication.
-Resolve [KUP-045](bug-backlog.md#kup-045) in this slice so the operation's result is consistently
+Resolve [KUP-045](../../../bug-backlog.md#kup-045) in this slice so the operation's result is consistently
 visible across single/multi metadata and badges. Lease appearance must never confer permission.
 
-**Executor pointers:** [Kahuna lease editor](../../../kahuna/public/js/leases/leases.js),
-[lease service](../../../kahuna/public/js/services/api/leases.js),
-[lease comparison tests](../../../kahuna/public/js/services/api/leases-helper.spec.js),
-[server controller](../../../leases/app/controllers/MediaLeaseController.scala),
-[lease model](../../../common-lib/src/main/scala/com/gu/mediaservice/model/leases/MediaLease.scala),
-[shared display review](hosted-rights-and-capabilities-review.md).
+**Executor pointers:** [Kahuna lease editor](../../../../../../kahuna/public/js/leases/leases.js),
+[lease service](../../../../../../kahuna/public/js/services/api/leases.js),
+[lease comparison tests](../../../../../../kahuna/public/js/services/api/leases-helper.spec.js),
+[server controller](../../../../../../leases/app/controllers/MediaLeaseController.scala),
+[lease model](../../../../../../common-lib/src/main/scala/com/gu/mediaservice/model/leases/MediaLease.scala),
+[shared display review](../../../hosted-rights-and-capabilities-review.md).
 
 **Done when:** additions/deletions/replacements reconcile by the relevant lease identity/state,
 not merely any newer image timestamp; server cost/validity/capabilities refresh together. Keep
@@ -1313,9 +1321,9 @@ unrelated existing leases and distinguish accepted source changes from lagging E
 
 **Depends on:** the shared Step 8 metadata path and Step 6 batch execution, not Step 9.
 
-**Done for Guardian (22 November).** The [Kupua editor](../../src/components/UsageRightsEditor.tsx)
-and [command path](../../src/lib/grid-commands.ts) support single, selected and upper-batch
-edits. The [browser witness](../../e2e/local/grid-mutations.spec.ts) covers a rejected
+**Done for Guardian (22 November).** The [Kupua editor](../../../../../src/components/UsageRightsEditor.tsx)
+and [command path](../../../../../src/lib/grid-commands.ts) support single, selected and upper-batch
+edits. The [browser witness](../../../../../e2e/local/grid-mutations.spec.ts) covers a rejected
 derived-metadata step and server notices. This is implementation, not deployment acceptance.
 
 <details>
@@ -1330,16 +1338,16 @@ For Guardian rights, save the override and invoke metadata-from-rights. Do not
 run the optional category-lease work. Keep individually visible substep outcomes.
 Do not broadcast-and-forget dependent writes or report the whole operation successful when only
 rights saved. Retrying a later failed substep must not replay earlier non-idempotent work.
-Detail now uses the server wording for known validity reasons ([KUP-046](bug-backlog.md#kup-046)).
+Detail now uses the server wording for known validity reasons ([KUP-046](../../../bug-backlog.md#kup-046)).
 Private maintainer review of write-admission consistency must precede broader activation of
 affected rights routes; this plan contains no exploit recipe or permission bypass.
 
-**Executor pointers:** [rights editor](../../../kahuna/public/js/usage-rights/usage-rights-editor.js),
-[category lease helpers](../../../kahuna/public/js/common/usageRightsUtils.js),
-[catalogue caller](../../../kahuna/public/js/services/api/edits-api.js),
-[EditsApi](../../../metadata-editor/app/controllers/EditsApi.scala),
-[EditsController](../../../metadata-editor/app/controllers/EditsController.scala),
-[Kupua catalogue](../../src/lib/usage-rights-catalogue.ts).
+**Executor pointers:** [rights editor](../../../../../../kahuna/public/js/usage-rights/usage-rights-editor.js),
+[category lease helpers](../../../../../../kahuna/public/js/common/usageRightsUtils.js),
+[catalogue caller](../../../../../../kahuna/public/js/services/api/edits-api.js),
+[EditsApi](../../../../../../metadata-editor/app/controllers/EditsApi.scala),
+[EditsController](../../../../../../metadata-editor/app/controllers/EditsController.scala),
+[Kupua catalogue](../../../../../src/lib/usage-rights-catalogue.ts).
 
 **Done when:** category change/clearing, dependent metadata, mixed targets and a failed
 middle substep have tested outcomes. Cost, restrictions, validity and crop/download capability
@@ -1359,11 +1367,11 @@ and lease add-versus-replace with duration rules. Execute a template as a compos
 existing commands, with a visible substep receipt. No all-or-nothing promise: current services
 cannot provide a cross-service transaction. Re-preview against fresh data before replaying.
 
-**Executor pointers:** [template implementation](../../../kahuna/public/js/metadata-templates/metadata-templates.js),
-[template config tests](../../../kahuna/test/lib/MetadataTemplateConfigTest.scala),
-[metadata preview handoff](../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js),
-[upload editor](../../../kahuna/public/js/upload/jobs/required-metadata-editor.js),
-[hosted config](../../src/lib/hosted-config.ts).
+**Executor pointers:** [template implementation](../../../../../../kahuna/public/js/metadata-templates/metadata-templates.js),
+[template config tests](../../../../../../kahuna/test/lib/MetadataTemplateConfigTest.scala),
+[metadata preview handoff](../../../../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js),
+[upload editor](../../../../../../kahuna/public/js/upload/jobs/required-metadata-editor.js),
+[hosted config](../../../../../src/lib/hosted-config.ts).
 
 **Done when:** preview cancellation sends nothing, one representative composite template applies
 all its intended effects, and a partial failure remains visibly partial. Reuse these commands
@@ -1382,15 +1390,15 @@ when the server replaces memberships during removal.
 
 Support root/child creation and permitted leaf deletion. Preserve case-insensitive path IDs,
 tree name validation, non-leaf refusal and independent tree/membership/count refresh. Current
-tree deletion does not cascade memberships. Populated leaves may be deleted with a path-specific confirmation; photo records and an active search filter are left alone. See the [wired local trial and limitations](00%20Architecture%20and%20philosophy/06-collections.md#wired-browser-trial-25-november-2026).
+tree deletion does not cascade memberships. Populated leaves may be deleted with a path-specific confirmation; photo records and an active search filter are left alone. See the [wired local trial and limitations](../../../00%20Architecture%20and%20philosophy/06-collections.md#wired-browser-trial-25-november-2026).
 
-**Executor pointers:** [GRID-011](bug-backlog.md#grid-011),
-[Kahuna collections](../../../kahuna/public/js/services/api/collections-api.js),
-[membership controller](../../../collections/app/controllers/ImageCollectionsController.scala),
-[membership store](../../../collections/app/store/ImageCollectionsStore.scala),
-[tree controller](../../../collections/app/controllers/CollectionsController.scala),
-[Kupua collections tests](../../src/components/CollectionTree.test.tsx),
-[browser suite](../../e2e/local/collections.spec.ts).
+**Executor pointers:** [GRID-011](../../../bug-backlog.md#grid-011),
+[Kahuna collections](../../../../../../kahuna/public/js/services/api/collections-api.js),
+[membership controller](../../../../../../collections/app/controllers/ImageCollectionsController.scala),
+[membership store](../../../../../../collections/app/store/ImageCollectionsStore.scala),
+[tree controller](../../../../../../collections/app/controllers/CollectionsController.scala),
+[Kupua collections tests](../../../../../src/components/CollectionTree.test.tsx),
+[browser suite](../../../../../e2e/local/collections.spec.ts).
 
 **Done when:** the selected prototype limitation is explicit, or an interleaved
 removal/addition regression proves the independent addition survives under a repaired
@@ -1433,7 +1441,7 @@ creation follows the discovered cropper root's `crop` relation. Support rectangu
 the separate `type: full` export operation, including bounded batch full-frame creation.
 Preserve cropper's full singleton `include=fileMetadata` dependency, principal forwarding,
 oriented dimensions, source MIME and colour/alpha inputs. A lean mget image is not a substitute
-for that server-to-server contract; see [P25 F7](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p25-delivery-satellites.md#f7-downloads-and-cropper-must-remain-semantically-intact).
+for that server-to-server contract; see [P25 F7](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p25-delivery-satellites.md#f7-downloads-and-cropper-must-remain-semantically-intact).
 
 After creation, retain the returned export identity, confirm that export is visible, display its
 renditions and permit selection/navigation/download handoff. Prevent double submission without
@@ -1441,10 +1449,10 @@ assuming an ambiguous retry is harmless. Do not infer a missing crop from a fail
 
 **Batch decision (26 November 2026):** skip known existing full frames in mixed selections;
 explicit manual re-saves remain allowed. The skipped export retains its creator and save
-time. See [Kahuna differences](deviations.md#crop-editor-inside-image-detail-31-october-2026)
-and [GRID-022](bug-backlog.md#grid-022).
+time. See [Kahuna differences](../../../deviations.md#crop-editor-inside-image-detail-31-october-2026)
+and [GRID-022](../../../bug-backlog.md#grid-022).
 
-**Composer handoff to verify:** [Kahuna's iframe bridge](../../../kahuna/public/js/main.js#L268)
+**Composer handoff to verify:** [Kahuna's iframe bridge](../../../../../../kahuna/public/js/main.js#L268)
 sends `{image, crop}` for a new crop or an explicitly chosen saved crop, and
 `{images: [{image, crop}, ...]}` for successful batch creations. An all-existing selection
 does not run the batch action or produce that message. Test whether the receiver accepts
@@ -1453,23 +1461,23 @@ selection with zero writes. Deliver only verified available, compatible exports 
 after an explicit user action. Confirm the receiver's payload and parent-origin contract
 before implementing or documenting this as a second intentional Kahuna deviation.
 
-**Related decisions:** [GRID-022](bug-backlog.md#grid-022) concerns repeat saves that
+**Related decisions:** [GRID-022](../../../bug-backlog.md#grid-022) concerns repeat saves that
 regenerate shared assets and duplicate export identities; current display deduplication
 is not a backend repair or proof that repeated bounds can always be reused. Discuss
 refresh/idempotency with the owning maintainers before claiming that guarantee.
-[GRID-023](bug-backlog.md#grid-023) is a separate candidate for distinguishing a
+[GRID-023](../../../bug-backlog.md#grid-023) is a separate candidate for distinguishing a
 withheld crop list from an empty one; assess its UX if this surface is touched, without
 revealing unavailable exports or making it a new creation gate. Backend changes and
 live trials require separate authorization.
 
-**Executor pointers:** [CropEditor](../../src/components/crop/CropEditor.tsx),
-[request mapping](../../src/lib/crop/crop-request.ts),
-[crop tests](../../src/lib/crop/crop.test.ts),
-[Kahuna crop client](../../../kahuna/public/js/services/api/media-cropper.js),
-[crop lifecycle](../../../kahuna/public/js/crop/controller.js),
-[batch full export](../../../kahuna/public/js/components/gr-batch-export-original-images/gr-batch-export-original-images.js),
-[cropper controller](../../../cropper/app/controllers/CropperController.scala),
-[Kahuna result view](../../../kahuna/public/js/image/view.html).
+**Executor pointers:** [CropEditor](../../../../../src/components/crop/CropEditor.tsx),
+[request mapping](../../../../../src/lib/crop/crop-request.ts),
+[crop tests](../../../../../src/lib/crop/crop.test.ts),
+[Kahuna crop client](../../../../../../kahuna/public/js/services/api/media-cropper.js),
+[crop lifecycle](../../../../../../kahuna/public/js/crop/controller.js),
+[batch full export](../../../../../../kahuna/public/js/components/gr-batch-export-original-images/gr-batch-export-original-images.js),
+[cropper controller](../../../../../../cropper/app/controllers/CropperController.scala),
+[Kahuna result view](../../../../../../kahuna/public/js/image/view.html).
 
 **Done when:** saved coordinates/output identity and visible result match the preview, including
 orientation and a custom ratio; notices survive normal/fullscreen layouts; denied capability
@@ -1490,9 +1498,9 @@ not require a general background URL-renewal service before unrelated editing ca
 - **Failures are never silent.** A refused or failed image is left out and counted in the toast. If every image fails, nothing is saved. A body that fails part-way discards the file and says so. A second ZIP cannot start while one is running.
 - **Usage.** The server records the usage on each download request, so single and ZIP downloads behave as in Kahuna. After a single download Kupua re-reads the image until the new download usage by the signed-in user appears (four reads over 15 seconds, shorter than Kahuna's), as Kahuna does.
 
-**Still open:** downloading a saved crop (Kahuna's separate "Download selected crop"), deployment acceptance, and the Firefox memory limit. Constants are in [tuning.ts](../../src/constants/tuning.ts); the code is in [image-download.ts](../../src/lib/image-download.ts).
+**Still open:** downloading a saved crop (Kahuna's separate "Download selected crop"), deployment acceptance, and the Firefox memory limit. Constants are in [tuning.ts](../../../../../src/constants/tuning.ts); the code is in [image-download.ts](../../../../../src/lib/image-download.ts).
 
-**Known gap, reauth (30 November):** ZIP image fetches are credentialed `fetch` calls, so [silent reauth and the sign-in popup](00%20Architecture%20and%20philosophy/reauth.md) cover them. A single-image download is an anchor navigation, which bypasses that layer: with an expired session the new tab shows the auth service's error or login page. Fix by fetching it like the ZIP path and reading `Content-Disposition` for the filename. Any new feature should use credentialed `fetch` for Grid calls, not navigations or `<a download>`.
+**Known gap, reauth (30 November):** ZIP image fetches are credentialed `fetch` calls, so [silent reauth and the sign-in popup](../../../00%20Architecture%20and%20philosophy/reauth.md) cover them. A single-image download is an anchor navigation, which bypasses that layer: with an expired session the new tab shows the auth service's error or login page. Fix by fetching it like the ZIP path and reading `Content-Disposition` for the filename. Any new feature should use credentialed `fetch` for Grid calls, not navigations or `<a download>`.
 
 Retain authoritative download links, configured restrictions and crop-download settings.
 Downloadability is not image/crop validity: Grid's download checks do not include the same
@@ -1507,12 +1515,12 @@ originals fit memory. Show partial download failures; clean up blobs and object 
 may record another usage; do not promise exactly-once accounting. Check session expiry and
 fresh links for long-lived tabs, without requiring a reload that loses editing work.
 
-**Executor pointers:** [downloads service](../../../kahuna/public/js/services/image/downloads.js),
-[download control](../../../kahuna/public/js/components/gr-downloader/gr-downloader.js),
-[server download handlers](../../../media-api/app/controllers/MediaApi.scala),
-[image links](../../../media-api/app/lib/ImageResponse.scala),
-[image URL owner](../../src/lib/image-urls.ts),
-[delivery/side-effect evidence](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p25-delivery-satellites.md#f7-downloads-and-cropper-must-remain-semantically-intact).
+**Executor pointers:** [downloads service](../../../../../../kahuna/public/js/services/image/downloads.js),
+[download control](../../../../../../kahuna/public/js/components/gr-downloader/gr-downloader.js),
+[server download handlers](../../../../../../media-api/app/controllers/MediaApi.scala),
+[image links](../../../../../../media-api/app/lib/ImageResponse.scala),
+[image URL owner](../../../../../src/lib/image-urls.ts),
+[delivery/side-effect evidence](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p25-delivery-satellites.md#f7-downloads-and-cropper-must-remain-semantically-intact).
 
 **Done when:** original and crop choices produce the correct file and intended usage
 behavior in isolated tests; previews produce no download usage. Configuration and capability
@@ -1554,7 +1562,7 @@ owned file/preview resources and preserve duplicate/soft-deleted-image handling.
 Reuse the shared field/rights commands for required metadata, and template composition
 only if separately selected, rather than sending a new whole-image payload.
 
-Resolve or explicitly contain [GRID-018](bug-backlog.md#grid-018) before broad upload rollout:
+Resolve or explicitly contain [GRID-018](../../../bug-backlog.md#grid-018) before broad upload rollout:
 mapping conflict can drop an upload from search after transfer succeeds. A success spinner or
 longer poll is not its repair. Coordinate mapping/normalization and dropped-message alerting
 with Grid maintainers; existing mappings may prevent an in-place type change, so no automatic
@@ -1568,13 +1576,13 @@ and expiry or failed status updates are not permission to replay. Investigate B4
 error propagation/input validation only with the relevant loader scope and approval;
 they are not blanket Upload or U5 gates.
 
-**Executor pointers:** [upload manager](../../../kahuna/public/js/upload/manager.js),
-[loader client](../../../kahuna/public/js/services/api/loader.js),
-[job lifecycle](../../../kahuna/public/js/upload/jobs/upload-jobs.js),
-[drop handling](../../../kahuna/public/js/upload/dnd-uploader.js),
-[loader controller](../../../image-loader/app/controllers/ImageLoaderController.scala),
-[status controller](../../../image-loader/app/controllers/UploadStatusController.scala),
-[loader routes](../../../image-loader/conf/routes).
+**Executor pointers:** [upload manager](../../../../../../kahuna/public/js/upload/manager.js),
+[loader client](../../../../../../kahuna/public/js/services/api/loader.js),
+[job lifecycle](../../../../../../kahuna/public/js/upload/jobs/upload-jobs.js),
+[drop handling](../../../../../../kahuna/public/js/upload/dnd-uploader.js),
+[loader controller](../../../../../../image-loader/app/controllers/ImageLoaderController.scala),
+[status controller](../../../../../../image-loader/app/controllers/UploadStatusController.scala),
+[loader routes](../../../../../../image-loader/conf/routes).
 
 **Done when:** selected file-upload workflows reach a usable image and required editing, failures remain visible,
 and existing duplicates are not silently treated as new items. Verify bucket CORS/CSP and session
@@ -1583,7 +1591,7 @@ automatically new UI actions just because they exist.
 
 ### Step 16. Photoshoots, Syndication Rights and Send to Photo Sales
 
-**Backend boundary:** GRID-009/013's original handoff defects are fixed in [Grid PR #5231](https://github.com/guardian/grid/pull/5231). [GRID-029](bug-backlog.md#grid-029) is a separate reproduced backend defect, accepted for prototype membership editing. Removing a shoot can clear indexed explicit syndication rights while the source retains them.
+**Backend boundary:** GRID-009/013's original handoff defects are fixed in [Grid PR #5231](https://github.com/guardian/grid/pull/5231). [GRID-029](../../../bug-backlog.md#grid-029) is a separate reproduced backend defect, accepted for prototype membership editing. Removing a shoot can clear indexed explicit syndication rights while the source retains them.
 
 **Photoshoot membership connected:** Details commits explicitly; Upload Form saves on suggestion choice or blur. A batch arrow applies the trimmed title to captured peers, with a second click to clear. Both use the selection cap, serial membership writes and grouped readback. Observation confirms target membership only. Metadata-editor reads shoot member rights before and after each change; a growing common shoot can cost substantially more than independent titles. The current DynamoDB index lookup reads one query page. Neither successful membership observation nor local timing proves complete rights propagation for a large shoot. No syndication editor, partner delivery or client-side rights repair.
 
@@ -1600,18 +1608,18 @@ selection clearing before its promises settle. A retry can duplicate external wo
 reconciliation or an explicit operator decision. Never exercise real partner publication as a
 routine TEST smoke check.
 
-**Executor pointers:** [photoshoot service](../../../kahuna/public/js/services/photoshoot.js),
-[syndication controller](../../../metadata-editor/app/controllers/SyndicationController.scala),
-[syndication composition](../../../metadata-editor/app/lib/Syndication.scala),
-[Photo Sales caller](../../../kahuna/public/js/search/results.js),
-[publication handler](../../../media-api/app/controllers/MediaApi.scala),
-[Thrall processor](../../../thrall/app/lib/kinesis/MessageProcessor.scala),
-[GRID-009](bug-backlog.md#grid-009), [GRID-013](bug-backlog.md#grid-013).
+**Executor pointers:** [photoshoot service](../../../../../../kahuna/public/js/services/photoshoot.js),
+[syndication controller](../../../../../../metadata-editor/app/controllers/SyndicationController.scala),
+[syndication composition](../../../../../../metadata-editor/app/lib/Syndication.scala),
+[Photo Sales caller](../../../../../../kahuna/public/js/search/results.js),
+[publication handler](../../../../../../media-api/app/controllers/MediaApi.scala),
+[Thrall processor](../../../../../../thrall/app/lib/kinesis/MessageProcessor.scala),
+[GRID-009](../../../bug-backlog.md#grid-009), [GRID-013](../../../bug-backlog.md#grid-013).
 
 **Done when:** source persistence/publication/consumer futures have the selected tested contract;
 fan-out and partial failure are visible. A settings change is not reported as partner delivery.
-Keep [GRID-003](bug-backlog.md#grid-003) unknown-status decoding safe if this slice consumes it,
-and review [GRID-014](bug-backlog.md#grid-014) if relying on rights-filtered GET/AI membership.
+Keep [GRID-003](../../../bug-backlog.md#grid-003) unknown-status decoding safe if this slice consumes it,
+and review [GRID-014](../../../bug-backlog.md#grid-014) if relying on rights-filtered GET/AI membership.
 
 ### Step 17. Soft Delete and Restore
 
@@ -1641,7 +1649,7 @@ native Back to the originating list, with a surviving-neighbour refresh. A compl
 owned by its initiating route does not navigate. The additional deleted-image Detail styling
 and attribution treatment are separate design decisions.
 
-**Placement contract:** see the [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md#2-who-owns-the-work).
+**Placement contract:** see the [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md#2-who-owns-the-work).
 Confirmed deletion compacts a complete fitting result set; a scrolling set keeps
 the slot and traversal skips it. Omission is not deletion evidence. This does
 not add external-change delivery or offscreen compaction.
@@ -1651,17 +1659,17 @@ recheck per-image deletion capability and refuse protected images. Do not remove
 automatically to manufacture deletability. Restore must preserve the server's archive-before-
 undelete behavior and special reaper admission; it is not an arbitrary inverse request.
 
-[PR #5231](https://github.com/guardian/grid/pull/5231) repaired [GRID-012](bug-backlog.md#grid-012):
+[PR #5231](https://github.com/guardian/grid/pull/5231) repaired [GRID-012](../../../bug-backlog.md#grid-012):
 202 now follows status persistence and publication, not search projection. This client work
-does not repair [GRID-010](bug-backlog.md#grid-010). Tab-local serialization and readback reduce
+does not repair [GRID-010](../../../bug-backlog.md#grid-010). Tab-local serialization and readback reduce
 exposure but cannot order other clients or events. No general restore/undo ordering guarantee.
 
-**Executor pointers:** [delete caller](../../../kahuna/public/js/components/gr-delete-image/gr-delete-image.js),
-[restore caller](../../../kahuna/public/js/components/gr-undelete-image/gr-un-delete-image.js),
-[media-api lifecycle](../../../media-api/app/controllers/MediaApi.scala),
-[soft-delete source](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/metadata/SoftDeletedMetadataTable.scala),
-[Thrall lifecycle projection](../../../thrall/app/lib/elasticsearch/ElasticSearch.scala),
-[P33 lifecycle evidence](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md).
+**Executor pointers:** [delete caller](../../../../../../kahuna/public/js/components/gr-delete-image/gr-delete-image.js),
+[restore caller](../../../../../../kahuna/public/js/components/gr-undelete-image/gr-un-delete-image.js),
+[media-api lifecycle](../../../../../../media-api/app/controllers/MediaApi.scala),
+[soft-delete source](../../../../../../common-lib/src/main/scala/com/gu/mediaservice/lib/metadata/SoftDeletedMetadataTable.scala),
+[Thrall lifecycle projection](../../../../../../thrall/app/lib/elasticsearch/ElasticSearch.scala),
+[P33 lifecycle evidence](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md).
 
 **Done when:** blocked, accepted-pending, failed and confirmed deletion/restoration are distinct;
 deleted focus/selection and neighboring positions follow step 4. Delayed/failed source writes
@@ -1681,14 +1689,14 @@ Keep resource-specific absence semantics: the usage-list endpoint can return 404
 list, while the lease endpoint returns an empty collection. Neither establishes a universal
 "404 means deleted" rule. Satellite authentication is also not proof of media-api's per-image
 visibility check; review the selected service boundary without weakening it. See
-[P25 F6](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p25-delivery-satellites.md#f6-optional-services-have-different-sources-and-absence-shapes).
+[P25 F6](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p25-delivery-satellites.md#f6-optional-services-have-different-sources-and-absence-shapes).
 
-**Executor pointers:** [crop removal control](../../../kahuna/public/js/components/gr-delete-crops/gr-delete-crops.js),
-[usage removal control](../../../kahuna/public/js/components/gr-delete-usages/gr-delete-usages.js),
-[usage service](../../../kahuna/public/js/services/image/usages.js),
-[cropper controller](../../../cropper/app/controllers/CropperController.scala),
-[usage controller](../../../usage/app/controllers/UsageApi.scala),
-[action builder](../../../media-api/app/lib/ImageResponse.scala).
+**Executor pointers:** [crop removal control](../../../../../../kahuna/public/js/components/gr-delete-crops/gr-delete-crops.js),
+[usage removal control](../../../../../../kahuna/public/js/components/gr-delete-usages/gr-delete-usages.js),
+[usage service](../../../../../../kahuna/public/js/services/image/usages.js),
+[cropper controller](../../../../../../cropper/app/controllers/CropperController.scala),
+[usage controller](../../../../../../usage/app/controllers/UsageApi.scala),
+[action builder](../../../../../../media-api/app/lib/ImageResponse.scala).
 
 **Done when:** only advertised, authorized cleanup is available; partial/unknown cleanup cannot
 unlock a subsequent delete. Confirm projected usages/exports and refresh image capabilities
@@ -1712,11 +1720,11 @@ is a named exception decision to the ordinary "never hard delete" policy, not ap
 by this plan. No batch hard delete, guessed endpoints, automatic retries or automatic partner/CMS
 writes. A fallback link to Kahuna may bridge the rollout, but is not completed Kupua parity.
 
-**Executor pointers:** [takedown admission](../../../kahuna/public/js/takedown/index.ts),
-[content step](../../../kahuna/public/js/takedown/delete-from-content-step.tsx),
-[state/polling](../../../kahuna/public/js/takedown/takedown-context.tsx),
-[Grid cleanup step](../../../kahuna/public/js/takedown/delete-from-grid-step.tsx),
-[media-api hard-delete handler](../../../media-api/app/controllers/MediaApi.scala).
+**Executor pointers:** [takedown admission](../../../../../../kahuna/public/js/takedown/index.ts),
+[content step](../../../../../../kahuna/public/js/takedown/delete-from-content-step.tsx),
+[state/polling](../../../../../../kahuna/public/js/takedown/takedown-context.tsx),
+[Grid cleanup step](../../../../../../kahuna/public/js/takedown/delete-from-grid-step.tsx),
+[media-api hard-delete handler](../../../../../../media-api/app/controllers/MediaApi.scala).
 
 **Done when:** the approved soft/deny/hard paths preserve ordering and retained records, reject
 unavailable safety evidence, and handle an already-removed image without expanding authority.
@@ -1730,7 +1738,7 @@ unapproved hard-delete path remains an explicit parity gap, not silently counted
 
 **Depends on:** the image/crop/download/upload commands needed by the selected integration.
 
-**Share with URL is connected:** Search copies the captured selected IDs and Detail copies the current image URL. Both offer the same link in a new tab. Search retains Kahuna's 44-image limit; [GRID-034](bug-backlog.md#grid-034) describes the request and sign-in constraints. No new backend operation or permission is implied.
+**Share with URL is connected:** Search copies the captured selected IDs and Detail copies the current image URL. Both offer the same link in a new tab. Search retains Kahuna's 44-image limit; [GRID-034](../../../bug-backlog.md#grid-034) describes the request and sign-in constraints. No new backend operation or permission is implied.
 
 **Drag support is not embedding parity.** Original and saved-crop drags use canonical grants;
 a saved crop requires the matching cropper response and its returned assets. Producing a
@@ -1746,12 +1754,12 @@ contract is implemented and accepted. Audit message origins/target origins with 
 owner rather than blindly copying the legacy wildcard. Configured third-party integrations
 and permission-gated scripts require their own admission, not wholesale `_clientConfig` copying.
 
-**Executor pointers:** [Kahuna drag/embed contracts](../../../kahuna/public/js/main.js),
-[image route](../../../kahuna/public/js/image/index.js),
-[image/crop view](../../../kahuna/public/js/image/view.html),
-[host iframe gate](../../../kahuna/app/lib/KupuaPage.scala),
-[host config](../../../kahuna/app/lib/KahunaConfig.scala),
-[selection extension points](00%20Architecture%20and%20philosophy/05-selections.md#13-phase-3-extension-points--what-were-explicitly-leaving-room-for).
+**Executor pointers:** [Kahuna drag/embed contracts](../../../../../../kahuna/public/js/main.js),
+[image route](../../../../../../kahuna/public/js/image/index.js),
+[image/crop view](../../../../../../kahuna/public/js/image/view.html),
+[host iframe gate](../../../../../../kahuna/app/lib/KupuaPage.scala),
+[host config](../../../../../../kahuna/app/lib/KahunaConfig.scala),
+[selection extension points](../../../00%20Architecture%20and%20philosophy/05-selections.md#13-phase-3-extension-points--what-were-explicitly-leaving-room-for).
 
 **Done when:** isolated embedding/drag consumers receive compatible payloads and no unintended
 write occurs on drag/preview. Required configured workflows have explicit implemented/not-enabled
@@ -1777,10 +1785,10 @@ unknown/partial outcomes, convergence delay, shared throttling and dropped messa
 logging private metadata, identities or credentials. Coordinate Grid deployment/PRs separately;
 finishing Kupua source is not proof those fixes are deployed.
 
-**Executor pointers:** [hosted guide](00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md),
-[backend impact checklist](00-kupua-backend-merge-to-MAIN-impact-map.md),
-[test guide](../../e2e/README.md), [scripts](../../package.json),
-[bug backlog](bug-backlog.md), [safeguards](infra-safeguards.md).
+**Executor pointers:** [hosted guide](../../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md),
+[backend impact checklist](../../../00-kupua-backend-merge-to-MAIN-impact-map.md),
+[test guide](../../../../../e2e/README.md), [scripts](../../../../../package.json),
+[bug backlog](../../../bug-backlog.md), [safeguards](../../../infra-safeguards.md).
 
 **Done when:** every parity row has implementation and acceptance evidence, or an explicit
 operator-approved exclusion that narrows the parity claim. Check server admission privately
@@ -1797,9 +1805,9 @@ These are follow-on capabilities, not prerequisites for the first editing releas
    rights, using the requester's identity. Replace unsafe script workflows, not their mistakes.
    A supplier reference can resolve to several images across several pages: collect the complete
    bounded result or refuse the incomplete resolution before writing, never silently use the
-   first hit/page. [P26 Q4/C2](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p26-configuration-evidence.md#q4-existing-alamy-and-sample-uploader-read-contracts)
+   first hit/page. [P26 Q4/C2](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p26-configuration-evidence.md#q4-existing-alamy-and-sample-uploader-read-contracts)
    records the existing script's first-page limitation; no script execution is needed to test this.
-   Reuse the capped operation runner first. Read [batch report section 7](zz%20Archive/editing/batch-editing-at-scale.md#7-hand-run-scripts--can-kupua-replace-them).
+   Reuse the capped operation runner first. Read [batch report section 7](../batch-editing-at-scale.md#7-hand-run-scripts--can-kupua-replace-them).
 2. **Better conflict handling:** field-level/conditional mutations and meaningful conflict UI
    if concurrent editing requires more than the explicitly accepted fresh-read compromise.
    Before-value undo must refuse to overwrite a later third-party change; it is a new operation,
@@ -1814,7 +1822,7 @@ These are follow-on capabilities, not prerequisites for the first editing releas
    Keep these separate from the selection store. Do not raise selection limits to emulate jobs
    or execute `update_by_query` against ES, which is only the projection.
 
-Related deferred candidates, only if separately selected: [GRID-007](bug-backlog.md#grid-007)
+Related deferred candidates, only if separately selected: [GRID-007](../../../bug-backlog.md#grid-007)
 is the historical supplier-script pagination finding behind item 1, not evidence that
 the absent script still runs. The Upload register's [B7](gradually-growing-teeth.upload-workplan.md#existing-backend-deferred-by-default)
 and [R16/R17](gradually-growing-teeth.upload-workplan.md#refactoring-and-frontend-opportunities)
@@ -1822,9 +1830,9 @@ and [R32/R33](gradually-growing-teeth.upload-workplan.md#navigation-and-editing-
 cover durable batches, Form exposure/customization and explicit batch/selection handoffs.
 Do not silently fold them into U5 or claim local batch history is durable.
 
-**Executor pointers:** [batch recommendations and limits](zz%20Archive/editing/batch-editing-at-scale.md#9-recommendations-in-detail),
-[selections versus operations](00%20Architecture%20and%20philosophy/05-selections.md#15-selections-vs-operations--separate-problems),
-[P33 source-of-truth lifecycle](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md).
+**Executor pointers:** [batch recommendations and limits](../batch-editing-at-scale.md#9-recommendations-in-detail),
+[selections versus operations](../../../00%20Architecture%20and%20philosophy/05-selections.md#15-selections-vs-operations--separate-problems),
+[P33 source-of-truth lifecycle](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/api-boundary-09-p33-grid-edit-delete-collection-lifecycles.md).
 The older selection guide's speculative ES update-by-query wording must not override the newer
 source-of-truth rule. Each selected addition needs its own bounded plan and approval; no durable
 service, new bulk lane or migration work is implicitly selected here.
@@ -1896,7 +1904,7 @@ settings or run the script. Source-only races must not be described as observed 
 
 ### Preserve the Read Foundation
 
-Read [request lifetime and performance parity](api-request-lifetime-and-performance-parity.md),
+Read [request lifetime and performance parity](../../../api-request-lifetime-and-performance-parity.md),
 especially its decision summary and section 8. Producer-side duplicate request repairs are done;
 server cancellation, parse-yield, lean GET/envelope work and PIT are independent proposals.
 Do not make them prerequisites or claim they will pay for write-related regressions.
@@ -1935,7 +1943,7 @@ For each code step:
 5. Shared Scala/service work needs its owning instructions, focused async/admission tests and
    relevant service suite/integration gates. Preserve Kahuna callers and shared contracts;
    isolate controller/event regressions with fixtures, never live deletions. See the
-   [Scala instructions](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/media-api-91-instructions-for-agents.md).
+   [Scala instructions](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/media-api-91-instructions-for-agents.md).
 6. Suggest, do not autonomously run, performance campaigns when touching render/scroll paths
    or the named perceived-performance owners. Discuss serious likely impact before implementing.
    No live-system checks without the required per-session permission. Normal unit/E2E gates
@@ -1948,8 +1956,8 @@ For each code step:
 
 This plan used batch-editing section 0 and relevant lifecycle/capacity sections, the hosted guide
 in full, current backlog dispositions, request-lifetime findings and its later latency/PIT section,
-the [completed read-build decisions](03%20Ce%20n'est%20pas%20une%20pipe%20dream/api-build/api-build-00-plan.md),
-the [historical capability reference](03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/media-api-01-capability-inventory.md),
+the [completed read-build decisions](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/api-build/api-build-00-plan.md),
+the [historical capability reference](../../../03%20Ce%20n'est%20pas%20une%20pipe%20dream/media-api-work/media-api-01-capability-inventory.md),
 and P25/P33's delivery/write-lifecycle evidence. Current caller searches and targeted source reads
 checked each mutation family named above, hosted gates/config, mapper loss, template/rights
 side effects, uploads, downloads and the newer takedown exception.

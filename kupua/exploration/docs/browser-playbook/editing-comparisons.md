@@ -5,6 +5,11 @@ with [network and performance](network-and-performance.md) and, for the legacy
 app, [Kahuna operations](kahuna.md). This is an operating recipe, not standing
 permission to mutate any data or change an application's runtime policy.
 
+The [comparison overview](../editing-performance-evidence.md) owns current
+findings/coverage and the [work plan](../editing-performance-plan.md) owns the
+next engineering decisions. Historical setup narratives are not instructions
+to restart a recorder, reuse a cohort or resume an old experiment.
+
 ## Setup and Scope
 
 1. Obtain session-specific permission for the exact workflows and a confirmed
@@ -42,6 +47,38 @@ For controlled text fields, select the existing contents and check the actual
 DOM value before committing. If keyboard select-all is ineffective, focus the
 input, use `setSelectionRange`, type, and recheck; an appended driver value
 invalidates the intended arm even if the app saves it correctly.
+
+## Corpus and Reset Epochs
+
+For fresh-upload comparisons prefer paired copies of the same source images
+with distinct synthetic markers and fresh content hashes. Keep originals
+unchanged. Verify per-file content/dimensions, byte totals, formats and embedded
+Description expectations; equal-length markers alone prove none of those.
+Freeze the manifests before timing. Keep filename-description workloads
+captionless, and no-auto-edit workloads captioned with no presets; independently
+check the expected zero or nonzero metadata writes. A duplicate is not fresh
+ingestion, and a matched-source pair is not an exact-byte/reset-controlled pair.
+
+Every arm needs a fresh-identity check against indexed images and loader status,
+with a known positive control. For settled edits, verify equivalent logical
+before-state and authority outside timing. Necessary setup is not gratuitous
+value restoration; disposable experiments do not require restoring values as
+housekeeping. Keep identifiers and baseline payloads in page memory; persist
+only sanitized counts, timings and aggregate fingerprints.
+
+An exact-byte fresh-ingestion comparison requires the same independently
+verified starting state before **each** arm, under an operator-selected reset
+epoch. Record the approved stack/compose scope, preserved configuration,
+image/search records, originals/derivatives, authoritative metadata, upload
+statuses and relevant memberships. Check queue/stream quiescence so old work
+cannot repopulate the reset. Rebind app stores/history to the new epoch. Empty
+Search alone is insufficient; soft deletion, renaming, clearing descriptions
+or deleting only Elasticsearch is not a full reset.
+
+[Grid setup](../../../../dev/script/setup.sh) with `--clean` has broader effects
+including LocalStack data and compose volumes; never run it as an automatic
+benchmark step. The operator owns startup/restart/reset. Warm is the default;
+browser reload or bypassed cache does not establish cold backend/decoded media.
 
 ## Instrumentation
 
@@ -88,6 +125,80 @@ unknown write. Check that a timed guard is still installed immediately before
 each write; an expired guard cannot support claims about the later action.
 Browser frame callbacks and long tasks are not physical input or
 paint evidence; foreground and align the captured window if they matter.
+
+## Measurement and Evidence Contract
+
+Name the decision and a falsifying result before a run. Choose one changed
+control or declare a bundle without attributing gains to one constituent.
+Use an adequate existing comparison; reverse order/corroborate when variation
+changes the decision, not to meet a fixed run quota. Do not pool different
+workloads, app signals or source shapes into one curve or calculate a batch
+percentile from two runs. Per-target percentiles describe a different measure.
+
+| Boundary | What to retain |
+| --- | --- |
+| Action and next action | Actual Commit/Save/input-change origin, control readiness and the user's next usable action. Selection/setup time is separate. |
+| Execution | Admission, prerequisite reads, first dispatch and last relevant ACK; distinguish Rights PUT from derived POST and storage from notification. |
+| Observation | App receipt/event, matching body/predicate when known, visible value and independent postconditions. A later check proves sampled state, not the exact index transition. |
+| Work | Requests by service and role, outcomes/retries, requested IDs/bytes, peak and sustained outstanding work, pending/aborted traffic and cutoff. Separate verifier/shadow work. |
+| Correctness | Every actual recipient's intended values, relevant unrelated raw/effective fields, exclusions/partial steps and untouched control. Receipt flags are not independent verification. |
+| Variant | Actual frontend/build artifact, dirty source fingerprint where available, mounted store/runtime policy, data mode, backend locality, corpus/epoch, foreground/viewport/input and retained history. HEAD or served source alone can miss a stale instance. |
+
+Do not infer one target's critical path by subtracting batch maxima from
+different targets. Bracket the actual completion-tail targets. Compare a common
+independent-check schedule when timing that check; record attempts and sampling
+delay rather than silently calling it visibility time. Optimistic text, HTTP
+acknowledgement and independently correct completion are separate results;
+acknowledged metadata does not need a new user-facing Search-lag state.
+
+For Upload arrows/overlap, record actual readiness and work remaining at each
+action. Kahuna can include its source and older jobs; Kupua peers can exclude
+the source. Verify exact recipients, not only equal counts. A controlled hold
+proves the exercised ordering, not natural latency or incidence.
+
+Browser-outstanding requests are not server concurrency. A browser abort does
+not prove upstream work stopped; count completed server work where attributable.
+Local HTTP/1.1 queueing, service stalls and aggregate utilization are not shared
+capacity or a reason to increase permits. Count read IDs as well as calls;
+grouping more targets into a request is not free. A new shared policy needs an
+explicit service budget and independent-interaction/browsing evidence.
+
+Classify source inspection, synthetic witness, local comparison and deployed
+observation separately. Mark source-changed/not-revalidated evidence as such.
+Keep an incorrect completed value as a **valid failed outcome**; mark a driver
+or guard failure **invalid instrumentation**. Preserve partial/unknown outcomes
+and right-censored tails. Neither authorizes replay. Missing measurements use
+`null`/`not measured`, never zero.
+
+### Compact Run Record
+
+Use the overview's Study Records for a short dated result with a link to any
+existing sanitized artifact. This is a minimum shape, not an invitation to
+fill every optional field with another probe or build a benchmark platform:
+
+```yaml
+date_and_question: null
+workload_and_volume: null
+authorization_and_locality: null
+source_build_runtime: null
+corpus_bytes_before_state: null
+variants_arm_order_and_control: null
+changed_control_and_falsifier: null
+action_origin_and_transport_boundary: null
+timings_dispatch_ack_observed_next_action: null
+independent_postconditions_and_preservation: null
+work_by_service_requests_ids_bytes: null
+interaction_and_browsing: null
+invalid_unknown_pending_and_limits: null
+cleanup: null
+verdict_and_next_decision: null
+```
+
+Record an explicit invalid/not-run result rather than losing a failed arm.
+Adopted policy additionally needs family/service scope, exact selected values,
+supporting and contrary evidence, service budget/deployment limits, validation
+and rollback condition. Update findings in the overview, defects in the backlog,
+mechanics in architecture and implementation history in the changelog, not here.
 
 ## Interpretation and Handoff
 
@@ -138,6 +249,107 @@ cleanup before reusing a tab. The recorder's time limit is not cancellation of
 the application's work. A timeout or unfinished receipt is not permission to
 start the next arm or reinstall the recorder over its retained result.
 
+### Reuse the Upload Comparator
+
+The [upload comparator](../../experiments/upload-comparison-local.js) is a
+supervised, **upload-only** comparison for 1–60 fresh, captionless JPEGs with
+no preset labels. It supports local Vite, local hosted Kupua and Kahuna. It
+does not cover mixed formats, already-indexed files, manual edits during upload,
+or failure/recovery experiments. The hosted and Kahuna drivers have synthetic
+browser controls; Vite's proxy path has a transport-level control, not a live
+qualification of this reusable tool.
+
+Before each session, obtain permission for the exact uploads and verify the
+disposable backend independently, including Grid's Elasticsearch and storage
+connections. Confirm the current app/build, session, upload and editing access,
+no active work and no preset labels. Prepare matched files with distinct fresh
+hashes for every arm; verify the intended source content and captionlessness
+outside the timed window. Names must be unique JPEG names containing only
+letters, digits and hyphens before `.jpg` or `.jpeg`. Use copies and keep
+credentials, signed URLs and personal data out of the checkout.
+
+An already-indexed, untouched JPEG control is required. Its effective and raw
+Description must agree, with no other raw metadata overrides; its source size
+and JPEG MIME type must be present. Keep its ID only in page memory. This tool
+cannot measure the first upload into an empty index without separately preparing
+that control, which changes the starting corpus. Use equivalent controls and
+record that limitation when comparing apps.
+
+1. Navigate the approved Upload tab with the literal contents of the existing
+  [startup relay](../../experiments/mixed-fetch-bootstrap.js) in the MCP
+  navigation `initScript`. It must run before the app captures `fetch`.
+  For hosted Kupua, `/kupua/on` also changes Kahuna's same-origin opt-in cookie;
+  keep each loaded app identified and account for later navigations.
+2. Evaluate the comparator script as a script. Bind the selected control's ID
+  in page memory as `window.__uploadControlId`, then create one arm. The mode
+  is `hosted`, `vite` or `kahuna`:
+
+  ```js
+  window.__uploadCompare = window.__createUploadComparison({
+    mode: 'hosted',
+    count: 10,
+    controlId: window.__uploadControlId,
+    confirmedDisposableLocal: true,
+    confirmedCaptionless: true,
+    confirmedNoPresets: true,
+    confirmedIdle: true,
+    maxMs: 120000,
+  });
+  ```
+
+3. Supply the exact files to the **Stage upload comparison files** input, not
+  the app input. Call `await window.__uploadCompare.prepare()`. Proceed only
+  on `ready: true`: this verifies local advertised loader and metadata origins,
+  unique hashes, absent indexed images and loader statuses, the control's full
+  verifier success, the browser connection-policy control, and both fetch/XHR
+  guard controls. It cannot independently
+  prove the backend connections or that input files are captionless; those
+  remain operator-verified prerequisites.
+4. Foreground the tab and call `window.__uploadCompare.run()`. This assigns the
+  staged `File` objects to the real input and dispatches a synthetic change;
+  picker and cold-file time are excluded. Use `snapshot()` to inspect the
+  retained result. Once the correct app receipt is seen and all storage,
+  queue, status and Description work has succeeded, call
+  `await window.__uploadCompare.finish()`. Hosted and Vite use the Activity
+  receipt; Kahuna uses its matching jobs controller with zero remaining. The
+  Activity label aggregates retained batches and can be suppressed by other
+  problems; it is not a batch-specific receipt. Require an idle tab and no
+  unrelated work, and compare the shared last Description acknowledgement and
+  independent readback separately. A successful result includes per-route
+  request counts, starts, last completions and browser-outstanding peaks,
+  app receipt, frame gaps and timed independent readbacks. The verifier checks
+  every target's effective and raw filename Description, absence of other raw
+  overrides, source byte size and MIME type, plus unchanged control metadata,
+  labels and rights. It does not compare target dimensions or all original
+  metadata. Up to four independent reads are spaced 500 ms apart after app
+  settlement; they are not an exact index-transition timestamp. Fetch headers
+  are reported separately; Fetch Prepare completion waits for a cloned response
+  body to be parsed before returning it to the app, adding instrumentation delay.
+  Other Fetch completions mark headers, while XHR ends at completion. Frame callbacks
+  are not paint or native-input measurements, and monitoring adds overhead.
+5. Record sanitized results before the next arm, including failures and missing
+  measurements. Start another arm only after `complete: true` and
+  `result.cleanup.restored: true`. Before submission, a refused setup can be removed
+  with `cleanup()`. After submission, `cleanup({settled: true})` is only for an
+  operator-confirmed settled app with no pending writes. On a guard trip,
+  failed read, failed/unknown write or timeout, stop: keep the guard installed
+  while writes may still run, inspect the retained state, and do not replay. If the app
+  cannot settle, close the owned tab with its guard still installed rather
+  than exposing later unguarded sends. Reload or close the owned tab after
+  cleanup to remove the startup relay.
+
+The guard admits only the staged identities and the exact local signed storage
+capabilities returned by preparation, once each; unexpected writes and renewal
+resends are refused. It sets `redirect: 'error'` for guarded fetch writes. A
+separately controlled browser `connect-src` policy restricts fetch and XHR
+connections, including redirected destinations, to the named local origins.
+It remains in force until the document is replaced, even after guard cleanup.
+XHR's final URL is checked only after the response; a redirect chain that returns
+to its original URL can escape that check. The guard and policy do not cover
+every transport or worker. Do not use them as proof that an unverified service
+is local. Its budget of up to 300 seconds invalidates late completion, but does
+not cancel work already dispatched.
+
 ### Reuse the Lifecycle Recorder
 
 On a disposable local Grid authorized for Delete and Undelete, foreground the
@@ -176,6 +388,7 @@ app or write to a real Grid. Append `-- -g '<title substring>'` to select a case
 | `verified edit peers can save again` | Compare production with the old publication order. A peer without a write witness can save while Detail's full read is held; a normal witness already allows it. Stale Detail remains unconfirmed. |
 | `counted batch rows make` | Compare old/new/new/old on the mounted Upload Form. Confirm editability and the count-to-row request substitution with an injected count delay. |
 | `mixed-edit guard` | Check renewal resend interception and exact Rights/Description outcomes using the mounted editor. |
+| `upload comparison` | Exercise hosted and Kahuna upload journeys, refused staging and discovery, and a held Kahuna metadata response. |
 
 These holds isolate dependencies; the timings are not live latency estimates.
 For the upload retry trade-off alone, run
@@ -189,7 +402,7 @@ checks.
 ### Description During Rights Run Card
 
 **Status: qualified in the browser fixture and disposable-local Grid.** See the
-[100-target comparison](../editing-performance-evidence.md#description-during-100-rights-edits-disposable-local-grid)
+[100-target comparison](../zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#description-during-100-rights-edits-disposable-local-grid)
 before commissioning another run. This is a supervised recorder. Do not stack
 the standalone recorders, disable session renewal, or substitute a second tab
 for same-tab scheduling.

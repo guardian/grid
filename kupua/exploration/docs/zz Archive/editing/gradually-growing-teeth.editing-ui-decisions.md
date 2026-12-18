@@ -4,7 +4,7 @@
 
 **Implemented UI decisions, updated 12 November 2026.** The operator selected always-inline
 pills, rejecting the extra field-task entry as unfamiliar and too tap-heavy for
-browsing. Expanded [Step 7](../../gradually-growing-teeth.kupua-edits-steps.md#step-7-finish-labels-archive-and-collection-addition)
+browsing. Expanded [Step 7](2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#step-7-finish-labels-archive-and-collection-addition)
 now includes the actual single/multi metadata UI: connected Labels are preserved;
 new scalar, location, people, keyword, photoshoot and collection actions explicitly
 prepare not-sent intents only. This borrows presentation work from Steps 8, 12 and 16;
@@ -248,7 +248,7 @@ actions remain Not sent previews, including Share. Dismissible previews share th
 activity panel shell with Labels; connected Label progress retains priority. The latest
 20 disconnected previews have stable identities, so adding/dismissing them does not remount
 Label controls or reset native disclosures; dismissal returns focus to a usable control. The
-[plan checkpoint](../../gradually-growing-teeth.kupua-edits-steps.md#action-hookup-boundary)
+[plan checkpoint](2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#action-hookup-boundary)
 owns remaining command and deletion-compaction work.
 
 ## 6. Remaining Design Limits

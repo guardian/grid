@@ -9,8 +9,8 @@
 >   lease panel combinations (single + multi-image)
 > - [`../deviations.md`](../deviations.md) — deviation entries §SY (date-based active,
 >   display/filter mismatch, Painless alternative, syndicationStartDate, lease panel sort)
-> - [`enrichment-strategy.md`](enrichment-strategy.md) — §A proves search endpoint enrichment
->   parity (relevant because syndicationStatus was formerly API-only)
+> - [component reference](component-detail.md#syndication-libsyndication-componentssyndicationbadgetsx)
+>   — current display ownership and server fallback
 
 ---
 
@@ -31,8 +31,6 @@ Add a use lease as often as needed: records of the same type may have different 
 
 The [command boundary](../../../src/lib/grid-commands.ts) checks the startup editing preference, session, fresh image action and current service-owned leases. It shares metadata pacing and grouped image readback. Acknowledgement is not search visibility: additions are checked with multiplicity, individual removals by ID and remaining contents, and copies against the complete intended set. A partial or uncertain operation is not replayed. Fresh reads do not make whole-set replacement atomic across editors. Server cost, validity, syndication status and advertised capabilities remain authoritative; neither a lease card nor a tinted badge grants access. No category-triggered leases, templates or partner dispatch are part of manual editing.
 
-**Validation scope:** isolated Search selection and Detail journeys, touch-emulated Form entry, confirmed batch replacement/clear, a rendered paid-but-leased badge, guarded Vite routing and hosted command fixtures. Physical keyboard/picker behaviour, deployed authentication and a real lease write have not been verified.
-
 ## 1. What it is
 
 Syndication status is a five-value classification of whether an image can be
@@ -47,35 +45,29 @@ trusting the stale `active` field in ES.
 
 ## 2. Key architecture decisions
 
-1. **Client-side syndication status.** `syndicationStatus` is not stored in ES — it
-   is a computed Scala `def` on the media-api model. Kupua derives it from three
-   stored fields: `syndicationRights`, `leases`, and `usages`. No API dependency.
+1. **Syndication status.** API-backed views prefer the status returned by media-api.
+  When absent, Kupua derives display status from `syndicationRights`, `leases`,
+  and `usages`. Local fallback is not authority for editing.
 
 2. **Date-based lease active detection.** The `active` field in ES is set at thrall
    index time and becomes stale when leases expire without re-indexing. Kupua computes
-   `isLeaseActive(lease, nowMs)` from `startDate`/`endDate` on every render. Cost:
-   sub-millisecond per page (integer comparison × ~2 leases × 200 images). This is
-   kupua's **single deliberate departure from Kahuna's display logic** — and it is
-   strictly more correct.
+  `isLeaseActive(lease, nowMs)` from `startDate`/`endDate` when evaluating local
+  display state. A memoized derived image is not a continuously ticking clock.
 
 3. **Display matches `Image.scala`, search filter matches `SyndicationFilter.scala`.**
    The display computation uses the simpler per-image priority logic (no category gate,
    no published-date gate). The search filter (`?syndicationStatus=review`) applies the
-   full composite query including `syndicatableCategory` and `syndicationStartDate`.
-   This asymmetry matches Kahuna exactly and is documented in deviations.md.
+  full composite query including `syndicatableCategory` and `syndicationStartDate`.
+  Display status and search-filter eligibility are distinct.
 
 4. **Dot-path SOURCE_INCLUDES.** Only the needed sub-fields of `syndicationRights` are
    fetched: `rights.acquired`, `published`, `isInferred`. The large `rights[].properties[]`
-   and `suppliers[]` arrays are stripped at ES response time. Verified against PROD.
+  and `suppliers[]` arrays are not included in the direct-ES projection.
 
 5. **No Painless scripts.** Kupua is a pure frontend — cannot deploy runtime fields.
    Where media-api uses Painless (deny-syndication expiry in the "review" filter), kupua
    uses a date-range clause on `leases.leases.endDate`. Sound because the Lease service
    enforces at most one deny-syndication lease per image.
-
-6. **Phantom field removal.** `syndicationStatus` and `persisted` were in
-   `SOURCE_INCLUDES` — both are server-computed fields that ES silently ignores.
-   Removed, along with their dead term filters in `es-adapter.ts`.
 
 ---
 
@@ -129,8 +121,9 @@ keyword snapshot. It is refreshed ONLY when:
 There is **no cron or scheduled refresh**. An expired `allow-use` lease retains
 `active: "true"` indefinitely until something triggers re-indexing.
 
-Kupua uses `isLeaseActive()` everywhere: syndication status computation, validity map
-(`shouldOverride`), deny-syndication warning, leases panel dimming/sorting.
+Local lease display and fallback computations use `isLeaseActive()`, including
+syndication status, validity, warnings and lease presentation. Server-provided
+status and validity remain authoritative when available.
 
 ```typescript
 function isLeaseActive(lease: Lease, nowMs: number): boolean {
@@ -140,7 +133,8 @@ function isLeaseActive(lease: Lease, nowMs: number): boolean {
 }
 ```
 
-`Date.now()` is hoisted once per render/batch — never inside a per-lease loop.
+Callers supply the evaluation time; memoized values do not update solely because
+time has passed.
 
 ### 3.3 Usages (stored, already fetched)
 
@@ -172,12 +166,10 @@ Priority order (mirrors `Image.scala#syndicationStatus`):
 4. Active `deny-syndication` lease → **blocked**
 5. Otherwise → **review**
 
-**Departure from Kahuna:** step 3/4 uses `isLeaseActive()` (date-based) instead of
-existence-only. Fixes the stale deny-syndication bug. See §3.2.1.
+Steps 3 and 4 use date-based `isLeaseActive()` rather than the indexed snapshot.
 
 **Omissions vs `SyndicationFilter.scala` (intentional):** no `syndicatableCategory`
-gate, no `syndicationRights.published <= now` gate. PROD aggregation found 2 docs
-affected. Matches Kahuna's display behaviour exactly.
+gate and no `syndicationRights.published <= now` gate.
 
 ### 4.2 Search filter (composite ES query)
 
@@ -192,8 +184,8 @@ File: `src/dal/es-adapter.ts` — `buildSyndicationStatusFilter(status, startDat
 | `review` | rights acquired + syndicatable category + no allow-syndication + no active deny-syndication (date-range on `endDate`) |
 
 **Config-driven values:**
-- `gridConfig.syndicatableCategories` — `["staff-photographer", "contract-photographer", "commissioned-photographer"]` (same set as blue-border logic in `image-borders.ts`)
-- `gridConfig.syndicationStartDate` — `null` (no PROD cutoff; set to SSM secret for PROD deployment)
+- `gridConfig.syndicatableCategories` supplies the eligible categories.
+- `gridConfig.syndicationStartDate` supplies an optional upload-time cutoff.
 
 **URL wiring:** `syndicationStatus` threads through `search-params-schema` →
 `useUrlSearchSync` → `search-store` → `buildQuery` → `buildSyndicationStatusFilter`.
@@ -232,8 +224,7 @@ Three variants:
 - `rights[].acquired === true` → "Syndication rights have been acquired for this image."
 - No acquired rights → "Syndication rights have **not** been acquired for this image."
 
-`isInferred` and `published` are available on the type but **not rendered in v1** (matches
-Kahuna; data layer ready for future iteration without schema changes).
+`isInferred` and `published` are available on the type but are not rendered here.
 
 ### 5.3 Deny-syndication warning banner
 
@@ -269,18 +260,7 @@ See [07-lease-ui-showcase.html](07-lease-ui-showcase.html) for all visual combin
 
 ## 6. Deviations from Kahuna (summary)
 
-| Deviation | Rationale |
-|---|---|
-| Date-based `isLeaseActive()` instead of trusting `active` field | Fixes stale-snapshot bug (§3.2.1); sub-ms cost |
-| Display/filter asymmetry preserved (no category/published gate on display) | Matches Kahuna; 2 docs affected in PROD |
-| Date-range filter instead of Painless script for "review" | Can't deploy Painless from frontend; sound given 1-lease-per-type constraint |
-| `syndicationStartDate = null` | SSM secret not committed to public repo; `null` = TEST/CODE path |
-| Lease panel sorted by type/state/date | Kahuna shows insertion order — useless for editorial decisions |
-| Pending lease state (third state beyond active/expired) | Kahuna conflates pending with "inactive" |
-| Sub-day precision ("Expires in 3 hours") | Kahuna uses `moment.fromNow()` with similar granularity |
-| Multi-image per-type breakdown with ALL/SOME | Kahuna shows only total count — functionally useless |
-
-Full details in [`../deviations.md`](../deviations.md).
+Current differences are documented in [deviations](../deviations.md).
 
 ---
 
@@ -299,15 +279,4 @@ Full details in [`../deviations.md`](../deviations.md).
 | `src/types/image.ts` | `SyndicationRights`, `LeaseAccess`, `SyndicationStatus` types |
 | `src/components/ImageMetadata.tsx` | Syndication rights section, deny-syndication banner, lease cards |
 
----
-
-## 8. Future work (not in scope)
-
-- **"Send to Photo Sales" action** — batch syndication to partners. Requires media-api
-  write access. Phase 3+.
-- **`isInferred` display** — data available on type, not rendered. Surface when UX
-  design is ready.
-- **`syndicationStartDate` for PROD** — set from SSM secret when runtime config system
-  is built.
-- **Overlapping conflicting leases** — what trumps what when `allow-use` and `deny-use`
-  are both active? Not investigated yet.
+The component reference describes [syndication display ownership](component-detail.md#syndication-libsyndication-componentssyndicationbadgetsx).

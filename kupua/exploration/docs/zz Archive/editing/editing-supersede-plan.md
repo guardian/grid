@@ -1,8 +1,8 @@
 # Last edit wins: field-level supersede plan (draft, 29 November 2026)
 
-> **Archived 12 December 2026: implementation completed at selected scope.** The [queue design](../../editing-queue-design.md) owns as-built decisions. Selected December correctness checks do not complete the comparative stress or benchmark programme.
+> **Archived 12 December 2026: implementation completed at selected scope.** The [queue design](2026-12-consolidation/editing-queue-design.md) owns as-built decisions. Selected December correctness checks do not complete the comparative stress or benchmark programme.
 
-Status: **implemented in the working tree (29 November 2026), checkpoints A-F done; see "Implementation status" below for what differs from this plan.** Originally written for independent challenge and detail-filling by other agents. The stress sessions in [editing-queue-design.md](../../editing-queue-design.md) §11 and the measurements in §8 still run after the implementation and have not been done. Grid's rules come from the code-cited [Kahuna editing inventory](../../01%20Research/01-kahuna-editing-inventory.md); Kahuna is the source of business rules, not of the mechanism. Evidence for the decisions is kept in Appendix A of this file.
+Status: **implemented in the working tree (29 November 2026), checkpoints A-F done; see "Implementation status" below for what differs from this plan.** Originally written for independent challenge and detail-filling by other agents. The stress sessions in [editing-queue-design.md](2026-12-consolidation/editing-queue-design.md) §11 and the measurements in §8 still run after the implementation and have not been done. Grid's rules come from the code-cited [Kahuna editing inventory](../../01%20Research/01-kahuna-editing-inventory.md); Kahuna is the source of business rules, not of the mechanism. Evidence for the decisions is kept in Appendix A of this file.
 
 ## Implementation status (29 November 2026)
 
@@ -24,7 +24,7 @@ Deviations from this plan and its brief:
 On the search page, in image detail and on the Upload Form, a manual edit is blocked or delayed by this tab's own earlier work on the same image, even when the two touch different fields. Observed (B1): a 100-image Usage Rights batch runs; the user selects one image from it and cannot edit its Description until the batch settles. Two mechanisms, both found by reading code:
 
 1. **Authority fence** (`src/lib/image-read-freshness.ts`). Admitting an operation marks the image `command: "submitted"` and withholds its edit grant until a newer read arrives. Every editor for that image disables with it. Labels also refuse with `conflict` while the image's own command is in flight (`hasImageCommandConflict`, `admitLabelObservation`).
-2. **Whole-action ordering** (the gate, `createEditGate` in `src/lib/edit-scheduler.ts`). A later save touching any image of an earlier action waits for the whole earlier action, not for that image's item. The per-image lanes of [editing-queue-design.md](../../editing-queue-design.md) §3.2 exist in the scheduler but the metadata store does not order through them.
+2. **Whole-action ordering** (the gate, `createEditGate` in `src/lib/edit-scheduler.ts`). A later save touching any image of an earlier action waits for the whole earlier action, not for that image's item. The per-image lanes of [editing-queue-design.md](2026-12-consolidation/editing-queue-design.md) §3.2 exist in the scheduler but the metadata store does not order through them.
 
 A stepping-stone committed earlier (`isEditGrantRetained`, `useRetainedFieldAccess`, `hasPendingFields`) kept metadata editors usable while only the fence withholds the grant. `useRetainedFieldAccess` is gone; the retained grant is now folded into each editor's props by its parent, and the editors lock nothing for their own pending save.
 
@@ -141,7 +141,7 @@ Each slice is independently testable. **Entry**: the previous checkpoint's witne
 | All subscriber notifications per run | 12.98 / 16.66ms | 59.34 / 96.13ms |
 
 The save uses the real store, gate, scheduler, executor, freshness checks and real timers, with in-memory responses and jsdom session storage. The store dispatches in groups of at most 100; current observation polling uses a 500ms interval, so settle time includes policy waits, not just CPU work. Twenty mounted React subscribers use the same pending-field selector as retained editor access, all against the full selection; the notification span measures their synchronous store notifications, not the entire store update or full editor/browser rendering. Each 5,000 run had 5,503 notifications and 110,240 selector calls. The separate stop measurement submits a size-matched no-op action directly to the real scheduler, stops 50 waiting targets and settles the rest; it is not a stop inside the 5,000-image store save or a visible UI action. Current code has no per-item supersede to measure. The fake `fetch` rejects unexpected routes and an intercepted socket-connect attempt is verified to fail; no real Grid service is used. This is a repeatable local comparison point, not server latency, frame timing or a forecast of the rewrite.
-- **Sessions after the plan:** B1 (acceptance), B6 (last-edit-wins fuzz), P3 (including the 5-image case) and P6; defined in [editing-queue-design.md](../../editing-queue-design.md) §11.
+- **Sessions after the plan:** B1 (acceptance), B6 (last-edit-wins fuzz), P3 (including the 5-image case) and P6; defined in [editing-queue-design.md](2026-12-consolidation/editing-queue-design.md) §11.
 - E2E: amend existing journeys before adding; cover only behaviour that needs a real browser (the B1 core case and the Upload Form path), per the proportionate-coverage directive.
 
 ## 9. Risks

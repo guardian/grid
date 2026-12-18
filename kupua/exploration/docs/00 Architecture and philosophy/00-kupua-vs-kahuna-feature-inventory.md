@@ -1,14 +1,12 @@
 # Kupua vs Kahuna — Feature Inventory
 
-**Browsing inventory, 8 November 2026; editing scope updated 26 November.** A product-facing comparison of
+A product-facing comparison of
 API-backed Kupua with Kahuna. Sections and entries put the larger editorial
-workflow improvements before supporting controls and polish. Shared capabilities
-are identified as such; the final section lists the remaining gaps. Selected
+workflow capabilities before supporting controls and polish. Shared capabilities
+are identified as such; the final section lists capability differences. Selected
 illustrations distinguish actual UI captures from synthetic examples and diagrams.
 
-API-backed Kupua browses and edits images. The [editing roadmap](../gradually-growing-teeth.kupua-edits-steps.md) distinguishes connected commands, previews and remaining work. Direct-ES remains read-only. This inventory describes the implemented application, not a claim that
-it is deployed for production users. Deployment and remaining media-delivery work
-belong to the [API build plan](<../03 Ce n'est pas une pipe dream/api-build/api-build-00-plan.md>).
+API-backed Kupua browses and edits images. The [mutation capability scope](mutation-architecture.md#capability-scope) describes connected commands and their boundaries. Direct-ES remains read-only. This inventory describes application capabilities, not deployment availability.
 
 ## Reading the endpoint annotations
 
@@ -308,7 +306,7 @@ request; value resolvers run once the field/value input calls for them. Supporte
 unregistered field paths can also request suggestions. Static lists stay local;
 text-only fields without suitable aggregation support do not gain value suggestions.
 
-**Updated 21 November:** type `zeb` in a label chip and Kupua can suggest
+Type `zeb` in a label chip and Kupua can suggest
 `Zebra conservation` even when it is nowhere near the 50 most popular labels.
 It finds values that **start with what you typed**, ignoring case, then shows
 the most popular of those matches with their original spelling and image counts.
@@ -1355,9 +1353,9 @@ Sources: [Kupua metadata](../../../src/components/ImageMetadata.tsx),
 
 ### 8.2 Upload and crop/export workflows
 
-Kupua supports file upload, local batches and post-upload editing; the [Upload workplan](../gradually-growing-teeth.upload-workplan.md#unit-status) owns its parity limits. Kupua now saves rectangular crops and full frames (§3.7).
-Remaining crop gaps are delivery to Composer and validation against deployed and
-live cropper services. Ordinary image-inspection zoom is not an editing tool.
+Kupua supports file upload, local batches, post-upload editing, rectangular crop
+saves and Full frame (§3.7). The [mutation architecture](mutation-architecture.md#capability-scope)
+owns execution and scope. Ordinary image-inspection zoom is not an editing tool.
 
 Sources: [Kahuna upload](../../../../kahuna/public/js/upload),
 [Kahuna crop](../../../../kahuna/public/js/crop),
@@ -1367,9 +1365,14 @@ Sources: [Kahuna upload](../../../../kahuna/public/js/upload),
 ### 8.3 Bulk actions, downloads and sharing selections
 
 Kahuna's selection toolbar provides actions including archive, delete/undelete,
-download, export and selection URL sharing. Kupua executes Library changes; its Delete, Download, Share and full-frame preparation controls do not execute those operations.
+download, export and selection URL sharing. Kupua connects Library,
+Delete/Undelete, original/ZIP Download, Share with URL and bounded Full frame
+through their operation-specific owners.
 
-**Keep editing during a batch.** When adding a selection to Library or changing its Photoshoot, a manual edit such as Credit on an image outside the selection can take the next available turn between groups. In a [local Kupua test with 1,001 Library images](../editing-performance-evidence.md#manual-scalar-priority-matched-decision-26-november), the outside edit was confirmed in 0.61–0.62 seconds rather than 5.73–5.79 seconds with Kupua's previous queue order. The last selected image still waited for its own bulk update. This is a comparison of two Kupua settings on a fixture, not a Kahuna benchmark or production timing. Priority applies within one tab; [two independent editors can still overwrite one another's ordinary metadata edits](../bug-backlog.md#grid-020).
+**Keep editing during a batch.** Interactive, automatic and bulk metadata work
+share bounded scheduling with per-image ordering. A save captures its targets;
+changing selection does not retarget it. Priority applies within one tab;
+[independent editors can overwrite one another's ordinary metadata edits](../bug-backlog.md#grid-020).
 
 Sources: [Kahuna toolbar](../../../../kahuna/public/js/search/results.html),
 [Kupua selection controls](../../../src/components/StatusBar.tsx),
@@ -1378,25 +1381,20 @@ Sources: [Kahuna toolbar](../../../../kahuna/public/js/search/results.html),
 ### 8.4 More Like This
 
 Kahuna includes similar-image discovery. Kupua has text-based semantic search,
-but the shared More Like This contract/client work remains deferred. AI search
-should not be described as absent, nor as already supplying image-to-image discovery.
+not image-to-image More Like This discovery.
 
 Sources: [AI workplan](../ai-search-catching-up-workplan.md),
 [Kahuna discovery integration](../../../../kahuna/public/js/search/results.js).
 
 ### 8.5 Runtime configuration, permission-aware UI and production delivery
 
-Kupua sends authenticated reads through Grid. The new ordinary read routes enforce
+Kupua sends authenticated reads through Grid. Ordinary read routes enforce
 tier and deleted-search restrictions; this does not resolve every existing-route
 query or visibility discrepancy tracked in the [bug backlog](../bug-backlog.md).
-Kupua still uses local/vendored client configuration rather than Kahuna's full
-runtime-configured UI. AI capability discovery is implemented, not a general config
-or permission service.
-
-Permanent hosting/ingress and canonical image delivery remain separate work.
-The API-backed prototype still uses the imgops-bypassing imgproxy/AVIF pipeline
-and provisional direct-S3 thumbnail path described in §3.6. Replacing image-data
-reads does not finish deployment, signed-rendition renewal or downloads.
+Hosted Kupua receives validated site settings from Kahuna; Vite API builds load
+the allowlisted TEST settings contract. Image delivery is selected independently
+from API data mode and can use canonical media or the configured development
+proxy paths (§3.6). AI capability discovery is not a general permission service.
 
 Sources: [client configuration](../../../src/lib/grid-config.ts),
 [API ownership](<component-detail.md#grid-api-adapter-dalgrid-api-dalgrid-api-search-adapterts>),

@@ -12,7 +12,7 @@
 > writes or retaining all nested resources. Use the [build record](../api-build/api-build-00-plan.md),
 > [hosted guide](../../00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md),
 > [API contract](../../../../src/dal/grid-api/README.md) and
-> [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md) for current decisions.
+> [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md) for current decisions.
 > The dated detail and measurements remain evidence, not instructions to rebuild these features.
 
 The [index](media-api-00-index.md) routes current work and [candidate 11](api-boundary-11-candidate-plan.md)

@@ -5,7 +5,7 @@ implementation plan.** This retains the findings behind the deferred crop rights
 notices and eligibility work without expanding the mock-cropping feature.
 
 **2 November implementation:** the operator selected read-only step 1 of the
-[editing plan](gradually-growing-teeth.kupua-edits-steps.md). Image-level resource
+[editing plan](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md). Image-level resource
 retention is implemented as described below; the [API contract](../../src/dal/grid-api/README.md)
 also records on-demand user-session permission snapshots. This does not select
 KUP-045/046, crop notices/eligibility or any write workflow.

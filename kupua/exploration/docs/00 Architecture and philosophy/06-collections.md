@@ -2,11 +2,8 @@
 
 > Permanent reference for how the collections feature works in Kupua.
 > Covers browsing, image membership, root/subcollection creation and leaf deletion.
-> Rename and move are not supported. Implementation history lives in the [changelog](../changelog.md).
+> Rename and move are not supported.
 >
-> Companion: [`../01 Research/enrichment-strategy.md §D`](../01%20Research/enrichment-strategy.md)
-> for the full ES data model and sort mechanics.
-
 ---
 
 ## 1. What it is
@@ -18,7 +15,7 @@ auto-switching the sort to `-dateAddedToCollection`. Clicking a name browses; it
 
 With API editing enabled, Details pills add and remove exact memberships. The Upload arrow copies the source memberships to its captured peers without removing unrelated ones; an empty source offers a confirmed clear. In Search, a row's plus/minus actions use the selection at click time. A same-tab drop adds the images captured at drag start. Hovering during a drag can open the section or a branch, but never submits an edit. Display names retain the tree's case; membership identity uses `pathId`.
 
-Receipts distinguish a rejected change from an uncertain or partially completed one. No blind replay or cross-user atomicity is promised ([GRID-011](../bug-backlog.md#grid-011)). See the [local pressure measurements](../editing-performance-evidence.md#local-collection-membership-pressure-24-november) for why no separate Collections limiter was selected.
+Receipts distinguish a rejected change from an uncertain or partially completed one. No blind replay or cross-user atomicity is promised ([GRID-011](../bug-backlog.md#grid-011)).
 
 ---
 
@@ -35,10 +32,10 @@ Receipts distinguish a rejected change from an uncertain or partially completed 
   or fallback when discovery fails. Local direct-ES uses `http://localhost:9010`;
   direct-TEST leaves the tree unavailable. The service returns a pre-nested tree;
   no client-side tree builder is needed. Requests include credentials. Vite uses a
-  fixed proxy for the exact local Collections origin; supported tree and membership writes are gated at the command boundary by the startup editing preference. Vite uses direct credentialed commands for the exact advertised TEST Collections origin; hosted uses the validated service directly. This routing support is not a shared-environment trial. Direct-ES remains read-only.
+  fixed proxy for the exact local Collections origin; supported tree and membership writes are gated at the command boundary by the startup editing preference. Vite uses direct credentialed commands for the exact advertised TEST Collections origin; hosted uses the validated service directly. Direct-ES remains read-only.
 
 3. **Counts = whole-library ES agg in the checkbox's scope.** Terms agg on
-   `collections.pathId` (size 6000, covers PROD's 5,350+ unique values), not scoped
+  `collections.pathId` (size 6000), not scoped
    to the current search. Scope follows "Free to use only": `nonFree=true` counts
    all images, otherwise free-only. Fetched lazily when Collections is shown (left
   panel open and section expanded) or hover-prefetched from Browse. Counts are cached
@@ -47,9 +44,9 @@ Receipts distinguish a rejected change from an uncertain or partially completed 
 
 4. **Subtree counts via pathId-splitting** (not tree walk). Splits each pathId on
    `/` to generate ancestor prefixes — mirrors ES's `hierarchyAnalyzer`
-   tokenization. Handles orphaned subcollections (present in ES but missing from
-   the service tree). Trade-off: ~4% overcount when docs belong to multiple sibling
-   subcollections (negligible on PROD).
+  tokenization. Handles orphaned subcollections (present in ES but missing from
+  the service tree). Images belonging to multiple sibling subcollections can be
+  counted more than once in an ancestor total.
 
 5. **Auto-sort is atomic.** When a `collection:` chip appears/disappears, the sort
    change is merged into the same `navigate()` call (in `useUpdateSearchParams()`)
@@ -350,20 +347,21 @@ designed but not needed until users report orientation loss in deep trees.
 
 ---
 
-## 12. Explicit non-goals and deferred work (Phase 2)
+<a id="wired-browser-trial-25-november-2026"></a>
+<a id="local-browser-trial-24-november-2026"></a>
 
-- **Tree restructuring:** rename, move, cascade and drag-to-reparent are not supported.
-- **Dual counts** (global + in-current-search, like `Getty (31/47)`) — worth
-  user-testing demand first.
-- **Per-collection date on cells** — only differs from max-date when image belongs to
-  multiple collections AND the filtered one isn't the most recent. For parent-level
-  filters (e.g. `~sport` matching images in `sport/football`), there's no direct
-  `sport` entry in `image.collections` anyway. Not worth the complexity.
-- **Cmd/Ctrl-A in collection** — same concerns as general select-all (scale).
-- Plain browse replaces other collection filters. Shift-click adds an inclusive collection chip; Alt/Option-click adds an exclusion. Modified clicks preserve unrelated filters and other collection chips.
-- **Port 9010 SSH tunnel** — graceful-absence covers absence; add tunnel when needed.
-- **Full-depth sticky stacking** — designed (depth × 32px, z-index 20 - depth),
-  not implemented. Depth-0 only for now.
+## 12. Current interaction boundaries
+
+- Rename, move, cascade and drag-to-reparent are not supported.
+- Counts are whole-library totals for the active rights scope, not counts within
+  the current search.
+- Cell dates use the latest membership date across an image's collections; they
+  are not scoped to the active collection filter.
+- Sticky tree rows are limited to expanded depth-0 nodes.
+
+Plain browse replaces other collection filters. Shift-click adds an inclusive
+collection chip; Alt/Option-click adds an exclusion. Modified clicks preserve
+unrelated filters and other collection chips.
 
 ### Editing in Browse and Settings
 
@@ -379,37 +377,12 @@ In compact Browse the popup moves and fades with the drawer during a dismiss swi
 
 Compact Search Browse has per-row dots or a touch hold on the name. Wide Browse has **Edit collections** for tree commands, and ordinary selection plus/minus controls for membership. Hover/focus uses cached counts without fetching; accessible names retain the target. Creation expands the intended parent and focuses the observed child; deletion focuses the surviving parent and retains the current search filter. Structural rows without node data are not edit targets.
 
-### Wired browser trial (25 November 2026)
+## 13. Tree and count boundaries
 
-Verified all-local Grid (`runAll`, local ES/LocalStack/Collections, fixed local advertised root action) and used one unique disposable branch. Through the real Vite UI, Admin created a root from an outer-spaced name. In 390 × 844 touch emulation and wide desktop Edit mode, created same-named leaves under different parents, rejected case-only duplicates and corrected the draft in place. Nested create focused the child, Cancel sent no deletion, confirmed deletion returned focus to the surviving parent, and deleting the active filter did not change the query. Cleared the query for Admin privilege evidence. Admin Cancel returned focus to the chooser without a DELETE; confirm sent one DELETE, reset the chooser and a fresh local tree read confirmed the root absent. No trial records left in the tree.
-
-Controlled in-browser fetch fixtures on the open compact leaf simulated 403 rejection, transport loss and an acknowledged DELETE followed by a failed GET. Each showed the corresponding receipt, retained the prior row and attempted one write; these writes were intercepted, not sent to Grid. A deferred simulated 403 after switching to another node did not transplant the old draft or error. Observers were restored or discarded with the test document. This was DOM-driven Chrome testing, not physical phone keyboard/scroll verification, a concurrent Grid race, or proof of shared-stage transport.
-
----
-
-### Local browser trial (24 November 2026)
-
-Conducted in the real local hosted browser (direct service calls) and compact Vite Browse (actual preview). Verified all-local Grid `runAll`, not `runMinimal`, local ES/LocalStack/Collections listeners, local Collections configuration pointing at loopback-backed LocalStack, and fixed local API/service origins. No proxy changes, shared service contacts or direct ES writes. One unique disposable root and one previously unfiled local photo; sequential service requests with no automatic write retries.
-
-| Check | Observation |
-|---|---|
-| Root and child creation; stale leaf action | Root and nested creates returned 200; path with spaces and `&` supported a grandchild. After child creation the full tree stopped offering root removal. The previously advertised canonical root removal returned 400 `invalid-tree-operation` and the parent survived. Not a check/delete race test. |
-| Names | Slash and double quote rejected (400). Leading and trailing spaces preserved by Grid; the spaced fixture was removable. Exact and case-only collisions returned 200, including the split between structural and real rows recorded in [GRID-030](../bug-backlog.md#grid-030). |
-| Empty leaf | 202, followed by absence from a fresh tree. |
-| Populated leaf | Added one exact membership and observed it on the canonical photo and in an exact-ID plus collection search (count one). Deleted the leaf (202); fresh tree omitted it, membership source and canonical photo retained it, and the same search still counted one. Recreating the same path returned 200 and surfaced the old membership without re-adding the photo. |
-| Compact UI stress | 24 open/name/preview/cancel cycles on the disposable parent, rotating exact duplicate, case-only duplicate, slash, quote, blank and valid names. Duplicate/invalid/not-sent messages matched, each new draft was empty and focused, Cancel restored row focus, search URL unchanged. In-page fetch observer recorded zero collection-tree writes and was removed. Simulated DOM interaction in compact Chrome; not a physical phone keyboard trial. |
-| Cleanup | Removed the fixture image membership through its advertised action (200), verified source list empty, deleted tree records child-first (four 202 responses), verified root absent. Immediate canonical image/search still had the membership, unlike the source. A later read, with no further writes, confirmed the root and canonical membership absent, source empty and search count zero. |
-
-The 24 November service trial did not exercise wired Kupua commands. It informed the selected populated-leaf policy; the subsequent wired UI trial is recorded above.
-
-**Deletion history (local Git):** `ef88b0742a` (December 2015) withheld the tree's delete action for nodes with children. `82ff09977a` (March 2016) added a server recheck specifically because the UI's tree could be out of sync. `3ae9708f63` (September 2018) added Kahuna confirmation because people accidentally deleted collections beside the add-subcollection button. A search of the local controller, store, tests and Git history found no former photo-count guard, cascade or reversal, nor a statement that preserving photo memberships was intended as undo. This is not evidence about unrecorded discussions or the number of affected photos in production.
-
-## 13. PROD scale context
-
-- 5,341 nodes, 5,320 with pathId, max depth 7, median ~4.
-- ~20,526 hierarchy tokens (from pathId splitting).
-- 33 root sections.
-- All design decisions made with this in mind, not the sparse TEST tree.
+The Collections service supplies the nested tree; Elasticsearch supplies whole-library
+membership counts by `pathId`. Subtree totals are derived from path prefixes, so the
+count aggregation can include memberships absent from the displayed tree. Count
+availability follows the active rights scope and service identity described above.
 
 ---
 
@@ -418,7 +391,7 @@ The 24 November service trial did not exercise wired Kupua commands. It informed
 | File | Role |
 |------|------|
 | `src/stores/collection-store.ts` | Zustand store: tree, counts, status, boot |
-| `src/stores/collection-store.test.ts` | Unit tests (subtree counts, colour map) |
+| `src/stores/collection-store.test.ts` | Tests for subtree counts and colour maps |
 | `src/components/CollectionTree.tsx` | Tree UI, click handler, expand/collapse |
 | `src/hooks/useUrlSearchSync.ts` | Auto-sort logic (module-scope state) |
 | `src/dal/adapters/elasticsearch/cql.ts` | `collection:` → ES `term` query |
@@ -429,4 +402,4 @@ The 24 November service trial did not exercise wired Kupua commands. It informed
 | `src/lib/typeahead-fields.ts` | Collection autocomplete resolver |
 | `src/lib/format-count.ts` | Shared count formatter |
 | `src/main.tsx` | Boot: `loadCollections()` call |
-| `e2e/local/collections.spec.ts` | Playwright e2e tests (8 tests) |
+| `e2e/local/collections.spec.ts` | Browser coverage for Collections workflows |

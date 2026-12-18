@@ -8,7 +8,7 @@ Source revision: `c0d659b8ab5b0ffe60644782b7fc6b61d952328b`
 
 > **Current-status correction, 2 November 2026:** this remains source-level write-lifecycle
 > evidence. Its source/event/projection separation, whole-metadata replacement and collection
-> concurrency warnings inform the [editing plan](../../gradually-growing-teeth.kupua-edits-steps.md).
+> concurrency warnings inform the [editing plan](../../zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md).
 > Read-only step 1 now retains image URI/edits/crops capabilities and can read user-session
 > permission facts; no mutation path is enabled. PR #4957 is recorded as merged in the
 > [current backlog](../../bug-backlog.md); its old pending status below is historical.

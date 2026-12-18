@@ -14,7 +14,7 @@ Everything after it is evidence and later options.
 ceiling on all selected IDs. Add/toggle can accumulate more; write admission must count the
 actual target set, never the loaded metadata cohort. Also, current Kahuna's guided takedown
 does expose exceptional single-image hard deletion; ordinary batch editing must still exclude
-it. See [the editing plan](../../gradually-growing-teeth.kupua-edits-steps.md) for the separately gated
+it. See [the editing plan](2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md) for the separately gated
 takedown step and current capability preparation. These corrections do not approve larger
 write batches, hard deletion or any live operation.
 

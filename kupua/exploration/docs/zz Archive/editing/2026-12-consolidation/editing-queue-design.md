@@ -1,3 +1,11 @@
+> Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
+> Start with the [comparison overview](../../../editing-performance-evidence.md),
+> [work plan](../../../editing-performance-plan.md),
+> [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
+> and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
+
+---
+
 # Editing Queue Design (28 November 2026)
 
 **Status:** design record with as-built decisions. Field-level supersede,
@@ -13,9 +21,9 @@ not selected; shared read budgets and Rights readback cover the selected scope.
 Section 11's complete stress programme has not run. Selected December overlap
 checks are [recorded separately](editing-performance-evidence.md#manual-batch-correctness-follow-up-8-december).
 Current persistence and ownership are described in the
-[mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md).
+[mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md).
 Evidence stays in the
-[evidence ledger](editing-performance-evidence.md); feature scope and prerequisites
+[evidence ledger](../../../editing-performance-evidence.md); feature scope and prerequisites
 stay in the [editing steps plan](gradually-growing-teeth.kupua-edits-steps.md).
 Read the [decision summary](editing-performance-evidence.md#decision-summary-matched-rights-bracket-28-november)
 first if the numbers below are unfamiliar.
@@ -53,8 +61,8 @@ The code is correct in the cases it covers. Its structure is the bottleneck.
 
 | Constraint today | Where | Effect |
 |---|---|---|
-| One active action for metadata and labels, plus one waiter; the next arrival is refused as busy | [`createBatchQueue`](../../src/lib/batch-execution.ts) `maxQueued: 1`; [`admitLabelObservation`](../../src/lib/image-read-freshness.ts) caps active groups at 2 and observation targets at 200 | Users cannot queue a third action. Ordering is global rather than per image. |
-| Each Rights command holds a dispatch slot through index readback and the derived write | [`executeGridCommand`](../../src/lib/grid-commands.ts) edit-rights path; `dispatchConcurrency` of 5 in [the editor store](../../src/stores/metadata-editor-store.ts) | Five slots spend most of their time waiting for indexing. 100 Rights take about 40s locally; Kahuna takes about 6s. |
+| One active action for metadata and labels, plus one waiter; the next arrival is refused as busy | [`createBatchQueue`](../../../../../src/lib/batch-execution.ts) `maxQueued: 1`; [`admitLabelObservation`](../../../../../src/lib/image-read-freshness.ts) caps active groups at 2 and observation targets at 200 | Users cannot queue a third action. Ordering is global rather than per image. |
+| Each Rights command holds a dispatch slot through index readback and the derived write | [`executeGridCommand`](../../../../../src/lib/grid-commands.ts) edit-rights path; `dispatchConcurrency` of 5 in [the editor store](../../../../../src/stores/metadata-editor-store.ts) | Five slots spend most of their time waiting for indexing. 100 Rights take about 40s locally; Kahuna takes about 6s. |
 | Unrelated manual edits enter only at 100-target group boundaries, through loans and borrowed turns | `lendWaiting`, `borrowTurn`, details/settled/upload turns in `runSave` | A Description waited 6.7–35s behind a Rights batch, versus about 1s in Kahuna. Every new case adds another special turn. |
 | Each operation has its own readback timers and requests | `createRightsReadback` per operation; per-operation `startObservation` | Polling does not scale with the number of concurrent actions. |
 | Labels, metadata and crops each have their own queue and ordering code | label store grouped path, metadata store `runSave`, image-action store | Every family repeats the same ordering logic, with small differences. |
@@ -123,7 +131,7 @@ writing (rejected, not sent or stopped).
   When it is acknowledged, later items become `not-sent: image deleted`. Restore
   uses the same lane and, as in Grid, archives the image (Add to Library) before it
   clears the soft-delete marker, so the reaper cannot take it straight back
-  ([inventory](01%20Research/01-kahuna-editing-inventory.md), Delete and Undelete). **Download** is a read and never uses a lane or a write permit.
+  ([inventory](../../../01%20Research/01-kahuna-editing-inventory.md), Delete and Undelete). **Download** is a read and never uses a lane or a write permit.
 - **Photoshoot is a barrier.** Through syndication rights, it can affect images
   other than its targets (Step 16). A photoshoot action waits until every earlier
   Rights or photoshoot action has finished writing. Later Rights or photoshoot
@@ -431,7 +439,7 @@ stored.
 | **P6 Supersede saving** | Kupua only: Description on 500 images, then 50 of them re-edited mid-flight with a different value | Writes avoided, completion time, final values verified, superseded items absent from the ledger |
 
 Existing baselines are reused where the method matches (see the
-[evidence ledger](editing-performance-evidence.md)); a session repeats a
+[evidence ledger](../../../editing-performance-evidence.md)); a session repeats a
 measurement only to answer a named question.
 
 After the supersede plan, B1 also covers: a Byline edit while that image's Rights save is pending (the Rights category must still be stored and only the derived Byline cancelled), a label and a Library change on an image inside the batch (immediate, no refusal), and add-then-remove of a keyword (no override and no `edited` afterwards). Where Kahuna overwrites a field, as it can when two fields of one image are edited at once, record it as Kahuna being wrong, not as a regression target.

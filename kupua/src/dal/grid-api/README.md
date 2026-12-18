@@ -314,7 +314,7 @@ TEST CORS change or additional hosted storage CSP allowance was needed for the
 successful deployed trial. See the
 [hosting guide](../../../exploration/docs/00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md#local-and-deployed-upload-boundaries)
 for the topology boundary, and the
-[U3 workplan](../../../exploration/docs/gradually-growing-teeth.upload-workplan.md#actual-upload-evidence-and-deployment-checkpoint)
+[U3 workplan](../../../exploration/docs/zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.upload-workplan.md#actual-upload-evidence-and-deployment-checkpoint)
 for exact evidence and validation limits. Further real trials still require fresh
 destination/file permission and C1/C4 disposition. Verify loader, storage, status,
 CORS/CSP and auth independently; a local ES index does not make other writes local.

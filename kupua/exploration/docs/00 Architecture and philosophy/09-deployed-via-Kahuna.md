@@ -6,11 +6,10 @@ image-delivery choices. The implementation sections describe the current state.
 
 ## Data-mode policy
 
-Hosted Kupua is the future application and always uses media-api, never the
+Hosted Kupua uses media-api, never the
 direct-Elasticsearch datasource or direct ES requests. API failure, empty results
-or missing/invalid hosted configuration must not select ES. Direct-ES remains
-temporary laptop support intended for eventual removal under separate authorization;
-it is not an alternative hosted architecture.
+or missing/invalid hosted configuration must not select ES. Laptop builds can
+explicitly select direct-ES mode; it is not a hosted architecture.
 
 Failure must not crash the shell, but required API data is not optional enrichment
 over an ES baseline. Distinguish failed requests from successful empty results and
@@ -35,8 +34,6 @@ already-returned fields are not datasource fallback.
 `'wasm-unsafe-eval'` allowance to `script-src` for Justified layout; it does not
 grant JavaScript eval. Upload storage must already be permitted by the inherited
 policy. Transport and optional byte-limit injection do not add browser permissions.
-The [deployed TEST upload trial](#local-and-deployed-upload-boundaries) succeeded
-with this inherited connection policy.
 
 Local Kahuna serves the last hosted bundle built from the local checkout, including
 any uncommitted source at build time. It does not use Vite or the normal `kupua/dist`
@@ -52,56 +49,23 @@ themselves enable editing.
 
 ### Local and deployed upload boundaries
 
-Local Grid with local ES/LocalStack has real hosted and Vite upload witnesses,
-including route-away completion and duplicate handling. That does not establish
-the mixed topology selected by Grid's `--use-TEST`: local Kahuna/media-api/auth
-with TEST loader, storage and backing ES. The operator also reported that ordinary
-Kahuna could not upload in that setup. This is not evidence that local-to-TEST
-uploads can never work, or a commitment that Kupua will support them differently.
+Upload destination configuration, loader authentication/CORS, document CSP and
+storage CORS are independent boundaries. Hosted pages inherit Kahuna's CSP;
+Vite does not. Each browser origin needs its own storage CORS allowance for the
+PUT method and headers, including `content-type` and `x-amz-meta-media-id`.
 
-On 14 November 2026, the operator uploaded one image through deployed TEST Kupua.
-The page's inherited CSP already allowed TEST ingest storage; API, loader and
-session reads succeeded with upload permission, uploads enabled and editing off.
-Preparation and storage PUT returned 200. The queued update returned the known
-400 described by [GRID-024](../bug-backlog.md#grid-024), but processing completed
-and the matching canonical image became readable and indexed with exact-ID count
-one. Processing and visibility completed after navigation to Search; the byte
-transfer had already been acknowledged before departure. Activity showed one file
-and one available image, with the original queued rejection collapsed in receipt
-history. No metadata write or automatic retry was observed. No extra storage CSP
-allowance or shared TEST bucket CORS change was needed.
+Grid's `--use-TEST` selects local Kahuna/media-api/auth with TEST satellites and
+backing resources. The launcher overlays TEST Kahuna and media-api configuration,
+not TEST common configuration. Effective host upload settings can therefore
+disagree with the loader. This mode does not itself grant storage CORS access or
+change document policy.
 
-This is a representative one-file deployed ingestion witness, not bulk/mobile,
-durable-recovery or broad editorial rollout certification. Batch/thumbnail rendering
-was verified in the local trials, not independently reopened in this deployed trial.
-The Search arrival ticker remains a separate poller, not the upload success signal;
-its completion nudge is a [deferred follow-up](../gradually-growing-teeth.upload-workplan.md#prompt-arrival-ticker-checks-after-upload-completion).
-
-The earlier mixed local/TEST trials exposed two independent barriers:
-
-- Grid's launcher overlays TEST app-specific Kahuna and media-api configuration,
-  but not TEST common configuration. Effective host upload settings can therefore
-  disagree with the TEST loader. A temporary Kahuna-specific ingest-bucket setting
-  aligned the selected bucket, but ordinary DEV policy still assumed LocalStack.
-  Do not copy TEST queue/failure-bucket settings into shared local common
-  configuration merely to align the host's upload destination. Any temporary
-  app-specific override must be removed or restored after its trial.
-- Independently of the local document policy, S3 rejected the browser preflight.
-  Credential-free PUT preflights requesting
-  `content-type` and `x-amz-meta-media-id` returned 403 for both
-  `https://media.local.dev-gutools.co.uk` and
-  `https://kupua.media.local.dev-gutools.co.uk`; the deployed TEST origin returned
-  200 with the required method and headers. The operator's console inspection
-  showed only `https://media.test.dev-gutools.co.uk` in that rule's allowed origins.
-  No TEST bucket CORS change was made. A failed browser transfer is uncertain,
-  not proof of rollback or permission to replay it.
-
-If engineers select mixed-topology support, review destination configuration,
-loader authentication/CORS, the local document policy and storage CORS together.
-Such work needs explicit authorization; the successful deployed trial is not
-permission to change shared policies or perform more uploads. Vite does not inherit
-Kahuna's document CSP, but both local origins still require their own storage CORS
-allowance. No proxy or weakened browser security substitutes for those boundaries.
+Storage acknowledgement, queue-notification delivery, processing and image
+visibility are separate outcomes. A failed browser transfer is uncertain, not
+proof of rollback or permission to replay. The Search arrival ticker is a
+separate poller, not an upload-success signal. The
+[upload contract](../../../src/dal/grid-api/README.md#upload-transport-and-jobs)
+owns submission, recovery and follow-up semantics.
 
 ### Startup decision map
 
@@ -216,16 +180,8 @@ Follow the [service transport rules](#local-test-and-hosted-service-transport): 
 metadata/auth use local proxies; exact allowlisted TEST origins use direct requests
 with TEST-scoped browser cookies. Hosted uses its discovered addresses directly.
 Changing data or media-delivery flags does not enable editing: Joshua's startup
-preference, image capabilities and server authorization still apply. New metadata
-controls remain preparation-only; connecting a different service needs its own checks.
-
-Operator checks observed successful local-API label addition with both all-local Grid
-and Grid's mixed TEST setup. The all-local retest after the direct-TEST change returned
-acknowledgement and canonical observation after corpus replenishment. These checks do
-not measure latency or establish every mutation workflow. Synthetic fixtures cover transport and cookie
-handling, not every deployment or capacity. **Deployed-media-api remains live-unverified
-for this transport change**, with or without canonical media; a commit is not evidence
-that it was exercised. Legacy setup combinations are source-described, not newly certified.
+preference, image capabilities and server authorization still apply. Controls
+dispatch through their operation-specific validated command boundaries.
 
 ### Editing support by frontend
 
@@ -236,22 +192,17 @@ authorization. Thumbnail/full-image delivery does not change operation support.
 
 The actual API-mode single/multi metadata panels also expose the ordinary text/date,
 Location, People, Keywords, Photoshoot and collection-membership controls described in
-the [UI register](../gradually-growing-teeth.kupua-edits-steps.md#ordinary-metadata-ui-coverage).
-Ordinary metadata, Labels, Guardian Rights and [manual Leases](07-syndication-and-leases.md#manual-editing-in-api-backed-kupua) use the shared editing preference, pacing and per-image authority. The label matrix below describes topology support, not a separate rollout flag for each field. Hosted commands follow discovered service origins directly; the Vite Leases proxy admits only supported methods and paths on its fixed destination. Collections membership, tree commands and Photoshoot are connected behind the same editing preference. Archive/unarchive, configured-domain editors and
-other workflow families retain their separately selected roadmap work.
+the [component reference](component-detail.md#metadata-field-owners).
+Ordinary metadata, Labels, Guardian Rights and [manual Leases](07-syndication-and-leases.md#manual-editing-in-api-backed-kupua) use the shared editing preference, pacing and per-image authority. The label matrix below describes topology support, not a separate flag for each field. Hosted commands follow discovered service origins directly; the Vite Leases proxy admits only supported methods and paths on its fixed destination. Collection membership, tree commands, Photoshoot and Library use the same editing preference and their operation-specific commands. Configured-domain editors are not connected.
 
 | Frontend path | Add label | Remove label | Enablement source |
 |---|---|---|---|
 | Vite with `./kupua/scripts/start.sh --use-media-api`, with or without `--canonical-media`; local Grid may use local or TEST backing data | Code-supported | Code-supported | Saved origin-scoped startup preference |
-| Vite with `./kupua/scripts/start.sh --use-deployed-media-api`, with or without `--canonical-media` | Code-supported | Code-supported | Same preference; real cross-origin deployment remains unverified |
+| Vite with `./kupua/scripts/start.sh --use-deployed-media-api`, with or without `--canonical-media` | Code-supported | Code-supported | Same preference; browser cookie and CORS boundaries apply |
 | Kahuna-hosted `/kupua/on`, local Grid or deployed DEV/TEST | Code-supported | Code-supported | Same preference, no Kahuna editing configuration |
 | Direct-ES, including `./kupua/scripts/start.sh --use-TEST` alone | Unavailable | Unavailable | No editing enablement in this mode |
 
-Kahuna's current opt-in is limited to DEV/TEST and excludes iframe pickers; this table
-does not extend those stage boundaries. The real operator add/remove trial used Vite
-with local Grid. Compiled-hosted fixtures and the actual Kahuna configuration producer
-have regression coverage; real Kahuna-hosted and shared TEST editing remain separate
-verification/authorization boundaries, not claims established by the local trial.
+Kahuna's opt-in is limited to DEV/TEST and excludes iframe pickers.
 
 ### Editing preference and service discovery
 
@@ -272,25 +223,21 @@ Search/Upload file entry, local batch selection, recent-library browsing and rec
 use the same client owners in Vite and compiled hosted builds. They require no
 Vite-only globals, new host setting or CSP allowance. The existing upload opt-in,
 service discovery, current session and server authorization still govern ingestion;
-recent-library reads do not enable mutations. Local compiled coverage is not a new
-deployed U4 trial or permission for shared-system work.
+recent-library reads do not enable mutations.
 
 Upload additionally requires the optional allowlisted `gridConfig.upload` topology
 and limit projection, the advertised loader contract and upload permission. The
 laptop TEST-settings projection supplies this without retaining bucket names;
-it does not verify that a local loader uses those TEST settings. Kahuna's separately
-approved hosted configuration producer now supplies transport and optional byte
-limit too, without bucket names or capabilities. Local hosted uploads have passed;
-a representative deployed TEST upload has also reached readable/indexed availability
-while processing continued on Search. The
-[topology section](#local-and-deployed-upload-boundaries) separates that evidence
-from blocked laptop-to-TEST trials and broader unverified workflows. See the
+it does not verify that a local loader uses those TEST settings. Kahuna's hosted
+configuration producer supplies transport and optional byte limits without
+bucket names or capabilities. The
+[topology section](#local-and-deployed-upload-boundaries) describes the independent
+configuration, document-policy and storage-CORS boundaries. See the
 [upload transport contract](../../../src/dal/grid-api/README.md#upload-transport-and-jobs).
 
-This is temporary, removable scaffolding. The eventual API-backed app has editing
-available according to server permissions and resource capabilities, with no rollout
-switch. Direct-ES remains read-only while retained. Former env, per-operation, bulk and
-Kahuna mutation gates are removed, not layered beneath this preference.
+The startup preference is a client admission gate, not server authorization.
+Server permissions and resource capabilities still govern each command.
+Direct-ES mode is read-only.
 
 Media-api's existing root directory is read once per page and retained in memory,
 including failure. Its `edits` relation supplies metadata-editor's service origin;
@@ -354,37 +301,37 @@ Collection-count caching remains per tab and rights scope, but resets when the r
 Collections service address changes. Unchanged addresses retain cached empty and
 nonempty results; replacing an index behind the same addresses is not detected. See
 the [Collections guide](06-collections.md#4-store-shape-collection-storets) for cache
-identity, request coordination and a targeted development reset. Cropper remains a
-dry-run editor that prepares but does not send its request. Connecting cropper saves,
-or other new workflows requires that service's own validated
-resource/command path and authentication/CORS checks. Reuse the transport principle,
-not an unrestricted forwarding mechanism; this section does not enable those writes.
+identity, request coordination and a targeted development reset. Cropper saves use
+the [crop command owners](mutation-architecture.md#2-who-owns-the-work), with
+validated per-image resources and authentication/CORS checks. Service discovery
+does not provide an unrestricted forwarding mechanism or authorize a write.
 
 The directory does not replace site settings. Kahuna still supplies initial media-api
 bootstrap, collections address, per-user paid-image default and allowlisted display/domain
-settings below. Future domain fields/templates/uploads can add the ordinary settings
-they actually need; service locations remain discoverable. No future settings or new
-backend config endpoint are front-loaded here.
+settings below. Service locations are discoverable; display settings are supplied
+through the separate validated settings payload.
 
 ### Common batch and observation policy
 
 [batch-execution.ts](../../../src/lib/batch-execution.ts) owns **100 target images per group**
 and shared execution/confirmation capacity. See the [current limits](../../../src/dal/grid-api/README.md#step-6-bounded-label-execution).
-Labels are one consumer; intent, command resources and label presence/
-absence postconditions stay label-specific. Later edit families reuse common scheduling
-instead of introducing another rollout flag or scheduler.
+Labels, ordinary metadata and the other connected editor families share scheduling;
+intent, command resources and postconditions remain operation-specific.
 
 Concurrency limits unfinished work when services are slow; pacing limits starts when
 responses are fast. They are colocated in `BATCH_POLICY.speed`, not dashboard controls;
 the same policy owns the other editing admission, timeout and freshness limits.
-Startup injects one queue into the connected editor store. Future edit families borrow
-that owner; disposing one borrower stops its own work without closing sibling admission.
-Search Details and Upload use this same queue; the [Upload workplan](../gradually-growing-teeth.upload-workplan.md) records which manual edits can take a turn between bulk groups and when the bulk resumes.
-Three
-executions does not mean three separate operator batches or three HTTP requests/second:
-each execution includes prerequisite reads and a possible write. A 429 delays unsent
-starts by at least one second without replaying the uncertain write. The chosen values
-are prototype bounds, not measured capacity or protection against other clients/tabs.
+Startup injects shared coordination into the connected editor store; disposing
+one operation stops its own work without closing sibling admission.
+Search Details and Upload use the same metadata coordination; the
+[mutation architecture](mutation-architecture.md#admission-dispatch-and-observation)
+owns admission, write-permit and readback behavior. Group size, scheduler permits
+and read capacity are separate limits in
+[tuning](../../../src/constants/tuning.ts). Concurrent executions do not mean
+operator batches or HTTP requests per second: an item can include prerequisite
+reads and a write, and Rights can release its permit during readback. A 429 delays unsent
+starts by at least one second without replaying the uncertain write. These bounds
+do not establish service capacity or protect against other clients/tabs.
 
 Dispatch can start work for 120 seconds. Final canonical observation lasts up to ten
 seconds after dispatch settles, with a hard 130-second observation cap from activation.
@@ -396,15 +343,12 @@ at most one current standalone full-projection follow-up remain. Stop remaining 
 only unsent commands; in-flight writes retain their eventual outcomes even after readback
 ends. Acknowledgement, uncertainty and canonical visibility remain distinct.
 
-These client policies do not establish safe shared capacity. GRID-019's table/GSI
-capacity decision and explicit authorization remain boundaries for general activation;
-no live capacity campaign or infrastructure repair is part of this work.
-U5 ordinary metadata shares this queue and the startup Allow editing preference.
-It reserves complete actions and executes groups of 100 under these bounds; Labels'
-action ceiling remains unchanged. Metadata PUTs preserve fresh unrelated overrides,
+These client policies do not establish safe shared capacity; the service capacity
+constraint is recorded in [GRID-019](../bug-backlog.md#grid-019).
+Ordinary metadata shares coordination and the startup Allow editing preference.
+It reserves complete actions and executes bounded groups. Metadata PUTs preserve fresh unrelated overrides,
 and filename/preset follow-ups retain outcomes separately from ingestion. See the
 [command contract](../../../src/dal/grid-api/README.md#u5-ordinary-metadata).
-Local tuning of the two speed controls remains separate.
 
 ### Runtime payload
 
@@ -425,19 +369,18 @@ API fetches send the user's session cookie (`credentials: "include"`); thumbnail
 follow the browser's separate image/CORS/cookie rules.
 
 Hosted builds pin hosted/API mode even if the invoking shell has laptop-mode flags.
-Kahuna no longer reads or injects Kupua editing rollout, metadata-editor or auth fields.
+Kahuna does not read or inject Kupua editing preference, metadata-editor or auth fields.
 Its ordinary editing, opt-in hosting, stage/iframe restrictions and existing CSP remain.
 The startup preference connects existing Labels execution; otherwise Labels remains
 disconnected. Connected metadata, membership and tree commands also require their own validated target and authority; the preference alone is not authorization.
-No shared-system enablement is approved. The selected local trial and deployment limits belong to
-[Step 5](../gradually-growing-teeth.kupua-edits-steps.md#step-5-give-one-label-operation-real-teeth).
-
 The shared [command boundary](../../../src/dal/grid-api/README.md#step-2-command-boundary)
-owns admission, authentication invalidation and explicit outcomes. Session expiry/account changes
-require a full reload after authentication; mutations are never automatically replayed.
+owns admission, authentication invalidation and explicit outcomes. Eligible
+authentication-refused requests can be held and resent after verified same-account
+sign-in; other unsent work remains unsent. Different or unconfirmed accounts
+require reload. [Session handling](reauth.md) owns those distinctions.
 Built-page fixtures use synthetic origins, cookies and browser-policy responses, not
 the deployed ingress. Actual credentialed preflight, CSRF and login-return behavior
-remain deployment verification boundaries. No global CSP/CORS/CSRF policy was relaxed.
+are enforced by the browser and deployment configuration.
 
 ## Server data sources
 
@@ -504,21 +447,19 @@ Vite API modes started through Kupua's launcher load TEST site settings from S3.
 Hosted injection and temporary direct-ES modes stay unchanged. Direct-ES retains
 [hardcoded defaults](../../../src/lib/grid-config.ts): eight field aliases and an empty
 image-type vocabulary. Direct `npm run dev` does not enable the launcher-only S3 loader;
-API fixtures can inject synthetic settings without AWS. The operator verified live
-local-API acquisition and Image Type display; deployed-API acquisition has not been
-separately exercised. Synthetic tests cover the parser, SDK and Vite integration.
+API fixtures can inject synthetic settings without AWS.
 
-| Kupua mode | Image data | Site settings source | Direction |
+| Kupua mode | Image data | Site settings source | Configuration boundary |
 |---|---|---|---|
-| Vite, no API selector or TEST flag (temporary direct-ES) | Local sample ES | Hardcoded defaults | Unchanged; eventual removal |
-| Vite, `--use-TEST` alone (temporary direct-ES) | Direct TEST ES | Hardcoded defaults | Unchanged; eventual removal |
+| Vite, no API selector or TEST flag (direct-ES) | Local sample ES | Hardcoded defaults | No API settings loader |
+| Vite, `--use-TEST` alone (direct-ES) | Direct TEST ES | Hardcoded defaults | No API settings loader |
 | Vite, `--use-media-api`; Grid without `--use-TEST` | Local API / local ES | TEST S3 settings | Shared loader |
 | Vite, `--use-media-api`; Grid with `--use-TEST` | Local API / TEST ES | Same TEST S3 settings | Shared loader |
 | Vite, `--use-deployed-media-api` | Deployed TEST API | Same TEST S3 settings | No hosted KupuaPage dependency |
-| Hosted by local Kahuna; Grid without `--use-TEST` | Local API / local ES | Effective local Kahuna settings, injected | Unchanged |
-| Hosted by local Kahuna; Grid with `--use-TEST` | Local API / TEST ES | Local settings plus downloaded TEST Kahuna overrides, injected | Unchanged |
-| Hosted by deployed DEV/TEST Kahuna | Deployment's API | Deployment's effective Kahuna settings, injected | Unchanged |
-| Future hosted replacement, including PROD when authorized | Deployment's API | PROD opt-in is not enabled | Server injection; no developer AWS credentials |
+| Hosted by local Kahuna; Grid without `--use-TEST` | Local API / local ES | Effective local Kahuna settings, injected | Server injection |
+| Hosted by local Kahuna; Grid with `--use-TEST` | Local API / TEST ES | Local settings plus downloaded TEST Kahuna overrides, injected | Server injection |
+| Hosted by deployed DEV/TEST Kahuna | Deployment's API | Deployment's effective Kahuna settings, injected | Server injection |
+| PROD | Not exposed through Kupua opt-in | PROD opt-in is disabled | No developer AWS credentials in hosted pages |
 
 ### Vite S3 loader
 
@@ -551,7 +492,8 @@ This deliberately means **TEST frontend settings for every Vite API run**, not e
 introspection of the selected server. S3 contents can differ from a running process's
 loaded snapshot. Usage Rights names, search aliases and replacement mappings remain on
 the existing metadata-editor catalogue path; image policy/capabilities remain API-owned.
-Do not front-load future domain/template settings or add backend endpoints for this loader.
+The loader exports only the validated settings contract; it does not expose a
+backend configuration endpoint.
 
 ### Local Grid configuration remains separate
 

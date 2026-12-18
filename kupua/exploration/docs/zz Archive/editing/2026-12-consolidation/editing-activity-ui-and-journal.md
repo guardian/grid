@@ -1,8 +1,16 @@
+> Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
+> Start with the [comparison overview](../../../editing-performance-evidence.md),
+> [work plan](../../../editing-performance-plan.md),
+> [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
+> and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
+
+---
+
 # Editing activity, messaging and journal: current machinery and plan
 
 Status: orientation and planning document, checked against the code and recent Kupua commits on 30 November 2026. Section 18 holds a proposed executor prompt for section 14. This document distinguishes current machinery from planned work and owns the open supersede follow-ups (Retry in pill editors, closing a retry need on a later read, persisting retry needs). Message wording belongs to the Activity and messaging rework.
 
-Related: [editing-queue-design.md](editing-queue-design.md) (requirement 7 and "Phase 5 as built"), [editing-supersede-plan.md](zz%20Archive/editing/editing-supersede-plan.md) (decisions 10, 12, 14), [review-supersede-correctness.md](review-supersede-correctness.md) (closed), [00 Architecture and philosophy/component-detail.md](00%20Architecture%20and%20philosophy/component-detail.md).
+Related: [editing-queue-design.md](editing-queue-design.md) (requirement 7 and "Phase 5 as built"), [editing-supersede-plan.md](../editing-supersede-plan.md) (decisions 10, 12, 14), [review-supersede-correctness.md](../../../review-supersede-correctness.md) (closed), [00 Architecture and philosophy/component-detail.md](../../../00%20Architecture%20and%20philosophy/component-detail.md).
 
 ## Aim of the consolidated Activity UI (operator, 29 November 2026)
 
@@ -60,7 +68,7 @@ All of it is `sessionStorage` (per tab) unless stated. `sessionStorage` can be c
 
 ### 3.1 Work journal (`lib/work-journal.ts`)
 
-The journal owns unfinished metadata and Full frame work, not terminal Activity: it closes when work finishes or is abandoned on a storage failure. Metadata uses a header, state string and bounded detail pages; Full frame uses a single record. See [journal layout](zz%20Archive/editing/editing-journal-layout.md) for keys, encoding and recovery mechanics, and [supersede review](review-supersede-correctness.md) D1 for the removal of the old post-reload lane lock.
+The journal owns unfinished metadata and Full frame work, not terminal Activity: it closes when work finishes or is abandoned on a storage failure. Metadata uses a header, state string and bounded detail pages; Full frame uses a single record. See [journal layout](../editing-journal-layout.md) for keys, encoding and recovery mechanics, and [supersede review](../../../review-supersede-correctness.md) D1 for the removal of the old post-reload lane lock.
 
 On a real reload with editing enabled, recovery requires the work's Web Lock; non-reload startups discard copied records before claiming them. A failed claim can also mean Web Locks are unavailable, so today's "another tab" message overstates the cause. Manual crop recovery is separate (section 3.2). Metadata recovery continues provably unsent work and a separately guarded derived Rights step; missing or unreadable state is unknown, and potentially sent requests are observed rather than resent. Full frame uncertain work is protected by its crop lock. The journal's metadata `checkpointAt` is an upper bound on send time, not an individual send time (section 5).
 
@@ -119,7 +127,7 @@ No IndexedDB and no `BroadcastChannel` exist; cross-tab coordination is `navigat
 | Upload follow-ups (filename Description, preset labels) | Follow-up rows inside the upload attempt (`reportUploadFollowups`: label, summary, pending, attention) | "Metadata: Check the image: one or more edits were not confirmed before reload."; the descriptor now also records which kind (description or labels) was not sent, in flight or unconfirmed, and why (editing off, session lost); with editing off the row stays non-attention | No |
 | Full frame crops | Selection indicator `extra` (progress and per-image issues "Full frame: n not saved") | Receipt statuses incl. uncertain and unsent, reason "Reload page"; a finished batch with rejected, unsent, uncertain or never-visible crops also records one `full-frame` Activity entry (not displayed yet) | No |
 | Manual crop | Editor saving state; toasts "Crop saved but not yet visible", "Could not confirm whether the crop was saved", "Grid rejected the crop", "Crop was not sent" | Crop lock after uncertainty; each of those outcomes also records one `crop` Activity entry per image (not displayed yet) | No |
-| Session expiry | Quiet renewal first (nothing shown); only when it fails: `reloadRequired` on affected items, existing "Reload page" wording, fenced editors and the centred `SessionNotice`. An in-flight change refused by authentication is held for sign-in and then resent; no auth address or a different account requires reload. See [reauth.md](00%20Architecture%20and%20philosophy/reauth.md) | Fence clears on verified same-account sign-in; already-halted unsent work is not resumed | n/a |
+| Session expiry | Quiet renewal first (nothing shown); only when it fails: `reloadRequired` on affected items, existing "Reload page" wording, fenced editors and the centred `SessionNotice`. An in-flight change refused by authentication is held for sign-in and then resent; no auth address or a different account requires reload. See [reauth.md](../../../00%20Architecture%20and%20philosophy/reauth.md) | Fence clears on verified same-account sign-in; already-halted unsent work is not resumed | n/a |
 | Superseded | Counted in `metadataSaveStatus` ("1 superseded"); `observation: "superseded"` items are routine, not issues; upload follow-ups report it with `attention: false` | Wording left to the messaging rework (plan decision 14c) | n/a |
 
 ### 4.3 Surfaces that could carry planned items (not built)
@@ -336,7 +344,7 @@ Persistence: `kupua:activity:v1`, `{ v: 1, entries: ActivityEntry[], dropped: nu
 | 3 | A12 to A14 and A13: recovery failures and discards visible, using the O9 classes | Unit; one reload journey with editing off |
 | 4 | Crops, Full frame, collection admin (A6, A5, A17) | Unit and e2e |
 | 5 | Upload follow-ups and storage warnings (A7, A8) | Unit and e2e |
-| 6 | Session expiry per operation (O8) with `cause` and the per-operation record. **Re-authentication itself and its seams are already built** (30 November 2026, see section 16 and [reauth.md](00%20Architecture%20and%20philosophy/reauth.md)): the loss snapshot (`getGridSessionLoss`: `lostAt`, `status`) and the "restored" notification (`subscribeGridSessionRestoration`) exist; what remains is recording `cause`, `lostAt` and `sentAt` on the operation record at the owner's terminal transition, and the "review and submit a new edit" path for work that was never sent | Unit and e2e |
+| 6 | Session expiry per operation (O8) with `cause` and the per-operation record. **Re-authentication itself and its seams are already built** (30 November 2026, see section 16 and [reauth.md](../../../00%20Architecture%20and%20philosophy/reauth.md)): the loss snapshot (`getGridSessionLoss`: `lostAt`, `status`) and the "restored" notification (`subscribeGridSessionRestoration`) exist; what remains is recording `cause`, `lostAt` and `sentAt` on the operation record at the owner's terminal transition, and the "review and submit a new edit" path for work that was never sent | Unit and e2e |
 | 7 | Details panel drafts (A15, O10), scope and write policy in section 11b | Unit and e2e reload journey; typing latency check |
 
 Slice 1 is the smallest that proves persistence end to end; slices 2 onward only add producers.
@@ -362,13 +370,13 @@ Decisions from session 4 (slice 7, `lib/details-draft-persistence.ts`): the plan
 
 ## 15. Receipt rebuild cost for very large saves
 
-The unbounded `runSave` progress path repeatedly rebuilds accumulated receipts for large non-scalar saves; grouped and large scalar saves already have a bounded path. Existing measurements and their limits are in "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](editing-performance-evidence.md); the related code finding is P3 in [editing-cost-ledger.md](zz%20Archive/editing/2026-11-23-editing-audit/editing-cost-ledger.md). Receipt cost alone has not been measured in a real browser.
+The unbounded `runSave` progress path repeatedly rebuilds accumulated receipts for large non-scalar saves; grouped and large scalar saves already have a bounded path. Existing measurements and their limits are in "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](../../../editing-performance-evidence.md); the related code finding is P3 in [editing-cost-ledger.md](../2026-11-23-editing-audit/editing-cost-ledger.md). Receipt cost alone has not been measured in a real browser.
 
 For slice 0, use that evidence and measure only an unanswered question before changing publication. A possible generic fix is bounded progress with full items retained for the finished receipt, not a separate Activity projection. First inventory readers of unfinished `save.items`, including pending pills, derived Rights and label steps; preserve their behavior and decide whether counts-only live display is acceptable for large non-scalar saves. Use the existing `KUPUA_RECEIPT_SCALE=1` test for progress counts and final receipts. Selection hydration and range walks are separate, out-of-scope costs.
 
 ## 16. Re-authentication and Activity (O8)
 
-Kupua's quiet renewal and interactive same-account recovery are built. Authentication-refused changes can be held and resent after recovery; work halted before it started remains unsent. The [reauthentication guide](00%20Architecture%20and%20philosophy/reauth.md) owns the protocol, fallback behavior and known limits. The existing session-loss snapshot and restoration notification provide the inputs for slice 6 (built in session 3); nothing displays the records yet.
+Kupua's quiet renewal and interactive same-account recovery are built. Authentication-refused changes can be held and resent after recovery; work halted before it started remains unsent. The [reauthentication guide](../../../00%20Architecture%20and%20philosophy/reauth.md) owns the protocol, fallback behavior and known limits. The existing session-loss snapshot and restoration notification provide the inputs for slice 6 (built in session 3); nothing displays the records yet.
 
 Rules for the Activity work to coexist with the built reauth:
 
@@ -424,7 +432,7 @@ than creating a second Activity record with independent dismissal.
   reload recovery read-only. It cannot treat the absence of a label as proof
   it was never applied. An upload that becomes visible only after reload may
   need manual metadata review; do not create an issue solely from stale intent.
-- **Large Upload recovery ([KUP-063](bug-backlog.md#kup-063), 1 December, local run):** a 3,480-file
+- **Large Upload recovery ([KUP-063](../../../bug-backlog.md#kup-063), 1 December, local run):** a 3,480-file
   hosted batch exceeded the 2 MiB local descriptor budget while transfers
   continued. At 607 seconds all 3,480 storage PUTs had returned 200, but the
   retained descriptor had status IDs for only 2,992 of the 3,480 attempts whose
@@ -436,7 +444,7 @@ than creating a second Activity record with independent dismissal.
   consequence and a durable warning are sufficiently clear during a long batch.
   Do not silently discard other active records or treat a missing saved ID as
   proof that no transfer occurred.
-- **Large Upload observation deadline ([KUP-062](bug-backlog.md#kup-062), same run):** many accepted transfers
+- **Large Upload observation deadline ([KUP-062](../../../bug-backlog.md#kup-062), same run):** many accepted transfers
   became uncertain after the five-minute observation window. A first sample
   of 43 uncertain images was already indexed with no filename Description;
   ten sampled loader statuses were COMPLETED. Later, an evenly spaced sample
@@ -465,7 +473,7 @@ than creating a second Activity record with independent dismissal.
   The selection disclosure correctly said `Title: 1 not saved`, and `Select
   only this image` selected the rejected image. The field signal instead said
   `Title not confirmed` and `Couldn't verify the change. It may have saved.`
-  [The submitted-field state](../../src/components/MetadataEditing.tsx#L68)
+  [The submitted-field state](../../../../../src/components/MetadataEditing.tsx#L68)
   tests whether every item is not saved, including successful peers, so a mixed
   successful/rejected batch falls through to not confirmed. Reconcile the
   surfaces in the messaging work while retaining genuinely uncertain outcomes.
@@ -480,8 +488,8 @@ than creating a second Activity record with independent dismissal.
   acknowledged and three re-applications; the later Byline and re-applications
   were observed. Nevertheless, the Rights form said `Not confirmed`, and the
   selection disclosure said `Category: 3 not confirmed`. The
-  [field success check](../../src/components/MetadataEditing.tsx#L68) and
-  [selection issue aggregation](../../src/components/MetadataEditing.tsx#L365)
+  [field success check](../../../../../src/components/MetadataEditing.tsx#L68) and
+  [selection issue aggregation](../../../../../src/components/MetadataEditing.tsx#L365)
   treat these superseded observations as issues. Keep genuinely unconfirmed
   Rights or derived writes visible, but do not report routine supersession as
   a failure. The Byline and creator values used were concatenated by the browser
@@ -491,11 +499,11 @@ than creating a second Activity record with independent dismissal.
   editing while only two of three selected images were cached. Independent
   reads showed all three images and nonempty Descriptions. Distinguish unknown
   selection metadata from genuinely empty fields; the underlying recovery and
-  hydration investigation, including its clean-reload control, is [KUP-061](bug-backlog.md#kup-061).
+  hydration investigation, including its clean-reload control, is [KUP-061](../../../bug-backlog.md#kup-061).
 - Automatic filename descriptions and preset labels use the metadata editor
-  ([submission](../../src/main.tsx)), while their upload attempt also records
+  ([submission](../../../../../src/main.tsx)), while their upload attempt also records
   follow-up needs. An unconfirmed automatic save can create a metadata retry
-  entry through the generic [recorders](../../src/stores/metadata-editor-store.ts)
+  entry through the generic [recorders](../../../../../src/stores/metadata-editor-store.ts)
   and a need in the upload descriptor. Whether wiring both surfaces would show
   a duplicate is unverified: trace presentation, resolution and dismissal before
   choosing a filter, and do not remove a needed retry action to hide a message.
@@ -510,9 +518,9 @@ than creating a second Activity record with independent dismissal.
   disclosure said `Description not confirmed on 1 other image`, with Dismiss
   only. Reload removed the warning; both displayed values remained correct. No
   write was repeated. This was a controlled lost response, not a natural outage.
-  [The form success check](../../src/components/MetadataEditing.tsx#L255)
+  [The form success check](../../../../../src/components/MetadataEditing.tsx#L255)
   treats an unknown write as unsuccessful even when observed, whereas
-  [retry recording](../../src/stores/metadata-editor-store.ts#L727) skips an
+  [retry recording](../../../../../src/stores/metadata-editor-store.ts#L727) skips an
   observed item. Reconcile these states without presenting an obsolete issue
   after the system establishes success. A matching later value alone is not an
   acknowledgement of the original write; retain genuinely unresolved outcomes.
@@ -522,8 +530,8 @@ than creating a second Activity record with independent dismissal.
   independent reads found both peers unchanged. The receipt and stored Activity
   entry classified both as `not-sent`, but after reload the Upload form showed
   no notice although the entry remained stored and neither peer had the value.
-  The [preflight failure path](../../src/stores/metadata-editor-store.ts#L888)
-  marks work not started; the [issue summary](../../src/components/EditIssueDisclosure.tsx#L7)
+  The [preflight failure path](../../../../../src/stores/metadata-editor-store.ts#L888)
+  marks work not started; the [issue summary](../../../../../src/components/EditIssueDisclosure.tsx#L7)
   groups it as not saved. The planned Activity UI should expose unresolved
   not-sent work and an explicit review path, without automatically submitting it.
 - **Later success must not resurface the old issue (1 December):** after the
@@ -533,8 +541,8 @@ than creating a second Activity record with independent dismissal.
   metadata was unchanged. The original two-image `not-sent` Activity entry
   remained in session storage even after another reload, although the Upload
   form no longer showed an issue. The current
-  [retry cleanup](../../src/stores/metadata-editor-store.ts#L717) resolves retry
-  entries, while [batch-issue recording](../../src/stores/metadata-editor-store.ts#L753)
+  [retry cleanup](../../../../../src/stores/metadata-editor-store.ts#L717) resolves retry
+  entries, while [batch-issue recording](../../../../../src/stores/metadata-editor-store.ts#L753)
   has no corresponding success resolution. Do not surface that stale entry
   when wiring Activity. A partial later success must not erase unresolved
   peers; preserve the distinction between confirmed, unresolved and never-sent
@@ -578,7 +586,7 @@ than creating a second Activity record with independent dismissal.
   and storage limits were 512 MiB. This is a held-response local control, not
   an interrupted byte transfer or production-capacity measurement.
 - **Ownership:** the missing filename follow-up after a verified recheck is the
-  separate correctness/recovery issue [KUP-064](bug-backlog.md#kup-064). This
+  separate correctness/recovery issue [KUP-064](../../../bug-backlog.md#kup-064). This
   Upload Activity section owns the missing warning, truthful classification
   and reselect guidance; its design must preserve uncertain outcomes and must
   not automatically replay transfers or edits.

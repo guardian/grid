@@ -1,8 +1,7 @@
 # Scrubber Ticks, Labels, and Tooltip — Reference
 
 > How the scrubber's coordinate system, tick marks, tooltip, and null zone
-> work together. Read this to understand the design; see `changelog.md`
-> for how we got here.
+> work together.
 
 ## The Single Coordinate System
 
@@ -23,11 +22,9 @@ Where:
 
 **`positionFromY` (hover/click)** reverses the mapping: `position = round((clientY − rect.top) / maxThumbTop × maxPosition)`. Pixels below `maxThumbTop` clamp to `maxPosition`.
 
-**`positionFromDragY` (drag)** uses the same `maxTop` denominator.
-
-This unification was the fix for the original coordinate bug — `positionFromY`
-previously used `trackHeight` as denominator while ticks used `maxThumbTop`,
-causing hover at a tick's pixel to resolve to a different position.
+**`positionFromDragY` (drag)** uses the same `maxThumbTop` denominator. Forward
+placement and reverse lookup share the thumb's reachable pixel range, so a tick
+position and a hover at that tick use the same coordinate mapping.
 
 ## Tick Placement
 
@@ -46,10 +43,9 @@ Ticks are placed at **position** (doc count), not at **time**. This means:
 - Dense periods (many uploads) → ticks spread wide on the track
 - Sparse periods (few uploads) → ticks cluster together
 
-This is an explicit **design decision** (locked in 4 Apr 2026): the tick
-spacing functions as a **density map**. The visual compression of sparse
-ticks and expansion of dense ticks tells the user at a glance where content
-is concentrated. We never linearise ticks by time.
+Tick spacing functions as a **density map**. The visual compression of sparse
+ticks and expansion of dense ticks shows where content is concentrated. Ticks
+are not linearised by time.
 
 The route memoizes ticks by sort, total and the primary/null-zone distribution
 identities. Equal bucket counts or result totals do not imply equal tick data.
@@ -133,8 +129,8 @@ intentionally different in verbosity.
 | `totalSpan < 28 days` | Day Mon Time | `3 Apr 15:30` |
 | Default | Day Mon Year | `1 Aug 2025` |
 
-The decision is based on `totalSpanMs` (not local) to prevent format
-twitching when local density varies at distribution edges.
+Granularity uses `totalSpanMs` (not local) to prevent format twitching when
+local density varies at distribution edges.
 
 ## Null Zone
 
@@ -188,11 +184,9 @@ position → float ratio → round(pixel) → float ratio' → round(position')
 position' may be ±1 from position
 ```
 
-This matters only when a ±1 drift crosses a bucket boundary — i.e. when
-buckets are very small (10–50 docs). In practice this only affects tiny
-tail-end buckets at the edges of large datasets. Not worth fixing — the
-alternative (storing per-tick position maps or using floating-point pixels)
-adds complexity for zero real-world UX improvement.
+This matters when a ±1 drift crosses a bucket boundary, particularly for
+small buckets. The mapping remains approximate to one result at pixel and
+bucket boundaries.
 
 ## ES Aggregation Internals
 
