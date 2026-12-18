@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { createServer } from "vite";
 import type { useSearchStore } from "../../src/stores/search-store";
@@ -24,6 +24,189 @@ test.afterAll(async () => {
   await vite?.close();
   for (const [key, value] of Object.entries(previous ?? {})) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+});
+
+async function rightsSubstitutionFixture(page: Page, fixture: string) {
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await page.route(fixture, route => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Rights substitution fixture</title>" }));
+  await page.route(/\/src\/lib\/metadata-operation\.ts(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const marker = "if (!entries.length) {";
+    if (source.split(marker).length !== 2) throw Error("Rights read boundary changed");
+    const substitution = `const opportunistic = new Set();
+    if (globalThis.__rightsSubstitution !== "current" && entries.length) {
+      const limit = Math.min(200, entries.length + 8, entries.length + globalThis.__rightsOpportunityBudget);
+      const originalDeadline = Math.max(...entries.map(([, item]) => item.laterDue ?? item.deadline));
+      for (const entry of waiting) {
+        const item = entry[1];
+        if (entries.length >= limit) break;
+        if (item.attempts === 1 && item.laterDue !== void 0 && item.laterDue <= originalDeadline && item.due > Date.now() && item.due <= Date.now() + 600) {
+          entries.push(entry);
+          opportunistic.add(entry[0]);
+          globalThis.__rightsOpportunityBudget--;
+        }
+      }
+    }\n    `;
+    const transition = "for (const [id, item] of entries) if (waiting.has(id)) {";
+    if (source.split(transition).length !== 2) throw Error("Rights retry boundary changed");
+    await route.fulfill({ response, body: source.replace(marker, substitution + marker).replace(transition,
+      `${transition}\n      if (globalThis.__rightsSubstitution === "retain" && opportunistic.has(id)) continue;`) });
+  });
+}
+
+test("Rights optional-read substitution exposes early and late visibility", async ({ page }) => {
+  const fixture = `${origin}/__rights-substitution`;
+  await rightsSubstitutionFixture(page, fixture);
+  await page.clock.install({ time: new Date("2026-12-18T12:00:00Z") });
+  type Snapshot = { reads: { at: number; ids: string[] }[]; matches: Record<string, number> };
+  type FixtureWindow = typeof window & { rightsProbe: { startHost: () => void; snapshot: () => Snapshot } };
+  const results: Snapshot[] = [];
+  for (const candidate of ["current", "substitute", "retain"]) {
+    await page.goto(fixture);
+    await page.evaluate(async ([operationPath, enrichmentPath, enabled]) => {
+      Object.assign(globalThis, { __rightsSubstitution: enabled, __rightsOpportunityBudget: 8 });
+      const { createRightsReadback } = await import(operationPath) as typeof import("../../src/lib/metadata-operation");
+      const { attachEnrichment } = await import(enrichmentPath) as typeof import("../../src/stores/enrichment-store");
+      const originTime = Date.now(), value = { category: "pay-to-use" } as const;
+      const reads: { at: number; ids: string[] }[] = [], matches: Record<string, number> = {};
+      const resource = (id: string) => ({ links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] });
+      const command = (id: string) => ({ imageId: id, resource: resource(id), operation: "edit-rights" as const, value });
+      const observe = createRightsReadback(async ids => {
+        const at = Date.now() - originTime;
+        reads.push({ at, ids: [...ids] });
+        return ids.map(id => {
+          const visible = id === "host" || at >= (id === "early" ? 300 : id === "late" ? 700 : 0);
+          const image = { id, metadata: {}, uploadTime: "", uploadedBy: "fixture", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+            usageRights: value, userMetadata: { usageRights: visible ? value : {}, metadata: {} } };
+          attachEnrichment(image, { resource: id === "grant" && at < 700 ? { links: [] } : resource(id) });
+          return image;
+        });
+      });
+      const start = (id: string) => { void observe(command(id), "[]").then(seen => { if (seen) matches[id] = Date.now() - originTime; }); };
+      for (const id of ["early", "late", "grant"]) start(id);
+      (window as FixtureWindow).rightsProbe = { startHost: () => start("host"), snapshot: () => ({ reads, matches }) };
+    }, ["/src/lib/metadata-operation.ts", "/src/stores/enrichment-store.ts", candidate]);
+    await page.clock.runFor(400);
+    await page.evaluate(() => (window as FixtureWindow).rightsProbe.startHost());
+    await page.clock.runFor(3_000);
+    results.push(await page.evaluate(() => (window as FixtureWindow).rightsProbe.snapshot()));
+  }
+  console.log(JSON.stringify({ rightsSubstitution: results }));
+  const [current, candidate, retained] = results;
+  for (const id of ["early", "late", "grant"]) expect(current.matches[id]).toBeGreaterThanOrEqual(1000);
+  for (const id of ["early", "late", "grant"]) expect(current.matches[id]).toBeLessThan(1010);
+  expect(candidate.matches.early).toBeGreaterThanOrEqual(400);
+  expect(candidate.matches.early).toBeLessThan(410);
+  for (const id of ["late", "grant"]) expect(candidate.matches[id]).toBeGreaterThanOrEqual(3333);
+  for (const id of ["late", "grant"]) expect(candidate.matches[id]).toBeLessThan(3343);
+  expect(current.reads.map(read => read.ids)).toEqual([["early", "late", "grant"], ["host"], ["early", "late", "grant"]]);
+  expect(candidate.reads.map(read => read.ids)).toEqual([["early", "late", "grant"], ["host", "early", "late", "grant"], ["late", "grant"]]);
+  expect(retained.matches.early).toBeGreaterThanOrEqual(400);
+  expect(retained.matches.early).toBeLessThan(410);
+  for (const id of ["late", "grant"]) expect(retained.matches[id]).toBeGreaterThanOrEqual(1000);
+  for (const id of ["late", "grant"]) expect(retained.matches[id]).toBeLessThan(1010);
+  expect(retained.reads.map(read => read.ids)).toEqual([["early", "late", "grant"], ["host", "early", "late", "grant"], ["late", "grant"]]);
+});
+
+test("Rights bounded opportunities only improve a fully ready completion tail", async ({ page }) => {
+  const fixture = `${origin}/__rights-opportunity-scale`;
+  await rightsSubstitutionFixture(page, fixture);
+  await page.clock.install({ time: new Date("2026-12-18T12:00:00Z") });
+  type Snapshot = { completed: number; lastMatch: number; calls: number; ids: number; remainingBudget: number };
+  type FixtureWindow = typeof window & { rightsScale: { startHost: () => void; snapshot: () => Snapshot } };
+  const results: Record<string, Snapshot> = {};
+  for (const [mode, mixed] of [["current", false], ["retain", false], ["current", true], ["retain", true]] as const) {
+    await page.goto(fixture);
+    await page.evaluate(async ([operationPath, enrichmentPath, variant, readiness]) => {
+      Object.assign(globalThis, { __rightsSubstitution: variant, __rightsOpportunityBudget: 8 });
+      const { createRightsReadback } = await import(operationPath) as typeof import("../../src/lib/metadata-operation");
+      const { attachEnrichment } = await import(enrichmentPath) as typeof import("../../src/stores/enrichment-store");
+      const originTime = Date.now(), value = { category: "pay-to-use" } as const;
+      const resource = (id: string) => ({ links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] });
+      const completed = new Map<string, number>();
+      let calls = 0, requested = 0;
+      const observe = createRightsReadback(async ids => {
+        calls++; requested += ids.length;
+        const at = Date.now() - originTime;
+        return ids.map(id => {
+          const tail = /^tail-(\d+)$/.exec(id);
+          const visible = !tail || at >= (readiness === "mixed" && Number(tail[1]) >= 6 ? 700 : 300);
+          const image = { id, metadata: {}, uploadTime: "", uploadedBy: "fixture", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+            usageRights: value, userMetadata: { usageRights: visible ? value : {}, metadata: {} } };
+          attachEnrichment(image, { resource: resource(id) });
+          return image;
+        });
+      });
+      const start = (id: string) => { void observe({ imageId: id, resource: resource(id), operation: "edit-rights", value }, "[]")
+        .then(seen => { if (seen) completed.set(id, Date.now() - originTime); }); };
+      for (let index = 0; index < 91; index++) start(`ready-${index}`);
+      for (let index = 0; index < 8; index++) start(`tail-${index}`);
+      (window as FixtureWindow).rightsScale = { startHost: () => start("host"), snapshot: () => ({ completed: completed.size,
+        lastMatch: Math.max(...completed.values()), calls, ids: requested,
+        remainingBudget: (globalThis as typeof globalThis & { __rightsOpportunityBudget: number }).__rightsOpportunityBudget }) };
+    }, ["/src/lib/metadata-operation.ts", "/src/stores/enrichment-store.ts", mode, mixed ? "mixed" : "ready"]);
+    await page.clock.runFor(400);
+    await page.evaluate(() => (window as FixtureWindow).rightsScale.startHost());
+    await page.clock.runFor(800);
+    results[`${mode}-${mixed ? "mixed" : "ready"}`] = await page.evaluate(() => (window as FixtureWindow).rightsScale.snapshot());
+  }
+  console.log(JSON.stringify({ rightsOpportunityScale: results }));
+  expect(Object.values(results).every(result => result.completed === 100)).toBe(true);
+  expect(results["current-ready"].lastMatch - results["retain-ready"].lastMatch).toBeGreaterThan(500);
+  expect(Math.abs(results["current-mixed"].lastMatch - results["retain-mixed"].lastMatch)).toBeLessThan(20);
+  expect(results["retain-ready"].ids).toBeLessThanOrEqual(results["current-ready"].ids + 8);
+  expect(results["retain-mixed"].ids).toBeLessThanOrEqual(results["current-mixed"].ids + 8);
+});
+
+test("Rights opportunistic reads retain retries and honor session failure", async ({ page }) => {
+  const fixture = `${origin}/__rights-opportunity-failure`;
+  await rightsSubstitutionFixture(page, fixture);
+  await page.clock.install({ time: new Date("2026-12-18T12:00:00Z") });
+  type Snapshot = { outcomes: Record<string, { seen: boolean | "halted"; at: number }>; reads: string[][]; errors: number };
+  type FixtureWindow = typeof window & { rightsFailure: { startHost: () => void; snapshot: () => Snapshot } };
+  const results: Record<string, Snapshot> = {};
+  for (const [mode, failure] of [["current", "read"], ["retain", "read"], ["current", "session"], ["retain", "session"]] as const) {
+    await page.goto(fixture);
+    await page.evaluate(async ([operationPath, enrichmentPath, variant, failureKind]) => {
+      Object.assign(globalThis, { __rightsSubstitution: variant, __rightsOpportunityBudget: 8 });
+      const { createRightsReadback } = await import(operationPath) as typeof import("../../src/lib/metadata-operation");
+      const { attachEnrichment } = await import(enrichmentPath) as typeof import("../../src/stores/enrichment-store");
+      const originTime = Date.now(), value = { category: "pay-to-use" } as const;
+      const resource = (id: string) => ({ links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] });
+      const outcomes: Snapshot["outcomes"] = {}, reads: string[][] = [];
+      let failed = false, errors = 0;
+      const observe = createRightsReadback(async ids => {
+        reads.push([...ids]);
+        if (ids.includes("host") && !failed) { failed = true; throw Object.assign(new Error("controlled failure"), { status: failureKind === "session" ? 419 : 500 }); }
+        const at = Date.now() - originTime;
+        return ids.map(id => {
+          const image = { id, metadata: {}, uploadTime: "", uploadedBy: "fixture", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+            usageRights: value, userMetadata: { usageRights: id === "pending" && at < 700 ? {} : value, metadata: {} } };
+          attachEnrichment(image, { resource: resource(id) });
+          return image;
+        });
+      }, () => { errors++; return failureKind === "session"; });
+      const start = (id: string) => { void observe({ imageId: id, resource: resource(id), operation: "edit-rights", value }, "[]")
+        .then(seen => { outcomes[id] = { seen, at: Date.now() - originTime }; }); };
+      start("pending");
+      (window as FixtureWindow).rightsFailure = { startHost: () => start("host"), snapshot: () => ({ outcomes, reads, errors }) };
+    }, ["/src/lib/metadata-operation.ts", "/src/stores/enrichment-store.ts", mode, failure]);
+    await page.clock.runFor(400);
+    await page.evaluate(() => (window as FixtureWindow).rightsFailure.startHost());
+    await page.clock.runFor(1_100);
+    results[`${mode}-${failure}`] = await page.evaluate(() => (window as FixtureWindow).rightsFailure.snapshot());
+  }
+  console.log(JSON.stringify({ rightsOpportunityFailure: results }));
+  for (const mode of ["current", "retain"]) {
+    expect(results[`${mode}-read`].outcomes.pending.seen).toBe(true);
+    expect(results[`${mode}-read`].outcomes.pending.at).toBeGreaterThanOrEqual(1000);
+    expect(results[`${mode}-read`].outcomes.pending.at).toBeLessThan(1010);
+    expect(results[`${mode}-read`].outcomes.host.seen).toBe(true);
+    expect(results[`${mode}-session`].outcomes).toMatchObject({ pending: { seen: false }, host: { seen: false } });
+    expect(results[`${mode}-session`].reads).toHaveLength(2);
+    expect(results[`${mode}-session`].errors).toBe(1);
   }
 });
 
@@ -315,6 +498,236 @@ test("mixed-edit guard blocks a session renewal resend before transport", async 
   expect(result).toMatchObject({ guardControl: true, error: expect.stringContaining("Mixed-edit guard blocked request"),
     renewals: 1, attempts: 2, trips: 1, cleanup: { restored: true, pending: 0 }, appFetchRestored: true });
   expect(transportAttempts).toBe(1);
+});
+
+test("upload comparison guards a supervised hosted file-input journey", async ({ page }) => {
+  const app = "https://media.local.dev-gutools.co.uk";
+  const api = "https://api.media.local.dev-gutools.co.uk";
+  const loader = "https://loader.media.local.dev-gutools.co.uk";
+  const metadata = "https://media-metadata.local.dev-gutools.co.uk";
+  const storage = "https://localstack.media.local.dev-gutools.co.uk";
+  const controlId = "b".repeat(40);
+  const signed = `${storage}/fixture?X-Amz-Signature=synthetic`;
+  let targetId = "", targetDescription = "", targetSize = 0, queued = false, saved = false, controlChanged = false, localLinks = true;
+  let holdReadback = false, releaseReadback: (() => void) | undefined;
+  let redirectRequests = 0, escapedRedirects = 0;
+  const writes: string[] = [];
+  const row = (id: string, description: string, size: number) => ({ data: { id, metadata: { description },
+    userMetadata: { data: { metadata: { data: { description } }, labels: { data: [] }, usageRights: { data: {} } } },
+    source: { size, mimeType: "image/jpeg" }, usageRights: {} } });
+  await page.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    const headers = { "access-control-allow-origin": app, "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, POST, PUT, OPTIONS", "access-control-allow-headers": "content-type, x-amz-meta-media-id" };
+    const json = (body: unknown, status = 200) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) });
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (url.origin === "https://example.test") { escapedRedirects++; return route.fulfill({ status: 200, headers }); }
+    if (url.origin === app && url.pathname === "/redirect-control") { redirectRequests++; return route.fulfill({ status: 307, headers: { ...headers, location: "https://example.test/redirected" } }); }
+    if (request.url() === `${app}/upload`) return route.fulfill({ contentType: "text/html", body: `<!doctype html><input type="file" multiple><button aria-label="Activity: idle"></button>
+      <script>
+        window.__KUPUA_CONFIG__ = { mediaApiUri: '${api}' };
+        window.fetch = function (...args) { return window.__mixedFetchBridge.relay.apply(this, args); };
+        document.querySelector('input').addEventListener('change', async event => {
+          const file = event.target.files[0];
+          const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', await file.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join('');
+          const button = document.querySelector('button');
+          button.setAttribute('aria-label', 'Activity: 0 of 1 uploads confirmed');
+          await new Promise(requestAnimationFrame);
+          const prepared = await (await fetch('${loader}/prepare', { method: 'POST', body: JSON.stringify({ [id]: file.name }) })).json();
+          await fetch(prepared[id], { method: 'PUT', body: file, headers: { 'x-amz-meta-media-id': id } });
+          await fetch('${loader}/uploadStatus/' + id, { method: 'POST', body: JSON.stringify({ status: 'QUEUED' }) });
+          await fetch('${loader}/uploadStatus/' + id);
+          await fetch('${metadata}/metadata/' + id + '/metadata', { method: 'PUT', body: JSON.stringify({ data: { description: file.name.replace(/\\.[^.]+$/, '') } }) });
+          button.setAttribute('aria-label', 'Activity: 1 just uploaded');
+        });
+      </script>` });
+    if (url.origin === api && url.pathname === "/") return json({ links: [{ rel: "loader", href: localLinks ? `${loader}/` : "https://example.test/" }, { rel: "edits", href: `${metadata}/` }] });
+    if (url.origin === api && url.pathname === "/images/mget") {
+      const ids = request.postDataJSON().ids as string[];
+      if (holdReadback) await new Promise<void>(resolve => { releaseReadback = resolve; });
+      return json({ data: ids.flatMap(id => id === controlId ? [row(controlId, controlChanged ? "changed" : "control", 3)] : id === targetId && saved ? [row(targetId, targetDescription, targetSize)] : []) });
+    }
+    if (url.origin === loader && url.pathname === "/prepare") {
+      const data = request.postDataJSON();
+      targetId = Object.keys(data)[0];
+      targetDescription = data[targetId].replace(/\.[^.]+$/, "");
+      writes.push("prepare");
+      return json({ [targetId]: signed });
+    }
+    if (url.origin === storage && request.method() === "PUT") { targetSize = request.postDataBuffer()?.length ?? 0; writes.push("storage"); return json({}); }
+    if (url.origin === loader && url.pathname.startsWith("/uploadStatus/")) {
+      if (request.method() === "POST") { queued = true; writes.push("queued"); return json({}); }
+      return json(queued ? { data: { status: "COMPLETED" } } : {}, queued ? 200 : 404);
+    }
+    if (url.origin === metadata && request.method() === "PUT") { saved = true; writes.push("description"); return json({}); }
+    return route.abort();
+  });
+  await page.addInitScript({ path: resolve("exploration/experiments/mixed-fetch-bootstrap.js") });
+  await page.goto(`${app}/upload`);
+  await page.addScriptTag({ path: resolve("exploration/experiments/upload-comparison-local.js") });
+  await page.evaluate(controlId => {
+    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode: "hosted", count: 2, controlId,
+      confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
+  }, controlId);
+  await page.locator("#upload-comparison-files").setInputFiles([
+    { name: "one.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abc") },
+    { name: "two.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abc") },
+  ]);
+  expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toEqual({ ready: false, reason: "duplicate identity" });
+  await page.locator("#upload-comparison-files").setInputFiles([
+    { name: "one.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abc") },
+    { name: "two.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abcd") },
+  ]);
+  expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true, count: 2 });
+  expect(await page.evaluate(() => (window as any).uploadComparison.cleanup())).toEqual({ restored: true, pending: 0 });
+  expect(writes).toEqual([]);
+  await page.evaluate(controlId => {
+    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode: "hosted", count: 1, controlId,
+      confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
+  }, controlId);
+  await page.locator("#upload-comparison-files").setInputFiles({ name: "fixture.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abc") });
+  expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true, count: 1, controlVerified: true, guardControlled: true });
+  const redirectControl = await page.evaluate(app => new Promise<{ blocked: boolean; status: number; blockedURI: string }>(resolve => {
+    let blocked = false;
+    let blockedURI = "";
+    const request = new XMLHttpRequest();
+    const finish = () => { clearTimeout(timer); removeEventListener("securitypolicyviolation", violation); resolve({ blocked, status: request.status, blockedURI }); };
+    const timer = setTimeout(finish, 1000);
+    const violation = (event: SecurityPolicyViolationEvent) => {
+      if (event.effectiveDirective === "connect-src" && !event.blockedURI.startsWith("https://example.invalid")) {
+        blocked = true; blockedURI = event.blockedURI; finish();
+      }
+    };
+    addEventListener("securitypolicyviolation", violation);
+    request.open("GET", `${app}/redirect-control`); request.send();
+  }), app);
+  expect({ ...redirectControl, redirectRequests, escapedRedirects }).toMatchObject({ blocked: true, redirectRequests: 1, escapedRedirects: 0 });
+  expect(await page.evaluate(() => (window as any).uploadComparison.run())).toMatchObject({ started: true });
+  await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ receiptMs: expect.any(Number), guard: { pending: 0, byKind: { status: { completed: 1 }, description: { ok: 1 } } } });
+  const result = await page.evaluate(() => (window as any).uploadComparison.finish());
+  expect(result).toMatchObject({ complete: true, result: { count: 1, verification: [{ returned: 1, exact: 1, raw: 1, source: 1, controlUnchanged: true }], cleanup: { restored: true, pending: 0 } } });
+  expect(writes).toEqual(["prepare", "storage", "queued", "description"]);
+
+  queued = false; saved = false;
+  await page.evaluate(controlId => {
+    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode: "hosted", count: 1, controlId,
+      confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
+  }, controlId);
+  await page.locator("#upload-comparison-files").setInputFiles({ name: "second.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abcd") });
+  expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true });
+  expect(await page.evaluate(() => (window as any).uploadComparison.run())).toMatchObject({ started: true });
+  await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ receiptMs: expect.any(Number), guard: { pending: 0, byKind: { status: { completed: 1 }, description: { ok: 1 } } } });
+  expect(await page.evaluate(async () => {
+    const original = Object.getOwnPropertyDescriptor(performance, "now");
+    const now = performance.now.bind(performance);
+    Object.defineProperty(performance, "now", { configurable: true, value: () => now() + 121_000 });
+    try { return await (window as any).uploadComparison.finish(); }
+    finally { if (original) Object.defineProperty(performance, "now", original); else delete (performance as any).now; }
+  })).toMatchObject({ complete: false, reason: "unsettled or failed" });
+  controlChanged = true;
+  expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: false, reason: "control changed" });
+  controlChanged = false; holdReadback = true;
+  await page.evaluate(() => { (window as any).finishResult = (window as any).uploadComparison.finish(); });
+  await expect.poll(() => Boolean(releaseReadback)).toBe(true);
+  expect(await page.evaluate(async () => {
+    try { await (window as any).__mixedFetchBridge.relay.call(window, "https://example.test/", { method: "PUT" }); return false; }
+    catch { return true; }
+  })).toBe(true);
+  releaseReadback?.();
+  expect(await page.evaluate(() => (window as any).finishResult)).toMatchObject({ complete: false, reason: "unsettled or failed" });
+  expect(await page.evaluate(() => typeof (window as any).__mixedFetchBridge.dispatch)).toBe("function");
+  expect(await page.evaluate(() => (window as any).uploadComparison.cleanup({ settled: true }))).toEqual({ restored: true, pending: 0 });
+
+  localLinks = false;
+  await page.evaluate(controlId => {
+    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode: "hosted", count: 1, controlId,
+      confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
+  }, controlId);
+  await page.locator("#upload-comparison-files").setInputFiles({ name: "third.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abcde") });
+  expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toEqual({ ready: false, reason: "non-local service discovery" });
+  expect(await page.evaluate(() => (window as any).uploadComparison.cleanup())).toEqual({ restored: true, pending: 0 });
+  expect(writes).toEqual(["prepare", "storage", "queued", "description", "prepare", "storage", "queued", "description"]);
+});
+
+test("upload comparison waits beyond Kahuna's uploaded counter for metadata", async ({ page }) => {
+  const app = "https://media.local.dev-gutools.co.uk";
+  const api = "https://api.media.local.dev-gutools.co.uk";
+  const loader = "https://loader.media.local.dev-gutools.co.uk";
+  const metadata = "https://media-metadata.local.dev-gutools.co.uk";
+  const storage = "https://localstack.media.local.dev-gutools.co.uk";
+  const controlId = "b".repeat(40);
+  const signed = `${storage}/fixture?X-Amz-Signature=synthetic`;
+  let targetId = "", queued = false, saved = false, releaseDescription: (() => void) | undefined;
+  const writes: string[] = [];
+  const row = (id: string, description: string) => ({ data: { id, metadata: { description },
+    userMetadata: { data: { metadata: { data: { description } }, labels: { data: [] }, usageRights: { data: {} } } },
+    source: { size: 3, mimeType: "image/jpeg" }, usageRights: {} } });
+  await page.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    const headers = { "access-control-allow-origin": app, "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, POST, PUT, OPTIONS", "access-control-allow-headers": "content-type, x-amz-meta-media-id" };
+    const json = (body: unknown, status = 200) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) });
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (request.url() === `${app}/upload`) return route.fulfill({ contentType: "text/html", body: `<!doctype html><input type="file" multiple><ui-upload-jobs></ui-upload-jobs>
+      <script>
+        window._clientConfig = { shouldUploadStraightToBucket: true };
+        const controller = { jobs: [], remaining: 0 };
+        window.angular = { element: () => ({ data: () => controller }) };
+        const xhr = (method, url, body) => new Promise((resolve, reject) => {
+          const request = new XMLHttpRequest(); request.open(method, url); request.withCredentials = true;
+          request.onload = () => resolve(JSON.parse(request.responseText)); request.onerror = reject; request.send(body);
+        });
+        document.querySelector('input').addEventListener('change', async event => {
+          const file = event.target.files[0];
+          const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', await file.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join('');
+          controller.jobs = [{ name: file.name, status: 'uploading' }]; controller.remaining = 1;
+          const prepared = await xhr('POST', '${loader}/prepare', JSON.stringify({ [id]: file.name }));
+          await fetch(prepared[id], { method: 'PUT', body: file, headers: { 'x-amz-meta-media-id': id } });
+          await xhr('POST', '${loader}/uploadStatus/' + id, JSON.stringify({ status: 'QUEUED' }));
+          await xhr('GET', '${loader}/uploadStatus/' + id);
+          controller.jobs[0].status = 'uploaded'; controller.remaining = 0;
+          await xhr('PUT', '${metadata}/metadata/' + id + '/metadata', JSON.stringify({ data: { description: 'fixture' } }));
+        });
+      </script>` });
+    if (url.origin === api && url.pathname === "/") return json({ links: [{ rel: "loader", href: `${loader}/` }, { rel: "edits", href: `${metadata}/` }] });
+    if (url.origin === api && url.pathname === "/images/mget") {
+      const ids = request.postDataJSON().ids as string[];
+      return json({ data: ids.flatMap(id => id === controlId ? [row(controlId, "control")] : id === targetId && saved ? [row(targetId, "fixture")] : []) });
+    }
+    if (url.origin === loader && url.pathname === "/prepare") {
+      targetId = Object.keys(request.postDataJSON())[0]; writes.push("prepare"); return json({ [targetId]: signed });
+    }
+    if (url.origin === storage && request.method() === "PUT") { writes.push("storage"); return json({}); }
+    if (url.origin === loader && url.pathname.startsWith("/uploadStatus/")) {
+      if (request.method() === "POST") { queued = true; writes.push("queued"); return json({}); }
+      return json(queued ? { data: { status: "COMPLETED" } } : {}, queued ? 200 : 404);
+    }
+    if (url.origin === metadata && request.method() === "PUT") {
+      writes.push("description");
+      await new Promise<void>(resolve => { releaseDescription = resolve; });
+      saved = true;
+      return json({});
+    }
+    return route.abort();
+  });
+  await page.addInitScript({ path: resolve("exploration/experiments/mixed-fetch-bootstrap.js") });
+  await page.goto(`${app}/upload`);
+  await page.addScriptTag({ path: resolve("exploration/experiments/upload-comparison-local.js") });
+  await page.evaluate(controlId => {
+    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode: "kahuna", count: 1, controlId,
+      confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
+  }, controlId);
+  await page.locator("#upload-comparison-files").setInputFiles({ name: "fixture.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abc") });
+  expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true });
+  expect(await page.evaluate(() => (window as any).uploadComparison.run())).toMatchObject({ started: true });
+  try {
+    await expect.poll(() => Boolean(releaseDescription)).toBe(true);
+    await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ receiptMs: expect.any(Number), uploaded: 1, errors: 0, guard: { pending: 1 } });
+    expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: false, reason: "unsettled or failed" });
+  } finally { releaseDescription?.(); }
+  await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ guard: { pending: 0, byKind: { description: { ok: 1 }, status: { completed: 1 } } } });
+  expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: true, result: { verification: [{ exact: 1, raw: 1, source: 1, controlUnchanged: true }], cleanup: { restored: true, pending: 0 } } });
+  expect(writes).toEqual(["prepare", "storage", "queued", "description"]);
 });
 
 test("mixed-edit guard fixture observes mounted Rights and Description saves", async ({ page }) => {
