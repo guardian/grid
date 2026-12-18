@@ -1,7 +1,6 @@
 import angular from 'angular';
 import Rx from 'rx';
-import Immutable from 'immutable';
-import {OrderedSet} from 'immutable';
+import {OrderedSet, is} from 'immutable';
 
 const orderedSetFactory = angular.module('data-structure.ordered-set-factory', [
 ]);
@@ -14,7 +13,7 @@ orderedSetFactory.value('orderedSetFactory', function() {
     const items$ = operations$.
         startWith(clear()).
         scan(new OrderedSet(), (set, op) => op(set)).
-        distinctUntilChanged(angular.identity, Immutable.is).
+        distinctUntilChanged(angular.identity, is).
         // share across subscriptions, replay for future subscribers
         shareReplay(1);
 

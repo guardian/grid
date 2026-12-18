@@ -2,7 +2,7 @@ import angular from 'angular';
 import 'ui-router-extras';
 import Rx from 'rx';
 import 'rx-dom';
-import Immutable from 'immutable';
+import {is} from 'immutable';
 import {getCollectionsFromQuery} from '../search-query/query-syntax';
 
 import './query';
@@ -227,7 +227,7 @@ search.config(['$stateProvider', '$urlMatcherFactoryProvider',
                         });
                     }
                 ).
-                    distinctUntilChanged(angular.identity, Immutable.is).
+                    distinctUntilChanged(angular.identity, is).
                     shareReplay(1);
             }],
             selectedCollections: ['$stateParams', function($stateParams) {

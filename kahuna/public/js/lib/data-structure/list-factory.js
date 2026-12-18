@@ -1,7 +1,6 @@
 import angular from 'angular';
 import Rx from 'rx';
-import Immutable from 'immutable';
-import {List} from 'immutable';
+import {List, is} from 'immutable';
 
 const listFactory = angular.module('data-structure.list-factory', [
 ]);
@@ -14,7 +13,7 @@ listFactory.value('listFactory', function() {
     const items$ = operations$.
         startWith(clear()).
         scan(new List(), (list, op) => op(list)).
-        distinctUntilChanged(angular.identity, Immutable.is).
+        distinctUntilChanged(angular.identity, is).
         // share across subscriptions, replay for future subscribers
         shareReplay(1);
 
