@@ -95,7 +95,7 @@ Feature: Viewing and editing an image's photoshoot
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 9-18, 23-28
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 68-74, 93
     # Evidence: kahuna/public/js/services/photoshoot.js lines 18-35, 52-59
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182
     # Evidence: metadata-editor/app/controllers/SyndicationController.scala lines 40-48
 
     Scenario: Changing an existing photoshoot replaces it

@@ -16,14 +16,14 @@ Feature: Collections in the search info panel
       Then the info panel's "Collections" region lists "Sport ▸ Football"
     # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1055-1063, 1074-1081
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 456-459
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 460-463
 
     Scenario: The Collections section is hidden when several images are selected
       Given 2 images in the collection "Sport/Football" are shown in search results
       When I select both images
       Then I do not see a "Collections" region in the info panel
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1055
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 456-459
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 460-463
 
   Rule: Collections can be added and removed from the info panel
 
@@ -37,7 +37,7 @@ Feature: Collections in the search info panel
     # Evidence: kahuna/public/js/components/gr-collection-overlay/gr-collection-overlay.html lines 1-9, 33-38
     # Evidence: kahuna/public/js/components/gr-collection-overlay/gr-collection-overlay.js lines 23-46
     # Evidence: kahuna/public/js/services/api/collections-api.js lines 90-110
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-176
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-180
 
     Scenario: Removing the selected image from a collection from the info panel
       Given an image in the collection "Sport/Football" is shown in search results
@@ -46,7 +46,7 @@ Feature: Collections in the search info panel
       Then the info panel's "Collections" region lists no collections
       And the image is no longer saved in the collection "Sport/Football"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1083-1091
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 560-564
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 564-568
     # Evidence: kahuna/public/js/services/api/collections-api.js lines 122-143
 
   Rule: Collection links in the info panel build on the current search
@@ -59,7 +59,7 @@ Feature: Collections in the search info panel
       Then I see search results for '~"sport/football"'
       And the search still includes paid images
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1077
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 437
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 441
     # Evidence: kahuna/public/js/search/query-filter.js lines 81-83
 
     Scenario: Shift-clicking a collection link in the info panel narrows the current search

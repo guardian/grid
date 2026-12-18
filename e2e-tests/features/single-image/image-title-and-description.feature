@@ -18,7 +18,7 @@ Feature: Viewing and editing an image's title and description
     And I see "Boats moored in the harbour" as the description
     And I see an edit button for the title and for the description
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 131-145, 176-183, 196-209, 212-223
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 515-524
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 519-528
   # Evidence: kahuna/public/js/image/view.html lines 169-172
 
   Scenario: A user without edit permission sees the title and description read-only
@@ -54,7 +54,7 @@ Feature: Viewing and editing an image's title and description
     Then the title shows "Multiple titles (click ✎ to edit all)"
     And the description shows "Multiple descriptions (click ✎ to edit all)"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 146, 155-159, 211-216
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 502-524
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 190, 506-528
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
 
   Scenario: A user without edit permission sees that the selected images have differing titles and descriptions
@@ -64,7 +64,7 @@ Feature: Viewing and editing an image's title and description
     Then the title shows "Multiple titles"
     And the description shows "Multiple descriptions"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 146, 161-165, 225-229
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 502-524
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 190, 506-528
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
 
   # ---------------------------------------------------------------------------
@@ -77,7 +77,7 @@ Feature: Viewing and editing an image's title and description
     When I click the title
     Then the search results are shown for the query 'title:"Harbour at dawn"'
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 176-192
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 437
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 441
   # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
 
   Scenario: Shift-clicking the title adds it to the current search
@@ -118,7 +118,7 @@ Feature: Viewing and editing an image's title and description
     Then the title shows "Harbour at dusk"
     And the image still has the title "Harbour at dusk" after a reload
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 147-153
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178, 229-248
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182, 233-252
   # Evidence: kahuna/public/js/edits/service.js lines 254-275, 333-352
 
   Scenario: Cancelling the title editor keeps the original title
@@ -138,7 +138,7 @@ Feature: Viewing and editing an image's title and description
     Then both images have the title "Harbour"
     And the title shows "Harbour"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 142-160
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 206, 229-248
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 210, 233-252
   # Evidence: kahuna/public/js/edits/service.js lines 333-352
 
   # ---------------------------------------------------------------------------
@@ -154,7 +154,7 @@ Feature: Viewing and editing an image's title and description
     And the description editor shows "Cancel" and "Save" buttons
     And the description edit button is hidden
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 205-211, 238-247, 259-267
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 137-167
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 137-171
 
   Scenario: Saving a new description updates the image
     Given I am signed in with edit metadata permission
@@ -164,7 +164,7 @@ Feature: Viewing and editing an image's title and description
     Then the description shows "Fishing boats at rest"
     And the image still has the description "Fishing boats at rest" after a reload
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 210, 264-266
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 212-214, 229-248
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 216-218, 233-252
   # Evidence: kahuna/public/js/edits/service.js lines 254-275, 333-352
 
   Scenario: Cancelling the description editor keeps the original description
@@ -216,7 +216,7 @@ Feature: Viewing and editing an image's title and description
     Then I see the "Overwrite", "Add before" and "Add after" options
     And "Overwrite" is selected
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 248-253
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 206-208
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 210-212
   # Evidence: kahuna/public/js/util/constants/editOptions.js lines 1-5
   # Evidence: kahuna/public/js/components/gr-radio-list/gr-radio-list.html lines 1-12
 
@@ -234,7 +234,7 @@ Feature: Viewing and editing an image's title and description
       | Add before | Old Boats | Old Cars |
       | Add after  | Boats Old | Cars Old |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 210, 248-253
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 206-214, 229-248
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 210-218, 233-252
   # Evidence: kahuna/public/js/edits/service.js lines 333-352
   # Evidence: kahuna/public/js/util/constants/editOptions.js lines 1-5
 
@@ -251,7 +251,7 @@ Feature: Viewing and editing an image's title and description
     And "Template description" is shown highlighted as a description preview
     And I do not see an edit button for the title or for the description
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2-15, 136-140, 199-203
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-598
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-602
 
   Scenario: A metadata template that changes only the title still locks the description
     Given I am signed in with edit metadata permission
@@ -263,7 +263,7 @@ Feature: Viewing and editing an image's title and description
     And I see "Boats moored in the harbour" as the description
     And I do not see an edit button for the description
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2, 136-145, 199-209
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-598
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-602
 
   Scenario: Cancelling a metadata template restores the title and description
     Given I am signed in with edit metadata permission
@@ -276,4 +276,4 @@ Feature: Viewing and editing an image's title and description
     And I see "Boats moored in the harbour" as the description
     And I see an edit button for the title and for the description
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2-15, 136-145, 199-209
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-654
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 651-658

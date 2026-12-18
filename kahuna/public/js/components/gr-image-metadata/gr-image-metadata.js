@@ -150,13 +150,17 @@ module.controller('grImageMetadataCtrl', [
           });
           if (txtAreas.length > 0) {
             const t = txtAreas[0];
-            const elapseLimit = 500; /* how many milliseconds we'll wait for content to load before aborting */
+            const elapseLimit = 2000; /* how many milliseconds we'll wait for the text area to be ready before aborting */
             const startTime = Date.now();
             let elapsedTime = 0;
+            /* xeditable focuses the text area, then moves the cursor to where it thinks the text ends (after
+               the first character in production builds) in a timeout queued on focus. So wait for the content
+               and the focus, then for that timeout, before moving the cursor to the end. */
             do {
-              await delay(20); /* pause for 20ms to let content load into text area */
+              await delay(20);
               elapsedTime = Date.now() - startTime;
-            } while (t.value.length < txtLen && elapsedTime < elapseLimit);
+            } while ((t.value.length < txtLen || $document[0].activeElement !== t) && elapsedTime < elapseLimit);
+            await delay(0);
             t.setSelectionRange(t.value.length, t.value.length);
           }
         } catch {

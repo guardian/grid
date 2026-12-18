@@ -61,7 +61,7 @@ Feature: Domain metadata in the single image view and search results panel
       | shift    | adds it to       | boats producer:Jane  |
       | alt      | excludes it from | boats -producer:Jane |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 830-834
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 670
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 674
   # Evidence: kahuna/public/js/search/query-filter.js lines 24-53
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
 
@@ -78,7 +78,7 @@ Feature: Domain metadata in the single image view and search results panel
     When I show the "Production" section
     Then the "Producer" domain metadata field shows "3 values (click ✎ to edit all)"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 824-826
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-425
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 401-429
   # Evidence: kahuna/public/js/edits/domainMetadata.js lines 32-46
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
 
@@ -93,7 +93,7 @@ Feature: Domain metadata in the single image view and search results panel
     When I show the "Production" section
     Then the "Producer" domain metadata field shows "2 values"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 789, 827-829
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-425, 657-660
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 401-429, 661-664
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
 
   Scenario: Saving a value for several images replaces each image's value
@@ -109,7 +109,7 @@ Feature: Domain metadata in the single image view and search results panel
     Then every selected image has the "Producer" value "Alex"
     And the "Producer" domain metadata field shows "Alex"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 808-825
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 72-87, 250-260
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 72-87, 254-264
   # Evidence: kahuna/public/js/edits/service.js lines 323-331
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
   # Overwrite is the default edit option, so its row saves without choosing one.
@@ -137,7 +137,7 @@ Feature: Domain metadata in the single image view and search results panel
       | Add before          | using "Add before"              | Old Boats | Old Cars | Old   |
       | Add after           | using "Add after"               | Boats Old | Cars Old | Old   |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 843-896
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 210, 250-258, 422-423
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 214, 254-262, 426-427
   # Evidence: kahuna/public/js/util/constants/editOptions.js lines 1-5
   # Evidence: kahuna/public/js/components/gr-radio-list/gr-radio-list.html lines 1-12
   # Evidence: kahuna/public/js/edits/domainMetadata.js lines 67-85

@@ -52,7 +52,7 @@ Feature: Viewing and editing an image's core metadata
       | Location  | Unknown (click ✎ to add) |
       | Copyright | Unknown (click ✎ to add) |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 357, 383, 388-389, 394-395, 427, 434, 441, 476, 483-484, 491-498, 519-525, 613-614, 646, 653
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 445-454, 515-524
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 449-458, 519-528
 
   # Taken on and Credit are always shown; the other fields are optional.
   Scenario: Empty fields are shown as Unknown, or hidden if optional, to a user who cannot edit
@@ -64,7 +64,7 @@ Feature: Viewing and editing an image's core metadata
       | Credit   | Unknown |
     And I do not see the "By", "Location", "Copyright" or "People" fields
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 357, 383, 394-395, 441, 476, 491-498, 613-614, 697-699
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 328, 338-340, 445-454, 515-524
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 332, 342-344, 449-458, 519-528
 
   Scenario: An editor sees the People field even when nobody is tagged
     Given I am signed in with edit metadata permission
@@ -82,7 +82,7 @@ Feature: Viewing and editing an image's core metadata
     When I open the single image view of the image
     Then the "Taken on" field shows "15 Mar 2024, 10:30"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 383-386
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 81, 188-194
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 81, 192-198
 
   Scenario Outline: Clicking a metadata value searches for images sharing it
     Given I am signed in without edit metadata permission
@@ -104,7 +104,7 @@ Feature: Viewing and editing an image's core metadata
       | subject     | sport         | subject:sport           |
       | person      | Ada Lovelace  | person:"Ada Lovelace"   |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 428-432, 477-481, 505-516, 647-651, 683-695, 697-699, 723-731
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 437, 544-549
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 441, 548-553
   # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
   # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 10-15
 
@@ -128,7 +128,7 @@ Feature: Viewing and editing an image's core metadata
     When I open the single image view of the image
     Then the "Uploaded" field shows "1 May 2024, 09:05"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 660-665
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 456-460
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 460-464
 
   Scenario: The uploader is shown without their email domain
     Given I am signed in without edit metadata permission
@@ -172,7 +172,7 @@ Feature: Viewing and editing an image's core metadata
     When I open the single image view of the image
     Then the "Subjects" field lists "sport" and "football"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 683-695
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 336-340
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 340-344
   # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-15
 
   Scenario: The Subjects field is hidden when the image has none
@@ -181,7 +181,7 @@ Feature: Viewing and editing an image's core metadata
     When I open the single image view of the image
     Then I do not see the "Subjects" field
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 683, 687
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 336-340
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 340-344
 
   Scenario: Subjects cannot be removed even by an editor
     Given I am signed in with edit metadata permission
@@ -202,7 +202,7 @@ Feature: Viewing and editing an image's core metadata
     Then the "Taken on" field shows "16 Mar 2024, 08:15"
     And the image's date taken is saved
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 359-373, 383-386
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-233, 242-247
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 233-237, 246-251
 
   Scenario Outline: An editor changes a text field
     Given I am signed in with edit metadata permission
@@ -219,7 +219,7 @@ Feature: Viewing and editing an image's core metadata
       | credit    | Credit    | Reuters  | Getty       |
       | copyright | Copyright | GNM      | Jane Doe    |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 404-417, 451-466, 623-636
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229, 242-247
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 233, 246-251
   # Evidence: kahuna/public/js/edits/service.js lines 345-351
 
   Scenario: Cancelling an edit leaves the value unchanged
@@ -244,7 +244,7 @@ Feature: Viewing and editing an image's core metadata
     Then I am offered "Reuters" and "Reuters Pictures" as suggestions
     And I am offered no more than 8 suggestions
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 459-461
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 196-204
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 200-208
   # Evidence: kahuna/public/js/services/api/media-api.js lines 107
 
   # ---------------------------------------------------------------------------
@@ -269,7 +269,7 @@ Feature: Viewing and editing an image's core metadata
     Then the "Location" field shows "Manchester, United Kingdom"
     And the image's location is saved with the city "Manchester"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 505-517, 529, 550-563, 604-606
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 220-227, 242-247
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 224-231, 246-251
 
   Scenario: Cancelling the location editor leaves the location unchanged
     Given I am signed in with edit metadata permission
@@ -303,7 +303,7 @@ Feature: Viewing and editing an image's core metadata
     Then the "People" field lists "Ada Lovelace"
     And the image's people are saved as "Ada Lovelace"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 701-722
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-236, 301-311, 318-326, 328-330
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 233-240, 305-315, 322-330, 332-334
 
   Scenario: An editor removes a person from the image
     Given I am signed in with edit metadata permission
@@ -313,7 +313,7 @@ Feature: Viewing and editing an image's core metadata
     Then the "People" field lists only "Ada Lovelace"
     And the image's people are saved as "Ada Lovelace"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 723-731
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 301-317, 329
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 305-321, 333
   # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 16-22
   # Evidence: kahuna/public/js/edits/list-editor.js lines 92-106
 
@@ -333,7 +333,7 @@ Feature: Viewing and editing an image's core metadata
       | Credit    | The Guardian |
       | Copyright | GNM          |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2-15, 396-402, 443-449, 615-621
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 63, 588-597
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 63, 592-601
 
   Scenario: Edit controls are hidden while a metadata template is being previewed
     Given I am signed in with edit metadata permission
@@ -343,7 +343,7 @@ Feature: Viewing and editing an image's core metadata
     Then I cannot edit any image metadata
     And I cannot add people to the image
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 361, 406, 453, 501, 625, 706
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-597
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-601
 
   Scenario: Cancelling a metadata template preview restores the original values and edit controls
     Given I am signed in with edit metadata permission
@@ -355,7 +355,7 @@ Feature: Viewing and editing an image's core metadata
     Then the "Credit" field shows "Reuters"
     And I can edit the "Credit" field
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 443-456, 477-481
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-655
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 651-659
 
   Scenario: Applying a metadata template restores the edit controls
     Given I am signed in with edit metadata permission
@@ -366,4 +366,4 @@ Feature: Viewing and editing an image's core metadata
     Then the "Credit" field shows "The Guardian"
     And I can edit the "Credit" field
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 450-456, 477-481
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 638-645
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 642-649

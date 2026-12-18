@@ -27,7 +27,7 @@ Feature: Image metadata in the single image view and the search results panel
     Then the "Credit" field shows "Getty"
     And the image's credit is saved as "Getty"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 451-466
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178, 229, 242-247
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182, 233, 246-251
   # Evidence: kahuna/public/js/edits/service.js lines 345-351
 
   Scenario: Clicking a metadata value in the search results panel searches for it
@@ -37,7 +37,7 @@ Feature: Image metadata in the single image view and the search results panel
     When I search for other images with the credit "Reuters"
     Then I see search results for the query "credit:Reuters"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 477-481
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 544-549
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 548-553
   # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
 
   # ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ Feature: Image metadata in the single image view and the search results panel
     Then I see an "Image metadata" region
     And I do not see a "Metadata templates" region
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 456-460
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 75, 460-464
 
   # ---------------------------------------------------------------------------
   # Keeping search results up to date
@@ -141,7 +141,7 @@ Feature: Image metadata in the single image view and the search results panel
     When I select both images
     Then I do not see the "Uploaded" field in the info panel
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 660-661
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 456-460
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 460-464
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
 
   Scenario: The uploader is hidden when the selected images have different uploaders
@@ -150,7 +150,7 @@ Feature: Image metadata in the single image view and the search results panel
     When I select both images
     Then I do not see the "Uploader" field in the info panel
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 667-668
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 526-538
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 190, 530-542
 
   Scenario: The filename is hidden when the selected images have different filenames
     Given I am signed in without edit metadata permission
@@ -158,7 +158,7 @@ Feature: Image metadata in the single image view and the search results panel
     When I select both images
     Then I do not see the "Filename" field in the info panel
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 676-677
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 526-538
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 190, 530-542
 
   Scenario: Differing values across selected images are summarised for an editor
     Given I am signed in with edit metadata permission
@@ -170,7 +170,7 @@ Feature: Image metadata in the single image view and the search results panel
       | Credit    | Multiple credits (click ✎ to edit all)    |
       | Copyright | Multiple copyrights (click ✎ to edit all) |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 375-381, 419-425, 468-474, 638-644
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 502-513
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 190, 506-517
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 53-59
 
@@ -184,7 +184,7 @@ Feature: Image metadata in the single image view and the search results panel
       | Credit    | Multiple credits    |
       | Copyright | Multiple copyrights |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 375-381, 419-425, 468-474, 638-644
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 186, 502-513
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 190, 506-517
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 53-59
 
@@ -205,7 +205,7 @@ Feature: Image metadata in the single image view and the search results panel
       | sublocations and states | Kings Cross | London     | Wales   | UK      | (Multiple subLocations), London, (Multiple states), UK |
       | cities and countries    | Soho        | Manchester | England | France  | Soho, (Multiple cities), England, (Multiple countries) |
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 491-498, 505-517
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 551-556
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 555-560
 
   Scenario: Editing a differing value overwrites it on every selected image
     Given I am signed in with edit metadata permission
@@ -215,7 +215,7 @@ Feature: Image metadata in the single image view and the search results panel
     Then both images have the credit "Reuters"
     And the "Credit" field in the info panel shows "Reuters"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 451-466
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-247
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 233-251
   # Evidence: kahuna/public/js/edits/service.js lines 345-351
 
   Scenario Outline: The location editor hints at differing values across selected images
@@ -241,7 +241,7 @@ Feature: Image metadata in the single image view and the search results panel
     When I choose "Apply person to all" for "Ada Lovelace" in the info panel
     Then both images have the person "Ada Lovelace"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 723-731
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 318-326, 330
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 322-330, 334
   # Evidence: kahuna/public/js/edits/list-editor-info-panel.html lines 1-9
   # Evidence: kahuna/public/js/edits/list-editor.js lines 66-90
 

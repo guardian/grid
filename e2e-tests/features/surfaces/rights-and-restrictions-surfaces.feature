@@ -72,7 +72,7 @@ Feature: Rights and restrictions in the search results panel and upload editor
     And the rights can't be saved
     When I select the "Pay to use" usage rights category
     Then the rights can be saved
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 485-494
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 489-498
   # Evidence: kahuna/public/js/usage-rights/usage-rights-editor.js lines 36, 65-88, 108, 163-174
   # Evidence: kahuna/public/js/usage-rights/usage-rights-editor.html lines 20-23, 204-208
 

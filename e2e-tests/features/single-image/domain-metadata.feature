@@ -19,7 +19,7 @@ Feature: Viewing and editing an image's domain metadata
       When I open the single image view of an image
       Then the "Production" section is collapsed
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784-792
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 366-391, 433-435
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 370-395, 437-439
     # Evidence: kahuna/app/controllers/KahunaController.scala lines 78, 98
 
     Scenario: Showing a domain metadata section reveals its description and fields
@@ -29,7 +29,7 @@ Feature: Viewing and editing an image's domain metadata
       Then I see "Production details" in the "Production" section
       And I see the "Producer" domain metadata field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 786-798
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 427-435
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 431-439
 
     Scenario: Hiding a domain metadata section collapses it again
       Given a domain metadata model "Production" with a field "Producer" is configured
@@ -38,7 +38,7 @@ Feature: Viewing and editing an image's domain metadata
       When I hide the "Production" section
       Then the "Production" section is collapsed
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 786-792
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 427-435
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 431-439
 
     Scenario: A shown domain metadata section stays shown after a reload
       Given a domain metadata model "Production" with a field "Producer" is configured
@@ -47,7 +47,7 @@ Feature: Viewing and editing an image's domain metadata
       When I reload the page
       Then I see the "Producer" domain metadata field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 786-792
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 382-391, 427-435
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 386-395, 431-439
 
   Rule: A domain metadata section appears only when it has fields the user can see or fill in
 
@@ -57,7 +57,7 @@ Feature: Viewing and editing an image's domain metadata
       When I open the single image view of an image
       Then I do not see the "Empty" section
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 366-380
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 370-384
 
     Scenario: A user without edit permission does not see a section whose fields are all empty
       Given I am signed in without edit metadata permission
@@ -66,7 +66,7 @@ Feature: Viewing and editing an image's domain metadata
       When I open the single image view of the image
       Then I do not see the "Production" section
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 784
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 657-660
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 661-664
 
   Rule: A user with edit permission is prompted to fill in or edit every field
 
@@ -123,7 +123,7 @@ Feature: Viewing and editing an image's domain metadata
       When I click the "Jane Doe" domain metadata value
       Then the search results are shown for the query 'producer:"Jane Doe"'
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 825-829
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 421, 437
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 425, 441
     # Evidence: kahuna/public/js/edits/domainMetadata.js lines 3-4, 48-58
     # Evidence: kahuna/public/js/search/query-filter.js lines 7-22, 55-57
 
@@ -163,7 +163,7 @@ Feature: Viewing and editing an image's domain metadata
         | date   | 2024-03-05T14:30 | 5 Mar 2024, 14:30 |
         | number | 42               | 42                |
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 808-816, 905-912, 941-949
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 250-293
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 254-297
     # Evidence: kahuna/public/js/edits/service.js lines 297-331
 
     Scenario Outline: Cancelling an edit keeps the original value
@@ -206,7 +206,7 @@ Feature: Viewing and editing an image's domain metadata
       Then I see "failed to save (press esc to cancel)" in the domain metadata section
       And the "Producer" field is still being edited
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 808-816
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 250-293
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 254-297
 
   Rule: A choice field offers a blank option only when there is a value to clear
 
@@ -221,7 +221,7 @@ Feature: Viewing and editing an image's domain metadata
       When I start editing the "Genre" field
       Then the "Genre" choices are "Drama" and "Comedy"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 970-986
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-412
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 401-416
 
     Scenario: Choosing the blank option clears a choice field
       Given the image has the "Genre" value "Drama"
@@ -230,7 +230,7 @@ Feature: Viewing and editing an image's domain metadata
       When I choose the blank "Genre" option and save
       Then the "Genre" domain metadata field shows "Unknown (click ✎ to add)"
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 970-986, 1001-1003
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 397-412
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 401-416
     # Evidence: kahuna/public/js/edits/domainMetadata.js lines 6-30
 
   Rule: A text field with edit options can be edited on one image
@@ -261,11 +261,11 @@ Feature: Viewing and editing an image's domain metadata
       When I select that metadata template
       Then I do not see an edit button for the "Producer" field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2, 808-810
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 69, 588-598
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 69, 592-602
 
     Scenario: Cancelling a metadata template restores domain metadata editing
       Given I have selected that metadata template, which locks domain metadata editing
       When I cancel the metadata template
       Then I see an edit button for the "Producer" field
     # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 2, 808-810
-    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-655
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 651-659

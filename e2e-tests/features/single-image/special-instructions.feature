@@ -56,7 +56,7 @@ Feature: Viewing and editing an image's special instructions
     Then the special instructions section shows "Multiple special instructions"
     And the special instructions section does not invite me to edit them
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 291-292, 313-317
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 79-80, 180-184, 502-524
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 79-80, 184-188, 506-528
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-54
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 54-59
 
@@ -99,7 +99,7 @@ Feature: Viewing and editing an image's special instructions
     Then the special instructions section shows "Multiple special instructions (click ✎ to edit all)"
     And the edit special instructions button is shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 285-298
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 79-80, 180-184, 502-524
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 79-80, 184-188, 506-528
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.js lines 54-59
 
   Scenario: The uploader can edit their own image's special instructions without edit permission
@@ -124,7 +124,7 @@ Feature: Viewing and editing an image's special instructions
     And the special instructions editor offers Cancel and Save buttons
     And the edit special instructions button is hidden
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 286-291, 332-349
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 130-135, 144-170
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 130-135, 144-174
 
   Scenario: Saving new special instructions updates the image
     Given I am signed in with edit metadata permission
@@ -135,7 +135,7 @@ Feature: Viewing and editing an image's special instructions
     And the special instructions section shows "Credit required"
     And the image's special instructions are still "Credit required" after a reload
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 290, 346-348
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178, 216-218, 229-247
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182, 220-222, 233-251
   # Evidence: kahuna/public/js/edits/service.js lines 345-352
 
   Scenario: Cancelling the special instructions editor leaves them unchanged
@@ -169,7 +169,7 @@ Feature: Viewing and editing an image's special instructions
       | shortcut      |
       | Control+Enter |
       | Meta+Enter    |
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 92-128, 216-218
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 92-128, 220-222
 
   Scenario: Pressing Enter alone adds a new line without saving
     Given I am signed in with edit metadata permission
@@ -188,7 +188,7 @@ Feature: Viewing and editing an image's special instructions
     Then the special instructions section shows "Embargoed until Monday"
     And both images have the special instructions "Embargoed until Monday"
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 286-298, 346-348
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 130-135, 180-184, 216-218, 229-247
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 130-135, 184-188, 220-222, 233-251
   # Evidence: kahuna/public/js/edits/service.js lines 345-352
 
   # ---------------------------------------------------------------------------
@@ -203,7 +203,7 @@ Feature: Viewing and editing an image's special instructions
     Then the special instructions section shows the template's special instructions as a preview
     And the edit special instructions button is not shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 280-285
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-597
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-601
 
   Scenario: Choosing a template that changes other metadata locks the special instructions
     Given I am signed in with edit metadata permission
@@ -214,7 +214,7 @@ Feature: Viewing and editing an image's special instructions
     Then the special instructions section shows "Do not crop"
     And the edit special instructions button is not shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 285-289, 294-310
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 588-597
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 592-601
   # Evidence: e2e-tests/setup/config.ts lines 44-50
 
   Scenario: Cancelling a template restores the original special instructions
@@ -226,7 +226,7 @@ Feature: Viewing and editing an image's special instructions
     Then the special instructions section shows "Do not crop"
     And the edit special instructions button is shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 280-289
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 647-655
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 651-659
 
   Scenario: Applying a template saves its special instructions
     Given I am signed in with edit metadata permission
@@ -237,4 +237,4 @@ Feature: Viewing and editing an image's special instructions
     Then the special instructions section shows the template's special instructions
     And the edit special instructions button is shown
   # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 280-289
-  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 173-178, 638-645
+  # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 177-182, 642-649
