@@ -31,7 +31,7 @@ Feature: Rights and restrictions in the search results panel and upload editor
   # Evidence: kahuna/public/js/components/gr-info-panel/gr-info-panel.html lines 50-55
   # Evidence: kahuna/public/js/search/results.js lines 831-845 (images-updated refreshes the selection after a save)
   # Evidence: kahuna/public/js/edits/image-editor.html lines 146-179
-  # Evidence: kahuna/public/js/edits/image-editor.js lines 83, 179, 193-194, 293-298, 316-320
+  # Evidence: kahuna/public/js/edits/image-editor.js lines 83, 181, 195-196, 295-300, 318-322
   # Evidence: kahuna/public/js/usage-rights/usage-rights-editor.js lines 213-226
 
   Scenario: Selected images can't be edited without permission
