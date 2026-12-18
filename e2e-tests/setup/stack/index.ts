@@ -82,8 +82,6 @@ interface StartupContext {
   aws: ReturnType<typeof provisioningClients>;
   core: StackProps;
   auth: StackProps;
-  /** Only set when the Chekov proxy is enabled. */
-  caRoot?: string;
   chekov?: StartedTestContainer;
 }
 
@@ -197,6 +195,19 @@ export async function startStack(
     parallel('Stack components', [
       sequence('Grid', [
         parallel('Grid prerequisites', [
+          {
+            ...step('start:chekov', async (ctx) => {
+              const caRoot = prepareChekov(CONFIG_DIR);
+              let logsDir: string | undefined;
+              try {
+                logsDir = diagnostics.createExtraLogDirectory('chekov');
+              } catch (error) {
+                diagnostics.error('chekov:log-directory', error);
+              }
+              ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, caRoot, logsDir));
+            }),
+            enabled: true
+          },
           // The container builds Kahuna and stages the services while LocalStack and
           // Elasticsearch start, then waits for release:grid before launching them.
           step('start:grid', async ({ network }) => {
@@ -230,7 +241,6 @@ export async function startStack(
             step('generate:config', async (ctx) => {
               if (proxy) assertGridS3Hosts(ctx.core);
               generateServiceConfig(CONFIG_DIR, ctx.core, ctx.auth, proxy);
-              ctx.caRoot = proxy ? prepareChekov(CONFIG_DIR) : undefined;
             }),
           ]),
           step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
@@ -249,18 +259,7 @@ export async function startStack(
               enabled: seed,
             },
             {
-              ...sequence('Chekov', [
-                step('start:chekov', async (ctx) => {
-                  let logsDir: string | undefined;
-                  try {
-                    logsDir = diagnostics.createExtraLogDirectory('chekov');
-                  } catch (error) {
-                    diagnostics.error('chekov:log-directory', error);
-                  }
-                  ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!, logsDir));
-                }),
-                step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
-              ]),
+              ...step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
               enabled: proxy,
             },
           ]),
