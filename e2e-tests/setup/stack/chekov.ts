@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { getContainerRuntimeClient } from 'testcontainers';
 import type { StartedTestContainer } from 'testcontainers';
 import { DOMAIN, IMGOPS_HOST, OIDC_HOST, SERVICE_CONFIGS } from '../constants.ts';
 
@@ -90,26 +89,6 @@ export function findCaRoot(): string {
 /** Give the Grid services the CA certificate, so they trust Chekov. */
 export function prepareChekov(configDir: string): void {
   fs.copyFileSync(path.join(findCaRoot(), 'rootCA.pem'), path.join(configDir, 'ca.crt'));
-}
-
-/**
- * Chekov starts without waiting, so the Grid container can map the proxied hostnames to its
- * address straight away. This waits for its Docker healthcheck afterwards.
- */
-export async function waitForChekov(container: StartedTestContainer, signal: AbortSignal): Promise<void> {
-  const { container: containers } = await getContainerRuntimeClient();
-  const deadline = Date.now() + 120_000;
-  for (;;) {
-    signal.throwIfAborted();
-    const { State } = await containers.inspect(containers.getById(container.getId()));
-    const status = State.Health?.Status;
-    if (status === 'healthy') return;
-    if (status === 'unhealthy' || !State.Running) {
-      throw new Error(`Chekov is ${State.Running ? status : State.Status}. See its container log.`);
-    }
-    if (Date.now() >= deadline) throw new Error('Chekov did not pass its healthcheck within 120s');
-    await delay(250, undefined, { signal });
-  }
 }
 
 export async function registerLocalstackAliases(

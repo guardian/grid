@@ -82,9 +82,10 @@ against a local development Docker daemon.
 Chekov joins only the stack's user-defined network, without network aliases. It publishes
 ports 80 and 443 on `127.0.0.1` only, for the browser and test process: some GitHub-hosted
 runners have an egress proxy listening on `127.0.0.2:443`, which blocks a bind to every
-host address. Chekov starts first, without waiting for its healthcheck, so the Grid
-container can be created with its HTTPS service hostnames mapped to Chekov's address on
-the stack network.
+host address. Chekov starts first, so the Grid container can be created with its HTTPS
+service hostnames mapped to Chekov's address on the stack network. Startup polls Chekov's
+health endpoint from inside its container, rather than waiting for its 30-second Docker
+healthcheck interval.
 With Testcontainers 12.2, adding network aliases also attaches Chekov to Docker's
 default bridge, where it can discover Ryuk as a shared-network upstream whose name
 cannot resolve. Keep Ryuk enabled and keep Chekov off that bridge. The proxy smoke

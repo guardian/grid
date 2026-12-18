@@ -10,7 +10,7 @@ import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontai
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
   assertGridS3Hosts, CHEKOV_HOSTS, findCaRoot, GRID_S3_HOSTS, prepareChekov, registerChekovAliases,
-  registerLocalstackAliases, waitForChekov,
+  registerLocalstackAliases,
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
@@ -199,7 +199,7 @@ export async function startStack(
         parallel('Grid prerequisites', [
           sequence('Grid and Chekov containers', [
             // The Grid container maps the proxied hostnames to Chekov's address when it is
-            // created, so Chekov starts first; its healthcheck is awaited afterwards.
+            // created, so Chekov starts first.
             {
               ...step('start:chekov', async (ctx) => {
                 let logsDir: string | undefined;
@@ -223,7 +223,6 @@ export async function startStack(
 
               void watchGridExit(grid, startup);
             }),
-            { ...step('check:chekov', ({ chekov }) => waitForChekov(chekov!, signal)), enabled: proxy },
           ]),
           sequence('LocalStack', [
             step('start:localstack', async (ctx) => {

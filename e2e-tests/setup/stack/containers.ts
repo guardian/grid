@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { LocalstackContainer } from '@testcontainers/localstack';
 import { GenericContainer, Wait } from 'testcontainers';
-import type { StartedNetwork, WaitStrategy } from 'testcontainers';
+import type { StartedNetwork } from 'testcontainers';
 import { CHEKOV_IMAGE, gridRouteLabels } from './chekov.ts';
 import {
   DOMAIN, EMAIL_DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
@@ -230,16 +230,9 @@ export function chekovContainer(
       DEBOUNCE_MS: '500',
     })
     .withLoopbackPorts({ container: 80, host: 80 }, { container: 443, host: 443 })
-    // Return once it is running, so the Grid container can start with its address;
-    // `waitForChekov` waits for the healthcheck afterwards.
-    .withWaitStrategy(startedWithoutWaiting);
+    // The image's healthcheck command, polled from inside the container: its HEALTHCHECK
+    // only runs every 30s, and host-side checks cannot reach a loopback-only port from a
+    // devcontainer. The Grid container then starts with Chekov's address straight away.
+    .withWaitStrategy(Wait.forSuccessfulCommand('curl --silent --show-error --fail --insecure https://127.0.0.1/health'))
+    .withStartupTimeout(120_000);
 }
-
-const startedWithoutWaiting: WaitStrategy = {
-  waitUntilReady: async () => {},
-  withStartupTimeout() {
-    return this;
-  },
-  isStartupTimeoutSet: () => false,
-  getStartupTimeout: () => 0,
-};
