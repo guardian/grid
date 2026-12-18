@@ -148,7 +148,7 @@ Feature: Photoshoot across the search info panel and upload page
       Then "Harbour Shoot" is offered as a photoshoot suggestion
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 38-39, 47
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.js lines 63-66
-    # Evidence: kahuna/public/js/forms/datalist.js lines 53-57, 167-182, 210-221
+    # Evidence: kahuna/public/js/forms/datalist.js lines 53-63, 174-189, 217-228
     # Evidence: kahuna/public/js/forms/datalist.html lines 13-22
     Scenario: Choosing a suggestion on an upload saves it straight away
       Given another image has the photoshoot "Lighthouse Shoot"
@@ -158,7 +158,7 @@ Feature: Photoshoot across the search info panel and upload page
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 38-51
     # Evidence: kahuna/public/js/components/gr-tooltip/gr-tooltip.js lines 17
     # Evidence: kahuna/public/js/forms/datalist.html lines 13-22
-    # Evidence: kahuna/public/js/forms/datalist.js lines 59-64, 201-208
+    # Evidence: kahuna/public/js/forms/datalist.js lines 65-70, 208-215
 
     Scenario: Choosing a suggestion on an upload with the keyboard
       Given other images have the photoshoots "Harbour Shoot" and "Harbour Sunset"
@@ -166,7 +166,7 @@ Feature: Photoshoot across the search info panel and upload page
       When I type "Harbour" into the upload's photoshoot field
       And I choose "Harbour Sunset" from the suggestions using the keyboard
       Then the uploaded image's photoshoot is saved as "Harbour Sunset"
-    # Evidence: kahuna/public/js/forms/datalist.js lines 42-47, 66-68, 143-165
+    # Evidence: kahuna/public/js/forms/datalist.js lines 42-47, 72-74, 150-172
     # Evidence: kahuna/public/js/components/gr-photoshoot/gr-photoshoot.html lines 47-50
 
     Scenario: Clearing the photoshoot on an upload removes it

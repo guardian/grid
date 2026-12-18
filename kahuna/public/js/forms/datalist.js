@@ -50,8 +50,14 @@ datalist.directive('grDatalist', ['$q', '$timeout', function($q, $timeout) {
 
               ctrl.isSelected = key => key === selectedIndex;
 
+              // Searches can resolve out of order, so only the latest one is applied. A stale
+              // search's promise never settles, so it can't reopen a list that has since closed.
+              let latestSearch = 0;
+
               ctrl.searchFor = (q) => {
+                  const search = ++latestSearch;
                   return $q.when(ctrl.search({ q })).
+                      then(results => search === latestSearch ? results : $q(() => {})).
                       then(results => ctrl.results = results).
                       then(() => selectedIndex = 0);
               };
@@ -95,6 +101,7 @@ datalist.directive('grDatalist', ['$q', '$timeout', function($q, $timeout) {
               };
 
               ctrl.reset = () => {
+                  latestSearch++;
                   selectedIndex = 0;
                   ctrl.results = [];
               };
