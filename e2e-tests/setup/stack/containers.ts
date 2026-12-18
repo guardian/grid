@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { LocalstackContainer } from '@testcontainers/localstack';
 import { GenericContainer, Wait } from 'testcontainers';
-import type { StartedNetwork } from 'testcontainers';
+import type { StartedNetwork, WaitStrategy } from 'testcontainers';
 import { CHEKOV_IMAGE, gridRouteLabels } from './chekov.ts';
 import {
   DOMAIN, EMAIL_DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
@@ -115,14 +115,17 @@ function dependencyCacheBindMounts(): { source: string; target: string; mode: 'r
  * All Grid services under test run inside this single container and talk to each
  * other over its localhost. Chekov uses the service labels and published host
  * ports for routing. The same ports are used with the developer's dev-nginx.
- * With Chekov, its hostnames are added before the services launch (`routeGridThroughChekov`).
+ * With Chekov, `proxy.hosts` resolve to its address on the stack network, since its host
+ * ports are published on loopback only.
  */
 export function gridContainer(
   network: StartedNetwork,
   configDir: string,
+  proxy?: { hosts: string[]; ipAddress: string },
 ): GenericContainer {
   return new GenericContainer(GRID_IMAGE)
     .withNetwork(network)
+    .withExtraHosts((proxy?.hosts ?? []).map((host) => ({ host, ipAddress: proxy!.ipAddress })))
     .withLabels({ [ROLE_LABEL]: 'the Grid services', ...gridRouteLabels() })
     .withExposedPorts(
       ...Object.values(SERVICE_CONFIGS).map(({ port }) => ({ container: port, host: port })),
@@ -227,6 +230,16 @@ export function chekovContainer(
       DEBOUNCE_MS: '500',
     })
     .withLoopbackPorts({ container: 80, host: 80 }, { container: 443, host: 443 })
-    .withWaitStrategy(Wait.forHealthCheck())
-    .withStartupTimeout(120_000);
+    // Return once it is running, so the Grid container can start with its address;
+    // `waitForChekov` waits for the healthcheck afterwards.
+    .withWaitStrategy(startedWithoutWaiting);
 }
+
+const startedWithoutWaiting: WaitStrategy = {
+  waitUntilReady: async () => {},
+  withStartupTimeout() {
+    return this;
+  },
+  isStartupTimeoutSet: () => false,
+  getStartupTimeout: () => 0,
+};

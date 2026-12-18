@@ -9,7 +9,8 @@ import {
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
-  findCaRoot, prepareChekov, registerChekovAliases, registerLocalstackAliases, routeGridThroughChekov,
+  assertGridS3Hosts, CHEKOV_HOSTS, findCaRoot, GRID_S3_HOSTS, prepareChekov, registerChekovAliases,
+  registerLocalstackAliases, waitForChekov,
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
@@ -82,7 +83,6 @@ interface StartupContext {
   aws: ReturnType<typeof provisioningClients>;
   core: StackProps;
   auth: StackProps;
-  grid: StartedTestContainer;
   /** Only set when the Chekov proxy is enabled. */
   chekov?: StartedTestContainer;
 }
@@ -197,13 +197,34 @@ export async function startStack(
     parallel('Stack components', [
       sequence('Grid', [
         parallel('Grid prerequisites', [
-          // The container builds Kahuna and stages the services while LocalStack and
-          // Elasticsearch start, then waits for release:grid before launching them.
-          step('start:grid', async (ctx) => {
-            ctx.grid = await startContainer('grid', gridContainer(ctx.network, CONFIG_DIR));
+          sequence('Grid and Chekov containers', [
+            // The Grid container maps the proxied hostnames to Chekov's address when it is
+            // created, so Chekov starts first; its healthcheck is awaited afterwards.
+            {
+              ...step('start:chekov', async (ctx) => {
+                let logsDir: string | undefined;
+                try {
+                  logsDir = diagnostics.createExtraLogDirectory('chekov');
+                } catch (error) {
+                  diagnostics.error('chekov:log-directory', error);
+                }
+                ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, findCaRoot(), logsDir));
+              }),
+              enabled: proxy,
+            },
+            // The container builds Kahuna and stages the services while LocalStack and
+            // Elasticsearch start, then waits for release:grid before launching them.
+            step('start:grid', async ({ network, chekov }) => {
+              const proxyRoute = chekov && {
+                hosts: [...CHEKOV_HOSTS, ...GRID_S3_HOSTS],
+                ipAddress: chekov.getIpAddress(network.getName()),
+              };
+              const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyRoute));
 
-            void watchGridExit(ctx.grid, startup);
-          }),
+              void watchGridExit(grid, startup);
+            }),
+            { ...step('check:chekov', ({ chekov }) => waitForChekov(chekov!, signal)), enabled: proxy },
+          ]),
           sequence('LocalStack', [
             step('start:localstack', async (ctx) => {
               const localstack = await startContainer('localstack', localstackContainer(ctx.network));
@@ -227,31 +248,14 @@ export async function startStack(
               createKclSeedTask('ThrallLowPriorityMessageStream'),
             ]),
             step('generate:config', async (ctx) => {
+              if (proxy) assertGridS3Hosts(ctx.core);
               generateServiceConfig(CONFIG_DIR, ctx.core, ctx.auth, proxy);
               if (proxy) prepareChekov(CONFIG_DIR);
             }),
           ]),
           step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
-          {
-            ...step('start:chekov', async (ctx) => {
-              let logsDir: string | undefined;
-              try {
-                logsDir = diagnostics.createExtraLogDirectory('chekov');
-              } catch (error) {
-                diagnostics.error('chekov:log-directory', error);
-              }
-              ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, findCaRoot(), logsDir));
-            }),
-            enabled: proxy,
-          },
         ]),
         sequence('Grid services', [
-          {
-            ...step('route:grid', ({ grid, chekov, network, core }) => (
-              routeGridThroughChekov(grid, chekov!, network.getName(), core)
-            )),
-            enabled: proxy,
-          },
           step('release:grid', async () => writeFileSync(join(CONFIG_DIR, GRID_READY_FILE), '')),
           parallel('Service readiness', [
             ...otherServices.map(createServiceHealthCheckTask),

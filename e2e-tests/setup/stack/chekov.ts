@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { getContainerRuntimeClient } from 'testcontainers';
 import type { StartedTestContainer } from 'testcontainers';
 import { DOMAIN, IMGOPS_HOST, OIDC_HOST, SERVICE_CONFIGS } from '../constants.ts';
 
@@ -31,6 +32,27 @@ export const CHEKOV_HOSTS = [
   OIDC_HOST,
   `chekov.${DOMAIN}`,
 ];
+
+/**
+ * The S3 bucket hosts Grid itself resolves: the image and image-origin URLs that
+ * `rewriteEndpoints` writes into its config. Its S3 client is path-style, so it reaches no
+ * other bucket by hostname. Hard-coded so the Grid container can start before LocalStack
+ * has created the buckets; `assertGridS3Hosts` checks them once it has.
+ */
+export const GRID_S3_HOSTS = [
+  `grid-dev-imagebucket.s3.${DOMAIN}`,
+  `grid-dev-imageoriginbucket.s3.${DOMAIN}`,
+];
+
+/** Fails if the provisioned image buckets are not the ones the Grid container was started with. */
+export function assertGridS3Hosts({ ImageBucket, ImageOriginBucket }: Record<string, string>): void {
+  const missing = [ImageBucket, ImageOriginBucket]
+    .map((bucket) => `${bucket}.s3.${DOMAIN}`)
+    .filter((host) => !GRID_S3_HOSTS.includes(host));
+  if (missing.length) {
+    throw new Error(`Update GRID_S3_HOSTS in e2e-tests/setup/chekov.ts: it is missing ${missing.join(', ')}`);
+  }
+}
 
 export function gridRouteLabels(): Record<string, string> {
   return {
@@ -71,21 +93,22 @@ export function prepareChekov(configDir: string): void {
 }
 
 /**
- * Resolve the proxied hostnames in the Grid container to Chekov's address on the stack
- * network, since Chekov's host ports are published on loopback only. Runs before the
- * services launch, so the container can be created before Chekov has an address.
+ * Chekov starts without waiting, so the Grid container can map the proxied hostnames to its
+ * address straight away. This waits for its Docker healthcheck afterwards.
  */
-export async function routeGridThroughChekov(
-  grid: StartedTestContainer,
-  chekov: StartedTestContainer,
-  networkName: string,
-  coreStackProps: Record<string, string>,
-): Promise<void> {
-  const hosts = [...CHEKOV_HOSTS, ...s3BucketHosts(coreStackProps)];
-  const entry = `${chekov.getIpAddress(networkName)} ${hosts.join(' ')}`;
-  const { exitCode, output } = await grid.exec(['sh', '-c', 'printf "%s\\n" "$1" >> /etc/hosts', 'sh', entry]);
-  if (exitCode !== 0) {
-    throw new Error(`Could not route the Grid container through Chekov: ${output}`);
+export async function waitForChekov(container: StartedTestContainer, signal: AbortSignal): Promise<void> {
+  const { container: containers } = await getContainerRuntimeClient();
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    signal.throwIfAborted();
+    const { State } = await containers.inspect(containers.getById(container.getId()));
+    const status = State.Health?.Status;
+    if (status === 'healthy') return;
+    if (status === 'unhealthy' || !State.Running) {
+      throw new Error(`Chekov is ${State.Running ? status : State.Status}. See its container log.`);
+    }
+    if (Date.now() >= deadline) throw new Error('Chekov did not pass its healthcheck within 120s');
+    await delay(250, undefined, { signal });
   }
 }
 

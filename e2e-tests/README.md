@@ -82,8 +82,9 @@ against a local development Docker daemon.
 Chekov joins only the stack's user-defined network, without network aliases. It publishes
 ports 80 and 443 on `127.0.0.1` only, for the browser and test process: some GitHub-hosted
 runners have an egress proxy listening on `127.0.0.2:443`, which blocks a bind to every
-host address. Before the services launch, the harness maps Grid's HTTPS service hostnames
-to Chekov's address on the stack network in the Grid container's `/etc/hosts`.
+host address. Chekov starts first, without waiting for its healthcheck, so the Grid
+container can be created with its HTTPS service hostnames mapped to Chekov's address on
+the stack network.
 With Testcontainers 12.2, adding network aliases also attaches Chekov to Docker's
 default bridge, where it can discover Ryuk as a shared-network upstream whose name
 cannot resolve. Keep Ryuk enabled and keep Chekov off that bridge. The proxy smoke
@@ -271,10 +272,12 @@ Chekov diagnostics are available at `https://chekov.local.dev-gutools.co.uk`.
 The proxy, aliases and generated leaf certificates are recreated on each fresh stack
 and torn down with it. Its built image is retained for Docker layer caching.
 
-The Grid container starts straight away and builds Kahuna and stages the services while
-LocalStack, Elasticsearch, Chekov and the OIDC and imgops images start. The harness then
-generates Grid's config into the mounted config directory and, once Elasticsearch is up and
-the Chekov hostnames are mapped, writes `.stack-ready` there; the
+The Grid container starts as soon as Chekov is running (immediately without Chekov) and
+builds Kahuna and stages the services while LocalStack, Elasticsearch and the OIDC and
+imgops images start. It is started with the two S3 bucket hosts Grid resolves
+(`GRID_S3_HOSTS` in [setup/chekov.ts](setup/stack/chekov.ts)), which are checked once
+LocalStack is provisioned. The harness then generates Grid's config into the mounted config
+directory and, once Elasticsearch is up, writes `.stack-ready` there; the
 container launches the services when it appears. With Chekov enabled, it checks the
 LocalStack routes while the services start and the remaining HTTPS routes once they are ready.
 
