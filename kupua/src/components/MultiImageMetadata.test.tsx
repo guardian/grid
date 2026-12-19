@@ -9,6 +9,7 @@ import { gridConfig } from "@/lib/grid-config";
 import { BrowsingContext } from "@/lib/browsing-context";
 import { LOCATION_COMPONENTS, MetadataLocationEditor } from "./MetadataLocationEditor";
 import type { Image } from "@/types/image";
+import { confirmedOf } from "@/lib/activity-view";
 import { MultiImageMetadata } from "./MultiImageMetadata";
 import { FORM_METADATA_FIELDS, ImageMetadata } from "./ImageMetadata";
 import { EditLifecycle, LabelEditor } from "./LabelEditor";
@@ -471,10 +472,10 @@ describe("metadata field preparation", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
-  it("preserves a final arrow edit across a newer overlapping intent while coalescing an adjacent repeat", async () => {
+  it.each([2, 10])("preserves overlapping arrow intent and routes peer confirmation for %i images", async peerCount => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.useFakeTimers();
-    const peers = images.slice(0, 2).map(image => image.id);
+    const peers = Array.from({ length: peerCount }, (_, index) => `arrow-peer-${index}`);
     const credits = new Map<string, string>();
     const versions = new Map<string, string>();
     let revision = Date.now();
@@ -488,14 +489,16 @@ describe("metadata field preparation", () => {
       versions.set(command.imageId, new Date(++revision).toISOString());
       return { outcome: "acknowledged", expected: { credit }, metadataWitness: String(revision) };
     });
+    const readImage = (id: string) => {
+      const image = { ...images[0], id, metadata: { credit: credits.get(id) ?? "Original" },
+        userMetadata: { lastModified: versions.get(id) ?? originalVersion } };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
+      return image;
+    };
+    const readSingleImage = vi.fn(async (id: string) => readImage(id));
     const editor = createMetadataEditorStore(execute, {
-      readImages: async ids => ids.map(id => {
-        const image = { ...images[0], id, metadata: { credit: credits.get(id) ?? "Original" },
-          userMetadata: { lastModified: versions.get(id) ?? originalVersion } };
-        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
-        stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay);
-        return image;
-      }), publishImages: vi.fn(),
+      readImages: async ids => ids.map(readImage), readSingleImage, publishImages: vi.fn(),
     });
     const click = (value: string, targetIds = peers) => {
       editor.getState().submitArrow({ fieldId: "metadata_credit", action: "overwrite", value, targetIds }, "credit-arrow");
@@ -512,7 +515,13 @@ describe("metadata field preparation", () => {
       await vi.advanceTimersByTimeAsync(10_000);
       // The unsent B is replaced by the later A, so only A is ever written.
       expect(execute.mock.calls.some(([command]) => command.value === "B")).toBe(false);
-      expect(peers.map(id => credits.get(id))).toEqual(["A", "A"]);
+      expect(peers.map(id => credits.get(id))).toEqual(peers.map(() => "A"));
+      expect(readSingleImage).not.toHaveBeenCalled();
+      const single = click("C", peers.slice(0, 1))!;
+      await vi.runAllTimersAsync();
+      expect(editor.getState().saves.get(single)?.items[0].observation).toBe("observed");
+      expect(readSingleImage.mock.calls.map(([id]) => id)).toEqual([peers[0]]);
+      expect(peers.map(id => credits.get(id))).toEqual(peers.map((_, index) => index === 0 ? "C" : "A"));
     } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
@@ -692,6 +701,14 @@ describe("metadata field preparation", () => {
     const written = new Map<string, Record<string, string>>();
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
+    const readImage = (id: string) => {
+      const { version, ...edits } = written.get(id) ?? {};
+      const image = { ...images[0], id, metadata: { byline: "Before", credit: "Before", ...edits },
+        userMetadata: { lastModified: version ?? "2026-11-28T09:00:00Z" } };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay); return image;
+    };
+    const readSingleImage = vi.fn(async (id: string) => readImage(id));
     const editor = createMetadataEditorStore(async input => {
       const command = input as { imageId: string; fieldId?: string; value?: unknown };
       order.push(`${command.fieldId}:${command.imageId}`);
@@ -701,13 +718,12 @@ describe("metadata field preparation", () => {
       const field = command.fieldId === "metadata_byline" ? "byline" : "credit";
       written.set(command.imageId, { ...written.get(command.imageId), [field]: String(command.value), version: new Date(Date.UTC(2026, 10, 28, 10, 0, order.length)).toISOString() });
       return { outcome: "acknowledged", expected: { [field]: String(command.value) }, metadataWitness: `${command.imageId}-${order.length}` };
-    }, { readImages: async requested => requested.map(id => {
-      const { version, ...edits } = written.get(id) ?? {};
-      const image = { ...images[0], id, metadata: { byline: "Before", credit: "Before", ...edits },
-        userMetadata: { lastModified: version ?? "2026-11-28T09:00:00Z" } };
-      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${id}` }] } };
-      stampImageRead(image, overlay, captureImageRead(), "lean"); attachEnrichment(image, overlay); return image;
-    }), publishImages: vi.fn() });
+    }, { readImages: async requested => requested.map(readImage), readSingleImage, publishImages: vi.fn() });
+    const counts: number[] = [];
+    const unsubscribe = editor.subscribe(state => {
+      const parent = [...state.saves.values()].find(save => save.intent.targetIds.length === ids.length);
+      if (parent) counts.push(confirmedOf(parent));
+    });
     try {
       const state = editor.getState();
       const bulk = state.submit({ fieldId: "metadata_byline", action: "overwrite", value: "Desk", targetIds: ids })!;
@@ -731,6 +747,11 @@ describe("metadata field preparation", () => {
         expect(parent.message).toMatch(/Stopped/);
         expect(order.filter(entry => entry.startsWith("metadata_byline")).length).toBeLessThan(BATCH_POLICY.maxTargets);
       } else expect(parent.items.filter(item => item.observation === "observed")).toHaveLength(ids.length);
+      if (scenario === "outside") {
+        expect(readSingleImage.mock.calls.map(([id]) => id)).toEqual([target]);
+        expect(counts.at(-1)).toBe(ids.length);
+        expect(counts.every((value, index) => index === 0 || value >= counts[index - 1])).toBe(true);
+      }
       if (scenario === "same image") {
         // The edit follows its own image's bulk write but does not wait for the rest of the bulk.
         const at = order.indexOf(`metadata_credit:${target}`);
@@ -738,7 +759,7 @@ describe("metadata field preparation", () => {
         expect(at).toBeLessThan(order.length - 1);
         expect(written.get(target)).toMatchObject({ byline: "Desk", credit: "Manual" });
       }
-    } finally { release(); editor.getState().dispose(); vi.useRealTimers(); }
+    } finally { unsubscribe(); release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 
   it("retains and coalesces Form intent behind shared work without clearing a newer draft", async () => {
@@ -753,14 +774,16 @@ describe("metadata field preparation", () => {
       credit = String(command.value);
       return { outcome: "acknowledged", expected: { credit } };
     });
+    const readImage = async () => {
+      const image = { ...images[0], metadata: { credit }, userMetadata: { lastModified: new Date(Date.now()).toISOString() } };
+      const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] } };
+      stampImageRead(image, overlay, captureImageRead(), "lean");
+      attachEnrichment(image, overlay);
+      return image;
+    };
+    const readSingleImage = vi.fn(readImage);
     const editor = createMetadataEditorStore(execute, {
-      readImages: async () => {
-        const image = { ...images[0], metadata: { credit }, userMetadata: { lastModified: new Date(Date.now()).toISOString() } };
-        const overlay = { resource: { links: [{ rel: "edits", href: `https://metadata.example.test/metadata/${image.id}` }] } };
-        stampImageRead(image, overlay, captureImageRead(), "lean");
-        attachEnrichment(image, overlay);
-        return [image];
-      }, publishImages: vi.fn(),
+      readImages: async () => [await readImage()], readSingleImage, publishImages: vi.fn(),
     }, editing);
     const change = (value: string) => {
       useMetadataDrafts.getState().setDraft(images[0].id, "metadata_credit", "Original", value,
@@ -793,6 +816,7 @@ describe("metadata field preparation", () => {
       release();
       await vi.advanceTimersByTimeAsync(0);
       expect(useMetadataDrafts.getState().drafts.size).toBe(0);
+      expect(readSingleImage).toHaveBeenCalledWith(images[0].id, expect.any(AbortSignal));
     } finally { blocker.release(); editor.getState().dispose(); vi.useRealTimers(); }
   });
 

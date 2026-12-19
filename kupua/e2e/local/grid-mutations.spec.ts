@@ -175,6 +175,49 @@ test.describe("U3 isolated uploads", () => {
     } finally { release(); }
   });
 
+  test("by-ID confirmation survives stale Search re-entry in the mounted editor", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
+    await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 10 } });
+    await page.goto(`${origin}/__readback?density=grid`);
+    const id = "local-0";
+    const cell = page.locator(`[data-grid-cell][data-cell-id="${id}"]`);
+    await expect(cell).toBeVisible();
+    const stale = await page.evaluate(async id => (await (window as CommandWindow).__kupua_store__.getState().dataSource.getByIds([id]))[0], id);
+    expect(stale?.id).toBe(id);
+    await page.evaluate(id => (window as CommandWindow).editorFixture.select([id]), id);
+    const edit = page.getByRole("button", { name: "Edit Description", exact: true });
+    await edit.click();
+    await page.getByRole("textbox", { name: "Description", exact: true }).fill("Confirmed before Search refresh");
+    const confirmation = page.waitForResponse(async response => response.request().method() === "GET"
+      && new URL(response.url()).pathname === `/api/images/${id}` && response.ok()
+      && (await response.json()).data?.metadata?.description === "Confirmed before Search refresh");
+    await page.getByRole("button", { name: "Commit Description", exact: true }).click();
+    await confirmation;
+    await expect(page.getByText("Confirmed before Search refresh", { exact: true }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Deselect", exact: true }).click();
+    await page.evaluate(async stale => {
+      const freshnessPath = "/src/lib/image-read-freshness.ts";
+      const { captureImageRead, stampImageRead } = await import(freshnessPath) as typeof import("../../src/lib/image-read-freshness");
+      const store = (window as CommandWindow).__kupua_store__;
+      const { results, imagePositions, bufferOffset } = store.getState();
+      const index = imagePositions.get(stale.id)! - bufferOffset;
+      if (results[index]?.id !== stale.id) throw new Error("No confirmed image at expected position");
+      store.setState({ results: results.map((image, position) => position === index ? undefined : image),
+        imagePositions: new Map([...imagePositions].filter(([id]) => id !== stale.id)) });
+      stampImageRead(stale, undefined, captureImageRead(), "lean");
+      store.setState({ results: results.map((image, position) => position === index ? stale : image), imagePositions });
+      const reentered = store.getState();
+      const image = reentered.results[index];
+      if (image?.id !== stale.id || image.metadata.description !== "Confirmed before Search refresh"
+        || reentered.imagePositions.get(stale.id) !== bufferOffset + index) throw new Error("Stale re-entry lost the confirmed body or position");
+    }, stale);
+    await expect(cell).toBeVisible();
+    await page.evaluate(id => (window as CommandWindow).editorFixture.select([id]), id);
+    await expect(page.getByText("Confirmed before Search refresh", { exact: true }).first()).toBeVisible();
+    await expect(edit).toBeEnabled();
+  });
+
   test("selection draft follows the open panel and protects the last selected body double-click", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });

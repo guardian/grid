@@ -90,7 +90,9 @@ export const isSavedUnseen = (item: MetadataEditItem) => (item.state === "accept
 export interface MetadataEditObservation {
   onReadError?: (error: unknown) => boolean;
   readImages: (ids: string[], signal: AbortSignal) => Promise<Image[]>;
-  publishImages: (images: Image[]) => void;
+  readSingleImage?: (id: string, signal: AbortSignal) => Promise<Image | undefined>;
+  canRetainSingleImage?: (id: string) => boolean;
+  publishImages: (images: Image[], options?: { retainUnselected: boolean }) => void;
   refreshRecoveredSelection?: (images: readonly Image[]) => void;
   standalone?: () => MetadataEditStandaloneOwner | undefined;
   publicationReady?: (image: Image) => boolean;
@@ -192,6 +194,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
     if (!observation || !receipt) return;
     const controller = new AbortController();
     const verified = new Map<string, Image>();
+    const singletonReads = new WeakSet<Image>();
     const published = new Set<string>();
     const unavailable = new Set<string>();
     const superseded = new Set<string>();
@@ -221,8 +224,16 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
     };
 
     function publishVerified() {
-      const ready = [...verified.values()].filter(image => !published.has(image.id)
-        && (observation!.publicationReady?.(image) ?? true));
+      let retentionBlocked = false;
+      const ready = [...verified.values()].filter(image => {
+        if (published.has(image.id)) return false;
+        if (singletonReads.has(image) && observation!.canRetainSingleImage?.(image.id) === false) {
+          verified.delete(image.id);
+          retentionBlocked = true;
+          return false;
+        }
+        return observation!.publicationReady?.(image) ?? true;
+      });
       const accepted = acceptObservedImages(ready, operationId!, image => {
         const result = receipt?.items.find(item => item.imageId === image.id)?.result;
         return !!result && "expectedLeases" in result;
@@ -230,7 +241,11 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
         const result = receipt?.items.find(item => item.imageId === image.id)?.result;
         return !!result && "expected" in result && Array.isArray(result.expected?.collections);
       });
-      if (accepted.length) observation!.publishImages(accepted);
+      if (accepted.length) {
+        const retainUnselected = ready.some(image => singletonReads.has(image) && accepted.some(acceptedImage => acceptedImage.id === image.id));
+        if (retainUnselected) observation!.publishImages(accepted, { retainUnselected });
+        else observation!.publishImages(accepted);
+      }
       for (const image of accepted) {
         published.add(image.id);
         recordObservedMetadataWitness(operationId!, image.id, behavior.metadataWitness?.(image, receipt!.intent));
@@ -244,7 +259,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           return item;
         })) });
       }
-      return accepted.length < ready.length;
+      return retentionBlocked || accepted.length < ready.length;
     }
 
     finishDispatch = () => {
@@ -326,26 +341,35 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
       lastAttempt = Date.now();
       running = true;
       const issued = captureImageRead();
-      void observation!.readImages(ids, controller.signal).then(async images => {
+      const result = receipt.items[0]?.result;
+      const owner = observation!.readSingleImage ? observation!.standalone?.() : undefined;
+      const byId = observation!.readSingleImage && !execution?.restored?.size && receipt.intent.targetIds.length === 1 && ids.length === 1
+        && result?.outcome === "acknowledged" && !result.reloadRequired && !(owner?.imageId === ids[0] && owner.isCurrent())
+        && observation!.canRetainSingleImage?.(ids[0]) !== false;
+      const read = byId ? observation!.readSingleImage!(ids[0], controller.signal).then(image => image ? [image] : [])
+        : observation!.readImages(ids, controller.signal);
+      void read.then(async images => {
         if (settled || !receipt) return;
         latestRecoveryReads = undefined;
         const missingAuthority = refreshRecoveredSelection ? new Set(ids.filter(id => execution?.restored?.has(id))) : undefined;
         for (const image of images) {
           if (!ids.includes(image.id)) continue;
           const overlay = attachedEnrichment(image);
-          ensureImageRead(image, issued, "lean", overlay);
+          ensureImageRead(image, issued, byId ? "full" : "lean", overlay);
           if (overlay) {
             missingAuthority?.delete(image.id);
             acceptImageOverlay(image.id, overlay);
           }
           if (matchesExpectedMetadata(image)) {
             const owner = observation!.standalone?.();
+            if (byId && observation!.canRetainSingleImage?.(image.id) === false) continue;
             if (owner?.imageId === image.id && owner.isCurrent()) {
               if (!fullAttempted) {
                 fullAttempted = true;
                 fullPending = { image, owner };
               } else standaloneUnavailable(owner);
             } else verified.set(image.id, image);
+            if (byId) singletonReads.add(image);
           } else {
             if (hasNewerImageOperation(image.id, operationId!)) {
               const witness = getMetadataWriteWitness(image.id);

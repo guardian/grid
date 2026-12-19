@@ -58,9 +58,14 @@ export async function readForStandalonePublication(imageId: string, read: () => 
   return result;
 }
 
-export function createLabelReadback(source: Pick<ImageDataSource, "getByIds">): MetadataEditObservation {
+export function createLabelReadback(source: Pick<ImageDataSource, "getByIds"> & Partial<Pick<ImageDataSource, "getById">>): MetadataEditObservation {
+  const getById = source.getById?.bind(source);
   return {
     readImages: (ids, signal) => source.getByIds(ids, signal),
+    ...(getById && {
+      readSingleImage: async (id, signal) => (await getById(id, signal))?.image,
+      canRetainSingleImage: (id: string) => useSelectionStore.getState().canRetainConfirmedMetadata(id),
+    }),
     standalone: () => {
       const owner = standaloneOwner;
       return owner && { ...owner, read: async signal => {
@@ -74,7 +79,10 @@ export function createLabelReadback(source: Pick<ImageDataSource, "getByIds">): 
       standaloneOwner.unavailable();
       return true;
     },
-    publishImages: images => publishImages(images.map(image => ({ image, enrichment: attachedEnrichment(image) }))),
+    publishImages: (images, options) => {
+      if (options?.retainUnselected) useSelectionStore.getState().publishSelectedMetadata(images, options);
+      publishImages(images.map(image => ({ image, enrichment: attachedEnrichment(image) })));
+    },
     refreshRecoveredSelection: images => {
       if (!images.length || isGridSessionInvalidated()) return;
       const selection = useSelectionStore.getState();

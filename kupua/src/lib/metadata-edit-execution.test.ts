@@ -1720,8 +1720,9 @@ describe("metadata edit execution", () => {
       userMetadata: { lastModified: "2026-11-06T00:01:00Z" } };
     const execute = vi.fn().mockResolvedValue({ outcome: "unknown", expected: { credit: "New credit" } });
     const publishImages = vi.fn();
+    const readSingleImage = vi.fn();
     const operation = createMetadataOperation(execute, {
-      readImages: vi.fn().mockResolvedValueOnce([stale]).mockResolvedValue([current]), publishImages,
+      readImages: vi.fn().mockResolvedValueOnce([stale]).mockResolvedValue([current]), readSingleImage, publishImages,
     });
     try {
       await operation.confirm({ fieldId: "metadata_credit", action: "overwrite", value: "New credit", targetIds: ["first"] }, targets);
@@ -1730,6 +1731,85 @@ describe("metadata edit execution", () => {
       expect(publishImages).toHaveBeenCalledExactlyOnceWith([current]);
       expect(operation.getSnapshot()?.items).toMatchObject([{ state: "unknown", observation: "observed" }]);
       expect(execute).toHaveBeenCalledOnce();
+      expect(readSingleImage).not.toHaveBeenCalled();
+    } finally { operation.stopRemaining(); operation.cancelObservation(); vi.useRealTimers(); }
+  });
+
+  it("confirms an acknowledged singleton from its scheduled by-ID read without reading Search", async () => {
+    vi.useFakeTimers();
+    const stale = { ...observedImage(), metadata: { credit: "Earlier credit" } };
+    const current = { ...observedImage(), metadata: { credit: "New credit" },
+      userMetadata: { lastModified: "2026-11-06T00:01:00Z" } };
+    const readImages = vi.fn().mockResolvedValue([stale]);
+    const readSingleImage = vi.fn().mockResolvedValueOnce(stale).mockResolvedValueOnce(current);
+    const publishImages = vi.fn();
+    const observation = { readImages, readSingleImage, publishImages,
+      standalone: () => ({ imageId: "other", isCurrent: () => true, read: vi.fn(), unavailable: vi.fn() }) };
+    const operation = createMetadataOperation(async () => ({ outcome: "acknowledged", expected: current.metadata }), observation);
+    try {
+      await operation.confirm({ fieldId: "metadata_credit", action: "overwrite", value: "New credit", targetIds: ["first"] }, targets);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readSingleImage).toHaveBeenCalledTimes(1);
+      expect(publishImages).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+      expect(readSingleImage).toHaveBeenCalledTimes(2);
+      expect(readImages).not.toHaveBeenCalled();
+      expect(publishImages).toHaveBeenCalledExactlyOnceWith([current], { retainUnselected: true });
+      expect(operation.getSnapshot()?.items[0].observation).toBe("observed");
+      const staleSearchHit = { ...stale };
+      stampImageRead(staleSearchHit, undefined, captureImageRead(), "lean");
+      expect(acceptImageRead(staleSearchHit, current)).toBe(current);
+    } finally { operation.stopRemaining(); operation.cancelObservation(); vi.useRealTimers(); }
+  });
+
+  it("keeps confirmation pending if retention fills during a Detail handoff", async () => {
+    vi.useFakeTimers();
+    let ownsDetail = false;
+    let canRetain = true;
+    let releaseDetail!: () => void;
+    const heldDetail = new Promise<undefined>(resolve => { releaseDetail = () => resolve(undefined); });
+    const confirmed = () => ({ ...observedImage(), metadata: { credit: "New credit" } });
+    const readImages = vi.fn(async () => [confirmed()]);
+    const readSingleImage = vi.fn(async () => { ownsDetail = true; return confirmed(); });
+    const detailRead = vi.fn(() => heldDetail);
+    const publishImages = vi.fn();
+    const publicationReady = vi.fn(() => true);
+    const operation = createMetadataOperation(async () => ({ outcome: "acknowledged", expected: { credit: "New credit" } }), {
+      readImages, readSingleImage, canRetainSingleImage: () => canRetain, publishImages, publicationReady,
+      standalone: () => ({ imageId: "first", isCurrent: () => ownsDetail, read: detailRead, unavailable: vi.fn() }),
+    });
+    try {
+      await operation.confirm({ fieldId: "metadata_credit", action: "overwrite", value: "New credit", targetIds: ["first"] }, targets);
+      expect(detailRead).toHaveBeenCalledOnce();
+      ownsDetail = false;
+      canRetain = false;
+      releaseDetail();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(operation.getSnapshot()?.items[0].observation).toBe("pending");
+      expect(publishImages).not.toHaveBeenCalled();
+      expect(publicationReady).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(BATCH_POLICY.observationIntervalMs);
+      expect(readImages).toHaveBeenCalledOnce();
+      expect(readSingleImage).toHaveBeenCalledOnce();
+      expect(operation.getSnapshot()?.items[0].observation).toBe("observed");
+    } finally { releaseDetail(); operation.stopRemaining(); operation.cancelObservation(); vi.useRealTimers(); }
+  });
+
+  it("does not confirm or replay a write when by-ID omits the image", async () => {
+    vi.useFakeTimers();
+    const execute = vi.fn(async (): Promise<GridCommandResult> => ({ outcome: "acknowledged", expected: { credit: "New credit" } }));
+    const readSingleImage = vi.fn().mockResolvedValue(undefined);
+    const readImages = vi.fn();
+    const publishImages = vi.fn();
+    const operation = createMetadataOperation(execute, { readSingleImage, readImages, publishImages });
+    try {
+      await operation.confirm({ fieldId: "metadata_credit", action: "overwrite", value: "New credit", targetIds: ["first"] }, targets);
+      await vi.runAllTimersAsync();
+      expect(readSingleImage).toHaveBeenCalled();
+      expect(execute).toHaveBeenCalledOnce();
+      expect(readImages).not.toHaveBeenCalled();
+      expect(publishImages).not.toHaveBeenCalled();
+      expect(operation.getSnapshot()?.items[0]).toMatchObject({ state: "accepted-awaiting-visibility", observation: "deadline" });
     } finally { operation.stopRemaining(); operation.cancelObservation(); vi.useRealTimers(); }
   });
 
@@ -1835,6 +1915,22 @@ describe("metadata edit execution", () => {
     expect(acceptImageOverlay("first", external.overlay)).toBe(external.overlay);
     expect(acceptImageRead(read([], first, "new").image)?.collections).toEqual(external.image.collections);
     expect(acceptImageRead(read(["external"], later, "new").image)?.collections).toEqual(external.image.collections);
+    const { image: byIdBody, overlay: byIdOverlay } = read(["old"], first, "Confirmed credit");
+    byIdBody.userMetadata.lastModified = "2026-11-06T00:03:00Z";
+    const publishImages = vi.fn();
+    const operation = createMetadataOperation(async () => ({ outcome: "acknowledged", expected: { credit: "Confirmed credit" } }), {
+      readImages: vi.fn(), readSingleImage: async () => {
+        stampImageRead(byIdBody, byIdOverlay, captureImageRead(), "full");
+        return byIdBody;
+      }, publishImages,
+    });
+    try {
+      await operation.confirm({ fieldId: "metadata_credit", action: "overwrite", value: "Confirmed credit", targetIds: ["first"] },
+        new Map([["first", { resource: external.overlay.resource }]]));
+      expect(publishImages).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ collections: [{ pathId: "external" }] })],
+        { retainUnselected: true });
+      expect(publishImages.mock.calls[0][0][0]).not.toBe(byIdBody);
+    } finally { operation.cancelObservation(); }
   });
 
   it.each([true, false])("fences later lease bodies and overlays until newer evidence or a confirmed clear (versioned: %s)", async versioned => {

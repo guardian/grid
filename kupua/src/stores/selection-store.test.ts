@@ -758,6 +758,79 @@ describe("hydrate", () => {
     await useSelectionStore.getState().hydrate();
     expect(reads.mock.calls).toEqual([[ids]]);
     expect(ids.every(id => useSelectionStore.getState().metadataCache.has(id))).toBe(true);
+    useSelectionStore.getState().publishSelectedMetadata([{ ...image, id: "unselected-confirmation" }], { retainUnselected: true });
+    expect(useSelectionStore.getState().metadataCache.has("unselected-confirmation")).toBe(false);
+    expect(ids.every(id => useSelectionStore.getState().metadataCache.has(id))).toBe(true);
+    const last = ids.at(-1)!;
+    useSelectionStore.setState({ selectedIds: new Set(ids.slice(0, -1)) });
+    useSelectionStore.getState().publishSelectedMetadata([{ ...image, id: "unselected-confirmation" }], { retainUnselected: true });
+    expect(useSelectionStore.getState().metadataCache.has("unselected-confirmation")).toBe(true);
+    useSelectionStore.setState({ selectedIds: new Set(ids) });
+    reads.mockResolvedValueOnce([images.at(-1)!]);
+    await useSelectionStore.getState().ensureMetadata([last]);
+    expect(reads).toHaveBeenLastCalledWith([last]);
+    expect(useSelectionStore.getState().metadataCache.has("unselected-confirmation")).toBe(false);
+    expect(ids.every(id => useSelectionStore.getState().metadataCache.has(id))).toBe(true);
+  });
+
+  it.each(["available", "full", "fills during read"] as const)("routes unselected confirmation without losing Search results: %s", async capacity => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const [original] = await mock.getByIds(["img-0"]);
+    const resource = { links: [{ rel: "edits", href: "https://metadata.example.test/edits" }] };
+    const stale: Image = { ...original, metadata: { ...original.metadata, description: "Old" },
+      userMetadata: { lastModified: "2026-12-01T00:00:00Z" } };
+    const current: Image = { ...stale, metadata: { ...stale.metadata, description: "New" },
+      userMetadata: { lastModified: "2026-12-01T00:00:01Z" } };
+    const selected = Array.from({ length: SELECTION_CAP }, (_, index) => ({ ...original, id: `selected-${index}` }));
+    const fillSelection = () => {
+      useSelectionStore.setState({ selectedIds: new Set(selected.map(image => image.id)) });
+      useSelectionStore.getState().publishSelectedMetadata(selected);
+    };
+    const getById = vi.fn(async () => {
+      if (capacity === "fills during read") fillSelection();
+      stampImageRead(current, { resource }, captureImageRead(), "full");
+      attachEnrichment(current, { resource });
+      return { image: current, enrichment: { resource } };
+    });
+    const getByIds = vi.fn(async () => {
+      stampImageRead(current, { resource }, captureImageRead(), "lean");
+      attachEnrichment(current, { resource });
+      return [current];
+    });
+    const readback = createLabelReadback({ getByIds, getById });
+    const operation = createMetadataOperation(async () => ({ outcome: "acknowledged", expected: { description: "New" } }), readback);
+    const previous = useSearchStore.getState();
+    const positions = new Map([[original.id, 5]]);
+    vi.useFakeTimers();
+    try {
+      if (capacity === "full") fillSelection();
+      useSearchStore.setState({ results: [stale], bufferOffset: 5, imagePositions: positions });
+      await operation.confirm({ fieldId: "metadata_description", action: "overwrite", value: "New", targetIds: [original.id] }, new Map([[original.id, { resource }]]));
+      if (capacity === "fills during read") {
+        expect(operation.getSnapshot()?.items[0].observation).toBe("pending");
+        expect(getByIds).not.toHaveBeenCalled();
+        await vi.runAllTimersAsync();
+      }
+      expect(operation.getSnapshot()?.items[0].observation).toBe("observed");
+      expect(useSelectionStore.getState().selectedIds.has(original.id)).toBe(false);
+      expect(getById).toHaveBeenCalledTimes(capacity === "full" ? 0 : 1);
+      expect(getByIds).toHaveBeenCalledTimes(capacity === "available" ? 0 : 1);
+      if (capacity !== "available") {
+        expect(selected.every(image => useSelectionStore.getState().metadataCache.has(image.id))).toBe(true);
+        return;
+      }
+      useSearchStore.setState({ results: [], imagePositions: new Map() });
+      stampImageRead(stale, undefined, captureImageRead(), "lean");
+      useSearchStore.setState({ results: [stale], imagePositions: positions });
+      expect(useSearchStore.getState().results[0]).toMatchObject({ id: original.id, metadata: { description: "New" } });
+      expect(useSearchStore.getState().imagePositions.get(original.id)).toBe(5);
+    } finally {
+      operation.cancelObservation();
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      resetImageFreshnessForTests();
+      useSearchStore.setState({ results: previous.results, bufferOffset: previous.bufferOffset, imagePositions: previous.imagePositions });
+    }
   });
 
   it.each(["granted", "denied", "omitted", "next poll pending", "unchanged versionless image", "first versioned response", "older operation polls last", "overlapping poll omits image", "acknowledged overlapping poll omits image", "queued overlapping poll omits image", "buffered single selection", "buffered single selection with refreshed cache"])("keeps current selection authority separate from an unconfirmed append: %s", async (authority) => {

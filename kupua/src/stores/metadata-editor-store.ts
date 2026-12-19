@@ -172,7 +172,11 @@ export function createEditingCoordination(options?: Parameters<typeof createEdit
   const scheduler = createEditScheduler(options);
   const budget = createReadBudget(BATCH_POLICY.maxConcurrentReads);
   return { gate: createEditGate(), scheduler, halt: () => scheduler.halt(), resume: () => scheduler.resume(),
-    limitReads: observation => ({ ...observation, readImages: (ids, signal) => budget(signal, () => observation.readImages(ids, signal)) }) };
+    limitReads: observation => ({ ...observation, readImages: (ids, signal) => budget(signal, () => observation.readImages(ids, signal)),
+      ...(observation.readSingleImage && {
+        readSingleImage: (id, signal) => budget(signal, () => observation.readSingleImage!(id, signal)),
+      }),
+    }) };
 }
 
 /** What a save changes, as the selection disclosure scopes it: adding "sports" never answers a failed "news", nor City a failed Country. */
@@ -1007,6 +1011,19 @@ export function createMetadataEditorStore(
     const perImage = save.intent.fieldId === "photoshoot" || save.intent.fieldId === "archived";
     const boundedProgress = groupedAction || scalarFields.has(save.intent.fieldId) && save.intent.targetIds.length > BATCH_POLICY.maxTargets;
     let settled = { confirmed: 0, observed: 0, unknown: 0, rejected: 0, superseded: 0, reload: false };
+    const activeProgress = new Map<ReturnType<typeof createMetadataOperation>, typeof settled>();
+    const emptyProgress = () => ({ confirmed: 0, observed: 0, unknown: 0, rejected: 0, superseded: 0, reload: false });
+    const countOutcome = (counts: typeof settled, item: MetadataEditItem) => {
+      if (item.observation === "observed") {
+        counts.observed++;
+        if (item.state === "accepted-awaiting-visibility" || item.state === "unchanged") counts.confirmed++;
+      }
+      if (item.state === "unknown") counts.unknown++;
+      if (item.observation === "superseded") counts.superseded++;
+      if (item.state === "rejected" || item.result?.outcome === "blocked") counts.rejected++;
+      counts.reload ||= Boolean(item.reloadRequired || sessionStopReason(item.result) === "reload-required");
+      return counts;
+    };
     const progress = new Map<number, { items: MetadataReceipt["items"][number][]; excluded: number }>();
     const windows = new Set<() => void>();
     const chunks = new Set<ReturnType<typeof createMetadataOperation>>();
@@ -1022,7 +1039,6 @@ export function createMetadataEditorStore(
       for (const other of chunks) if (other !== self) other.stopRemaining();
     };
     const releaseGates = () => { for (const member of group) { gates.get(member.id)?.release(); gates.delete(member.id); } };
-    const turnObservation = { ...observation, onReadError: sessionReadError };
     const sessionAtStart = getLastGridSessionLoss();
     const sessionLost = () => isGridSessionInvalidated() || getLastGridSessionLoss() !== sessionAtStart;
     try {
@@ -1037,6 +1053,9 @@ export function createMetadataEditorStore(
       const dropped = (imageId: string) => { const owner = owners.get(imageId)!.id; return stopped.has(owner) || !!superseded.get(owner)?.has(imageId); };
       let carriedUsed = false;
       const resumed = resumes.get(id);
+      const turnObservation = { ...observation, onReadError: sessionReadError,
+        readSingleImage: members.length === 1 && save.intent.targetIds.length === 1 && !resumed
+          ? observation.readSingleImage : undefined };
       const notSent = (ids: readonly string[], reason: "unavailable" | "disabled" | "reload-required") => {
         for (const imageId of ids) {
           const owner = owners.get(imageId)!;
@@ -1186,13 +1205,26 @@ export function createMetadataEditorStore(
           for (const member of group) journals.get(member.id)?.record(receipt.items.filter(item => ownerOf(item.imageId) === member));
           // A local block or session loss abandons later groups at once, not after this group is observed.
           if (group.length === 1) abortAfter(receipt.items, false, carried, operation, true, dropped);
+          let otherProgress = settled;
+          if (boundedProgress) {
+            activeProgress.set(operation, receipt.items.reduce(countOutcome, emptyProgress()));
+            otherProgress = { ...settled };
+            for (const [chunk, counts] of activeProgress) if (chunk !== operation) {
+              otherProgress.confirmed += counts.confirmed;
+              otherProgress.observed += counts.observed;
+              otherProgress.unknown += counts.unknown;
+              otherProgress.rejected += counts.rejected;
+              otherProgress.superseded += counts.superseded;
+              otherProgress.reload ||= counts.reload;
+            }
+          }
           store.setState(state => {
             const saves = new Map(state.saves);
             for (const member of group) {
               const own = progress.get(member.id)!;
               const items = boundedProgress ? receipt.items : [...own.items, ...[...chunks].flatMap(chunk => chunk.getSnapshot()?.items.filter(item => ownerOf(item.imageId).id === member.id) ?? [])];
               saves.set(member.id, { ...saves.get(member.id)!, items, excluded: own.excluded,
-                ...(boundedProgress && { settled }), ...(receipt.blocked && !groupedAction ? { message: blockedWording(receipt.blocked) } : {}) });
+                ...(boundedProgress && { settled: otherProgress }), ...(receipt.blocked && !groupedAction ? { message: blockedWording(receipt.blocked) } : {}) });
             }
             return { saves };
           });
@@ -1206,6 +1238,7 @@ export function createMetadataEditorStore(
           releaseWindow();
           windows.delete(releaseWindow);
           chunks.delete(operation);
+          activeProgress.delete(operation);
           for (const member of group) running.get(member.id)?.delete(operation);
           const receipt = operation.getSnapshot()!;
           if (boundedProgress) settled = { ...settled };
@@ -1217,13 +1250,7 @@ export function createMetadataEditorStore(
             if (groupedAction && (item.state === "not-started" || item.state === "stopped") && !stopped.has(id) && !item.result) {
               own.items.push({ ...item, result: { outcome: "blocked", reason: "unavailable" } });
             } else own.items.push(item);
-            if (boundedProgress) {
-              if (item.observation === "observed") { settled.observed++; if (item.state === "accepted-awaiting-visibility" || item.state === "unchanged") settled.confirmed++; }
-              if (item.state === "unknown") settled.unknown++;
-              if (item.observation === "superseded") settled.superseded++;
-              if (item.state === "rejected" || item.result?.outcome === "blocked") settled.rejected++;
-              settled.reload ||= Boolean(item.reloadRequired || sessionStopReason(item.result) === "reload-required");
-            }
+            if (boundedProgress) countOutcome(settled, item);
           }
           abortAfter(receipt.items, !!receipt.blocked, carried, operation, false, dropped);
         };

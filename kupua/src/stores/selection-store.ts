@@ -74,15 +74,18 @@ class LruMap<K, V> {
     return value;
   }
 
-  set(key: K, value: V): boolean {
+  set(key: K, value: V, canEvict?: (key: K) => boolean): boolean {
     const hadKey = this.map.has(key);
     const changed = !hadKey || this.map.get(key) !== value;
     if (hadKey) {
       this.map.delete(key);
     } else if (this.map.size >= this.cap) {
       // Evict the oldest entry (first key in insertion order).
-      const oldest = this.map.keys().next().value as K;
-      this.map.delete(oldest);
+      const keys = this.map.keys();
+      let oldest = keys.next();
+      while (!oldest.done && canEvict && !canEvict(oldest.value)) oldest = keys.next();
+      if (oldest.done) return false;
+      this.map.delete(oldest.value);
     }
     this.map.set(key, value);
     return changed;
@@ -90,6 +93,12 @@ class LruMap<K, V> {
 
   has(key: K): boolean {
     return this.map.has(key);
+  }
+
+  canSet(key: K, canEvict: (key: K) => boolean): boolean {
+    if (this.map.has(key) || this.map.size < this.cap) return true;
+    for (const existing of this.map.keys()) if (canEvict(existing)) return true;
+    return false;
   }
 
   peek(key: K): V | undefined {
@@ -328,7 +337,8 @@ export interface SelectionState {
    * requests), populate `metadataCache`, then enqueue reconciliation.
    */
   ensureMetadata(ids: string[], recoveryRepair?: boolean, refreshLifecycle?: boolean): Promise<void>;
-  publishSelectedMetadata(images: readonly Image[]): void;
+  publishSelectedMetadata(images: readonly Image[], options?: { retainUnselected?: boolean }): void;
+  canRetainConfirmedMetadata(imageId: string): boolean;
   /**
    * Run on mount: batch-fetch metadata for any IDs already in `selectedIds`
    * (restored from sessionStorage). Silently drops IDs that ES returns nothing
@@ -655,7 +665,7 @@ export const useSelectionStore = create<SelectionState>()(
         for (const img of images) {
           const accepted = hasImageFence(img.id) ? acceptEnrichedImage(img, cache.get(img.id), issued) : img;
           if (accepted === img) lifecycleImages?.push(img);
-          if (accepted && cache.set(img.id, accepted)) metadataChanged = true;
+          if (accepted && cache.set(img.id, accepted, id => !get().selectedIds.has(id))) metadataChanged = true;
           if (!accepted && !recoveryRepair) repairRejectedSelectionImage(img);
         }
         if (lifecycleImages && get().dataSource === dataSource) reconcileLifecycle?.(lifecycleImages);
@@ -685,13 +695,18 @@ export const useSelectionStore = create<SelectionState>()(
         scheduleSelectionRepair();
       },
 
-      publishSelectedMetadata(images: readonly Image[]): void {
+      canRetainConfirmedMetadata(imageId): boolean {
+        const { selectedIds, metadataCache } = get();
+        return metadataCache.canSet(imageId, id => !selectedIds.has(id));
+      },
+
+      publishSelectedMetadata(images: readonly Image[], options?: { retainUnselected?: boolean }): void {
         const { selectedIds, metadataCache } = get();
         let changed = false;
         let selectedChanged = false;
         for (const image of images) {
-          if ((selectedIds.has(image.id) || metadataCache.has(image.id)) && metadataCache.get(image.id) !== image) {
-            if (metadataCache.set(image.id, image)) {
+          if ((options?.retainUnselected || selectedIds.has(image.id) || metadataCache.has(image.id)) && metadataCache.get(image.id) !== image) {
+            if (metadataCache.set(image.id, image, id => !selectedIds.has(id))) {
               changed = true;
               selectedChanged ||= selectedIds.has(image.id);
             }
@@ -738,7 +753,7 @@ export const useSelectionStore = create<SelectionState>()(
         for (const img of images) {
           const accepted = hasImageFence(img.id) ? acceptEnrichedImage(img, cache.get(img.id), issued) : img;
           if (accepted === img) lifecycleImages?.push(img);
-          if (accepted && cache.set(img.id, accepted)) metadataChanged = true;
+          if (accepted && cache.set(img.id, accepted, id => !get().selectedIds.has(id))) metadataChanged = true;
           if (!accepted) repairRejectedSelectionImage(img);
         }
         if (lifecycleImages && get().dataSource === dataSource) reconcileLifecycle?.(lifecycleImages);

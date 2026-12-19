@@ -24,6 +24,13 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 19 December 2026 - Confirm Eligible Singleton Edits By ID
+
+Use by-ID confirmation for eligible original singleton saves, with
+unchanged pacing, shared capacity, and freshness checks. Retain accepted
+confirmations for stale Search re-entry without displacing selected metadata.
+Keep a save's Activity count monotonic across overlapping receipt chunks.
+
 ### 19 December 2026 - Match upload CSP probe URLs precisely
 
 Match the exact control origin in the upload comparator and the original
