@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 20 December 2026 - Widen Admission Within Usage Rights Groups
+
+Allow up to 100 unfinished images per Rights group so the next image can start
+while earlier images wait for indexing. Other edits keep their existing limits;
+shared write permits, authority checks and confirmation are unchanged. See the
+[editing evidence](editing-performance-evidence.md) for the additional studies
+and comparison table.
+
 ### 19 December 2026 - Confirm Eligible Singleton Edits By ID
 
 Use by-ID confirmation for eligible original singleton saves, with

@@ -87,6 +87,21 @@ KUP-011 has no closure evidence from continuity work and remains separately scop
 | [KAH-001](#kah-001) | Late uploads exhaust polling and miss filename Descriptions | Reproduced twice on disposable local Grid | Kahuna legacy behavior; not a Kupua defect or measured universal size limit |
 | [KAH-002](#kah-002) | Library batch changes repeatedly refresh every selected image's leases | Reproduced at 10 and 100 targets; bounded counterfactual measured | Kahuna legacy performance; preserve lease freshness in any repair |
 | [KAH-003](#kah-003) | Editing Credit during upload can erase the filename Description | Reproduced on disposable local Grid | Kahuna same-client metadata replacement; repair separately |
+| [KAH-004](#kah-004) | City-only edit can materialize an inherited Country | Incorrect outgoing field observed locally; persistence consequence source-supported | Kahuna legacy Location preservation; no unguarded write was sent |
+| [KAH-005](#kah-005) | Upload Rights arrow leaves peer derived metadata unset | Reproduced on disposable local Grid | Kahuna legacy Upload behavior; not an equivalent completed-work speed result |
+
+#### KAH-005
+**Applying publisher Rights from an Upload card can leave peer Byline, Credit and Image Type empty.**
+- **Observed locally:** after a fresh two-image upload, a real source Rights save set the intended publisher Rights and derived fields. Its batch arrow then sent two successful Rights PUTs, including the source, and no derived POST. The peer's raw/effective Rights matched, but its raw/effective Byline, Credit and Image Type remained empty on full/owning checks at 797 ms and a later read at 21.056 s; its visible fields were still empty at 45.990 s. Source, unrelated fields, originals, labels and an excluded control were preserved. [Evidence and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-rights-form-source-peer-2026-12-19).
+- **Mechanism:** the [Upload batch listener](../../../kahuna/public/js/edits/image-editor.js#L274) calls the Rights update and lease handling but not `updateMetadataFromUsageRights`. The [Search/form save](../../../kahuna/public/js/usage-rights/usage-rights-editor.js#L213) explicitly runs that derived step. [Thrall's refresh](../../../thrall/app/lib/elasticsearch/ElasticSearch.scala#L839) merges existing ordinary metadata separately from Rights.
+- **Disposition:** OPEN legacy correctness finding. Preserve the observed source-inclusion and distinguish this incomplete derived outcome from correct-completion timing; one disposable-local witness does not establish production incidence or authorize a backend change.
+
+#### KAH-004
+**A City-only edit can submit an unrelated inherited Country.**
+- **Observed locally:** two disposable images had different embedded Cities and the same embedded Country, with neither field overridden. When City alone was changed, Kahuna attempted two replacement payloads containing an extra flat `country` and a nested `location`. The exact-map guard blocked both before transport; independent full and owning reads confirmed both images and the excluded control unchanged. The attempted Country value was not retained. Kupua completed the same mixed/inherited case without creating a Country override. [Evidence and limits](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-location-city-only-2026-12-18).
+- **Singleton recurrence:** a fresh Kahuna form editing an existing City on a single image with inherited Country tried the same extra flat and nested keys. The guard sent zero writes; independent full/owning checks confirmed target and control unchanged. This is not confined to mixed selection. [Singleton evidence](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-kahuna-city-contract-2026-12-19).
+- **Mechanism:** [the Location form](../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html#L533) submits the group; [the editor](../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js#L219) removes undefined components, and [the edit service](../../../kahuna/public/js/edits/service.js#L283) copies submitted components into the flat replacement. The metadata-editor [codec](../../../common-lib/src/main/scala/com/gu/mediaservice/model/ImageMetadata.scala#L60) reads a non-null flat Country, and [the controller](../../../metadata-editor/app/controllers/EditsController.scala#L170) stores the decoded replacement. A non-null Country would therefore become an explicit override rather than remain inherited; actual persistence was not observed in the guarded arm.
+- **Disposition:** OPEN legacy correctness finding. Preserve untouched inherited components when changing City; this local intercepted attempt does not establish production incidence or authorize a backend change.
 
 #### KAH-003
 **A Credit edit during upload can erase an acknowledged filename Description.**
@@ -1148,6 +1163,11 @@ and browse-only repair direction; they do not approve wider API implementation o
 - **Disposition: OPEN for remaining cross-mode syntax scope.** Substring-default insertion is removed from both adapters. Single-quote compatibility and wider grammar parity require a separate decision; direct mode's lack of per-user server authorization remains the existing prototype compromise, not a query-default guarantee.
 
 ### Independent Backlog: Parked
+
+#### KUP-072
+**A busy Upload Form Keywords arrow offers `Apply newer value` when the list has not changed.**
+- **Source evidence (18 December):** Open the arrow's progress popover while its first Keywords apply is still busy and leave the source unchanged. With the source editable, [the action predicate](../../src/components/MetadataEditing.tsx#L256) compares `save.intent.value !== value`. [The Form](../../src/components/ImageMetadata.tsx#L510) reconstructs the displayed list with `raw.map(String)`, so a render of the busy receipt compares distinct array objects even when every keyword matches. The label therefore claims a newer value without one. This establishes the UI predicate defect, not a duplicate network write or lost keyword.
+- **Disposition: OPEN, source-backed.** In a mounted fixture, keep a peer apply pending, open its progress popover, and check that only a genuinely changed and observed source list offers another apply. No live mutation or product fix was made.
 
 #### KUP-071
 **A restored image can be loaded while Activity still says it is not yet visible.**

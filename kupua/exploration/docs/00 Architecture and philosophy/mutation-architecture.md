@@ -110,6 +110,12 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
   fields have explicit ordering/re-assertion handling; a rejection must not
   become a later implicit retry.
 6. Other metadata observations retain their operation-specific predicates.
+  A live, originally singleton acknowledged save can use the scheduled by-ID
+  reader when the confirmed image can be retained safely. Grouped and resumed
+  work, uncertain outcomes and a current standalone Detail owner keep their
+  existing confirmation paths. Search membership and ordering still come from
+  Search. An older indexed hit can reuse a retained fresher image at the hit's
+  position; that continuity depends on the bounded cache still holding it.
   Verified peers can publish before an unrelated standalone Detail full read
   returns; Detail still needs its own full projection/freshness checks.
   Group rollover need not wait for an earlier group's final ACK or readback
@@ -117,6 +123,9 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
 
 Dispatch progress publishes immediately. Execution, journal truth, Stop/session
 control and terminal outcomes do not depend on a display callback being delivered.
+Activity's per-save confirmed count includes settled and other live chunks even
+when only one chunk's items are displayed. The header aggregates current work,
+so its percentage can change when work enters or leaves that set.
 
 ### Write Contracts and Conflicts
 

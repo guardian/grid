@@ -5072,12 +5072,15 @@ async function exerciseObservedEditor(page: Page) {
 
 async function exerciseObservedRemoval(page: Page, outcome: "acknowledged" | "unknown") {
   const reads: string[][] = [];
+  const readMethods: string[] = [];
   let observing = false;
-  const routePattern = "**/images/mget";
+  const routePattern = (url: URL) => ["/images/mget", "/images/fixture"].some(path => url.pathname === path || url.pathname === `/api${path}`);
   await page.route(routePattern, async route => {
-    const ids = route.request().postDataJSON().ids as string[];
-    if (observing) reads.push(ids);
-    await route.fulfill({ json: { data: ids.map(id => ({
+    const method = route.request().method();
+    const byId = method === "GET";
+    const ids = byId ? ["fixture"] : route.request().postDataJSON().ids as string[];
+    if (observing) { reads.push(ids); readMethods.push(method); }
+    const entities = ids.map(id => ({
       uri: `https://api.example.test/images/${id}`, links: [], actions: [],
       data: { id, uploadTime: "2026-01-01T00:00:00Z", lastModified: "2026-11-07T00:00:00Z",
         metadata: { description: `Removal ${id}` }, cost: "free", valid: true, invalidReasons: {},
@@ -5086,7 +5089,8 @@ async function exerciseObservedRemoval(page: Page, outcome: "acknowledged" | "un
           labels: { data: (reads.length >= 3 ? ["news suffix"] : ["news"]).map(data => ({ data })) },
           metadata: {}, usageRights: {}, archived: { data: false }, photoshoot: {} } },
         usages: { data: [] }, leases: { data: { leases: [] } }, collections: [] },
-    })) } });
+    }));
+    await route.fulfill({ json: byId ? entities[0] : { data: entities } });
   });
   try {
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["fixture"]));
@@ -5118,6 +5122,7 @@ async function exerciseObservedRemoval(page: Page, outcome: "acknowledged" | "un
     expect(observed.receipts[0]).toMatchObject({ intent: { action: "remove", label: "news", targetIds: ["fixture"] },
       items: [{ imageId: "fixture", state: outcome === "unknown" ? "unknown" : "accepted-awaiting-visibility", observation: "observed" }] });
     expect(reads).toEqual([["fixture"], ["fixture"], ["fixture"]]);
+    expect(readMethods).toEqual(outcome === "acknowledged" ? ["POST", "GET", "GET"] : ["POST", "POST", "POST"]);
     expect(await page.evaluate(() => (window as CommandWindow).editorFixture.readbackSnapshot().selected)).toEqual([{ id: "fixture", labels: ["news suffix"] }]);
     expect(observed.calls).toBe(1);
   } finally {
@@ -5152,11 +5157,10 @@ async function exerciseConnectedEditor(page: Page, beforeDispatch: () => void, c
     const keyword = page.locator("[data-editable-pill]").filter({ has: page.getByRole("button", { name: "untouched keyword", exact: true }) });
     await expect(keyword).toHaveAttribute("data-coverage", "all");
     const background = await keyword.evaluate(element => getComputedStyle(element).backgroundColor);
-    const pattern = "**/images/mget";
+    const pattern = "**/images/fixture";
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    let reads = 0;
-    await page.route(pattern, async route => { if (++reads === 2) await held; await route.continue(); });
+    await page.route(pattern, async route => { await held; await route.continue(); });
     try {
       await Promise.all([page.waitForRequest(pattern), input.press("Enter")]);
       await expect.poll(() => appLabelReceipts(page, "connected fixture label")).toMatchObject([{
@@ -5170,7 +5174,7 @@ async function exerciseConnectedEditor(page: Page, beforeDispatch: () => void, c
       await expect(keyword).toHaveCSS("background-color", background);
       await expect(keyword).toHaveAttribute("data-coverage", "all");
       await expect(page.getByRole("button", { name: `Apply ${original![0]} to all selected images` })).toHaveCount(0);
-    } finally { release(); }
+    } finally { release(); await page.unroute(pattern); }
   } else await input.press("Enter");
   await expect.poll(() => appLabelReceipts(page, "connected fixture label")).toMatchObject([{ items: [{ observation: "observed" }] }]);
   await expect.poll(() => page.evaluate(() => (window as CommandWindow).editorFixture.readbackSnapshot().selected[0].labels)).toEqual([...original!, "connected fixture label"]);
@@ -5456,7 +5460,12 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
       { method: "POST", path: "/metadata/fixture/labels", body: JSON.stringify({ data: ["connected fixture label"] }) },
       { method: "DELETE", path: "/metadata/fixture/labels/connected+fixture+label", body: "" },
     ]);
-    expect(received.slice(beforeConnected).filter(request => request.path === "/images/mget")).toHaveLength(4);
+    expect(received.slice(beforeConnected).filter(request => ["/images/mget", "/images/fixture"].includes(request.path))).toEqual([
+      { method: "POST", path: "/images/mget", body: JSON.stringify({ ids: ["fixture"] }) },
+      { method: "GET", path: "/images/fixture", body: "" },
+      { method: "POST", path: "/images/mget", body: JSON.stringify({ ids: ["fixture"] }) },
+      { method: "GET", path: "/images/fixture", body: "" },
+    ]);
     if (!fixedRoutes) {
       await page.setViewportSize({ width: 1920, height: 900 });
       await page.evaluate(() => (window as CommandWindow).editorFixture.select(["fixture", "other"]));
@@ -6028,7 +6037,9 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     expect(requests.slice(beforeConnected).filter(request => request.origin === metadataOrigin && ["POST", "DELETE"].includes(request.method)))
       .toEqual(["POST", "DELETE"].map(method => ({ method, origin: metadataOrigin, cookie: "fixture-session=synthetic",
         path: method === "POST" ? "/metadata/fixture/labels" : "/metadata/fixture/labels/connected+fixture+label" })));
-    expect(requests.slice(beforeConnected).filter(request => request.path === "/images/mget")).toHaveLength(4);
+    expect(requests.slice(beforeConnected).filter(request => ["/images/mget", "/images/fixture"].includes(request.path)))
+      .toEqual(["POST", "GET", "POST", "GET"].map(method => ({ method, origin: config.mediaApiUri,
+        cookie: "fixture-session=synthetic", path: method === "POST" ? "/images/mget" : "/images/fixture" })));
     expect(connectedLabels).toEqual(["news"]);
     const beforeBulk = requests.length;
     await exerciseBulkEditor(page, hold => { readbackHold = hold; });

@@ -21,7 +21,8 @@
       const expected = file.name.replace(/\.[^.]+$/, '');
       const raw = image.userMetadata?.data?.metadata?.data;
       if (image.metadata?.description === expected) result.exact++;
-      if (raw && Object.keys(raw).length === 1 && raw.description === expected) result.raw++;
+      if (raw && (file.controlRaw ? JSON.stringify(raw) === JSON.stringify(file.controlRaw) && raw.description === expected :
+        Object.keys(raw).length === 1 && raw.description === expected)) result.raw++;
       if (image.source?.size === file.size && image.source?.mimeType === file.type) result.source++;
     }
     return result;
@@ -60,9 +61,18 @@
       const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
       if (['GET', 'HEAD', 'OPTIONS'].includes(method)) {
         const status = url.pathname.match(new RegExp(`^${loaderPrefix}/uploadStatus/([a-f0-9]{40})$`));
-        return url.origin === loaderOrigin && status && files.has(status[1]) && armed ? { kind: 'status', ids: [status[1]], read: true } : undefined;
+        if (url.origin === loaderOrigin && status && files.has(status[1]) && armed) return { kind: 'status', ids: [status[1]], read: true };
+        const image = url.pathname.match(new RegExp(`^${apiPrefix}/images/([a-f0-9]{40})$`));
+        const owning = url.pathname.match(new RegExp(`^${metadataPrefix}/metadata/([a-f0-9]{40})(?:/metadata)?$`));
+        if (armed && method === 'GET' && url.origin === api && image && files.has(image[1])) return { kind: 'image', ids: [image[1]], read: true };
+        if (armed && method === 'GET' && url.origin === metadataOrigin && owning && files.has(owning[1])) return { kind: 'owning', ids: [owning[1]], read: true };
+        return undefined;
       }
-      if (method === 'POST' && url.origin === api && readPaths.has(url.pathname) && !url.search) return undefined;
+      if (method === 'POST' && url.origin === api && readPaths.has(url.pathname) && !url.search) {
+        const payload = parse(body);
+        return armed && url.pathname === `${apiPrefix}/images/mget` && Array.isArray(payload?.ids)
+          ? { kind: 'mget', ids: payload.ids, read: true } : undefined;
+      }
       if (!armed || !ownsTransport() || stats.trips || stats.failed || performance.now() - startedAt > maxMs) return reject();
       const payload = parse(body);
       const status = url.pathname.match(new RegExp(`^${loaderPrefix}/uploadStatus/([a-f0-9]{40})$`));
@@ -188,7 +198,7 @@
       arm() { if (!ownsTransport() || !controlled || armed || stats.trips || stats.failed) throw Error('Guard not ready'); startedAt = performance.now(); startEpoch = Date.now(); armed = true; },
       snapshot() {
         const byKind = {};
-        for (const kind of ['prepare', 'storage', 'queued', 'status', 'description']) {
+        for (const kind of ['prepare', 'storage', 'queued', 'status', 'image', 'owning', 'mget', 'description']) {
           const entries = requests.filter(entry => entry.kind === kind);
           const completed = new Map();
           for (const entry of entries.filter(entry => entry.completed)) {
@@ -198,7 +208,7 @@
             .sort((left, right) => left[0] - right[0] || right[1] - left[1]);
           let outstanding = 0, peak = 0;
           for (const [, delta] of events) { outstanding += delta; peak = Math.max(peak, outstanding); }
-          byKind[kind] = { count: entries.length, ok: entries.filter(entry => entry.status >= 200 && entry.status < 300).length,
+          byKind[kind] = { count: entries.length, requestedIds: entries.reduce((sum, entry) => sum + entry.ids.length, 0), ok: entries.filter(entry => entry.status >= 200 && entry.status < 300).length,
             pending: entries.filter(entry => entry.end === undefined).length, failed: entries.filter(entry => entry.end !== undefined && (entry.status < 200 || entry.status >= 300)).length,
             firstStartMs: entries.length ? Math.round(Math.min(...entries.map(entry => entry.start))) : null,
             lastHeadersMs: entries.some(entry => entry.headers !== undefined) ? Math.round(Math.max(...entries.filter(entry => entry.headers !== undefined).map(entry => entry.headers))) : null,
@@ -206,7 +216,12 @@
             peak, ...(kind === 'status' && { completed: completed.size,
               lastCompletedMs: completed.size ? Math.round(Math.max(...completed.values())) : null }) };
         }
-        return { ...stats, pending: pending.size, startEpoch, elapsedMs: startedAt === undefined ? null : Math.round(performance.now() - startedAt), byKind };
+        const lastDescription = requests.filter(entry => entry.kind === 'description' && entry.status >= 200 && entry.status < 300 && entry.end !== undefined)
+          .sort((left, right) => right.end - left.end)[0];
+        const tail = lastDescription ? requests.filter(entry => entry.ids.includes(lastDescription.ids[0]) && ['status', 'image', 'owning', 'mget', 'description'].includes(entry.kind))
+          .map(entry => ({ kind: entry.kind, start: Math.round(entry.start), end: entry.end === undefined ? null : Math.round(entry.end),
+            status: entry.status ?? null, ...(entry.kind === 'status' && { completed: entry.completed === true }) })) : null;
+        return { ...stats, pending: pending.size, startEpoch, elapsedMs: startedAt === undefined ? null : Math.round(performance.now() - startedAt), byKind, tail };
       },
       cleanup({ settled } = {}) {
         if (!settled || pending.size) return { restored: false, pending: pending.size };
@@ -259,6 +274,7 @@
       return body.data;
     };
     const containConnections = async () => {
+      const controlUrl = new URL('https://example.invalid/upload-comparison-control');
       const policy = document.createElement('meta');
       policy.httpEquiv = 'Content-Security-Policy';
       policy.content = `connect-src 'self' ${Object.values(origins).join(' ')}`;
@@ -275,7 +291,6 @@
       });
     };
     const stopMonitor = () => {
-      const controlUrl = new URL('https://example.invalid/upload-comparison-control');
       if (!metrics) return;
       metrics.active = false;
       cancelAnimationFrame(metrics.frame);
@@ -316,7 +331,8 @@
           if (controlRows.length !== 1 || controlRows[0]?.data?.id !== controlId || !(baseline = controlSignature(controlRows[0]))) return { ready: false, reason: 'control unavailable' };
           const control = controlRows[0].data;
           const description = control.metadata?.description;
-          const controlFile = { name: `${description}.jpg`, size: control.source?.size, type: 'image/jpeg' };
+          const controlFile = { name: `${description}.jpg`, size: control.source?.size, type: 'image/jpeg',
+            controlRaw: control.userMetadata?.data?.metadata?.data };
           const positive = inspectRows(controlRows, new Map([[controlId, controlFile]]));
           if (typeof description !== 'string' || !description || !controlFile.size || positive.exact !== 1 || positive.raw !== 1 || positive.source !== 1) return { ready: false, reason: 'control does not exercise verifier' };
           const absent = await readImages([...files.keys()]);

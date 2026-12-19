@@ -8,6 +8,2248 @@
 
 # Editing Performance: Evidence Ledger
 
+## Studies Added 19 December 2026
+
+<a id="study-keywords-source-to-peer-2026-12-18"></a>
+### Keywords Source Save and Peer Arrow
+
+The [held mounted Form fixture](#form-keywords-arrow-with-held-observation-15-december)
+already isolates the ordering result: in both cases (with and without a raw
+write witness), source ACK left the arrow disabled while the old list was
+displayed. Publication enabled an exact one-peer submission. Keep this gate;
+enabling on ACK could let a user copy stale source contents. The hold does not
+measure ordinary readiness or independently verify persisted peer data.
+
+The current [arrow](../../../../../src/components/MetadataEditing.tsx#L232) excludes the
+source, and [intent normalization](../../../../../src/stores/metadata-editor-store.ts#L67)
+makes a nonempty Keywords arrow **add** the observed source list, not replace
+peer lists. A normal add should preserve existing peer-only members. Kahuna's
+[Upload Form](../../../../../../kahuna/public/js/upload/jobs/required-metadata-editor.js#L121)
+has no editable Keywords arrow; its Search Keywords add is not the same
+workflow. The busy popover's misleading action is tracked separately in
+[KUP-072](../../../bug-backlog.md#kup-072).
+
+**19 December, local synthetic Form batches.** Question: how do source save,
+arrow readiness and peer application behave as the peer count grows, with
+peer-only values preserved? Stop on a guard trip, uncertain write, incomplete
+receipt or failed independent read. Already-indexed images were
+mounted in an explicitly synthetic in-memory Upload Form batch; no upload jobs
+or file transfers were created. A separately guarded setup submitted a peer-only
+keyword to 100 peers through the mounted editor, with 100 successful PUTs and
+independent preservation of all peers, source and control. The ordinary source
+control then added a distinct keyword, followed only after observed publication
+by the ordinary peer arrow. The 100-peer source was initially empty; a different
+initially empty source was used for ten peers and reused with one prior source
+keyword for one peer. The smaller peer cohorts retained keywords from earlier
+arms. Thus these are different starting lists, not a controlled scaling curve.
+
+| Peers | Source first PUT / ACK / receipt / arrow ready | Peer first PUT / last ACK / receipt | Independently verified after source / peer |
+|---:|---:|---:|---:|
+| 100 | 73 / 110 / 1,372 / 1,374 ms | 541 / 3,464 / 4,207 ms | 102 / 102 |
+| 10 | 78 / 418 / 2,136 / 2,138 ms | 129 / 359 / 970 ms | 12 / 12 |
+| 1 | 98 / 159 / 1,852 / 1,854 ms | 62 / 98 / 789 ms | 3 / 3 |
+
+Each source sent one successful PUT and each arrow sent one per peer, with no
+source write in the peer phase. Full-image and owning-map checks verified exact
+Keywords, peer-only members, unrelated metadata, originals, labels, Rights and
+the excluded control. Source / peer app reads were respectively 4 / 4 mgets at
+100, 5 / 3 at ten and 5 / 3 at one, plus one image and one owning read per
+written target. Each phase additionally used two independent mgets and two full
+and two owning reads per cohort member. Request peaks were not captured in these
+arms. Fetch ACK is at headers; receipt, source-arrow readiness and later
+independent verification are separate. All guards cleaned up with no trips or
+unknown writes. The synthetic batch and scripted setup are not upload or natural
+gesture timings. There is no matched Kahuna Upload arrow and no cross-app speed
+or crossover conclusion for this workflow.
+
+<a id="study-location-city-only-2026-12-18"></a>
+### Location City-Only Overwrite
+
+The [mounted editor fixture](../../../../../src/components/MultiImageMetadata.test.tsx#L1445)
+prepares only `{city: "London"}` for two targets despite shared Country and
+mixed State. The [command fixture](../../../../../src/lib/grid-commands.test.ts#L874)
+writes `city: "Paris"` over original London without materializing the original
+Country `UK` as an override. The [earlier exact-map test](#small-edit-counterfactuals-14-december)
+preserved Country with the same two GETs and one PUT as the other ordinary
+metadata cases. Its 84-89 ms first-PUT shift was across artificially delayed
+fixture cases, not a live Location timing or a reason for a field-specific policy.
+
+Kahuna's [Location form](../../../../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html#L533)
+submits the group, [drops undefined entries](../../../../../../kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js#L220),
+and [copies the submitted components into the flat diff](../../../../../../kahuna/public/js/edits/service.js#L284).
+It also sends the group as `location`. The [server's `ImageMetadata` codec](../../../../../../common-lib/src/main/scala/com/gu/mediaservice/model/ImageMetadata.scala#L60)
+does not read that nested key; [the PUT reconstructs the stored replacement from the decoded metadata](../../../../../../metadata-editor/app/controllers/EditsController.scala#L155).
+The exact flat-map requirement still applies: a submitted, originally inherited Country would become an override and is not equivalent, even if its effective value is unchanged. The live arms below do not establish that inherited case.
+
+On disposable local Grid, ordinary Search/Details City saves started with City,
+State and Sublocation absent. The singleton pair had the same verified Country
+override; the ten-target pair had Country absent and different unrelated override
+shapes across the disjoint cohorts. Each group used its actual selected recipients
+with an excluded control. Times are from commit; the app boundaries are a Kahuna
+`images-updated` event and a finished Kupua receipt, not identical UI milestones.
+
+| City targets | App | First PUT / last ACK | App completion | First matching independent sample | App reads |
+|---|---|---:|---:|---:|---|
+| 1 | Kahuna | 3 / 47 ms | 616 ms | 1,134 ms | 4 image |
+| 1 | Vite Kupua | 88 / 658 ms | 2,293 ms | 2,024 ms | 5 mgets, 1 image, 1 owning |
+| 10 | Kahuna | 4 / 235 ms | 793 ms | 701 ms | 40 image |
+| 10 | Vite Kupua | 184 / 400 ms | 1,464 ms | 2,046 ms | 4 mgets, 10 image, 10 owning, 1 other API read |
+
+Each arm sent exactly one HTTP 200 PUT per target. Independent full and owning
+reads verified all four effective Location fields, exact persisted replacements,
+untouched originals, unrelated metadata, labels, rights and the excluded control.
+Kupua's ten-target receipt observed all ten at 1,372 ms. The later first matching
+sample reflects the read cadence, not when indexing first succeeded. Kupua started
+sending later in both pairs and finished later despite fewer image reads at ten;
+the singleton ACK difference was larger and is not a stable estimate of the
+client-side gap. No Location correctness defect was observed on these baselines.
+The original pilot did not qualify a rollover result; the later study below uses
+an extended guard and independently verified selection.
+
+**19 December, 100/101 City comparison.** Question: do the clients' final ACKs
+or their own completion signals change relative order at the group boundary,
+with exact City-only preservation? Stop on a guard trip, uncertain or missing
+write, incomplete receipt/event or failed independent read. Two disjoint local cohorts initially
+had empty effective Location, current edit grants and similar, not identical,
+unrelated override shapes. The first 100 in each cohort changed City from empty
+to the same value. Two separately guarded singleton setup writes then brought
+the 101st member of each cohort to that value; the 101-target arms changed it
+again. A later reverse-order repeat overwrote the same 100-target cohorts and,
+after two more separately verified singleton setup writes, the same 101-target
+cohorts. A distinct control was shared within each pair; it changed between the
+original and repeat studies as part of the separate 500-target work. Arm order
+was Kahuna 100, Vite Kupua 100, Vite Kupua 101, Kahuna 101, then Kupua 100,
+Kahuna 100, Kahuna 101, Kupua 101. Selection was scripted through each app's
+mounted selection owner, outside timing; the same 241-result order was verified.
+
+| Targets / app | First PUT / last ACK | App event / receipt | First all-correct sample | App reads |
+|---|---:|---:|---:|---|
+| 100 Kahuna | 10 / 3,947 ms | 4,514 ms | 5,810 ms | 418 image |
+| 100 Kupua | 550 / 3,787 ms | 5,115 ms | 5,802 ms | 5 mget, 100 image, 100 owning, 3 other API |
+| 101 Kupua | 618 / 4,358 ms | 5,548 ms | 5,926 ms | 9 mget, 101 image, 101 owning, 3 other API |
+| 101 Kahuna | 6 / 3,770 ms | 4,325 ms | 5,758 ms | 404 image |
+| 100 Kupua repeat | 622 / 3,020 ms | 4,158 ms | 5,839 ms | 5 mget, 100 image, 100 owning, 3 other API |
+| 100 Kahuna repeat | 7 / 2,515 ms | 3,090 ms | 3,781 ms | 400 image |
+| 101 Kahuna repeat | 8 / 3,040 ms | 3,630 ms | 5,862 ms | 404 image |
+| 101 Kupua repeat | 590 / 2,840 ms | 4,455 ms | 5,759 ms | 9 mget, 101 image, 101 owning, 3 other API |
+
+Every arm sent exactly one successful PUT per recipient; full image and owning
+reads independently verified all recipients, originals, unaffected metadata,
+labels, rights and the control. Seven timed verifier mgets per arm requested
+101 or 102 IDs each, separate from app reads; the first matching sample began
+at 5,500 ms and is not the actual index-transition time. Fetch acknowledgement
+is at response headers, XHR at `loadend`; app event and receipt are different
+signals. Foreground local Vite source matched checkout `fde39c377`, Kahuna's
+bundle ancestry was not established; both used the same disposable local Grid,
+1,272 x 915 CSS pixels at DPR 2. Setup was excluded from timing.
+
+The ACK lead reverses between repeats at both 100 and 101; it is not a stable
+cutoff. Kahuna's event preceded Kupua's receipt in both pairs at both sizes,
+but those app signals differ. Neither these results nor the larger pairs below
+establish a crossover or a monotonic curve.
+
+**19 December, 500 City comparison.** The same question and stop criteria apply
+at a larger supported action. On the same local topology, Kahuna then
+Kupua changed City from empty on disjoint 500-image cohorts. Kupua then Kahuna
+overwrote those same cohorts from the same synthetic City to another value. All four effective
+Location components were empty at baseline; each cohort had one uniform raw
+override shape, current grants and its own excluded control. Kupua used a
+verified offset-800 buffer; Kahuna used its loaded result controller. Ordered
+fingerprints diverged within one 50-result block in Kahuna's cohort, but the
+500-member set fingerprints matched across apps. The second cohort's ordered
+fingerprint matched, and its members were disjoint from the verified first prefix.
+These are scripted selection and seek setup, not gesture timings.
+
+| App / arm | First PUT / last ACK | App event / receipt | First all-correct sample | App reads |
+|---|---:|---:|---:|---|
+| Kahuna / empty | 13 / 16,941 ms | 17,613 ms | 21,871 ms | 2,003 image |
+| Kupua / empty | 449 / 15,651 ms | 16,862 ms | 21,988 ms | 22 mget, 500 image, 500 owning, 6 other API |
+| Kupua / overwrite | 486 / 14,838 ms | 16,015 ms | 21,454 ms | 23 mget, 500 image, 500 owning, 6 other API |
+| Kahuna / overwrite | 20 / 15,888 ms | 16,528 ms | 21,261 ms | 2,013 image |
+
+Each sent 500 successful PUTs, with exact full-image, owning-map, originals,
+unrelated-field and control preservation independently verified. Each verifier
+round requested 501 IDs in three chunks. The 4-second round was skipped in both
+empty arms and the Kupua overwrite because the first was still running; all five
+rounds ran for Kahuna's overwrite. The first all-correct round began about 20
+seconds after commit. Fetch headers, XHR `loadend`, app signals and sampled
+correctness are distinct boundaries. Kupua led both local pairs, but the smaller
+observations do not establish where Kahuna loses its lead.
+
+**19 December, mixed and inherited Location.** Question: does changing a mixed
+City preserve an untouched inherited Country? Stop the affected arm on a guard
+trip or failed verification. Four fresh local JPEG variants
+shared identical decoded pixels and an embedded Country; each pair had different
+embedded Cities. A separately guarded upload verified four fresh identities and
+filename Descriptions before editing. Full-image and owning reads confirmed City
+and Country were inherited, not overrides, and all four targets had edit grants.
+The two apps staged disjoint two-image mixed-City cohorts with the same excluded
+control. Kupua sent two successful City PUTs; full-image and owning verification
+confirmed both new Cities, unchanged inherited Country and originals, all other
+checked fields and the control. Its final ACK was 208 ms and receipt 818 ms.
+
+Kahuna attempted payloads with an additional flat Country and nested Location;
+the exact-map guard blocked both before transport. No payload value was retained,
+and independent reads confirmed both targets and control unchanged. This is not
+a completed Kahuna timing or an observed persisted loss. The outgoing-field
+finding and source-supported override consequence are tracked in
+[KAH-004](../../../bug-backlog.md#kah-004).
+
+On disposable local Grid, one Vite Kupua City edit with an existing Country and
+unrelated overrides dispatched at 92 ms, acknowledged at 131 ms, and reached
+its app receipt at 1,728 ms. The first independently matching sample returned
+at 2,046 ms. Exact raw/effective City, Country, other checked fields and an
+untouched control matched; one metadata PUT, one image read, one owning read
+and five app mgets were captured. This earlier standalone result is not part of
+either pair.
+
+<a id="study-rights-completion-tail-2026-12-18"></a>
+### Rights Completion-Tail Attribution
+
+The two [hosted Kupua arms on disposable local Grid](#rights-confirmation-path-local-bracket-18-december)
+showed **3,377 and 3,386 ms** median from each final-eight target's own Rights
+ACK to its exact Rights/current-grant match. Match to derived dispatch was
+**1 ms median and maximum** in both arms. That includes permit reacquisition
+and the subsequent metadata lock path: neither materially delayed those
+targets **after** match. It says nothing about which gate delayed their initial
+admission or when matching evidence first became available.
+
+In the [earlier Vite/local arm](#100-image-rights-tail-attribution-14-december),
+a matching shadow containing the final eight started 110 ms before the app's
+matching request but decoded only **22 ms** before the app decoded its match.
+The final eight were absent from the preceding negative sample. App match to
+derived dispatch was **1-4 ms**. In the two [later Vite/local shadows](#rights-read-opportunity-controlled-counterfactuals-18-december),
+8 and 5 targets matched early, **0** among the final eight in either arm. These
+are sampled responses on a different frontend topology, not evidence of the
+earliest backend visibility time or a bracket for the hosted arms. Exact Rights,
+checked raw/effective derived fields, unrelated fields and the untouched control
+passed the retained independent checks; Copyright was not checked.
+
+**19 December, same-target Vite diagnostic.** Question: which admission, permit,
+lane, read-budget, scheduling or evidence boundaries constrain the actual last
+derived ACK targets? Stop on a guard trip, unknown write, incomplete receipt or
+failed independent verification. One guarded 100-target publisher
+Rights action changed the creator on a uniform existing cohort, with no shadow
+reads or policy change. All 100 Rights PUTs and 100 derived POSTs succeeded;
+full-image and owning reads independently verified the intended Rights, Byline,
+Credit and Image type, preserved Copyright and other checked fields, originals,
+labels and two excluded controls. Receipt finished at 8,351 ms; the independent
+check returned at 9,473 ms. App traffic included 32 mgets, 100 metadata reads and
+one count; peak intercepted app writes/requests were 20/22. Separate full and
+owning verification read each of the 102 images before and after the action.
+
+Source-mapped logpoints, qualified with held synthetic permit, unfinished-cap,
+lane and six-slot read-budget controls, joined the actual last eight derived
+ACKs to scheduler and readback events. The observed scheduler window before
+those targets started was 2,789-3,549 ms: snapshots showed the per-action
+unfinished cap and shared permits saturated at different times, including about
+173 ms of overlap. No lane, chain, global-permit or backoff block was observed
+in those snapshots. This window begins with the first captured scheduler state,
+not submission; initial gate and preflight time were not captured. Logpoints add
+unmeasured overhead, so these are diagnostic timings, not a new speed bracket.
+
+For six tail targets, Rights ACK to joint Rights/current-grant match was
+1,273-1,407 ms; the final two took 3,463-3,464 ms and needed a third poll.
+Their first poll began 1-94 ms after their own Rights ACK. Earlier responses
+contained the current grant but missed the intended Rights fingerprint: once
+for the first six and twice for the last two. Across the tail's 18 correlated
+polls, read-budget acquisition was 0-0.1 ms; after a joint match, permit
+reacquisition took 0.1-0.3 ms and derived dispatch followed in 1-9 ms. A sampled
+miss does not identify when the backend first became current, and due-time waits,
+service response and instrument overhead are not interchangeable.
+
+**Admission discriminator.** A second correct action on the same cohort changed
+the creator again and added separately qualified gate/preflight hooks. From
+submission, gate wait/ready were both at 2 ms, preflight ran from 2 to 261 ms,
+and operation confirmation began at 262 ms. The first/last Rights PUT ACKs were
+429/5,040 ms, last derived POST ACK 6,430 ms, receipt 7,529 ms and independent
+full/owning verification 8,329 ms. All 100 Rights and 100 derived writes succeeded,
+with 102/102 target/control checks including Copyright. App work was 37 mgets,
+100 metadata reads and one count; peak intercepted writes/requests were 20/21.
+
+All 100 starts and matches and all 32 poll/read-budget handoffs were captured.
+The actual final eight waited 4,100-4,561 ms in the observed scheduler window;
+their snapshots again showed both unfinished-command and shared-permit bounds,
+but no observed lane, chain, global-permit or backoff block. Each first Rights
+response had the current grant but a mismatched fingerprint; each matched on
+its second sampled poll, 1,174-1,332 ms after its own Rights ACK. The 16
+tail-poll read-budget waits were 0-0.1 ms, and match to derived dispatch was
+1-6 ms. This action's gate was not the binding delay; its scheduler and later
+sampled-evidence waits were. Hook and verification overhead are not quantified.
+
+**Decision:** no safe timing lever established. These two Vite diagnostics locate
+observed constraints on their own completion tails, not the cause of the earlier
+hosted bracket or proof that changing permits or polling improves correct work.
+An earlier successful poll cannot be inferred from a later match; any candidate
+needs an explicit service budget and independent correctness/interference checks.
+No product policy was changed.
+
+<a id="study-upload-tail-local-2026-12-18"></a>
+### Upload Description Tail, 1 and 10
+
+One Vite Kupua diagnostic each at one and ten fresh captionless JPEGs followed
+the actual last Description-ACK target. Its first observed COMPLETED response to
+Description dispatch took 495 / 253 ms; ACK followed at 3.655 / 6.458 s from
+input change. Every raw and effective Description and the control checked out.
+One batch mget did not complete successfully; its cause is unknown.
+
+These are not matched Kahuna measurements: source build, files and corpus differ
+from the earlier hosted bracket. Correlated request headers do not establish
+decoded readiness, current authority or admission. The samples did not reproduce
+the earlier two-second gap and do not explain it or select an optimization.
+
+<a id="study-description-batch-2026-12-18"></a>
+### Mixed Description Append and Overwrite, 10
+
+Two disjoint ten-image cohorts began with equivalent mixed, nonempty Descriptions
+and matching raw, effective and original metadata. Each app appended the same
+22-character suffix, then overwrote its own cohort with a 65-character value,
+matching the append result length. One setup edit per cohort created the mixed
+baseline needed by Kahuna. Order was Vite Kupua append, Kahuna append, Kahuna
+overwrite, Vite Kupua overwrite; each timed action used the selected metadata
+panel, not a source-to-peer arrow.
+
+| Action | First dispatch / last ACK / app settlement, Kupua / Kahuna (ms) | First all-correct sample, Kupua / Kahuna (ms) |
+| --- | --- | --- |
+| Append | 172 / 402 / 1,476 vs 9 / 564 / 1,158 | 1,163 / 2,063 |
+| Overwrite | 189 / 422 / 1,453 vs 6 / 260 / 829 | 2,064 / 2,043 |
+
+All four actions sent ten successful PUTs; independent checks found every raw
+and effective Description correct, with checked unrelated fields and a shared
+control preserved. Per action, Kupua made ten image reads, ten metadata reads
+and four mgets; Kahuna made 40 image reads. Independent verifier reads are
+separate. Both clients used the same bounded sample schedule; the first matching
+sample is not the index transition time. Kupua's receipt and Kahuna's batch
+event differ, as do fetch-header and XHR completion boundaries.
+
+This was one foreground, scripted local bracket at 1,272 x 915 CSS pixels,
+DPR 2. Vite source matched checkout `b23a76450`; Kahuna's served bundle was
+identified but its build ancestry was not. The overwrite arms followed the
+append arms, so the bracket does not isolate action from order or cache state.
+Kupua's extra pre-dispatch reads and Kahuna's additional image reads are visible
+work, not proof either can safely be removed. No tuning or redesign is selected.
+
+<a id="study-label-removal-matched-2026-12-18"></a>
+### Matched Label Removal at One and Ten Targets
+
+**Question and scope:** For one ordinary selected-label removal on one or ten
+images, compare work, first dispatch, last acknowledgement, app settlement and
+the first matching sample on the same independent read schedule. Advance only
+with exact targets and fresh edit grants, one successful DELETE per target,
+settlement after acknowledgement, preserved fields and an untouched control.
+Stop on a guard trip, failed postcondition or uncertain write; no replay.
+
+**Runtime and baseline:** Foreground local Vite Kupua (`ApiDataSource`, checkout
+`b23a76450`, served editor SHA-256 `7dc95757f5b6` matched the checkout) and local
+Kahuna (Angular 1.8.3, served `build.js` SHA-256 `88fe90868778`, checkout parity
+not inferred), 1,272 x 915 CSS pixels at DPR 2. Scripted UI selection and clicks,
+not physical input. Installed proxies and listeners led to the local Grid JVM;
+its loopback ES connections reached the Grid container on 9200, not fixture ES
+on 9220. The metadata route resolved to loopback and LocalStack served DynamoDB
+reads. Explicit upload-time sort aligned the first 32-result order digest. Four
+disjoint, initially label-empty cohorts with equivalent label baselines shared
+one distinct untouched control. Each used its own synthetic label and the
+selected metadata panel, not a source-to-peer arrow. Setup and removal
+membership were identical within each arm.
+
+| Arm order | DELETEs (all 200) / peak | First dispatch / last ACK / app settlement (ms) | First matching sample / final independent check (ms) | App reads, all 200 |
+| --- | ---: | ---: | ---: | --- |
+| Kupua 1 | 1 / 1 | 79 / 126 / 1,235 | 1,143 / 4,234 | 4 mget, 1 metadata |
+| Kahuna 1 | 1 / 1 | 1 / 215 / 755 | 1,126 / 4,259 | 3 image |
+| Kahuna 10 | 10 / 10 | 1 / 245 / 782 | 1,160 / 4,301 | 30 image |
+| Kupua 10 | 10 / 10 | 144 / 321 / 1,355 | 1,144 / 4,275 | 4 mget, 10 metadata, 1 other API read |
+
+The setup additions and all removals were independently verified, including
+unrelated metadata, rights and the control. The 300 and 650 ms samples matched
+zero targets; the 1,100 and 2,000 ms samples matched all. Four timed mgets plus
+one final mget per arm requested 2 or 11 IDs each, separate from app reads.
+
+**Interpretation:** Kahuna dispatched and reported app completion earlier at
+both sizes; Kupua acknowledged the singleton earlier. Kupua receipt completion
+and Kahuna's Angular batch event are different signals; fetch headers and XHR
+loadend are also different boundaries. All four passed at the same independent
+sampling offset, which does not establish equal transition times. These are
+single local observations per app and volume, not capacity, paint, or rollout
+evidence. No performance tuning was selected.
+
+<a id="study-rights-offline-log-check-2026-12-19"></a>
+### Retrospective Rights Overlap Log Check, 19 December
+
+A coordinator read-only check streamed the active metadata-editor log and its
+18 December rotated gzip. The [request logger](../../../../../../rest-lib/src/main/scala/com/gu/mediaservice/lib/play/RequestLoggingFilter.scala#L42)
+records a completion timestamp and elapsed time around the application Result
+future. The [logback layout](../../../../../../common-lib/src/main/resources/logback.xml#L25)
+places the header and message on separate lines. Raw markers, identities and
+request URLs were neither exported nor copied into the checkout.
+
+At inspection, 31,951 request headers matched 31,951 parsed request records in
+the selected files. Grouping ordinary metadata PUTs by private image identity
+found exactly one group with eight writes. Each four-save bracket contained
+200 Rights PUTs and 200 derived POSTs on the same 100 recipients, each written
+twice; the two bracket recipient sets matched, excluded the Description target,
+and had no intervening Rights PUTs. All these writes returned 200. This strongly
+matches the reported eight-arm interaction structure, but no original browser
+epoch or retained browser target identity was used to prove that association.
+The arm labels below are therefore provisional, not a new matched benchmark.
+
+All completions below are on 19 December in the log's clock; its timezone was
+not independently established. Fetch intervals use the previously reported,
+rounded ACK minus PUT-invocation times, not actual network request-start times.
+
+| Provisional arm | Log completion | Handler (ms) | Reported fetch interval (ms) | Interval outside handler (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Idle 1 | 08:14:51,915 | 535 | 546 | 11 |
+| Control overlap 1 | 08:15:20,582 | 44 | 158 | 114 |
+| Candidate overlap 1 | 08:15:48,213 | 98 | 1,312 | 1,214 |
+| Idle 2 | 08:16:14,687 | 51 | 60 | 9 |
+| Idle 3 | 08:17:23,125 | 46 | 54 | 8 |
+| Candidate overlap 2 | 08:17:49,929 | 51 | 180 | 129 |
+| Control overlap 2 | 08:18:15,804 | 73 | 107 | 34 |
+| Idle 4 | 08:18:42,787 | 34 | 40 | 6 |
+
+**Conditional conclusion:** if this association is correct, most of the worse
+candidate's long PUT interval lies outside the logger's handler span, not in a
+1.3-second metadata handler. Browser connection queues, proxy/ingress waiting,
+pre-filter JVM scheduling and response delivery remain possible contributors;
+this is not proof of a client-side bug or absence of server involvement.
+
+**Next discriminator:** first recover any retained browser arm/clock evidence.
+If needed, qualify a lean overlap capture with Resource Timing/CDP network
+boundaries and a reproducible final full/owning verifier outside timed work.
+Join the Description request to the existing handler log, explicitly counting
+any timed verifier traffic. No new live requests, mutation, policy change or
+volume campaign was performed for this check.
+
+<a id="study-hosted-lean-singleton-city-2026-12-19"></a>
+
+### Hosted Lean Singleton City Pair (19 December 2026)
+
+One local Kahuna-first pair on `nonFree=true`, on the same disposable backend.
+The served hosted entry matched the local artifact and a fresh cached build
+matched the artifact directory byte-for-byte. Both clients matched the first
+three ordered identities, with disjoint empty-Location targets and a shared
+untouched control. Same synthetic City overwrite and lean recorder; the
+operator opened Kahuna's editor outside the timed work. No deep trace.
+
+| Client | First PUT invocation | ACK | App settlement | Prepare in command | Independent verification | Total command |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Kahuna | 5 ms | 64 ms | 644 ms | 83 ms | 30 ms | 789 ms |
+| Hosted Kupua | 62 ms | 98 ms | 1,132 ms | 81 ms | 49 ms | 1,267 ms |
+
+Kahuna uses the matching app event; Kupua uses the matching finished receipt.
+Neither produced a visible-value timestamp in this run. Each arm made one
+successful guarded write, zero timed verifier reads, and verified both images
+for effective/raw values, unrelated fields, originals and the owning map.
+Both guards restored with no trips or unknown writes. The committed command
+timings exclude tab setup, operator time and controller/tool overhead. Hosted
+initial read-only staging took 165 ms; Kahuna's first attempt timed out after
+2,674 ms at the hidden Edit button, then rechecked in 46 ms after it was opened.
+Those are setup observations, not a matched setup benchmark. This single pair
+qualifies the live lean path, not a repeatable parity margin or causal finding.
+
+#### Reverse Order And Readback Diagnostic
+
+Reused the two targets after the first pair, independently staged from the
+same nonempty City. This time hosted ran first; both performed the same
+overwrite. Chrome MCP handled Kahuna's hover without an operator: the recorder
+returned the row selector at 162 ms and the recheck after hover took 54 ms.
+Hosted staged in 66 ms. These are browser-side stages, excluding tool round
+trips. The temporary accessibility scope was restored before editing.
+
+| Client | First PUT invocation | ACK | App settlement | Visible text | Prepare in command | Verify | Total command |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hosted Kupua | 70 ms | 116 ms | 2,144 ms | 2,149 ms | 96 ms | 30 ms | 2,280 ms |
+| Kahuna | 3 ms | 40 ms | 603 ms | Not witnessed | 55 ms | 31 ms | 702 ms |
+
+Both passed the same independent target/control checks after one acknowledged
+write and zero timed verifier reads. The guards restored, with no trips or
+unknown writes. This second pair reverses application order, not the value
+transition: the first pair started empty, so the pairs are not interchangeable.
+Hosted made five post-ACK indexed reads before settling. Their bodies were not
+traced in the paired arm.
+
+In a separate hosted-only overwrite, the passive body trace added no timed
+requests. PUT invocation/ACK were 40/75 ms. App read bodies parsed at 87, 609,
+and 1,098 ms did not match the intended City and map; the next, at 1,597 ms,
+matched both effective/raw City and the full raw replacement. The receipt
+settled at 1,602 ms; the text observation was at 1,605 ms. Target/control
+verification and cleanup passed. This places the delay before the first
+matching sampled response in this arm, not in receipt publication. It does
+not establish when the index first held the value or whether polling earlier
+would materially improve the user-visible wait.
+
+<a id="study-hosted-city-by-id-shadow-2026-12-19"></a>
+#### One Hosted City By-ID Shadow
+
+**No lead**, per the execution agent's returned singleton City result. Write
+ACK was at 113 ms, the paired `mget` body matched at 1,151 ms, the app accepted
+it at 1,154 ms and the receipt finished at 1,160 ms. The by-ID shadow decoded
+at 1,167 ms, 13 ms after acceptance and 7 ms after the finished receipt. The
+paired body was already current by the operation's match predicate, and shadow
+freshness remained unproven.
+
+Verification and cleanup passed. The agent reported 36 fixtures and E2E
+type-check passed; the coordinator did not rerun them. This save supplies no
+reason to add the shadow to the product or change cadence. It does not rule
+out a by-ID lead elsewhere or establish when either read first could have
+returned a usable projection.
+
+<a id="study-hosted-city-same-search-2026-12-19"></a>
+#### Hosted City Same-Search Availability
+
+One foreground singleton overwrite on verified local hosted Kupua. The
+served entry matched the local artifact, the Grid JVM used loopback ES, and
+the local service and storage routes were checked. The recorder allowed one
+exact write and up to three sequential, read-only, singleton `mget` probes
+without feeding their results into the app or changing its observer.
+
+Times from Save: write ACK **95 ms**; first normal post-ACK body **109 ms**,
+nonmatching; same-endpoint target-only probe issued **346 ms** and decoded
+**365 ms**, matching the effective City and exact override map with unrelated
+fields preserved. The next normal mget started at **598 ms** and matched at
+**643 ms**. The app observed the result at **646 ms**, finished at **656 ms**,
+and the text was witnessed at **663 ms**. Later probe timers sent no requests.
+
+The matching search response led normal acceptance by **281 ms** in this save.
+This proves a sampled scheduling opportunity, not earliest search visibility,
+live application admission of that independent body, or a measured product
+speedup. An earlier observation could miss on a different save. Independent
+indexed, full-image and owning checks passed for the target and untouched
+control; guard cleanup passed, with zero trips and zero unknown writes. The
+owned tab was closed. No repeat, restoration or product change.
+
+<a id="study-hosted-city-early-candidate-2026-12-19"></a>
+#### Hosted City Early Confirmation Candidate
+
+One guarded before/after pair with the same City overwrite and disjoint
+editable targets, matched on effective and raw starting City with an untouched
+control. The currently served baseline entry and the rebuilt flag-enabled
+candidate entry were independently verified against local artifacts. The
+baseline was the previously served revision, not the separately built
+same-source flag-off artifact. No timed shadow/verifier reads ran.
+
+| From Save | Previously served baseline | Rebuilt candidate |
+| --- | ---: | ---: |
+| Write ACK | 95 ms | 94 ms |
+| First stale body | 109 ms | 109 ms |
+| Extra early read start / stale body | Not issued | 346 / 360 ms |
+| Ordinary retry start / body | 597 / 610 ms, match | 596 / 619 ms, stale |
+| First matching body | 610 ms | 1,120 ms |
+| Accepted / finished | 611 / 616 ms | 1,121 / 1,125 ms |
+
+The early attempt used one extra read and did not move the normal retry
+later. This arm finished 509 ms later while waiting for a matching body;
+the pair cannot attribute that difference to the policy, establish exact
+search visibility, or distinguish indexing progress from search refresh.
+Both arms independently verified the target and control, originals and owning
+maps; zero guard trips or unknown writes, guard cleanup passed. No restoration,
+restart or repeat. The local server still serves the experimental bundle;
+the source default remains off. No adoption or wider rollout is supported.
+
+<a id="study-hosted-city-projection-clock-2026-12-19"></a>
+#### Hosted City Projection Clock
+
+Two guarded singleton overwrites on restored local hosted Kupua, with separate
+targets and the same untouched control. Temporary Thrall markers emitted only
+receipt, successful update completion and an edit version timestamp. Each
+browser matching body joined to exactly one pair of markers by edit version.
+The browser wall/monotonic mapping differed by 0 to 1 ms. No target identities,
+versions, or absolute timestamps are retained here. Times below are from Save.
+
+| Boundary | Normal observer only | With bounded search samples |
+| --- | ---: | ---: |
+| Write ACK | 96 ms | 99 ms |
+| Thrall receives event | 284 ms | 386 ms |
+| Thrall's ES update completes | 304 ms | 409 ms |
+| Stale normal bodies | 110 ms | 113 / 630 ms |
+| Stale exact-target same-search samples | None | 376 / 878 / 1,078 ms |
+| Matching app read, start / decoded | 598 / 628 ms | 1,103 / 1,130 ms |
+| App accepts / receipt finishes | 629 / 635 ms | 1,131 / 1,135 ms |
+
+ACK to receipt of the event was 188/287 ms; Thrall receipt to successful ES
+update return was 20/23 ms. In the second save, a search issued at 1,050 ms
+(641 ms after update completion) still returned the old body. An Elasticsearch
+update return is not a search visibility guarantee. The only non-system local
+index reported a 1 s refresh interval, consistent with the result, but no
+exact refresh transition was instrumented. Transport and service time are
+included in the browser's read intervals. The first arm does not locate
+earliest search availability. Neither arm measures production or Kahuna.
+
+Both arms passed independent indexed/full/owning target and control checks,
+with no trips or unknown writes. The app observer was unchanged; the second
+arm added three capped exact-target read-only samples. Owned tab closed;
+temporary Scala edits were removed, Thrall recompiled and local health verified.
+No refresh change, backend product change, or restoration was performed.
+
+<a id="study-hosted-city-local-refresh-2026-12-19"></a>
+#### Hosted City Local Refresh Counterfactual
+
+Same restored hosted bundle and application observer for every arm. The
+disposable loopback image index inherited a 1 s refresh interval. Temporarily
+set 200 ms for the middle arms and removed the setting for the final control.
+Four disjoint editable targets matched on effective and raw starting City;
+all performed the same overwrite. One crossover pair reused two of those
+targets with a common new transition, reversing their assigned settings.
+No preparation or restoration writes, timed shadow reads, or observer changes.
+
+| Arm | Refresh | ACK (ms) | Finished (ms) | ACK to finished (ms) | Confirmation reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial 1 | 1 s | 101 | 1,636 | 1,535 | 4 |
+| Initial 2 | 200 ms | 81 | 615 | 534 | 2 |
+| Initial 3 | 200 ms | 93 | 634 | 541 | 2 |
+| Initial 4 | 1 s | 1,365 | 1,896 | 531 | 2 |
+| Crossover control | 1 s | 90 | 624 | 534 | 2 |
+| Crossover candidate | 200 ms | 81 | 602 | 521 | 2 |
+
+Every save independently verified exact values, preserved fields, originals,
+owning maps and untouched control. Guards cleaned up without trips or uncertain
+writes. The original inherited state (no override, effective 1 s) was verified
+after each temporary setting, and the owned tab closed.
+
+The candidate arms all matched on their second read. One control missed two
+additional reads, but the other controls also matched on the second. The
+1,262 ms total difference in the reversed initial pair was a pre-ACK outlier,
+not a faster confirmation. The crossover differed by 13 ms after ACK. This
+shows that correct hosted City saves can finish in 602-634 ms, not that refresh
+tuning reliably yields that result. Prior independently verified Kahuna City
+results of 603-644 ms are context, not paired here; they rule out a claim that
+Kahuna was fast only by doing incorrect work. No sustained indexing/search load
+or refresh/merge cost was measured. Retain the original setting.
+
+<a id="study-local-refresh-cost-2026-12-19"></a>
+#### Local Refresh Cost Screen
+
+Fixed-work ABBA on disposable, single-shard synthetic indices on loopback,
+not the Grid image index. Each arm seeded 8,000 documents, then ran 960
+updates and 48 unrelated searches at fixed offered rates over about six
+seconds. Exact query cardinality, acknowledged writes and eventual searchable
+update count passed in all four arms. All owned indices were deleted; the
+Grid image index still inherited 1 s.
+
+| Interval | Search p95 (ms) | Bulk p95 (ms) | Refresh count / work (ms) | Merge work (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 s | 15.1 | 18.9 | 6 / 57 | 0 |
+| 200 ms | 16.3 | 12.8 | 24 / 260 | 31 |
+| 200 ms | 12.1 | 13.5 | 24 / 200 | 27 |
+| 1 s | 13.4 | 15.0 | 6 / 54 | 0 |
+
+Faster refresh increased work in both orders without consistently increasing
+latency at this load; the run is too short and synthetic to establish a safe
+throughput or merge budget or justify changing a deployed index. No hosted
+edit latency was measured in this screen; use the separate guarded study above.
+The operator observed PROD at 1 s in Cerebro on 19 December. TEST remains
+unverified. The coordinator did not query either remote environment.
+
+<a id="study-hosted-kahuna-city-contract-2026-12-19"></a>
+#### City Confirmation Contract Comparison, Kahuna Blocked
+
+Staged equivalent effective/raw starting Cities on disjoint editable targets
+with one untouched control on local hosted Kupua and Kahuna. The hosted entry
+matched the local artifact. Normal observers were unchanged. The recorder's
+opt-in paired probes sampled the same target by ID and by Search, at most five
+times per route after ACK, without publishing either result into the app.
+
+Hosted Kupua acknowledged one exact write at **84 ms** and finished at
+**1,625 ms**. The last independently sampled by-ID/Search bodies were both
+nonmatching at **1,365/1,366 ms**; the normal Search body matched at **1,613 ms**
+and was accepted at **1,615 ms**. Neither endpoint supplied an earlier match
+in the sampled interval; an unsampled lead is not ruled out. Independent
+indexed, full and owning checks passed, with no guard trips or uncertain writes.
+The extra probes make this a bounded diagnostic, not an uninstrumented baseline.
+
+Kahuna's freshly loaded form matched the verified City baseline, but the exact
+replacement guard blocked its first attempted payload: extra flat `country`
+and nested `location`, with no missing or changed expected keys. Country was
+inherited, not an existing override. No request was sent and the independent
+target/control checks still matched. Reloaded the Kahuna tab to clear the
+retained guard. This reproduces KAH-004 for a singleton; it neither measures
+Kahuna latency nor observes persistence of the extra fields. Do not weaken the
+guard to get a timing number for different work.
+
+<a id="study-description-by-id-confirmation-2026-12-19"></a>
+#### Description Confirmation: Correct Parity Pair And Hosted Crossover
+
+Local Kahuna and verified hosted Kupua, same singleton Description overwrite
+from identical effective and raw values on disjoint targets. Paired read-only
+samples used the same post-ACK offsets on both apps; timestamps are measured
+from Save and are sample bounds, not exact visibility times.
+
+| Client | ACK | First sampled by-ID match | First sampled Search match | App finish |
+| --- | ---: | ---: | ---: | ---: |
+| Kahuna | 64 ms | 329 ms | 590 ms | 634 ms |
+| Hosted Kupua | 106 ms | 634 ms | 871 ms | 1,140 ms |
+
+In both arms the Search response issued alongside the first matching by-ID
+response was stale. Hosted normal Search bodies missed at 121/634 ms, then
+matched at 1,131 ms. Both writes independently verified the exact result,
+unrelated data, originals, owning override maps and untouched control.
+Kahuna's faster completion was correct on this Description workload.
+
+Then measured the actual flag-enabled one-for-one reader substitution against
+the hosted default, reversing their order and target assignments on a second
+matched overwrite. No timed shadow reads in these four arms. All verified
+independently with zero guard trips or unknown writes.
+
+| Transition / reader | ACK (ms) | Finish (ms) | ACK to finish (ms) | Confirmation reads |
+| --- | ---: | ---: | ---: | ---: |
+| First, default | 130 | 666 | 536 | 2 Search |
+| First, by-ID | 228 | 763 | 535 | 2 by-ID |
+| Crossover, by-ID | 74 | 604 | 530 | 2 by-ID |
+| Crossover, default | 146 | 1,178 | 1,032 | 3 Search |
+
+The crossover saved **502 ms after ACK** and one request; the other pair was
+effectively tied after ACK. This is an intermittent gain, not an estimated
+distribution or measured production effect. Full reads replace lean responses,
+so request count is not a byte or CPU cost measurement. Hosted was rebuilt
+without the experiment and the served default artifact verified. Targeted
+editor, Selection and data-source tests, E2E type-check and focused recorder
+fixtures passed. Candidate remains off by default pending browser validation
+of stale Search results after the newly confirmed copy leaves the buffer.
+
+<a id="study-by-id-adoption-qualification-2026-12-19"></a>
+#### By-ID Adoption Qualification: Routing, Search Re-entry And Activity
+
+Three failing-first witnesses and local fixes:
+
+- A 101-image bulk edit routed its one-image tail to by-ID while an independent
+  singleton was also running. Eligibility now uses the original live intent
+  and group, not the narrowed chunk. The independent singleton still uses
+  by-ID; the bulk tail does not. Existing Stop, session-loss and same-image
+  ordering cases passed. Upload Form source and one-peer arrow qualify; two-
+  and ten-peer arrows stay on the grouped path.
+- The same 101-image overlap caused the confirmed Activity count to decrease
+  when a different chunk reported. Count the other active chunks with the
+  completed chunks, retaining the reporting chunk as the bounded item window.
+  The per-save count stays monotonic in the regression and the 5,000-target
+  fixture still caps the active receipt window at 100. The header percentage
+  is a separate aggregate over changing running membership.
+- A stale Search hit re-entering the actual Search store after an unselected
+  by-ID-confirmed image left the buffer produced an undefined slot. Reusing
+  the existing bounded metadata cache for accepted by-ID results lets the
+  version floor retain the confirmed image at the incoming hit's position.
+  The store regression passes; it is not a mounted navigation test.
+
+The hardened hosted candidate completed one guarded City overwrite at 620 ms
+from Save (94 ms ACK), with two normal post-ACK by-ID requests, zero shadow
+reads, and independent full/owning target, original and control verification.
+This is a routing/preservation witness, not a matched speed comparison. On six
+local images, decoded by-ID bodies were 9,008-9,378 bytes versus 9,029-9,441
+bytes for single-target mget, 20-63 bytes smaller on the same image. Wire bytes,
+parse CPU and shared-load service cost were not measured.
+
+492 targeted unit tests, E2E type-check, the flag-enabled Upload Form/Details
+browser journey, and the optional 5,000-image receipt fixture passed. Both
+hosted builds compiled; local default restored with the experiment off. No
+commit, adoption, backend change, or refresh setting change.
+
+**Follow-up qualification.** The mounted Search edit used an actual by-ID
+confirmation and retained the fresh Description and position when a deliberately
+older body re-entered after simulated eviction, before reselection. The
+flag-enabled Upload/Details journey and full unit suite passed on the revised
+code. Selection saturation before dispatch, during the read, and during a
+deferred Detail handoff keeps confirmation on the normal scheduled Search
+path without replay. Selected entries take priority in the bounded cache;
+this does not establish continuity under subsequent eviction of a retained
+confirmation. Review findings were addressed, but the tool did not verify
+the requested GPT-6.2 Sol model. Hosted competing-bulk cost remains unmeasured;
+the existing lean overlap recorder is Vite-only. No default change or commit.
+
+<a id="study-hosted-by-id-contention-2026-12-19"></a>
+#### Hosted By-ID Confirmation Under Competing Bulk Work
+
+Same-source hosted default/candidate/candidate/default. Two disjoint groups of
+12 Rights targets and two independent Description targets, with a common
+control. Match the first two arms and the last two arms separately; the
+crossover reversed target assignment and used a common new transition. Each
+Description started on the fourth Rights ACK with eight writes outstanding.
+Each arm independently verified all 14 images and owning maps, with 25 exact
+successful writes, no guard trips or timed shadows, restored guards, and
+nondecreasing per-save confirmed counts. Browser and served entry identities
+were checked for each build.
+
+| Arm | Description ACK / finish (ms) | Post-ACK target reads | Last derived ACK / bulk finish (ms) | mgets / requested IDs |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 135 / 2,164 | 5 mget | 2,081 / 3,532 | 21 / 79 |
+| By-ID | 128 / 675 | 2 by-ID | 3,750 / 4,814 | 26 / 71 |
+| By-ID crossover | 112 / 648 | 2 by-ID | 1,436 / 1,835 | 23 / 50 |
+| Default crossover | 148 / 1,174 | 3 mget | 3,663 / 4,729 | 30 / 77 |
+
+Description saved 1,489 and 526 ms end-to-end (approximately 1,482 and 490 ms
+post-ACK). Bulk was slower in the first pair and faster in the crossover;
+the first bulk difference was already present at derived ACK, and this
+bracket does not identify its cause or establish throughput. Observed peak
+requests were 13/12 and 12/12. The by-ID substitution requested fewer total
+image IDs across the measured reads in both pairs, even counting by-ID calls.
+No refresh, Rights window or backend setting changed.
+
+Decision: default to by-ID for eligible original acknowledged singleton saves;
+no field exception or build switch. Cold review requested Claude Opus 5.5;
+the delegate reported that configuration and no blocker, but could not verify
+runtime model identity independently. The final unflagged suite passed 4,466
+units at two workers, six focused browser tests and browser type-check. The
+normal-concurrency unit attempt hit the previously seen collection startup
+timeout; no timeout or assertion changed. The app, tests and one changelog
+entry were subsequently committed locally as `284bf4b8f`; the post-commit
+hosted rebuild passed. Measurement tooling and evidence remain separate.
+
+<a id="study-hosted-rights-window-crossover-2026-12-19"></a>
+
+### Hosted 48/100 Rights Window Crossover (19 December 2026)
+
+Verified disposable local hosted Search mounted the baseline `284bf4b8f`
+entry (SHA-256 prefix `5c8aaa4f7138`). Staged 100 images with identical stored
+Publisher Rights across virtualized Search windows, one independent Description
+image and one untouched control. The approved four-arm order was 48 / 100 / 100 /
+48, alternating the same two equal-length Creator values. A compiled-source
+logpoint matched the exact 100-image action once in each arm and changed only
+its unfinished window in the candidate arms. The independent singleton stayed
+at 48. No source policy, bundle, permits or polling changed.
+
+Rights timings are from batch submission; Description timings are from its
+commit at the tenth Rights ACK with ten writes still outstanding. Times are ms.
+
+| Arm / window | Last Rights ACK | Last derived ACK | Rights receipt | Description ACK / receipt | App mgets / image IDs | Writes / requests peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control 1 / 48 | 6,656 | 9,425 | 10,472 | 2,302 / 2,830 | 169 / 459 | 21 / 22 |
+| Candidate 1 / 100 | 3,916 | 5,171 | 5,758 | 411 / 940 | 137 / 451 | 20 / 22 |
+| Candidate 2 / 100 | 4,028 | 7,654 | 9,183 | 387 / 920 | 128 / 447 | 21 / 23 |
+| Control 2 / 48 | 5,005 | 9,033 | 10,077 | 422 / 960 | 164 / 437 | 21 / 23 |
+
+Across matching Creator transitions (1 vs 3 and 4 vs 2), candidate derived ACKs
+advanced 1,772/3,862 ms and Rights receipts advanced 1,289/4,319 ms. App image
+IDs (mget IDs plus by-ID GETs) moved -12/+14, with 101 owning-metadata reads
+per arm. Both observed Description receipts were earlier in candidate arms,
+but this one bracket used distinct equal-length Description replacements, not
+identical Description transitions, and did not directly time next-edit readiness.
+It did not measure independent Search visibility latency or production headroom.
+
+All 804 expected writes were acknowledged, all 408 independent full/owning
+target/control checks passed, progress was monotonic, and no guard trips,
+failed/pending app reads or timed verifier reads were reported. The final arm
+returned Creator to its starting value; the disposable Description target kept
+the final synthetic edit. Guards restored and the logpoint was cleared.
+
+**Decision:** the larger window is a measured hosted speedup over current Kupua
+for this workload. This is not a calibrated service-capacity claim or a matched
+Kahuna comparison. No default changed. Do not repeat the 48/100 discriminator
+as a substitute for the remaining parity decision.
+
+<a id="study-hosted-rights-window-wired-2026-12-19"></a>
+
+### Hosted Rights Window: App Wiring Witness (19 December 2026)
+
+Removed the failed post-miss retry and wired the measured Rights group bound
+through the actual pooled adapter. The existing legacy concurrency parameter
+only affects serial pooled dispatch; a distinct per-action unfinished limit
+avoids changing the default for other operations. Existing 100-item chunking,
+global write permits, and readback/authority rules are unchanged.
+
+One guarded ten-ACK-triggered Description overlap on the same verified 100
+Publisher targets used the rebuilt `9977c83dc4094f2a` hosted entry. A passive
+compiled scheduler probe observed the exact Rights action capped at 100, peak
+88 unfinished, and the unrelated singleton's default cap at 48. There was
+no runtime override. All 201 exact acknowledgements and 102 independent
+checks passed, progress was monotonic and the guard restored. Bulk derived
+ACK/receipt were 5,328/5,944 ms, Description ACK 388 ms. This single arm
+establishes wiring and correct work, not a new matched effect estimate.
+4,466 units and the four focused large/overlap browser fixtures passed;
+the app and hosted bundle are uncommitted. Full E2E was deferred.
+
+Claude Opus 5.5 challenge: preserve the measured window gain independently
+of solving ten-image parity. For small saves, a bounded tab-wide schedule of
+grouped confirmations is a different design from the failed singleton extra
+groups. Challenge its read work and preservation in a controlled fixture
+before accepting any retry ladder. No settings for that design were selected,
+and its bounds, effect on final receipt, and interaction cost are unproven.
+
+<a id="study-rights-three-way-window-and-capacity-2026-12-19"></a>
+
+### Three-Way Rights Timing at 100 and a Read-Only Selection Capacity Bracket
+
+Same 100 uniform local Publisher Rights images, two unchanged controls, and
+two equal-length Creator values across a six-arm bracket: old hosted Kupua,
+new hosted Kupua, Kahuna, Kahuna, new hosted Kupua, old hosted Kupua. Matched
+directions, no setup or overlapping edit in timed work. Old hosted entry
+remained mounted with the 48-window; new hosted entry had the native
+100-window, without a debugger override or the rejected retry. Kahuna's
+real form and exact selection were checked before Save. No timing logpoints
+or response fault; all 1,200 writes and 612 independent full/owning checks
+passed. Times from submission in ms, forward / reverse:
+
+| 100 images | Old hosted Kupua | New hosted Kupua | Kahuna |
+| --- | ---: | ---: | ---: |
+| Last Rights ACK | 5,809 / 4,278 | 2,686 / 2,768 | 3,393 / 4,740 |
+| Last derived ACK | 9,221 / 7,443 | 6,934 / 5,772 | 4,121 / 5,618 |
+| App signal (different contracts) | 10,298 / 8,995 | 7,967 / 7,862 | 4,694 / 6,215 |
+| Independent verification finished | 10,901 / 9,579 | 8,575 / 8,419 | 5,670 / 7,140 |
+| App index image IDs requested | 443 / 439 | 420 / 495 | 600 / 542 |
+
+The wired window advanced correct independently verified results over old
+Kupua by 2.326/1.160 s in both directions. Kahuna still finished independent
+checks 2.905/1.279 s earlier than new Kupua. New Kupua's final derived ACK
+trailed Kahuna by 2.813/0.154 s. Verification starts after each app's own
+signal and does not sample earliest indexed visibility. These timings show
+a real Kupua gain, not parity or a change in the backend's capacity.
+
+**Selection capacity, no saves.** Kahuna used its normal Shift-range handler
+after the first endpoint was selected and the result rows loaded. Measure
+the next frame and exact selected membership independently. An initial
+500/750 bracket measured 1,747/3,720 ms to the next frame. A refinement
+held the loaded Search corpus at 750 and measured 1,778/2,706 ms at 500/625.
+All selected exact sets eventually. With a declared two-second selection
+freeze threshold, the matched preflight brackets the crossing above 500 and
+at or below 625 on this local workload; this is a responsiveness failure,
+not a crash, hard cap or Rights-save failure. Kupua selected the **same 750
+IDs** through the mounted Shift-range click in 51 ms, with a 50 ms maximum
+observed frame gap. Neither selection test made a write attempt. Endpoint
+mounting, loading and scroll were outside the clocks. Don't extrapolate this
+browser sample to 5,000 or every workload.
+
+**Small and boundary volumes.** Repeated the exact six-arm design at 10 and
+50 on subsets of the same cohort and the same mounted bundles. Before each
+Kahuna Save, the script required all positions between the endpoints to be
+loaded, refreshed their actual Search ranges to the current value, selected
+exactly the intended resources, and checked the complete form model and
+recipient IDs. Each real Save was guarded for the exact two writes per
+recipient, followed by full-image and owning checks on every recipient and
+both excluded controls. All 720 writes and 384 checks passed. A stale unsaved
+control draft initially blocked old Kupua staging at 50; no write was sent
+on that refusal, and the draft was discarded before the timed arm.
+
+Milliseconds from Save to completion of independent verification, forward /
+reverse. Rows refer to the native wider Rights admission, not a polling change.
+
+| Images | Old hosted Kupua | New hosted Kupua | Kahuna |
+| ---: | ---: | ---: | ---: |
+| 10 | 4,762 / 2,405 | 2,364 / 1,904 | 1,924 / 1,567 |
+| 50 | 8,449 / 6,181 | 5,747 / 5,819 | 3,213 / 4,534 |
+| 100 | 10,901 / 9,579 | 8,575 / 8,419 | 5,670 / 7,140 |
+
+Final derived-write ACKs, forward / reverse, were 3,620/1,352 vs
+1,402/1,422 vs 1,219/834 ms at ten, and 7,044/4,644 vs 4,392/4,455 vs
+2,120/3,175 ms at 50 (old/new/Kahuna). At ten the window cannot bind; timing
+differences there are a warning against crediting a larger save's full observed
+delta to admission. At 50 the candidate beat old Kupua by 2,702/362 ms at
+independent verification, with at most two additional unfinished commands.
+Do not assign the wide transition-to-transition timing difference to that
+small admission change. Kahuna remained faster at all three tested volumes.
+
+**Unfilled rows:** 20 was not repeated because the same limit is nonbinding
+as at ten; no timing is inferred. Earlier verified Rights at 500 used Vite
+against Kahuna, while the largest 5,000-image Rights test used synthetic
+loopback, not a matched live comparison. A suitable 500-image uniform cohort
+is still needed for a hosted timing row. The archived 1,000-image Kahuna label
+run did finish after a much longer selection freeze; that is a different
+operation and setup. The selection bracket documents where usability can
+differ, not a waiver of parity where both apps complete correct work.
+
+<a id="study-hosted-kahuna-rights-parity-2026-12-19"></a>
+
+
+### Hosted Kupua / Kahuna Rights Parity at 10 and 100 (19 December 2026)
+
+On the same verified disposable local Grid, each volume used the same exact
+Publisher Rights recipients and two untouched controls in both clients. Ran
+hosted / Kahuna / Kahuna / hosted, alternating two equal-length Creator values;
+compare arms 1 with 3 and 4 with 2. Kahuna submitted its actual Search Rights
+form after reloading the selected Search resources and checking the model.
+Hosted submitted through its mounted editor, verified against the baseline
+bundle hash, with an exact-action 100-window override only on the 100-image
+arms. The 10-image arms used the default. No overlapping edit or setup writes.
+
+Milliseconds from submission: mounted editor commit in Kupua, form Save in
+Kahuna. Verification is the finish of independent full-image and owning checks
+started after each app signal; it is not the earliest possible indexed match.
+Kahuna's batch event and Kupua's verified receipt are different app contracts.
+
+| Size / transition | Client | Last Rights ACK | Last derived ACK | App signal | Independent verification |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100 forward | Hosted 100 | 5,270 | 6,975 | 8,069 | 8,688 |
+| 100 forward | Kahuna | 4,596 | 5,409 | 6,011 | 7,244 |
+| 100 reverse | Kahuna | 5,352 | 6,111 | 6,693 | 7,620 |
+| 100 reverse | Hosted 100 | 3,179 | 6,083 | 7,156 | 8,022 |
+| 10 forward | Hosted default | 1,019 | 2,224 | 2,644 | 2,732 |
+| 10 forward | Kahuna | 194 | 878 | 1,488 | 1,677 |
+| 10 reverse | Kahuna | 534 | 1,188 | 1,752 | 1,866 |
+| 10 reverse | Hosted default | 336 | 2,522 | 3,488 | 3,577 |
+
+All 880 expected writes acknowledged and all 456 full/owning target/control
+checks passed without guard trips or known unknown writes. Both brackets
+restored the original Creator; guards restored and the hosted logpoint was
+cleared. At 100, hosted app image IDs were 436/442 versus Kahuna's 600/627
+singleton image GETs on the matching transitions. Hosted also made 100 owning
+metadata reads per arm. These counts are not a service-capacity comparison.
+
+**Decision:** the candidate improved hosted Kupua over 48 but did not establish
+parity. At 100 the derived ACK was 1,567 ms later / 28 ms earlier, while
+verification finished 1,445 / 402 ms later. At 10 derived ACK was 1,346 / 1,333
+ms later. The unfinished ceiling cannot explain the ten-image gap. The reverse
+100-image arm also shows why last Rights ACK alone is insufficient: hosted
+reached it 2,173 ms earlier but only tied at the last derived ACK. That is an
+aggregate boundary, not a same-target attribution. No default changed.
+
+The bounded 500-image preflight loaded 1,400 local results; the largest exact
+Publisher group had 149. No preparation or timed 500-image writes ran, and
+historical Vite/Kahuna results are not a hosted candidate comparison. The
+existing Rights-only browser fixture gained a 101-image rollover case;
+all exact ACKs and 103 checks passed. That is correctness coverage, not a
+101-image timing result.
+
+<a id="study-hosted-rights-ten-tail-2026-12-19"></a>
+
+### Hosted Ten-Image Rights Completion Tail (19 December 2026)
+
+Two guarded forward/reverse Creator transitions on the same ten Publisher
+Rights images and two controls used the verified baseline hosted entry
+(`5c8aaa4f7138`) on disposable local Grid. No admission override, extra poll,
+Description overlap or backend change. Three compiled-entry logpoints
+recorded actual poll membership, predicate samples and successful matches.
+The existing guard joined write invocation and response by image; no
+instrumentation overhead was quantified. This is attribution within hosted
+Kupua, not a second Kahuna comparison or an estimate of earliest visibility.
+
+Milliseconds, ranges across the three latest derived ACK images per arm:
+
+| Transition | Own Rights ACK from submit | Rights ACK to exact match | Match to derived POST | Derived POST to its ACK | Final derived ACK / receipt |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forward | 1,049–1,056 | 1,093–1,099 | 2 | 134–144 | 2,295 / 3,236 |
+| Reverse | 251–267 | 1,041–1,047 | 0–1 | 968–982 | 2,281 / 3,270 |
+
+All six tail images had two samples, an initial stale Rights fingerprint
+with the captured grant present, and a subsequent exact match. Both arms
+captured samples and accepted matches for 10/10. The forward/reverse arms
+made four/twelve observer polls, acknowledged all 40 expected writes, and
+passed all 24 independent full/owning checks. The reverse restored the
+original Creator. Guards restored with no pending writes, and the logpoints
+and owned tab were removed.
+
+**Interpretation:** with ten images the 48-item window cannot bind, and the
+post-match dispatch wait was negligible in both arms. Actual sampled
+readiness took about a second; an earlier useful match was not observed or
+ruled out. The reverse arm's derived request interval was also almost a
+second. This browser interval is not backend handler time, and there is no
+request-to-service join attributing it to transport, publication or storage.
+Do not treat the similar final ACKs as evidence that the two arms spent time
+in the same place, or use either latency to choose a new poll cadence.
+
+<a id="study-hosted-rights-backend-join-2026-12-19"></a>
+
+### Hosted Ten-Image Rights: Browser and Backend Join (19 December 2026)
+
+Rehearsed the join on two retained ten-image log clusters matching the previous
+diagnostic's shape and order. In the fast cluster, derived handlers took
+49–106 ms, with 14–33 ms within the logged Kinesis publication interval. In
+the slow cluster, six derived handlers took 926–956 ms, of which 871–891 ms
+was between publication start and success; the other four handlers took
+67–70 ms. This local server-side attribution is exact within each handler;
+the association of those clusters with the earlier browser arms remains
+provisional because those browser summaries lack wall-clock/request keys.
+The publication stall is consistent with existing GRID-035; it does not
+establish its deeper cause or a production defect.
+
+Two new guarded hosted transitions on the same ten Publisher Creator targets
+and two untouched controls recorded browser invocation/ACK by salted key and
+wall time. The verified baseline bundle and default scheduler ran with no
+extra poll or predicate logpoint. All 40 exact writes had unique matching
+metadata-editor request rows and paired publication markers. All 24 independent
+checks passed and the original Creator was restored. No raw identifiers,
+payloads or request lines were retained in the study.
+
+| Derived POST boundary (ms) | Forward | Reverse |
+| --- | ---: | ---: |
+| Browser invocation to ACK | 56–124 | 50–101 |
+| Metadata-editor handler | 52–118 | 46–97 |
+| Publication start to success inside handler | 12–49 | 17–37 |
+| Final derived ACK / app receipt from submit | 3,761 / 4,805 | 1,334 / 2,309 |
+
+Existing Thrall markers joined for all writes by cohort and within-image
+order, including receipt, ES update and processed. For the Rights PUTs,
+browser ACK to Thrall processed was 129–144 ms forward and 71–118 ms reverse.
+The six late-derived forward targets were processed just 129–139 ms after
+their Rights ACK, yet their next write was sent 3,234–3,270 ms after that
+processed marker. No image-keyed errors were found for the cohort. The
+processed marker does not itself prove a successful refresh or the first
+query-visible value, and the arm did not capture individual predicate misses.
+The gap fits a later scheduled observation but does not establish an earlier
+matching body with the current grant.
+
+**Decision:** no new backend instrumentation was needed. The historical slow
+handler cluster is attributable to local publication, not browser queueing
+alone. The fresh slow forward arm instead waited before derived dispatch,
+despite prompt Thrall processing and fast derived handlers. Do not infer one
+cause from total latency or tune dispatch spacing on the publication evidence.
+The next product discriminator is a matched passive sample of the actual
+Rights/readback predicate (including Kahuna's matching read) on tail images,
+separate from server publication tails. No backend/product change or new
+GRID issue selected.
+
+<a id="study-hosted-kahuna-ten-rights-predicate-2026-12-19"></a>
+
+### Hosted Kupua / Kahuna Ten-Image Rights Retry Trace (19 December 2026)
+
+Two disjoint ten-image Publisher Creator cohorts with equivalent starting
+Rights and mapped Byline/Credit were staged on the same disposable local Grid,
+with two shared untouched controls. Hosted then Kahuna applied the same Creator
+transition; Kahuna then hosted restored it. Verified served builds, normal
+Kahuna Search form, mounted hosted editor, default scheduler, no overlapping
+edit, no extra poll. Both clients had passive probes of unmeasured overhead.
+All 80 expected write ACKs and all 48 independent full/owning checks passed;
+the original Creator was restored in both cohorts. No policy changed.
+
+Times in ms relative to each image's own Rights ACK, except final ACK and app
+signal, which are relative to submission.
+
+| Transition / client | Second poll start | Third-poll targets / accepted match | Rights ACK to derived send | Final derived ACK / app signal |
+| --- | ---: | ---: | ---: | ---: |
+| Forward / hosted | 1,047–1,090 | 3/10; 3,421–3,426 | 1,104–3,427 | 4,369 / 5,905 |
+| Forward / Kahuna | 539–662 | No third pre-POST GET observed | 591–696 | 1,158 / 1,718 |
+| Reverse / Kahuna | 526–544 | No third pre-POST GET observed | 544–575 | 1,012 / 1,578 |
+| Reverse / hosted | 1,016–1,047 | 7/10; 3,363–3,385 | 1,036–3,386 | 3,732 / 4,812 |
+
+The hosted third-poll images all returned the captured grant but stale Rights
+at the preceding sample: 1,118–1,142 ms forward and 1,042–1,067 ms reverse.
+Actual match-to-derived dispatch was 0–2 ms across both arms. Thus moving only
+the first retry earlier would not have helped those observed late targets
+unless it changed the usable evidence path, and could spend a useful retry.
+
+Kahuna made two target GETs before derived dispatch on every image. Its
+source awaits Rights equality before deriving, with the final refresh later
+in the batch chain, so the last pre-POST GET is a strong proxy for the
+successful poll, not a directly captured predicate. The forward logpoint
+emitted no samples; the reverse branch probes emitted conflicting duplicates
+and were discarded. Do not infer that Kahuna observed Kupua's joint grant
+predicate on these disjoint targets, or that their exact indexed visibility
+times were identical. The trace does not causally attribute derived POST
+latency, and the app completion signals have different contracts.
+
+**Decision:** target the long gap *after an actual stale one-second sample*,
+not a blanket 500 ms replacement or another admission sweep. The smallest
+remaining discriminator is one budgeted, passive grouped read of the actual
+later-due, still-unmatched targets after the stale one-second sample and before
+their normal fallback. Require the exact command Rights and captured grant,
+and test whether those targets really govern completion. Retain existing
+retries and do not feed the shadow to the app. Without an early usable tail
+match, there is no evidence to implement a different retry policy.
+
+<a id="study-hosted-rights-post-miss-shadow-2026-12-19"></a>
+
+### Hosted Ten-Image Rights: One Read After the One-Second Miss (19 December 2026)
+
+Two guarded Creator edits on the same ten editable Publisher Rights images
+and two controls used the verified baseline hosted entry (`5c8aaa4f7138`),
+default admission and unchanged poll policy. The second edit used the verified
+first edit as its baseline and a new synthetic Creator value, not a restoration.
+The probe compared the full raw Rights fingerprint using the live fingerprint
+function and the exact captured `edits` link. Before live use, the independent
+matcher rejected wrong-Rights and wrong-grant controls.
+
+Only a stale sample with the captured grant present and a normal fallback
+already pending was eligible. The first eligible miss scheduled at most one
+grouped read after 400 ms, restricted to still-unmatched targets with enough
+time before their fallback. The shadow response did not enter app state or
+advance a write. It bypassed the app read counter and used one independent
+request; no claim is made that this is free service work.
+
+The first edit had no eligible miss and made zero shadow reads. The second
+had ten eligible misses, made one extra read for ten IDs and decoded it in
+43 ms. All ten returned the exact Rights and captured grant 1,362–1,497 ms
+after each target's Rights ACK; the real app matched them at 3,358–3,383 ms.
+The shadow led by **1,869–2,007 ms** across all ten, including **1,980–2,007
+ms** on the final three derived-ACK targets. App traffic on that arm was
+28 mgets / 59 requested IDs, excluding the shadow and independent verifier.
+The two arms acknowledged 40 exact writes and passed 24 independent full/owning
+checks, with restored guards. The owned browser was left with an inactive
+probe; the disposable targets retain the last verified Creator.
+
+**Decision:** this establishes a usable early observation on the completion
+tail in one observed arm, not the earliest visibility time, a repeatable
+speedup, or a reason to replace the 1 s or fallback reads. Qualify one bounded
+client candidate for a post-miss read using the existing shared read budget
+and unchanged fallback on a miss or error. Require a fixture witness that it
+advances a ready tail without shifting a later-ready or missing-grant target,
+then compare verified hosted completion and read work. Do not widen scope to
+a cadence sweep or infer additional service capacity from this diagnostic.
+
+<a id="study-hosted-rights-post-miss-app-candidate-2026-12-19"></a>
+
+### Hosted Ten-Image Rights: Direct Post-Miss Candidate (19 December 2026)
+
+Implemented directly in the observer, without a switch: one bounded grouped
+read for up to ten stale-with-grant targets, using shared read capacity and
+yielding to ordinary due polls. The original fallback and acceptance predicate
+remain in force if the extra read misses or fails.
+
+Ran control/candidate/candidate/control on the same ten hosted local targets
+and two controls, alternating Creator transitions. The old verified bundle
+stayed mounted across the build; the new tab matched the rebuilt entry hash
+(`aadf62e899aa800f`). Times in ms from submission:
+
+| Arm | Last Rights ACK | Last derived ACK | Receipt | App mgets / IDs | Extra post-miss reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 248 | 3,909 | 4,817 | 18 / 61 | Not available |
+| Candidate 1 | 325 | 1,505 | 2,455 | 13 / 51 | 0 |
+| Candidate 2 | 247 | 1,389 | 2,360 | 16 / 51 | 0 |
+| Control 2 | 235 | 3,703 | 4,771 | 16 / 59 | Not available |
+
+All 80 expected writes and 48 full/owning checks passed and guards restored.
+The new path passed unit coverage for an early match and preserved fallback
+on an ordinary read error or late visibility. All 4,468 units and 20 focused
+Rights browser fixtures passed; hosted build passed. Full E2E was deferred.
+
+**No demonstrated hosted speedup from the change.** Both candidate arms
+finished before the extra read was needed, so the faster receipts cannot be
+credited to it. The earlier shadow remains evidence of an opportunity. A
+hosted performance result needs the actual path to advance a critical-tail
+target; do not rerun repeatedly just to obtain a favorable result. The app
+change and local hosted build are uncommitted.
+
+**Positive controlled hosted witness.** In a separate ten-image arm on the
+rebuilt bundle, a guarded browser wrapper supplied stale Rights to the initial
+and one-second observer reads for all ten targets, leaving their grants, real
+writes, and independent verification unchanged. The app issued one unmodified
+extra poll for one image, accepted its actual matching Rights and grant 1,461 ms
+after Rights ACK (14 ms after the poll began), and dispatched derivation within
+the same millisecond. That image was the first, not last, to acknowledge its
+derived write. All 20 writes and 12 independent checks passed; both the fault
+and guard were inactive at settlement. This exercises the deployed branch and
+proves it can advance one eligible target, not that it advances batch completion
+or that the two observational candidate arms were faster because of it.
+
+<a id="study-hosted-rights-post-miss-volumes-2026-12-19"></a>
+
+### Natural Hosted Post-Miss Comparisons at 24 and 100 (19 December 2026)
+
+Ran the verified old and rebuilt hosted entries in separate mounted tabs on
+the same disposable Grid. Each size used the same exact uniform Publisher
+Creator targets and two untouched controls across old/new/new/old arms with
+alternating Creator transitions. The 24 came from the verified 100 cohort;
+the admission window stayed at 48 in both builds. No response fault, shadow,
+setup write or competing edit; passive traces and independent checks after
+settlement only. Compare old forward to new forward and old reverse to new
+reverse, not adjacent opposite transitions. All 992 writes and 512 checks
+passed across the eight new arms; inactive probes and verified state were left.
+
+Times in ms from submission; `extra IDs` count actual extra post-miss
+reads, included in app IDs. Every extra ID matched on the extra response.
+
+| Size | Arm | Final Rights ACK | Final derived ACK | Receipt | App IDs | Extra IDs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 100 | Old forward | 6,136 | 7,210 | 8,258 | 418 | 0 |
+| 100 | New forward | 3,733 | 7,221 | 8,268 | 448 | 2 |
+| 100 | Old reverse | 4,894 | 7,712 | 8,804 | 453 | 0 |
+| 100 | New reverse | 6,010 | 7,138 | 8,676 | 426 | 2 |
+| 24 | Old forward | 550 | 4,380 | 4,911 | 105 | 0 |
+| 24 | New forward | 504 | 1,660 | 2,429 | 121 | 0 |
+| 24 | Old reverse | 482 | 1,656 | 2,520 | 121 | 0 |
+| 24 | New reverse | 726 | 4,010 | 7,061 | 159 | 1 |
+
+The five extra reads were singleton groups and none advanced a final-three
+derived-ACK target. At 100, receipts were 10 ms later and 128 ms earlier;
+there is no material repeated finish gain. At 24 the forward gain was 2,482
+ms without using the change. The reverse lost 4,541 ms despite one successful
+extra read. This does not attribute that loss to the extra read. In that
+arm, 15 targets waited over three seconds to match and the last three still
+waited 3,381–3,395 ms before dispatch; the gap after final derived ACK was
+3,051 ms. At ten, the previous natural comparison did not use the new read.
+
+Local request logs aligned to the eight browser arm windows yielded the
+expected per-route counts and paired publication markers for all 496 derived
+handlers. At 100, each arm had four to six derived handlers over 500 ms;
+whole-arm max publication intervals were 924–2,070 ms. At 24, the old forward
+arm had six derived handlers over 500 ms (max handler 1,417 ms and max
+publication 1,362 ms). The other three had no such handlers and maxima up to
+120 ms. The slow 24 target-to-receipt candidate result was not a slow POST
+handler result. These wall-clock windows and server publication spans are
+not a browser-to-handler join for a specific last target or evidence of
+production capacity.
+
+**Decision:** no demonstrated batch speedup at ten, 24 or 100. The extra read
+can advance individual images, but the current scheduling did not advance
+the completion tail in this bracket. Do not adopt or commit it as a speedup
+on these results. Reconsider the scheduling only against a specific tail
+eligibility hypothesis; do not rerun the same volume matrix to find a win.
+
+<a id="study-hosted-rights-isolated-by-id-retry-2026-12-19"></a>
+
+### Hosted isolated by-ID Rights retry crossover (19 December 2026)
+
+Question: does replacing an already scheduled early Rights poll with a by-ID
+read, only when one image is due, consistently advance final derived-write ACK
+and observed receipt without more image read work? Keep the ordinary retry on
+a miss and the existing read budget, 48-command window and authority checks.
+Require improvement on both matched Creator transitions to recommend adoption.
+
+The operator authorized writes on the disposable local index and a temporary
+hosted bundle swap. Loopback service resolution, local ES sockets and local AWS
+startup records were checked. The same 12-image cohort, two untouched controls
+and alternating Creator values were used in a foreground authenticated Chrome
+DevTools MCP Search tab. The exact loaded entry was verified against its local
+build on every arm: flag-off `index-DE81cmkm.js` (SHA-256 prefix `0d4b39e313ba`),
+flag-on `index-Dga0mDBY.js` (`d51321e163c4`). The recorder submitted through
+the mounted editor; no physical click or competing unrelated edit was measured.
+Independent full and owning checks ran outside the timed action. All 14 checks
+and all 24 expected acknowledgements passed per arm, with no unknown writes
+or guard trips. Peak observed writes were 12 in each arm; no setup writes.
+
+Milliseconds from submit; image IDs count `mget` IDs plus one per by-ID GET.
+
+| Arm / transition | Last Rights ACK | Last derived ACK | Receipt | Independent check finished | `mget` calls / IDs | By-ID calls | Total image IDs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control 1 / to synthetic | 508 | 1,691 | 2,612 | 2,747 | 18 / 61 | 0 | 61 |
+| Candidate 1 / to original | 305 | 2,185 | 3,137 | 3,261 | 16 / 55 | 6 | 61 |
+| Candidate 2 / to synthetic | 400 | 1,564 | 1,908 | 2,021 | 13 / 47 | 2 | 49 |
+| Control 2 / to original | 372 | 1,499 | 2,418 | 2,531 | 20 / 61 | 0 | 61 |
+
+Comparing the same transitions, the candidate moved derived ACK 127 ms earlier
+and 686 ms later; receipt moved 704 ms earlier and 719 ms later. The worse arm
+used two more image requests despite equal requested IDs. Each arm also made
+12 app owning-metadata reads. The read-only setup sample found equal Rights and
+grant for 12/12 settled pairs and median 10/15 ms (GET/mget) to decoded body;
+this was not a measure of early post-write visibility. No per-target
+read-to-derived attribution, browser/server queue join, or capacity claim.
+
+**No-go:** remove the candidate and build flag. The observed gain did not repeat,
+including on the user-visible receipt boundary. The last arm restored the
+original Creator values; historical edit timestamps are not reset. Guards and
+startup hooks were removed, the original generated bundle manifest was restored
+byte-for-byte, and the browser reloaded the original entry (`5c8aaa4f7138`).
+Cold review of the product candidate added grouped-retry coverage before the
+campaign. Recorder cold review caught a missed guard trip during final
+verification; the failing-first fixture now covers that boundary.
+
+<a id="study-hosted-owning-rights-contract-2026-12-19"></a>
+
+### Owning Rights read before derivation: hosted contract gate (19 December 2026)
+
+Claude Opus 5.5 proposed an owning `/usage-rights` read in place of the indexed
+read between Rights PUT and derived POST. It is a different mechanism from
+substituting a full image read for an isolated late poll. The proposed fallback
+would retain the original observer on an owning-read miss. Before any mutation
+or timing run, require the replacement to preserve the existing fingerprint
+and current edit-grant evidence for sending a derived write.
+
+Read-only preflight on the same 12-image publisher cohort in foreground hosted
+Kupua, using the restored entry asset (`5c8aaa4f7138` SHA-256 prefix): the
+indexed image API provided the expected edit link for 12/12. The owning endpoint
+returned 200 and the same settled Rights for 12/12, but returned the required
+image edit link for 0/12. This is a response contract check, not evidence of
+earliest source visibility. No writes, candidate bundle, or service changes.
+
+The [owning handler](../../../../../../metadata-editor/app/controllers/EditsController.scala#L207)
+authenticates the read but does not perform the per-image edit check. The
+[cached grant check](../../../../../src/lib/image-read-freshness.ts#L198) can
+rule out a known revocation, not prove an unobserved grant is current. The
+derived POST independently authorizes its own request, then reads the edits
+store again and replaces the metadata map. The [edits store read](../../../../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/DynamoDB.scala#L39)
+does not request strong consistency. One client-side match cannot bind the
+server's later read to the intended Rights. Checking returned derived fields
+can classify an outcome as uncertain, not prevent or undo a write based on the
+wrong snapshot. The current indexed check is not a transaction either; removing
+it would nonetheless remove the current intermediate authority witness.
+
+**No-go before mutation timing:** an owning-read hit alone is not an equivalent
+continuation check. A defensible server direction would bind the authorized
+derived write to the expected Rights and preserve unrelated metadata in the
+same conditional update, rejecting a mismatch before mutation. That would be
+separate backend scope, not a Kupua flag or a benchmark workaround.
+
+Opus agreed with the no-go on cold re-review. It suggested retaining a fresh
+indexed grant and using an owning read only after a one-second wait and an
+indexed Rights miss. That would preserve the grant witness but would still
+replace the joint Rights/grant predicate and use elapsed time as a proxy for
+the POST's independent read. The current first poll can match immediately;
+one second is a retry interval, not a consistency guarantee. Historical late
+polls establish no same-target owning-matched sample that would warrant taking
+that trade-off. The narrower variant was not adopted or timed.
+
+<a id="study-rights-coverage-manifest-2026-12-19"></a>
+## Rights Evidence Manifest, 19 December
+
+This is a finite investigation register, not a claim of completed coverage or a
+new application policy. Observations below retain their source versions and
+limitations; the unresolved cases are identified explicitly in the register.
+
+### Owners and Existing Evidence
+
+| Owner or question | Inspected source and reusable evidence | Remaining discriminator |
+| --- | --- | --- |
+| Kupua command and shared execution | [Rights command](../../../../../src/lib/grid-commands.ts), [observation and permits](../../../../../src/lib/metadata-operation.ts), [scheduler](../../../../../src/lib/edit-scheduler.ts), [editor store](../../../../../src/stores/metadata-editor-store.ts), [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md). | Establish mounted build, settings and actual hook bindings; trace each completion-critical target, including predicate misses and real continuation grant. |
+| Kahuna Rights and derived metadata | [Rights form](../../../../../../kahuna/public/js/usage-rights/usage-rights-editor.js), [edit service](../../../../../../kahuna/public/js/edits/service.js); [12 December bracket](#rights-parity-local-comparison-12-december), [18 December bracket](#rights-confirmation-path-local-bracket-18-december). | Qualify current served build, exact recipients, form workflows and independent correctness; its batch event is not an equivalent Kupua receipt. |
+| Server mapping and storage | [Derived endpoint](../../../../../../metadata-editor/app/controllers/EditsController.scala), [Rights mapper](../../../../../../common-lib/src/main/scala/com/gu/mediaservice/lib/metadata/UsageRightsMetadataMapper.scala). Both clients normally call the derived endpoint; an unmapped category can return without a derived storage write. | Verify raw and effective Rights, derived fields including Copyright, and preservation; classify an endpoint call separately from a server-side derived write. |
+| Prior tuning and replacement evidence | [Concurrency, grouping and extra polling](#rights-throughput-manual-priority-and-kahuna-28-november), [staged and read-wait-release counterfactuals](#decision-summary-matched-rights-bracket-28-november), [early-read controls](#rights-read-opportunity-controlled-counterfactuals-18-december), [19 December tail](#study-rights-completion-tail-2026-12-18). | Negative results apply only to tested variants. Saturation and a later match do not establish recoverable time or earliest availability. |
+| Competing work and failure | [Description during Rights](#description-during-100-rights-edits-disposable-local-grid), [Rights/Upload overlap](#current-scheduler-rights-and-upload-overlap-1-december), existing command, recovery and measurement fixtures. | Qualify current fixtures for Stop, refusal, session loss, lost responses, partial derived outcomes and reload; cover competing Rights, publisher fields and relevant Photoshoot interactions. |
+
+### Finite Measurement Register
+
+| Dimension | Existing evidence | Needed or limitation |
+| --- | --- | --- |
+| Volume curve | Local creator pairs at 1, 10, 48, 49, 100, 101 and 500; full/owning checks passed. | Ten used disjoint cohorts; submission and transport boundaries differ. Sequential samples establish neither a stable ranking nor a capacity threshold. |
+| Rights semantics | Local publisher set, creator change, pay-to-use and clear; mapped and unmapped paths called the derived endpoint. A bounded read of 500 loaded local images found no nonempty original Rights. | Clear only witnessed empty original Rights. Nonempty inheritance and an independent derived-storage trace remain open. |
+| Surfaces | Search pairs; actual Vite Detail; Vite Upload Form source and ten peers; actual fresh Kahuna Upload source and peer. | Vite Upload membership was synthetic; no matched Kahuna Detail timing. Kahuna's peer derived-field discrepancy is [KAH-005](../../../bug-backlog.md). |
+| Read boundary | A controlled observer fixture exercises 201 simultaneous due IDs and a 200-ID request; five live actions reached 96 waiters and 34 IDs per poll. | The actual live 200-ID observer boundary was not reached; verifier chunks do not establish it. |
+| Interaction and conflicts | Both orders of unrelated Description overlap; five competing Rights actions; existing current-lock fixtures. | No fresh live same-image publisher conflict or simultaneous Photoshoot/Rights witness. Existing GRID-029 concerns syndication, not ordinary usage Rights. |
+| Diagnostic causality | Actual 100-target control and candidate traces capture owning reads, predicate samples, permits, derived ACKs and receipt observations; candidate also captures publication call and return. | Trace overhead is unmeasured and these are not a matched timing bracket. Earliest index visibility, service attribution and interactive latency budgets remain open. |
+| Failure and recovery | Existing controlled Stop, refusal, session, reload and conflict tests; a committed-but-lost derived response fixture. | Live failure incidence and a comprehensive partial-outcome matrix remain unmeasured; no automatic replay is inferred. |
+
+Every live arm requires verified local backend and storage, exact matched cohort
+and starting state, positive-controlled guards and independent full/owning
+verification, separated app and verifier traffic, and cleanup. A sampled match,
+transport acknowledgement, app signal and next-action readiness are separate
+boundaries. No production capacity is inferred from local work.
+
+<a id="study-rights-lean-fairness-2026-12-19"></a>
+### Lean Rights Fairness Comparison, 19 December
+
+**Question:** does a 100-item unfinished Rights window delay a manual Description
+save on a different image relative to the default 48? Four foreground Vite
+overlap arms ran control / candidate / candidate / control, alternating two
+equal-length Creator values F and G. The matched transitions are the first and
+third arms (F to G), and the second and fourth arms (G to F), not adjacent
+arms. The declared maximum was 804 mutation attempts; no preparation writes
+were used. The actual total was exactly 400 Rights PUTs, 400 derived POSTs and
+four Description PUTs. All four arms used the same 100 recipients, disjoint
+Description recipient and untouched control. Each committed Description on
+the tenth successful Rights acknowledgement, with 90 remaining and ten writes
+outstanding. No application setting was adopted.
+
+Grid's 11 established ES connections used loopback port 9200; local storage
+was healthy and its configured hostname resolved to loopback. Current service
+logs classified AWS clients as local. The fresh Vite tab's served scheduler,
+operation, editor and tuning source hashes matched the checkout; its HMR
+WebSocket was disconnected. Runtime write permits were 24 with four reserved;
+the shared read limit and polling were unchanged. A source-mapped, exact-action
+hook was present in every arm and changed only `spec.concurrency` in candidate
+arms. In a synthetic held-read control it started 48 default and 100 candidate
+items, while an unrelated action stayed at 48. The actual hook matched every
+arm, mutated only candidate actions and reported no unexpected matches. The
+hook, logpoint and guards were removed; the recorder enforced the budget and
+stopped on invalid results or a changed previously verified baseline.
+
+Milliseconds from Description commit; network boundaries are Resource Timing,
+not fetch invocation. Receipt is the editor's finished save, not paint.
+
+| Arm / transition | PUT invocation | Network request start | Response start / end | Fetch ACK | Description receipt | Metadata handler |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control F to G | 428.5 | 462.6 | 533.4 / 533.6 | 534.1 | 1,773.0 | 66 |
+| Candidate G to F | 505.7 | 606.5 | 660.5 / 660.9 | 661.3 | 1,386.6 | 49 |
+| Candidate F to G | 472.1 | 548.9 | 620.4 / 620.7 | 621.1 | 3,675.6 | 65 |
+| Control G to F | 481.4 | 529.4 | 617.6 / 617.9 | 618.3 | 1,867.1 | 80 |
+
+| Arm | Bulk last derived ACK / settlement from bulk submission | App mgets / requested IDs | App metadata / image / count reads | Peak app writes / requests |
+| --- | ---: | ---: | ---: | ---: |
+| Control F to G | 6,193.3 / 6,893.4 | 35 / 447 | 101 / 1 / 1 | 20 / 22 |
+| Candidate G to F | 5,127.0 / 5,869.4 | 20 / 452 | 101 / 1 / 1 | 20 / 22 |
+| Candidate F to G | 5,147.6 / 6,347.3 | 27 / 487 | 101 / 1 / 1 | 21 / 23 |
+| Control G to F | 6,774.6 / 7,374.5 | 36 / 407 | 101 / 1 / 1 | 20 / 23 |
+
+Every arm had 100 Rights, 100 derived and one Description acknowledgement,
+102/102 independently matched full-image and owning checks, zero timed verifier
+samples, no guard trips or known unknown writes, and restored guards. Per arm,
+outside timed work, staging and verification used four mgets / 308 requested
+IDs, 204 full-image reads and 205 owning reads. These verifier counts are
+separate from intercepted app work; staging can also cause ordinary app reads.
+No intercepted app reads were pending or failed in the summaries.
+
+For F to G, candidate-minus-control was +43.6 ms to invocation, +86.3 ms to
+network request start, +87.0 ms to ACK and +1,902.6 ms to receipt; bulk ACK
+and settlement advanced 1,045.7 and 546.1 ms, with 40 more app mget IDs. For
+G to F the respective Description differences were +24.3, +77.1, +43.0 and
+-480.5 ms; bulk ACK and settlement advanced 1,647.6 and 1,505.1 ms, with 45
+more IDs. Thus a small pre-ACK penalty repeated in this bracket, but the large
+receipt delay did not repeat across both transitions. Its cause is unproven.
+
+The browser's wall-to-monotonic clock difference was approximately 1.3 ms;
+browser and local log parsing used the same time zone. Each Description request
+matched exactly one local metadata-editor request by an ephemeral salted target
+fingerprint and its request/response window, with log completion 1-2 ms before
+browser response start. The request filter's duration covers the server Result
+future, not exclusive CPU or every ingress/response phase. Its 49-80 ms
+durations do not reproduce the earlier provisional 1.2-second post-invocation
+gap. Invocation-to-request-start was 34.1 / 100.8 / 76.8 / 48.0 ms in run order;
+that interval alone does not distinguish browser queueing, connection setup or
+other pre-request work. These are four local observations, not a causal proof,
+production capacity measurement, or evidence about natural typing or paint.
+
+**Initial Description trace qualification attempt.** A separate
+read-only synthetic control held all six shared read slots, then issued a
+target-scoped read. Source-mapped browser logpoints observed its budget entry
+with six active slots and no acquisition until the held reads were released;
+the subsequent acquisition was observed. This establishes the held-slot
+signal only, not an explanation of the prior live outlier.
+
+The first mounted overlap fixture attempt stopped at a generated-code binding
+failure, before any live comparison. Same-cohort matching would have required
+Creator restoration, which was outside scope. The follow-up below supersedes
+that qualification status, not the earlier comparison's attribution limits.
+
+<a id="study-rights-description-confirmation-2026-12-19"></a>
+### Description Confirmation Under Rights Overlap
+
+The execution agent reported qualification in the fixture and separately on
+the live-loaded modules, then one matched same-transition comparison on
+disjoint cohorts. Both saves first received stale indexed bodies. The `mget`
+that returned a match took **366 ms** for control and **1,564 ms** for candidate
+from fetch invocation to response headers (+1,198 ms). Shared read-slot waits
+and match-to-receipt time were short. Staleness explains why both needed a
+subsequent read; it does not explain the difference in matching-request time.
+
+Both arms passed 102/102 independent checks with no restoration or setting
+change. Reported validation: 13 browser fixtures, 12 guard controls and E2E
+type-check passed. The coordinator reviewed the returned summary, not the raw
+capture or a fresh test run. No per-request clock/identity and matching service
+timing were found in the retained evidence. Earlier matched metadata-editor
+handler spans were for the Description PUT, not this `mget`. The measured
+interval does not distinguish browser, transport and server work, establish
+earliest indexed availability, or show that the 100-item window caused it.
+
+**Decision:** keep 48 as default and 100 diagnostic. Do not repeat the Rights
+matrix or change read-slot counts, cadence or publication on this evidence.
+The next experiment is the separate [hosted City readback question](../../../editing-performance-plan.md#2-review-the-repeated-small-edit-startup-cost),
+supported by City's own run of nonmatching bodies and earlier Description
+by-ID evidence, not by assuming a common cause for the slow `mget`.
+
+<a id="study-rights-vite-ten-2026-12-19"></a>
+### Publisher Creator Comparison, Ten Targets
+
+One foreground, scripted mounted-editor Search action changed the Creator on
+ten images in a uniform publisher-photography cohort; two other images were
+excluded controls. This is a single unpaired diagnostic, not a Kahuna comparison,
+native-input result or causal trace. Checkout `fde39c377bc4` had pending changes;
+Vite's served editor raw source matched the local source SHA-256 prefix
+`7dc95757f5b6`. The 1,272 x 915 viewport used DPR 2. The Vite WebSocket was
+disconnected; the page was freshly loaded with the transport relay before app
+startup. Its mounted editor and fresh edit grants were checked before submission.
+
+The current Grid JVM connected to loopback Elasticsearch on port 9200, distinct
+from fixture ES on 9220. Its current service logs and developer configuration
+identified local AWS endpoints for media-api, metadata-editor and image-loader;
+the configured storage hostname resolved to loopback and the local LocalStack
+container was running. A separate VS Code Playwright test controller had no
+worker children or Grid connections during preflight. No service was restarted.
+
+The recorder's fetch/XHR refusal controls passed before the action. It observed
+ten successful Rights PUTs and ten successful derived POSTs, no guard trips or
+unknown writes. From scripted submission, the first/last Rights dispatches were
+95/136 ms, final Rights ACK 414 ms, final derived ACK 3,935 ms, all-observed
+receipt 4,998 ms, finished receipt 5,083 ms, and post-action independent
+full/owning checks returned at 5,216 ms. These boundaries are not additive and
+ACK does not establish indexed visibility. App traffic included 13 mgets, ten
+owning-metadata reads and one count; requested-ID totals and service handler
+durations were not retained. Peak intercepted outstanding writes/requests were
+10/10, not server concurrency. Verification traffic was separate.
+
+All ten exact raw and effective Rights values and derived Byline, Credit and
+Image Type matched; Copyright and checked unrelated metadata, originals, labels
+and both controls were preserved across 12/12 full-image and owning checks.
+The guard restored with zero pending writes. No source-mapped causal hooks were
+installed, so no scheduler, grant, due-time or earliest-visibility attribution
+is claimed.
+
+**Kahuna comparison.** A subsequent real-form save used ten disjoint images
+from the same uniform starting-Rights cohort and the same two excluded controls.
+The ordered recipient fingerprint matched those positions in Vite, and both
+cohorts' original Rights fingerprints matched; identical unrelated starting
+metadata across the two cohorts was not established. The real Creator input
+was explicitly selected and its final value and complete model checked before
+Save. Kahuna's current served bundle hash began `88fe90868778`; build ancestry
+was not established. The same foreground viewport and local backend applied.
+Its browser connection fence and fetch/XHR guard passed refusal controls; the
+fixture separately confirmed a blocked external XHR redirect. The chosen category
+had no lease definitions. The guard admitted only ten exact Rights PUTs and ten
+bodyless derived POSTs.
+
+| Boundary from submission | Vite mounted store | Kahuna form |
+| --- | ---: | ---: |
+| First / last Rights dispatch | 95 / 136 ms | 11 / 13 ms |
+| Last Rights ACK | 414 ms | 430 ms |
+| First / last derived dispatch | 1,532 / 3,806 ms | 808 / 1,023 ms |
+| Last derived ACK | 3,935 ms | 1,224 ms |
+| App receipt / batch event | 5,083 ms | 2,912 ms |
+| Independent full/owning checks returned | 5,216 ms | 3,085 ms |
+
+Each arm recorded 10/10 successful Rights and derived writes, 12/12 exact
+full/owning checks including Copyright and originals, zero trips or known
+unknowns, and restored guards. Kahuna recorded 62 app image GETs and peak ten
+outstanding writes/requests; these include app image reads and are not server
+concurrency. Vite's mget ID total was not captured. Kahuna's batch event and
+Kupua's receipt have different semantics, as do XHR completion and fetch response
+headers; the Vite action was submitted through the mounted store whereas Kahuna
+used its form. The pair is a local indication of a derived-tail gap, not a
+balanced benchmark, an exact visibility timestamp or a same-target attribution.
+No source-mapped predicates or continuation grants were traced in either arm.
+The connection policy remains until the owned Kahuna document is replaced.
+
+**Local service context.** The documented request logger's completion timestamps
+in each seven-second submit window contained ten HTTP 200 Rights PUTs and ten
+HTTP 200 derived POSTs. Metadata-editor handler durations ranged 44-220 ms
+for Vite Rights and 109-348 ms for Vite derived; Kahuna's ranges were 102-239
+and 105-206 ms. The Vite window also contained 13 HTTP 200 media-api mgets with
+16-42 ms handler durations. These are window-level route aggregates, not joined
+per target or exclusive CPU, and the range overlap does not establish the cause
+of either client's dispatch tail. Do not subtract them from batch maxima.
+
+<a id="study-rights-category-clear-2026-12-19"></a>
+### Category Change and Clear, One Target
+
+The current Vite recorder was extended only for `pay-to-use` and empty-category
+transitions, with fixture assertions on the independently stored category.
+An initial fixture appeared to pass because the recorder ignored the new option
+and saved a Creator instead; the stored-value assertion exposed that false
+positive. The corrected category and clear fixtures passed. The live guarded
+Search-store actions below used the same verified local stack, one image and
+two excluded controls; they are not Kahuna timing comparisons.
+
+| Transition | Rights ACK / derived POST ACK | Receipt / independent checks | App mgets / IDs |
+| --- | ---: | ---: | ---: |
+| Publisher photography to pay-to-use | 89 / 1,212 ms | 1,338 / 1,406 ms | 4 / 4 |
+| Pay-to-use to clear | 1,262 / 2,372 ms | 2,493 / 2,556 ms | 4 / 4 |
+
+Each action sent one successful Rights PUT and one successful derived POST,
+passed all 3/3 full/owning checks, had no trips or known unknowns and restored
+the guard. The first stored the exact pay-to-use Rights and left raw/effective
+ordinary metadata, Copyright, originals, labels and both controls unchanged.
+The second cleared raw Rights and effective Rights matched the image's original
+Rights, which were empty; unchanged metadata and controls also passed. A nonempty
+original-Rights inheritance case was not exercised. The server mapper does not
+map pay-to-use to derived fields, and the derived endpoint's no-map branch does
+not perform the metadata write; the POST itself was still sent. Source inspection
+and unchanged maps are not a separately timed DynamoDB trace.
+
+For a same-target Kahuna comparison, a separately guarded Vite set restored the
+publisher Rights, with 3/3 checks and a 2,150 ms final derived ACK. Kahuna then
+reloaded the same target and independently checked its publisher baseline and
+two controls. The real form's target and prior categories had no lease
+definitions. Its publisher-to-pay-to-use action sent one successful Rights PUT
+and derived POST, with 3/3 exact full/owning checks and no trips or known
+unknowns. Rights/derived ACKs were 86/692 ms, batch event 726 ms and independent
+checks 844 ms; five app image GETs were recorded. It left ordinary metadata,
+Copyright, original Rights, originals and both controls unchanged.
+
+Kahuna then refreshed the same target and cleared its pay-to-use Rights. It sent
+one successful Rights PUT and derived POST, passed 3/3 full/owning checks with
+empty original-Rights inheritance and unchanged metadata and controls, and
+restored the guard without trips or known unknowns. Rights/derived ACKs were
+62/1,779 ms, batch event 1,807 ms and independent checks 1,904 ms; seven app
+image GETs were recorded. Both Kahuna actions used the real form; Vite used the
+mounted editor store. XHR completion and fetch headers differ, as do app
+signals, and these sequential single observations do not establish a speed
+advantage. The Vite clear action's Rights ACK alone took 1,262 ms. Nonempty
+original-Rights inheritance and larger no-derived-storage batches remain open.
+
+**Initial set with a supported publication.** The earlier Vite setup used a
+synthetic publication that Kahuna's form did not offer; it was not forced into
+the legacy form. Both apps' current category catalogues independently supplied
+the same supported publication. On the same target with empty raw Rights, Vite
+set publisher photography and the synthetic Creator, then a separately guarded
+Vite clear restored empty Rights. Kahuna refreshed that target and submitted the
+same publisher value through the real form. The intermediate clear retained the
+derived metadata, so the initial metadata maps were not equal across the two
+set arms even though raw Rights and intended value matched.
+
+Each set sent one successful Rights PUT and one successful derived POST, passed
+3/3 full/owning target/control checks, and restored its guard with no trips or
+known unknowns. Vite Rights/derived ACKs were 78/1,336 ms, finished receipt
+1,945 ms and independent checks 1,992 ms; it made five app mgets requesting
+five IDs and one metadata read. Kahuna Rights/derived ACKs were 79/687 ms,
+batch event 717 ms and independent checks 786 ms; it made five app image GETs.
+The Vite clear between them also passed 3/3 checks. These single sequential
+actions use different submission and transport boundaries and do not establish
+a performance ranking.
+
+<a id="study-rights-form-source-peer-2026-12-19"></a>
+### Rights Upload Form Source and Peer Arrow
+
+A controlled mounted-Form fixture first verified the real source save and
+ten-peer arrow against the exact editor receipt and separately guarded write
+sets. On disposable local Grid, an explicitly synthetic in-memory Upload
+membership then presented one already-indexed source and ten peers in the real
+Vite Form, with a distinct excluded control. This was not a fresh upload or an
+upload-throughput measurement. The source card's mounted editor and exact
+membership object were verified against the rendered component; no jobs or
+descriptors were fabricated. The source used a publication offered by the
+actual catalogue, and its Creator was changed through the visible form.
+
+| Phase | First / last Rights ACK | Last derived ACK | App receipt / next arrow | Independent full/owning checks |
+| --- | ---: | ---: | ---: | ---: |
+| Source save | 164 / 164 ms | 1,840 ms | 3,068 / 3,074 ms | 12/12 at 3,522 ms |
+| Ten-peer arrow | 1,258 / 1,339 ms | 2,627 ms | 3,743 / 3,755 ms | 12/12 at 4,173 ms |
+
+The source phase sent exactly one Rights PUT and one derived POST; all peers
+and the control stayed unchanged. The arrow sent exactly ten of each to the
+peers and none to the source. Both guards passed controls, reported no trips or
+unknowns and restored after their exact receipts. Full-image and owning reads
+verified raw/effective Rights and derived fields, Copyright, unrelated metadata,
+original metadata and Rights, labels, source/peer exclusions and control.
+Source app work was six mgets / six IDs and one metadata read; peer work was
+ten mgets / 51 IDs and ten metadata reads. Peak intercepted writes/requests
+were 1/1 and 10/10; verifier work is separate and browser peaks are not server
+concurrency. The synthetic membership and its follow state were removed after
+settlement.
+
+**Kahuna fresh-upload witness.** Two distinct metadata-free synthetic JPEGs
+(320 x 240, 1,473 bytes total) were verified absent from the local image index
+and loader before submission. The existing Upload comparator's positive control,
+connection fence and fetch/XHR guards passed. Both files completed transfer,
+loader observation and automatic filename Description writes; independent
+readback checked both Descriptions and an existing control. There were no preset
+labels. The two current-upload editors were distinguished from 50 older editors;
+only the two current editors had batch participation. The synthetic file-input
+change and this setup are not a matched upload timing.
+
+The source began with empty Rights. A guarded real-form publisher set sent one
+Rights PUT and one derived POST, both 200; the source's raw/effective Rights and
+derived fields were independently correct, with peer and control unchanged
+(3/3 full/owning checks). Its Rights/derived ACKs were 123/798 ms and its
+matching `images-updated` event 1,381 ms. A visible arrow was sampled at 742 ms,
+before derived ACK, but matching source readiness was not independently
+established at that earlier instant; it is not a next-action-ready timestamp.
+The actual arrow was clicked only after the matching event and full verification.
+
+The separately guarded arrow sent two successful Rights PUTs, one to the source
+and one to the peer, and **zero derived POSTs**. Its last Rights ACK was 108 ms;
+both current editors had stopped saving and displayed the intended Rights by
+695 ms. Independent full/owning reads returned at 797 ms: source and control
+were unchanged and the peer's raw/effective Rights matched, but the peer's raw
+and effective Byline, Credit and Image Type did not match the source. Its raw
+metadata map was unchanged. A later independent read at 21.056 s found the same
+result, and the peer's visible Byline, Credit and Image type inputs were still
+empty at 45.990 s. Copyright, Description, originals, labels and the excluded
+control were preserved. This is a correct Rights update with incomplete
+publisher-derived metadata, not a successful equivalent derived-work timing.
+
+The source/arrow phases respectively made seven/five app image GETs; peak
+intercepted outstanding writes/requests was 1/2 and 2/2. Both guards passed
+controls, saw no trips or known unknowns and restored with zero pending writes.
+The [Kahuna arrow handler](../../../../../../kahuna/public/js/edits/image-editor.js#L274)
+calls the Rights update and category-lease handling without the derived action;
+[Thrall's refresh](../../../../../../thrall/app/lib/elasticsearch/ElasticSearch.scala#L839)
+merges existing ordinary metadata separately. The observed legacy discrepancy
+is tracked as [KAH-005](../../../bug-backlog.md#kah-005). It is one local
+fresh-upload witness, not a production-incidence estimate. Kupua's ten-peer
+synthetic Form case used different images and recipient count; do not compare
+the incomplete Kahuna operation's shorter time as a speed win.
+
+<a id="study-rights-group-rollover-2026-12-19"></a>
+### Rights Group Rollover, 101 Targets
+
+After the 500-target comparison, both apps identified the same 101-member
+publisher-Rights subset by sorted membership fingerprint. Vite changed its
+Creator, then a separately guarded Vite action returned all 101 to the same
+starting Creator. That conditioning had 101/101 Rights and derived ACKs,
+103/103 independent full/owning checks, no trips or unknowns, and restored guard;
+its final derived ACK was 6,850 ms. Kahuna sequentially refreshed the same
+resources, checked the exact selected members, fresh grants and 103 full/owning
+baselines, and applied the same Creator change through its real form. The
+input and full form model were checked and the category had no lease definitions.
+
+| Boundary from submission | Vite 101 | Kahuna 101 |
+| --- | ---: | ---: |
+| First / last Rights dispatch | 339 / 4,873 ms | 10 / 3,056 ms |
+| Last Rights ACK | 4,999 ms | 3,366 ms |
+| First / last derived dispatch | 3,229 / 6,147 ms | 692 / 4,207 ms |
+| Last derived ACK | 6,214 ms | 4,293 ms |
+| App receipt / batch event | 7,105 ms | 4,907 ms |
+| Independent full/owning checks returned | 8,191 ms | 5,893 ms |
+
+Each app sent 101 Rights PUTs and 101 derived POSTs, all acknowledged, with
+103/103 exact raw/effective Rights, derived fields, Copyright, checked unrelated
+metadata, originals, labels and control checks. Neither had a guard trip or
+known unknown write; both guards restored. Vite recorded 34 successful app
+mgets requesting 457 IDs, 101 metadata reads and one count, with peak 20/22
+intercepted outstanding writes/requests. Kahuna recorded 606 successful app
+image GETs and one other read, with peak 37/101. Verifier work is separate;
+browser counts are not server concurrency. The Vite conditioning run made
+35 mgets requesting 418 IDs.
+
+These sequential arms used the same recipient and starting Rights but different
+submission and response boundaries, with a reconditioning action between them.
+They do not establish a 100/101 rollover penalty, a stable cross-app ranking,
+the source of the observed gap or a 200-ID Rights-poll boundary. No causal
+logpoints were installed in either arm.
+
+**Neighboring 100-target pair.** The first 100 members of the 101 cohort were
+then measured with a new Creator transition. Vite submitted the change, a
+separately guarded Vite action restored the initial Creator, and Kahuna freshly
+loaded the same 100-member set and submitted the identical change through its
+form. The reconditioning action completed 100 Rights and 100 derived ACKs with
+102/102 full/owning checks and a 6,279 ms final derived ACK; its app made
+27 mgets requesting 428 IDs. All checks, guard controls and form qualifications
+were as above.
+
+| Boundary from submission | Vite 100 | Kahuna 100 |
+| --- | ---: | ---: |
+| First / last Rights dispatch | 376 / 5,405 ms | 7 / 3,098 ms |
+| Last Rights ACK | 5,525 ms | 3,342 ms |
+| First / last derived dispatch | 1,709 / 6,779 ms | 707 / 4,044 ms |
+| Last derived ACK | 6,936 ms | 5,191 ms |
+| App receipt / batch event | 7,575 ms | 5,774 ms |
+| Independent full/owning checks returned | 8,627 ms | 6,741 ms |
+
+Each comparison arm acknowledged all 100 Rights and 100 derived writes and
+passed 102/102 full/owning checks including Copyright, originals and both
+controls, with no guard trips or known unknowns and restored guards. Vite app
+traffic included 24 mgets / 397 requested IDs, 100 metadata reads and one count;
+Kahuna captured 602 successful app image GETs. Peak intercepted outstanding
+writes/requests was 20/22 versus 33/100; verifier reads are separate and these
+are not server concurrency. The two volume pairs used different Creator
+transitions and sequential setup, not a balanced same-baseline rollover test.
+Do not subtract their maxima or interpret 100 versus 101 as a causal threshold.
+
+<a id="study-rights-window-boundary-2026-12-19"></a>
+### Rights Unfinished-Window Boundary, 19 December
+
+**48-target Vite observation.** A separate uniform publisher-Creator cohort
+used the same verified local stack, freshly loaded Vite source and scripted
+mounted Search editor as the ten-target study. There were 48 successful Rights
+PUTs and derived POSTs, no trips or unknowns, and 50/50 independent full/owning
+target and control checks including Copyright, originals and labels. The guard
+restored with no pending writes. From submission: first/last Rights dispatch
+199/1,167 ms, final Rights ACK 1,283 ms, final derived dispatch/ACK 2,745/2,939
+ms, all-observed receipt 4,522 ms, finished receipt 4,606 ms and independent
+checks returned at 5,111 ms. App work comprised 17 successful mgets requesting
+256 IDs, 48 successful metadata reads and one successful count; verifier work
+is separate. Peak intercepted outstanding writes/requests were 20/21, not server
+concurrency. No source-mapped causal hooks were installed.
+
+**Singleton setup and 49-target observation.** The adjacent 49th image was
+changed in a separately guarded singleton action to match the 48 completed
+Rights values. That setup sent one Rights and one derived write; all 3/3
+target/control full/owning checks passed, with no trips or unknowns and restored
+guard. Its final Rights/derived ACKs were 109/1,279 ms, receipt 2,911 ms and
+independent checks 2,966 ms. Seven app mgets requested seven IDs; there was one
+metadata read.
+
+After the bulk comparisons, a separately guarded Vite singleton restored that
+image's original starting Rights, with 3/3 checks and a 1,356 ms final derived
+ACK. Kahuna then reloaded the same target, verified the same starting Rights,
+grant and three full/owning baselines, and submitted the same Creator change
+through its real form. Its one Rights and one derived write acknowledged with
+3/3 full/owning checks, no guard trips or known unknowns, and clean restoration.
+Rights dispatch/ACK were 10/1,136 ms, derived dispatch/ACK 1,709/1,777 ms,
+batch event 2,331 ms and independent checks 2,395 ms. It made six successful
+app image GETs, with peak one outstanding write/request. The Vite and Kahuna
+submission and response boundaries differ; Kahuna's 1,136 ms Rights ACK in
+this single local arm makes a client-speed conclusion unsupported.
+
+The subsequent 49-target arm verified exact ordered membership and uniform
+starting Rights, then changed the Creator on those 48 images plus the setup
+image. All 49 Rights and derived writes acknowledged, 51/51 full/owning checks
+passed including Copyright and originals, and the guard restored without trips
+or unknowns. First/last Rights dispatch was 218/1,672 ms, last Rights ACK
+1,706 ms, last derived dispatch/ACK 2,754/2,828 ms, observed/finished receipt
+3,961/4,040 ms and independent checks returned at 4,578 ms. The app issued 17
+successful mgets requesting 259 IDs and 49 successful metadata reads; peak
+intercepted outstanding writes/requests were 20/21. No causal hooks ran.
+
+The 48- and 49-target arms were sequential, changed different Creator values and
+had different starting states; the singleton was conditioned between them. Their
+2,939/2,828 ms final derived ACKs do not establish a boundary penalty or rule one
+out.
+
+**Same-cohort Kahuna 48.** After the 49-target comparisons, a guarded Vite
+reconditioning action returned the first 48 images to their earlier starting
+Rights. It recorded 48/48 Rights and derived ACKs, 50/50 full/owning checks,
+zero trips or unknowns and clean guard restoration; its final derived ACK was
+4,170 ms. Kahuna then reloaded those exact ordered recipients, checked 50
+full/owning baselines and grants, and used the real form to apply the same
+Creator change as the original Vite 48 arm. Starting Rights matched; identical
+unrelated metadata at the two original action boundaries was not independently
+established.
+
+| Boundary from submission | Vite 48 | Kahuna 48 |
+| --- | ---: | ---: |
+| First / last Rights dispatch | 199 / 1,167 ms | 6 / 1,082 ms |
+| Last Rights ACK | 1,283 ms | 1,704 ms |
+| First / last derived dispatch | 1,749 / 2,745 ms | 766 / 2,472 ms |
+| Last derived ACK | 2,939 ms | 2,608 ms |
+| App receipt / batch event | 4,606 ms | 3,172 ms |
+| Independent full/owning checks returned | 5,111 ms | 3,710 ms |
+
+Kahuna had 48/48 successful Rights and derived writes, 50/50 full/owning checks,
+zero trips or unknowns, and restored guard. It captured 288 app image GETs and
+peak 30 outstanding writes / 48 requests. Its guarded real-form action and XHR
+completion are not identical boundaries to Vite's mounted-store submission and
+fetch response headers. Metadata-editor request logs in the two action windows
+contained 48 successful Rights and derived handlers each, with Vite ranges
+45-201 / 67-134 ms and Kahuna ranges 56-217 / 86-443 ms. They are not joined to
+individual browser requests. The arms and intervening setups were sequential;
+their small ACK difference is not a stable ranking or a causal attribution.
+
+**Same-cohort Kahuna 49.** A separately guarded Vite reconditioning action first
+returned all 49 images to the 49-target Vite arm's starting Creator. It completed
+49 Rights and 49 derived writes with 51/51 full/owning checks, no trips or
+unknowns and clean guard restoration; its final derived ACK was 4,654 ms, with
+16 app mgets requesting 199 IDs. Kahuna then freshly loaded the same ordered
+49 recipients, independently checked their common starting Rights, grants and
+51 full/owning baselines, and submitted the same Creator change through its
+real form. Both the exact input and complete model were checked; the category
+had no lease definitions. The connection fence and XHR guard controls passed.
+
+| Boundary from submission | Vite 49 | Kahuna 49 |
+| --- | ---: | ---: |
+| First / last Rights dispatch | 218 / 1,672 ms | 9 / 1,274 ms |
+| Last Rights ACK | 1,706 ms | 1,660 ms |
+| First / last derived dispatch | 1,601 / 2,754 ms | 795 / 2,299 ms |
+| Last derived ACK | 2,828 ms | 2,376 ms |
+| App receipt / batch event | 4,040 ms | 2,940 ms |
+| Independent full/owning checks returned | 4,578 ms | 3,441 ms |
+
+The Kahuna action had 49/49 successful Rights and derived writes, 51/51 exact
+full/owning checks including Copyright, originals and both controls, no trips or
+unknowns, and clean guard restoration. It captured 294 app image GETs and peak
+30 outstanding writes / 49 requests; these are browser counts, not server
+concurrency. The Vite arm used 17 mgets / 259 requested IDs and 49 metadata
+reads. Verifier work is separate. The two clients used different submission and
+response boundaries, and these sequential samples are not a balanced bracket;
+the reconditioning arm's 4,654 ms ACK illustrates substantial variation. The
+comparison does not establish a 48/49 threshold or a causal bottleneck.
+Same-target completion-critical traces remain open.
+
+Metadata-editor's documented request logger recorded 49 HTTP 200 Rights PUTs
+and 49 HTTP 200 derived POSTs in each of the Vite, Vite reconditioning and
+Kahuna windows. Handler duration ranges were respectively 26-105 / 45-137 ms,
+35-140 / 50-871 ms and 62-235 / 62-192 ms for Rights / derived. These are
+window-level route aggregates, not matched per-target service spans; in
+particular, the 871 ms maximum does not explain the whole reconditioning tail.
+
+<a id="study-rights-500-2026-12-19"></a>
+### Initial Publisher Rights, 500 Targets
+
+On the same verified local Vite/Grid stack, a read-only scan of 800 ordered
+results found 685 consecutive images with unset raw Rights. A guarded scripted
+Search-store action selected 500 of those images and set synthetic publisher
+photography Rights; two separate images were excluded controls. The recorder's
+500-target initial-set and populated-Rights refusal paths were first qualified
+in the isolated fixture. The actual 500-member ordered fingerprint, fresh edit
+grants and mounted editor were checked before dispatch; 502 full-image and
+owning baselines were checked separately from timed app traffic.
+
+All 500 Rights PUTs and 500 derived POSTs returned 200. First/last Rights
+dispatch were 278/21,574 ms, last Rights ACK 21,763 ms, last derived
+dispatch/ACK 22,987/23,281 ms, observed/finished receipt 24,403/24,471 ms and
+independent full/owning verification returned at 29,239 ms. All 502 checks
+passed for exact raw/effective Rights, derived fields, Copyright, other checked
+metadata, originals, labels and both controls. No guard trips or unknowns;
+cleanup restored the guard with no pending writes.
+
+The app made 107 successful mgets requesting 2,063 IDs, 500 successful owning
+metadata reads and three successful counts; verifier traffic was separate.
+Peak intercepted outstanding writes/requests were 20/23, not server concurrency.
+No source-mapped causal hooks were installed. Total size does not establish
+that any individual app Rights poll included 200 IDs.
+
+**Same-cohort creator comparison.** On these same images Vite next changed the
+synthetic Creator, then a separately guarded Vite action returned it to the
+original synthetic Creator before Kahuna made the same change. Both Vite actions
+recorded 500 successful Rights and derived writes, 502/502 full/owning checks,
+zero trips or unknowns and restored guards. Their final derived ACKs were
+23,710 and 24,082 ms respectively. The comparison arm made 116 successful app
+mgets requesting 2,109 IDs, 500 metadata reads and three counts; peak
+intercepted outstanding writes/requests was 20/23. The reconditioning arm made
+131 mgets requesting 2,139 IDs, 500 metadata reads and three counts.
+
+Kahuna loaded the same 500-member set, although the ordered positions differed.
+An initial parallel range refresh left the controller's array and reactive
+selection source inconsistent, so that setup was discarded without a write;
+it is not a capacity or product-defect conclusion. A fresh Kahuna document and
+sequential range loads produced agreement, exact sorted membership, fresh
+grants and 502 matching full/owning baselines. The guarded real form had the
+exact intended input and model and no category lease definitions.
+
+| Boundary from submission | Vite creator | Kahuna creator |
+| --- | ---: | ---: |
+| First / last Rights dispatch | 264 / 22,124 ms | 18 / 22,965 ms |
+| Last Rights ACK | 22,264 ms | 24,070 ms |
+| First / last derived dispatch | 1,093 / 23,635 ms | 744 / 25,642 ms |
+| Last derived ACK | 23,710 ms | 25,748 ms |
+| App receipt / batch event | 24,894 ms | 26,416 ms |
+| Independent full/owning checks returned | 28,973 ms | 32,926 ms |
+
+Kahuna recorded 500/500 successful Rights and derived writes, 502/502 exact
+full/owning checks including Copyright, originals and controls, no guard trips
+or known unknowns, and clean guard restoration. Its app traffic included 2,375
+successful image GETs and two other successful reads; peak intercepted
+outstanding writes/requests was 56/501. Both clients' browser peaks differ from
+server concurrency, and independent verifier traffic is excluded. Kahuna's
+scripted controller selection of 500 initially took about 4.2 s outside the
+save timings; selection setup and subsequent rehydration were not matched.
+
+The local metadata-editor request log contained 500 successful Rights and 500
+successful derived handlers in each creator window. Handler median/p95/max
+was 61/96/1,079 ms for Vite Rights and 87/136/1,178 ms for Vite derived;
+Kahuna's corresponding values were 64/176/1,311 and 94/214/1,315 ms. These
+are window-level aggregates, not exclusive CPU or joined per-target spans.
+The sequential pair uses store submission versus a real form and fetch headers
+versus XHR completion; app signals also differ. It demonstrates correct local
+completion at 500 for these clients, not a universal speed win or production
+capacity. No source-mapped causal trace or app 200-ID Rights-poll witness ran.
+
+### Controlled Rights Failure and Conflict Witnesses
+
+On the current checkout, focused existing unit fixtures passed for session loss,
+refused and unsent derived work, publisher-field reassertion, same-image
+serialization, and journal continuation after reload. The reload fixture
+separately preserves a sent-but-unanswered Rights item as unknown and resumes
+only provably unsent work or the separately guarded derived step. Another
+existing fixture admits a Photoshoot edit while a Rights write is held; it does
+not model the server's sibling syndication-rights side effects.
+
+An isolated browser fixture additionally let the derived endpoint commit, then
+dropped that response. The guarded recorder retained the operation as unknown,
+left the guard installed and sent no second derived request; an independent
+owning read found the committed Byline. This exercises a controlled lost-response
+interleaving, not natural failure frequency or a live reload recovery. A separate
+held-derived guard control and renewal-resend refusal also passed. These witnesses
+do not establish all mixed partial outcomes, real session expiry, cross-client
+atomicity or the Photoshoot sibling result.
+
+<a id="study-rights-detail-2026-12-19"></a>
+### Rights in Detail
+
+On the verified local Vite stack, the source image from the Upload Form witness
+was opened in the actual Detail overlay. Its mounted editor, fresh grant and
+three full/owning target/control baselines were checked. A scripted edit used
+the visible Rights form with the same configured publisher and a new synthetic
+Creator. The guarded action sent one successful Rights PUT and one derived
+POST; exact raw/effective Rights and derived fields, Copyright, original Rights,
+original metadata, labels and both controls passed 3/3 full/owning checks. No
+guard trips or known unknowns; the guard restored and the route returned to Search.
+
+From the form Save, Rights dispatch/ACK were 130/187 ms, derived dispatch/ACK
+1,268/1,358 ms, observed/finished receipt 2,901/3,001 ms, the next Edit Rights
+control was ready at 3,019 ms, and independent checks returned at 3,183 ms.
+The app made seven successful mgets requesting seven IDs and one metadata read;
+verification traffic was separate. This is one scripted Detail witness, not a
+matched Kahuna Detail timing or evidence for all Detail navigation states.
+
+<a id="study-rights-competing-actions-2026-12-19"></a>
+### Competing Rights Actions and the Read Boundary
+
+The existing recorder was extended for one bounded case: five distinct,
+simultaneously submitted 50-target Creator actions on 250 disjoint images.
+Its isolated mounted-editor fixture first required five separate finished
+receipts, 250 observed items and 252 full/owning checks. Separately, the
+source-mapped Rights-observer poll hook was positively controlled against the
+actual observer with 201 synthetic simultaneous waiters: it recorded one
+200-ID poll and all controlled failure outcomes settled. This is a fixture
+boundary witness, not live indexing or service capacity.
+
+On the verified local Vite stack, five actions then changed the same uniform
+publisher Creator across 250 distinct targets; two other images were controls.
+All five receipts finished with 250 observed items. There were 250 successful
+Rights PUTs and 250 successful derived POSTs, no guard trips or known unknowns,
+and 252/252 independent full/owning checks including Copyright, original Rights,
+original metadata, labels and controls. The write guard restored and the
+poll logpoint was removed. The five actions' first Rights dispatches were
+206-596 ms from submission, while their individual last derived ACKs were
+8,086-9,497 ms, so their execution windows overlapped. Overall last Rights and
+derived ACKs were 7,648 and 9,497 ms; all receipts finished at 10,611 ms and
+independent checks returned at 13,259 ms.
+
+The actual observer hook captured 35 polls, with at most 96 waiters and at most
+34 IDs in a poll. No live poll had 200 waiting targets or 200 requested IDs;
+the 250 total is not a read-boundary witness. App traffic contained 61
+successful mgets requesting 1,074 IDs, 250 metadata reads and one count; peak
+intercepted outstanding writes/requests was 20/25. Verifier traffic is separate,
+and browser peaks are not backend concurrency. This is one local, instrumented
+overlap with disjoint recipients and equal values, not a same-image ordering,
+fairness, shared-capacity or production result.
+
+<a id="study-rights-unfinished-counterfactual-2026-12-19"></a>
+### Unfinished-Window Counterfactual, 100 Targets
+
+**Question and falsifier.** With write permits, reserved capacity, group size,
+read slots and observation policy unchanged, can a cohort-sized unfinished
+window advance correct completion? If the hook does not bind to the actual
+action, or correct completion and its work/interaction costs do not improve,
+the candidate is not supported. This is a reversible browser-memory diagnostic,
+not an application change or rollout decision.
+
+The current Vite scheduler, operation and editor raw sources matched the local
+checkout. Runtime reported 24 write permits, four reserved, group size 100 and
+six shared read slots; the default unfinished window is 48. A source-mapped
+logpoint at the scheduler's actual bound called an identity-scoped in-memory
+hook. In a held synthetic scheduler control, the current/candidate settings
+started 48/100 of 100 items before readback release while both peaked at 20
+simulated shared write phases; all items settled. The actual live control and
+candidate actions then hit the same bound hook, with no unexpected matches.
+Only the exact 100-member action received a temporary `concurrency = 100` in
+candidate arms; no source, global permits, read slots, group size or timing
+policy changed. The hook and logpoint were removed afterward.
+
+Four foreground Vite actions on the same uniform publisher cohort ran in
+control / candidate / candidate / control order, alternating equal-length
+synthetic Creator values B and E. Matching transitions are control 1 versus
+candidate 2 and candidate 1 versus control 2. Timings are milliseconds from
+mounted-store submission; fetch acknowledgements are response-header boundaries.
+All arms used the same recorder and bound hook, so its unmeasured overhead is
+present in both variants. This is not a light-versus-intrusive overhead estimate.
+
+| Arm | Last Rights dispatch / ACK | Last derived dispatch / ACK | Finished receipt | App mgets / requested IDs | Peak writes / requests |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1, B to E | 5,218 / 5,277 | 6,314 / 6,358 | 7,533 | 32 / 434 | 20 / 21 |
+| Candidate 1, E to B | 2,028 / 2,139 | 3,926 / 4,171 | 5,422 | 20 / 452 | 20 / 21 |
+| Candidate 2, B to E | 2,240 / 2,361 | 4,879 / 5,134 | 6,447 | 16 / 507 | 20 / 22 |
+| Control 2, E to B | 5,075 / 5,311 | 6,764 / 6,837 | 7,447 | 26 / 409 | 20 / 22 |
+
+Each action acknowledged 100 Rights PUTs and 100 derived POSTs, and passed
+102/102 independent full/owning checks including exact raw/effective Rights,
+derived fields, Copyright, originals, labels and two controls. There were no
+guard trips or known unknown writes and every write guard restored. The first
+control's one app count request was still pending when its work summary was
+sampled; the mgets and 100 metadata reads were successful in all arms. Verifier
+traffic is separate. Actual hook hits were 424 / 457 / 306 / 398, with mutations
+only in the two candidate arms and no unexpected matches.
+
+For the same Creator transitions the candidate's last derived ACK was 1,224
+and 2,666 ms earlier, while app mget IDs increased by 73 and 43 respectively;
+fewer mget calls did not mean less requested-ID work. This is one local ABBA
+bracket under matched instrumentation, not a production capacity measurement
+or proof of earliest index visibility. Actual final-target grant/poll paths and
+manual-interaction latency were not captured in these arms.
+
+The metadata-editor request log contained 100 successful Rights and 100
+successful derived handlers in each window. Rights handler median/p95/max was
+53/94/989, 59/112/179, 63/101/126 and 60/118/139 ms; derived was
+82/433/1,093, 85/237/279, 78/1,217/1,266 and 81/488/780 ms. These are
+window-level aggregates, not matched exclusive stages; the candidate's second
+derived p95 shows a real local service-time trade-off alongside the faster
+batch, not a causal decomposition or a transferable budget.
+
+**Decision:** prioritize a controlled follow-up on actual completion-critical
+targets and independent interactive work, with an explicit acceptable read-ID
+and service budget and Stop/session/unknown checks. A larger window is not
+selected for adoption. The prior staged pipeline and early-read negatives apply
+only to their tested variants; the earlier read-wait-release win predates the
+current scheduler and is already reflected in its permit release, not a fresh
+candidate result.
+
+**Current same-target control trace.** A separate 100-target Vite Creator
+action used the current 48-item unfinished bound and source-mapped hooks,
+positively controlled for held shared permits, unfinished capacity, lane
+blocking, six read slots, and separate Rights/grant predicate misses. The
+mounted editor, guard and full/owning verifier were requalified. All 100 Rights
+and derived writes acknowledged; all 102 full/owning checks passed including
+Copyright, original Rights, original metadata, labels and two controls. No
+trips, known unknowns or trace overflow; the guard restored. The trace covered
+100 starts, owning reads, Rights ACKs, joint matches, derived ACKs and
+receipt-observed items; all 22 poll/read-budget handoffs linked. It recorded
+100 samples with current grant but mismatched Rights and 100 joint matches;
+no other predicate-miss class was captured. These are sampled responses, not
+the instant Rights first became available.
+
+From submission, gate wait/ready were 1.8/2.1 ms, preflight 2.4-347.0 ms and
+operation confirmation 347.9 ms. For the actual last derived-ACK target,
+scheduler snapshots began at 349.1 ms and its item started at 5,095.6 ms;
+snapshots included both unfinished-bound and shared-permit saturation, without
+observed lane, chain, global-permit or backoff blocking. These flags overlap and
+their counts are not additive durations. Its owning GET ran 5,096.0-5,285.9 ms,
+Rights PUT acknowledged at 5,378.7 ms, and the write permit was released at
+5,378.9 ms. Its first poll started at 5,416.0 ms and decoded a current-grant /
+stale-Rights sample at 5,708.7 ms. Its second poll started at 6,709.2 ms and
+decoded a joint match at 6,762.4 ms; read-budget waits were 0.1 and 0 ms.
+Continuation reacquisition was requested at 6,763.4 ms and the scheduler
+actually granted it at 6,763.6 ms. Derived dispatch/ACK were 6,765.1/6,860.5 ms;
+the receipt first reported that target observed at 7,914.0 ms. The observed
+receipt follows the `publishImages` call in source, but this hook does not
+timestamp that call itself or prove paint.
+
+The other final-eight targets matter: five requested continuation permits at
+5,409.6-5,410.6 ms and obtained them at 5,552.7-5,604.5 ms, approximately
+143-194 ms later. Their first samples had current grants and stale Rights;
+their next joint matches decoded at 5,396.0-5,396.6 ms. The other two latest
+targets, like the last one, reacquired in under 1 ms. This contradicts any
+general claim that post-match permit wait is always negligible, but does not
+identify the cause of those particular waits. Scheduler, due/read, network and
+service windows can overlap; do not sum them or subtract different targets'
+maxima. The action made 27 successful app mgets / 407 IDs, 100 metadata reads
+and one count; verifier reads are separate. Receipt finished at 7,976 ms and
+full/owning checks returned at 8,853 ms. Hook overhead is unmeasured, and this
+control trace is not a matched candidate timing.
+
+**Current candidate same-target trace.** On the same 100-target cohort, a
+separate diagnostic changed only the in-memory unfinished bound to 100; the
+bound hook was requalified after installation. A disposable synthetic editor
+also positively controlled source-mapped publication-call and return hooks
+against the actual callback. All 100 Rights and derived writes acknowledged,
+102/102 full/owning checks passed, no trips or known unknowns occurred, and
+the guard restored. The trace covered all 100 starts, owning reads, joint
+matches, derived ACKs, publication calls/returns and receipt observations;
+all 17 poll/read-budget handoffs linked, with no overflow. The 200 predicate
+samples comprised 100 current-grant/stale-Rights samples and 100 joint
+matches. App work was 22 successful mgets / 497 IDs, 100 metadata reads and
+one count; verifier reads are separate.
+
+From submission, gate wait/ready were 1.7/1.9 ms, preflight 2.2-374.0 ms,
+and operation confirmation 374.7 ms. The actual last derived-ACK target was
+the same ordinal as in the control trace, but the Creator transition and
+instrumentation differed. Its scheduler snapshots showed shared-permit
+saturation but no unfinished-bound, lane, chain, global-permit or backoff
+block; it started at 3,430.7 ms. Its owning GET ran 3,431.5-3,567.4 ms,
+Rights ACK was 3,878.9 ms, and its permit was released at 3,879.2 ms. The
+first poll began at 4,084.9 ms and decoded current grant / stale Rights at
+4,423.6 ms; the second began at 5,424.1 ms and decoded a joint match at
+5,484.3 ms. Read-budget waits were 0.1 ms each; continuation request/grant
+were 5,484.4/5,484.7 ms, and derived dispatch/ACK 5,485.1/5,531.6 ms.
+Publication call/return for that target were 6,679.4/6,680.0 ms and receipt
+observation was 6,680.7 ms; the finished receipt was 6,742 ms. Publication
+is a state update, not proof of paint. These intervals are not additive, nor
+does a sampled miss establish the earliest possible match. Extra publication
+hooks and logpoint overhead make this an attribution, not a speed comparison
+with the preceding control; use the separately matched ABBA for timing.
+All owned logpoints and the in-memory bound probe were removed afterward.
+
+**Interactive follow-up, first order.** The same 100-member cohort and
+positively re-controlled bound hook were used for idle / control overlap /
+candidate overlap / idle. In both overlap arms the real Description control
+committed on the tenth successful Rights acknowledgement, with 90 remaining
+and ten writes outstanding. Description timings are commit-relative; Rights
+timings are Rights-submit-relative. A distinct image was edited, not one of the
+Rights recipients. Separate full/owning verification checked all 102 images,
+including Copyright, originals, original Rights and the excluded control.
+
+| Arm | Description first PUT / ACK | Description receipt | Rights last derived ACK / receipt | App mgets / IDs | Peak writes / requests |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle 1 | 137 / 683 ms | 2,291 ms | Not applicable | 5 / 5 | 1 / 1 |
+| Control overlap | 457 / 615 ms | 3,150 ms | 8,481 / 9,628 ms | 39 / 420 | 20 / 22 |
+| Candidate overlap | 818 / 2,130 ms | 3,853 ms | 5,954 / 6,700 ms | 24 / 447 | 21 / 23 |
+| Idle 2 | 92 / 152 ms | 1,246 ms | Not applicable | 4 / 4 | 1 / 1 |
+
+All four arms had exact expected writes, successful app reads, 102/102
+full/owning checks, no trips or unknown writes and restored guards. The
+candidate bound hook hit the actual action; the control made no mutation.
+First-order candidate bulk finished earlier, while the unrelated Description
+PUT started and acknowledged later. Idle variation and the single order mean
+this does not establish a causal responsiveness regression. Frame callbacks,
+scripted input and browser-outstanding peaks do not prove physical-input or
+server-concurrency behavior.
+
+**Reverse order.** The same recorder, exact target cohort, tenth-ACK trigger,
+full/owning verifier and hook were used again in idle / candidate overlap /
+control overlap / idle order. The hook was positively re-controlled after
+reinstallation, matched the candidate action and was removed with its
+logpoint after the final clean arm.
+
+| Arm | Description first PUT / ACK | Description receipt | Rights last derived ACK / receipt | App mgets / IDs | Peak writes / requests |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle 3 | 89 / 143 ms | 1,260 ms | Not applicable | 4 / 4 | 1 / 1 |
+| Candidate overlap | 502 / 682 ms | 3,301 ms | 6,242 / 7,848 ms | 21 / 461 | 20 / 22 |
+| Control overlap | 466 / 573 ms | 1,204 ms | 6,552 / 8,175 ms | 38 / 441 | 20 / 22 |
+| Idle 4 | 90 / 130 ms | 1,239 ms | Not applicable | 4 / 4 | 1 / 1 |
+
+All four reverse arms passed 102/102 full/owning checks with exact writes,
+no guard trips or known unknowns and clean guard restoration. In matching
+Creator transitions, the candidate's Description PUT began 45 and 351 ms later
+and acknowledged 67 and 1,557 ms later; its bulk derived ACK was 2,239 and
+598 ms earlier. Candidate mgets requested 41 and six more IDs respectively.
+The first idle ACK varied from 130 to 683 ms across the four idle arms, and
+local handler/network work was not joined to the Description target here.
+This supports a possible responsiveness cost worth isolating, not a quantified
+causal regression or evidence that the candidate is ready to adopt. The next
+discriminator is same-target prerequisite/handler attribution under the two
+variants, with a declared acceptable latency and read-ID budget; also retain
+Stop, session loss, uncertain outcomes and competing Rights actions.
+
 ## Edit Comparison: Evidence Map
 
 This index brings existing local observations together; it does not establish
@@ -1547,6 +3789,7 @@ actual index transition. This bounded observation rules out a large JSON or
 publication cost in this save, not an avoidable poll gap in general. Do not
 retime polling or remove prerequisites on this evidence.
 
+<a id="study-description-by-id-shadow-2026-12-13"></a>
 **By-ID versus Search shadow check.** Two further same-target replacements
 compared the existing media-api by-ID GET against independent indexed mget
 at the same commit-relative offsets. The by-ID baseline had to match the

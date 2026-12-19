@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 
 const source = await readFile(new URL('./mixed-edit-guard.js', import.meta.url), 'utf8');
+const traceSource = await readFile(new URL('./rights-tail-trace.js', import.meta.url), 'utf8');
 
 function fixture() {
   const requests = [];
@@ -96,6 +97,32 @@ test('tenth successful Rights acknowledgement is counted and XHR writes are bloc
   assert.equal(guard.cleanup({ receiptsSettled: true }).restored, true);
 });
 
+test('opt-in XHR Rights writes require exact recipients and prior acknowledgement', async () => {
+  const requests = [];
+  class XHR {
+    open(method, url) { this.method = method; this.url = url; }
+    addEventListener(type, listener) { if (type === 'loadend') this.listener = listener; }
+    send(body) { requests.push({ method:this.method, url:this.url, body }); this.status = 200; this.listener?.(); }
+  }
+  const context = { window: { fetch: async () => ({ status: 200 }) }, XMLHttpRequest: XHR, Request, URL,
+    location: { href: 'https://fixture.test/search' }, performance };
+  runInNewContext(source, context);
+  const guard = context.window.__createMixedEditGuard({ origin:'https://fixture.test', metadataPrefix:'/grid-metadata',
+    rightsIds:['a'], descriptionId:'b', rightsValue:{ creator:'new' }, descriptionBefore:{}, xhrWrites:true });
+  guard.install();
+  assert.equal(await guard.control(), true);
+  guard.arm();
+  const send = (method, path, body) => { const xhr = new context.XMLHttpRequest(); xhr.open(method, `https://fixture.test/grid-metadata/metadata/${path}`); xhr.send(body); };
+  send('PUT', 'a/usage-rights', JSON.stringify({ data:{ creator:'new' } }));
+  send('POST', 'a/metadata/set-from-usage-rights');
+  assert.equal(requests.length, 2);
+  assert.equal(guard.stats.rightsAcknowledged, 1);
+  assert.equal(guard.stats.writes.filter(write => write.status === 200).length, 2);
+  assert.throws(() => send('PUT', 'other/usage-rights', JSON.stringify({ data:{ creator:'new' } })));
+  assert.equal(requests.length, 2);
+  assert.equal(guard.cleanup({ receiptsSettled:true }).restored, true);
+});
+
 test('guard records app reads separately from writes', async () => {
   const { context, guard } = fixture();
   guard.install(); guard.arm();
@@ -108,6 +135,114 @@ test('guard records app reads separately from writes', async () => {
   assert.equal(guard.stats.writes.length, 0);
   assert.equal(guard.stats.peakRequests, 1);
   assert.equal(guard.cleanup({ receiptsSettled: true }).restored, true);
+});
+
+test('guard emits target-scoped owning-read boundaries', async () => {
+  const events = [];
+  class XHR { open() {} send() {} }
+  const context = { window:{ fetch:async () => ({status:200}) }, XMLHttpRequest:XHR, Request, URL,
+    location:{href:'https://fixture.test/search'}, performance };
+  runInNewContext(source,context);
+  const guard = context.window.__createMixedEditGuard({origin:'https://fixture.test',metadataPrefix:'/grid-metadata',rightsIds:['a'],
+    descriptionId:'b',rightsValue:{creator:'new'},descriptionBefore:{},onRead:event => events.push(event)});
+  guard.install(); guard.arm();
+  await context.window.fetch('https://fixture.test/grid-metadata/metadata/a');
+  assert.deepEqual(events.map(({phase,id,route,status}) => ({phase,id,route,status})),[
+    {phase:'start',id:'a',route:'metadata',status:undefined}, {phase:'end',id:'a',route:'metadata',status:200},
+  ]);
+  assert.equal(guard.cleanup({receiptsSettled:true}).restored,true);
+});
+
+test('guard admits only exact per-recipient keyword replacements', async () => {
+  const requests = [];
+  const events = [];
+  class XHR { open() {} send() {} }
+  const context = { window: { fetch: async (...args) => { requests.push(args); return { status: 200 }; } }, XMLHttpRequest: XHR, Request, URL,
+    location: { href: 'https://fixture.test/search' }, performance };
+  runInNewContext(source, context);
+  const expected = new Map([['peer', { keywords: ['peer-only', 'source'], credit: 'keep' }]]);
+  const guard = context.window.__createMixedEditGuard({ origin: 'https://fixture.test', metadataPrefix: '/grid-metadata', rightsIds: [],
+    descriptionId: 'source', metadataExpected: expected, onWrite: event => events.push(event) });
+  guard.install();
+  assert.equal(await guard.control(), true);
+  guard.arm();
+  const send = (id, data) => context.window.fetch(`https://fixture.test/grid-metadata/metadata/${id}/metadata`,
+    { method: 'PUT', body: JSON.stringify({ data }) });
+  await send('peer', { keywords: ['peer-only', 'source'], credit: 'keep' });
+  assert.deepEqual(events.map(({ phase, id, route, status }) => ({ phase, id, route, status })), [
+    { phase: 'start', id: 'peer', route: 'metadata', status: undefined },
+    { phase: 'end', id: 'peer', route: 'metadata', status: 200 },
+  ]);
+  assert.equal(requests[0][1].redirect, 'error');
+  await assert.rejects(send('peer', { keywords: ['peer-only', 'source'], credit: 'keep' }));
+  assert.equal(requests.length, 1);
+  assert.equal(guard.stats.trips, 1);
+  assert.equal(guard.cleanup({ receiptsSettled: true }).restored, true);
+});
+
+test('keyword guard blocks wrong recipients and changed or incomplete maps', async () => {
+  for (const [id, data] of [
+    ['source', { keywords: ['peer-only', 'source'], credit: 'keep' }],
+    ['peer', { keywords: ['peer-only', 'source'], credit: 'changed' }],
+    ['peer', { keywords: ['source'], credit: 'keep' }],
+  ]) {
+    const requests = [];
+    class XHR { open() {} send() {} }
+    const context = { window: { fetch: async (...args) => { requests.push(args); return { status: 200 }; } }, XMLHttpRequest: XHR, Request, URL,
+      location: { href: 'https://fixture.test/search' }, performance };
+    runInNewContext(source, context);
+    const expected = new Map([['peer', { keywords: ['peer-only', 'source'], credit: 'keep' }]]);
+    const guard = context.window.__createMixedEditGuard({ origin: 'https://fixture.test', metadataPrefix: '/grid-metadata', rightsIds: [],
+      descriptionId: 'source', metadataExpected: expected });
+    guard.install(); guard.arm();
+    await assert.rejects(context.window.fetch(`https://fixture.test/grid-metadata/metadata/${id}/metadata`,
+      { method: 'PUT', body: JSON.stringify({ data }) }));
+    assert.equal(requests.length, 0);
+    assert.equal(guard.stats.trips, 1);
+    assert.equal(guard.cleanup({ receiptsSettled: true }).restored, true);
+  }
+});
+
+test('Rights tail trace joins scheduler, budget, evidence and write events without exporting identities', () => {
+  const context = {window: {}, performance, Date};
+  runInNewContext(traceSource, context);
+  const trace = context.window.__createRightsTailTrace(['private-target', 'other-target']);
+  assert.equal(trace.matches(['private-target', 'other-target']), true);
+  assert.equal(trace.matches(['other-target', 'private-target']), false);
+  trace.group('submit', ['private-target', 'other-target']);
+  const action = {sequence: 1, running: 2, spec: {priority: 'bulk', concurrency: 2}, entries: []};
+  const entry = {item: {imageId: 'private-target'}, action, state: 'waiting'};
+  action.entries.push(entry);
+  const lanes = new Map([['lane', {entries: [entry]}]]);
+  trace.scheduler([action], lanes, {interactive: 0, automatic: 0, bulk: 2}, 2, 0, 0, () => 'lane');
+  trace.poll([['private-target', {attempts: 1, due: Date.now(), deadline: Date.now() + 1000}]], 1);
+  const signal = {};
+  trace.bind(signal, ['private-target']);
+  trace.budget('before', signal, 2, 1, 2);
+  trace.budget('after', signal, 2, 0, 2);
+  trace.evidence('private-target', true, false, true, true);
+  trace.read({phase:'end',id:'private-target',route:'metadata',at:performance.now(),status:200});
+  trace.write({phase: 'end', id: 'private-target', route: 'usage-rights', at: performance.now(), status: 200});
+  const result = trace.snapshot();
+  assert.equal(result.overflow, false);
+  assert.deepEqual(Array.from(result.events, event => event.type), ['submit', 'scheduler', 'poll', 'budget', 'budget', 'evidence', 'read', 'write']);
+  assert.equal(result.events[1].running, 2);
+  assert.equal(result.events[1].permitBlocked, true);
+  assert.equal(result.events[5].grant, false);
+  assert.equal(result.events[5].rights, true);
+  assert.equal(JSON.stringify(result).includes('private-target'), false);
+});
+
+test('Rights trace refuses to bind a later unrelated read to a pending poll', () => {
+  const context = {window: {}, performance, Date};
+  runInNewContext(traceSource, context);
+  const trace = context.window.__createRightsTailTrace(['private-target']);
+  trace.poll([['private-target', {attempts: 0, due: Date.now(), deadline: Date.now() + 1000}]], 1);
+  trace.bind({}, ['different-target']);
+  const signal = {};
+  trace.bind(signal, ['private-target']);
+  trace.budget('before', signal, 0, 0, 6);
+  assert.equal(trace.snapshot().events.filter(event => event.type === 'budget').length, 0);
 });
 
 test('an inner session wrapper can resend beneath the page guard', async () => {

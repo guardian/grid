@@ -1171,7 +1171,8 @@ export function createMetadataEditorStore(
               return { derivedOwners: changed };
             });
           },
-          pacing: { nextStart: 0 }, continueAfterLocalBlock: group.length > 1 || perImage, pool: { scheduler, priority, family: laneFamily(save.intent), chain: tasks }, rightsReadback,
+          pacing: { nextStart: 0 }, continueAfterLocalBlock: group.length > 1 || perImage, pool: { scheduler, priority, family: laneFamily(save.intent), chain: tasks,
+            unfinishedLimit: save.intent.fieldId === "usageRights_category" ? BATCH_POLICY.maxTargets : undefined }, rightsReadback,
           dispatchConcurrency: undefined,
           restored: carried, derivedAfter: resumed?.derivedAfter,
           journal: {

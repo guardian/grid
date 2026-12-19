@@ -120,7 +120,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
   simulate?: (command: Command, item?: EditItemContext) => Promise<GridCommandResult>,
   observation?: MetadataEditObservation,
   mode: "simulated" | "connected" = "simulated",
-  execution?: { pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object };
+  execution?: { pacing: { nextStart: number }; continueAfterLocalBlock?: boolean; pool?: { scheduler: EditScheduler; priority: EditPriority; family?: string; chain?: object; unfinishedLimit?: number };
     /** Called once the batch is queued with the scheduler, before any item has been sent. */
     onQueued?: () => void;
     journal?: ItemJournalHooks;
