@@ -473,6 +473,33 @@ clusters use the default 100,000 (overridden by `start.sh --use-TEST`).
 
 ---
 
+## 11. Editing Confirmation Reads (constants/tuning.ts `CONFIRMATION_READS`)
+
+| Knob | Value | Meaning |
+|---|---|---|
+| `byIdMax` | 50 | Most images in one confirmation round read by ID; larger rounds use one grouped read |
+| `byIdConcurrency` | 6 | By-ID reads in flight per round |
+| `rightsScheduleMs` | 0…6500 | Usage Rights readback times after each Rights ACK |
+| `rightsTickMs` | 250 | Tab-wide tick that staggered Rights saves share |
+| `rightsReadTimeoutMs` | 3000 | Usage Rights readback only: each read is abandoned this long after it is sent; queued reads get their full time |
+| `CROP_READ_TIMEOUT_MS` | 5000 | Full frame only: one confirmation read is abandoned after this; polling continues until `CROP_VISIBILITY_MS` |
+
+**Why by ID:** a grouped read (`POST /images/mget`) is a search and sees a
+write only after the index refreshes (about 1 s). A by-ID read
+(`GET /images/{id}`) sees it once stored, which is how Kahuna confirms.
+
+**Status: provisional.** `byIdMax` = 50 was a midpoint chosen during the
+Rights work, not a measured optimum; the other values are likewise starting
+points. At 10/50/100 Rights images, 50 already matched or beat Kahuna on
+stall-free arms. To choose properly, compare candidate values (for example 20,
+50, 100) on the same hosted cohort at a save size that is larger than all of
+them, timing verified completion, app read volume and a competing edit. Pick
+the smallest value past which completion stops improving. `byIdConcurrency`
+shares the editing read budget (`BATCH_POLICY.maxConcurrentReads`, 6), so
+raising it alone gains little for metadata saves.
+
+---
+
 ## Coupling Map — What Breaks What
 
 ```

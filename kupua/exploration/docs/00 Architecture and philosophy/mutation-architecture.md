@@ -103,17 +103,36 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
   an ordered successor before Search catches up. The successor still reads
   and validates its merge; the evidence is not a replacement image, a current
   effective-field source for a peer arrow, or a cross-client transaction.
-5. Rights releases its write permit during tab-wide grouped Rights readback,
-  then reacquires one for the derived write. Matching requires the intended
-  Rights fingerprint **and the command's edit grant**. Final metadata
+5. Rights releases its write permit during tab-wide Rights readback, then
+  reacquires one for the derived write. Matching requires the intended
+  Rights fingerprint **and the command's edit grant**. Readback runs on one
+  tab-wide schedule of short steps after each Rights acknowledgement,
+  coalesced onto shared ticks. Final metadata
   observation cannot replace that intermediate authority check. Publisher
   fields have explicit ordering/re-assertion handling; a rejection must not
   become a later implicit retry.
 6. Other metadata observations retain their operation-specific predicates.
-  A live, originally singleton acknowledged save can use the scheduled by-ID
-  reader when the confirmed image can be retained safely. Grouped and resumed
-  work, uncertain outcomes and a current standalone Detail owner keep their
-  existing confirmation paths. Search membership and ordering still come from
+  **Read path for confirmation.** media-api's grouped read (`POST /images/mget`)
+  is a search and only sees a write after the index refreshes. The by-ID read
+  (`GET /images/{id}`) sees it as soon as it is stored, which is how Kahuna
+  confirms; both apply the same visibility rules. The shared
+  [confirmation read](../../../src/lib/confirmation-read.ts) reads by ID when at
+  most 50 images are due in one round and uses one grouped read above that;
+  each by-ID result is handed to its owner as it returns. At most six by-ID
+  reads are in flight per round. One failed read does not end observation for
+  the others, but a session refusal anywhere in the round halts it before any
+  later result can release further work. Rights readback, final metadata
+  confirmation and the preflight reread of images a newer confirmation has
+  overtaken use it, each with its own predicate; metadata bodies carry a
+  version floor, so a later but unrefreshed grouped read cannot undo a by-ID
+  confirmation. Full frame and Delete/Undelete stay on grouped reads: their
+  fences rely on read order, which a realtime read would break. Manual crop already confirms its single image by ID. Metadata
+  by-ID reads go through the shared read budget, except a user's own
+  interactive preflight, which bypasses it as before. Final confirmation reads by ID
+  only for live, non-resumed work whose due images are all acknowledged and
+  can be retained safely. Resumed work, uncertain outcomes and a current
+  standalone Detail owner keep the grouped path. Because results are accepted
+  as they return, Activity advances image by image. Search membership and ordering still come from
   Search. An older indexed hit can reuse a retained fresher image at the hit's
   position; that continuity depends on the bounded cache still holding it.
   Verified peers can publish before an unrelated standalone Detail full read
@@ -124,7 +143,8 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
 Dispatch progress publishes immediately. Execution, journal truth, Stop/session
 control and terminal outcomes do not depend on a display callback being delivered.
 Activity's per-save confirmed count includes settled and other live chunks even
-when only one chunk's items are displayed. The header aggregates current work,
+when only one chunk's items are displayed. An image only moves from pending to
+observed, never back, so the count never decreases. The header aggregates current work,
 so its percentage can change when work enters or leaves that set.
 
 ### Write Contracts and Conflicts

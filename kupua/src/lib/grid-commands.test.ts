@@ -329,6 +329,47 @@ describe("Grid command admission", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it.each(["grouped", "by ID"])("finishes a staggered Rights tail soon after it becomes visible (%s)", async mode => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const value = { category: "pay-to-use" } as const;
+    const resource = (id: string) => ({ links: [{ rel: "edits", href: `${metadataOrigin}/metadata/${id}` }] });
+    // Visible from this many ms; "grant" has Rights at once but its edit grant only later; "later" starts 250 ms after the rest.
+    const visibleAt: Record<string, number> = { a0: 0, a1: 0, a2: 0, a3: 0, a4: 0, a5: 400, a6: 900, a7: 1200, a8: 1300, grant: 1300, later0: 700, later1: 1100 };
+    vi.useFakeTimers({ now: 100 });
+    const start = Date.now();
+    const read = vi.fn(async (ids: string[]) => {
+      const elapsed = Date.now() - start;
+      if (elapsed >= 1000 && elapsed < 1250) throw new Error("Read unavailable");
+      return ids.map(id => {
+        const visible = elapsed >= visibleAt[id];
+        const image = { id, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+          usageRights: value, userMetadata: { usageRights: visible || id === "grant" ? value : {}, metadata: {} } };
+        attachEnrichment(image, { resource: id !== "grant" || visible ? resource(id) : { links: [] } });
+        return image;
+      });
+    });
+    const matchedAt = new Map<string, number>();
+    const grouped = vi.fn((ids: string[]) => read(ids));
+    const single = mode === "by ID" ? async (id: string) => (await read([id]))[0] : undefined;
+    try {
+      const observe = createRightsReadback(grouped, undefined, single);
+      const watch = (id: string) => observe({ operation: "edit-rights", imageId: id, resource: resource(id), value }, "[]")
+        .then(seen => { expect(seen).toBe(true); matchedAt.set(id, Date.now() - start); });
+      const first = Object.keys(visibleAt).filter(id => !id.startsWith("later")).map(watch);
+      await vi.advanceTimersByTimeAsync(250);
+      const later = ["later0", "later1"].map(watch);
+      await vi.advanceTimersByTimeAsync(2000);
+      await Promise.all([...first, ...later]);
+      for (const id of ["a0", "a1", "a2", "a3", "a4"]) expect(matchedAt.get(id)).toBe(0);
+      // The previous schedule left anything missing the one-second read until 3.33 s; the failed read costs one step here.
+      expect(Math.max(...matchedAt.values())).toBeLessThanOrEqual(1650);
+      expect(grouped).toHaveBeenCalledTimes(mode === "by ID" ? 0 : read.mock.calls.length);
+      if (mode === "grouped") expect(read.mock.calls.length).toBeLessThanOrEqual(8);
+      expect(read.mock.calls.flatMap(([ids]) => ids).length).toBeLessThanOrEqual(34);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("confirms Rights visibility even when the metadata changed meanwhile", async () => {
     const { createRightsReadback } = await import("./metadata-operation");
     const { attachEnrichment } = await import("../stores/enrichment-store");
@@ -385,16 +426,16 @@ describe("Grid command admission", () => {
     const { attachEnrichment } = await import("../stores/enrichment-store");
     const value = { category: "pay-to-use" } as const;
     const command = { imageId: "rights-check", resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/rights-check` }] }, operation: "edit-rights" as const, value };
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 0 });
     const start = Date.now();
     const reads: number[] = [];
     const read = vi.fn(async () => {
       const elapsed = Date.now() - start;
       reads.push(elapsed);
       if (scenario === "read failure" && elapsed === 1000) throw new Error("Read unavailable");
-      const visible = elapsed >= (scenario === "late visibility" ? 6666 : 1000) && scenario !== "never visible";
+      const visible = elapsed >= (scenario === "late visibility" ? 6500 : 1000) && scenario !== "never visible";
       const image = { id: command.imageId, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
-        usageRights: value, userMetadata: { usageRights: visible ? value : {}, metadata: scenario === "changed metadata" && elapsed === 1000 ? { credit: "Different" } : {} } };
+        usageRights: value, userMetadata: { usageRights: visible ? value : {}, metadata: {} } };
       attachEnrichment(image, { resource: scenario === "permission withdrawal" && elapsed === 1000 ? { links: [] } : command.resource });
       return [image];
     });
@@ -402,18 +443,18 @@ describe("Grid command admission", () => {
     try {
       const done = createRightsReadback(read)(command, "[]", matched).then(result);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(reads).toEqual([0, 1000]);
+      expect(reads).toEqual([0, 250, 500, 1000]);
       expect(result).not.toHaveBeenCalled();
       expect(matched).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(2333);
+      await vi.advanceTimersByTimeAsync(500);
       if (scenario === "late visibility" || scenario === "never visible") {
         expect(result).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(3333);
+        await vi.advanceTimersByTimeAsync(5000);
       }
       await done;
       expect(result).toHaveBeenCalledWith(scenario !== "never visible");
       expect(matched).toHaveBeenCalledTimes(Number(scenario !== "never visible"));
-      expect(reads).toEqual(scenario === "late visibility" || scenario === "never visible" ? [0, 1000, 3333, 6666] : [0, 1000, 3333]);
+      expect(reads).toEqual(scenario === "late visibility" || scenario === "never visible" ? [0, 250, 500, 1000, 1500, 2000, 3000, 4500, 6500] : [0, 250, 500, 1000, 1500]);
     } finally { vi.useRealTimers(); }
   });
 
@@ -440,14 +481,103 @@ describe("Grid command admission", () => {
     const result = vi.fn();
     try {
       const pending = createRightsReadback(read)(command, "[]").then(result);
-      await vi.advanceTimersByTimeAsync(3334);
+      // The stalled read is abandoned after its timeout and the next scheduled step still reads.
+      await vi.advanceTimersByTimeAsync(5000);
       expect(read).toHaveBeenCalledTimes(3);
       expect(result).toHaveBeenCalledWith(true);
       await pending;
     } finally { vi.useRealTimers(); }
   });
 
-  it("halts rights readback on an authentication failure", async () => {
+  it("keeps a later Rights save on the same image when an earlier round ends", async () => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const value = { category: "pay-to-use" } as const;
+    const command = (id: string) => ({ imageId: id, resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/${id}` }] }, operation: "edit-rights" as const, value });
+    vi.useFakeTimers({ now: 0 });
+    try {
+      let held: (() => void) | undefined;
+      const single = vi.fn(async (id: string) => {
+        // The other image's last scheduled read is held, keeping that round open.
+        if (id === "other" && Date.now() >= 6500 && !held) await new Promise<void>(resolve => { held = resolve; });
+        const visible = id === "same" && Date.now() >= 6500;
+        const image = { id, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+          usageRights: value, userMetadata: { usageRights: visible ? value : {}, metadata: {} } };
+        attachEnrichment(image, { resource: command(id).resource });
+        return image;
+      });
+      const observe = createRightsReadback(vi.fn(), undefined, single);
+      const first = observe(command("same"), "[]");
+      void observe(command("other"), "[]");
+      await vi.advanceTimersByTimeAsync(6500);
+      expect(await first).toBe(true);
+      const second = vi.fn();
+      void observe(command("same"), "[]").then(second);
+      held!();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(second).toHaveBeenCalledWith(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("gives a Rights read queued behind stalled reads its own full time", async () => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const value = { category: "pay-to-use" } as const;
+    const command = (id: string) => ({ imageId: id, resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/${id}` }] }, operation: "edit-rights" as const, value });
+    vi.useFakeTimers({ now: 0 });
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(milliseconds => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), milliseconds);
+      return controller.signal;
+    });
+    try {
+      const stalled = Array.from({ length: 6 }, (_, index) => `stalled-${index}`);
+      // Six slow reads fill every slot on every round; only the healthy image can match.
+      const single = vi.fn((id: string, signal: AbortSignal) => id !== "healthy"
+        ? new Promise<undefined>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+        : Promise.resolve((() => {
+          const image = { id, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+            usageRights: value, userMetadata: { usageRights: value, metadata: {} } };
+          attachEnrichment(image, { resource: command(id).resource });
+          return image;
+        })()));
+      const observe = createRightsReadback(vi.fn(), undefined, single);
+      for (const id of stalled) void observe(command(id), "[]");
+      const healthy = vi.fn();
+      void observe(command("healthy"), "[]").then(healthy);
+      await vi.advanceTimersByTimeAsync(3500);
+      expect(healthy).toHaveBeenCalledWith(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not release a by-ID Rights match after a session refusal in the same round", async () => {
+    const { createRightsReadback } = await import("./metadata-operation");
+    const { attachEnrichment } = await import("../stores/enrichment-store");
+    const value = { category: "pay-to-use" } as const;
+    const command = (id: string) => ({ imageId: id, resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/${id}` }] }, operation: "edit-rights" as const, value });
+    const onReadError = vi.fn((error: unknown) => (error as { status?: number }).status === 419);
+    vi.useFakeTimers();
+    try {
+      const single = vi.fn(async (id: string) => {
+        if (id === "unavailable") throw Object.assign(new Error("Unavailable"), { status: 503 });
+        if (id === "refused") throw Object.assign(new Error("Session expired"), { status: 419 });
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const image = { id, metadata: {}, uploadTime: "", uploadedBy: "", source: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 } },
+          usageRights: value, userMetadata: { usageRights: value, metadata: {} } };
+        attachEnrichment(image, { resource: command(id).resource });
+        return image;
+      });
+      const observe = createRightsReadback(vi.fn(), onReadError, single);
+      const matched = vi.fn();
+      const results = Promise.all(["unavailable", "refused", "late"].map(id => observe(command(id), "[]", matched)));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await results).toEqual([false, false, false]);
+      expect(matched).not.toHaveBeenCalled();
+      expect(onReadError).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(["grouped", "by ID"])("halts rights readback on an authentication failure (%s)", async mode => {
     const { createRightsReadback } = await import("./metadata-operation");
     const command = { imageId: "rights-session", resource: { links: [{ rel: "edits", href: `${metadataOrigin}/metadata/rights-session` }] },
       operation: "edit-rights" as const, value: { category: "pay-to-use" as const } };
@@ -458,18 +588,18 @@ describe("Grid command admission", () => {
     const onReadError = vi.fn(() => { invalidateGridSession(); return true; });
     vi.useFakeTimers();
     try {
-      const observe = createRightsReadback(read, onReadError);
+      const observe = mode === "by ID" ? createRightsReadback(vi.fn(), onReadError, read) : createRightsReadback(read, onReadError);
       const result = observe(command, "[]");
       const other = observe({ ...command, imageId: "rights-other" }, "[]");
       await vi.advanceTimersByTimeAsync(0);
       expect(onReadError).toHaveBeenCalledWith(error);
       expect(await result).toBe(false);
       expect(await other).toBe(false);
-      expect(read).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledTimes(mode === "by ID" ? 2 : 1);
       const late = observe({ ...command, imageId: "rights-late" }, "[]");
       await vi.advanceTimersByTimeAsync(0);
       expect(await late).toBe(false);
-      expect(read).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledTimes(mode === "by ID" ? 2 : 1);
     } finally { vi.useRealTimers(); }
   });
 

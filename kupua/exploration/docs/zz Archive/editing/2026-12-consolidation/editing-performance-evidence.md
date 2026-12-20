@@ -8,6 +8,59 @@
 
 # Editing Performance: Evidence Ledger
 
+## Studies Added 20 December 2026
+
+<a id="study-hosted-rights-by-id-2026-12-20"></a>
+### Hosted Rights By-ID Observation and Confirmation vs Kahuna (20 December 2026)
+
+**Cause found.** media-api `POST /images/mget` is an ES search (`idsQuery`) and
+only sees a write after the index refresh; `GET /images/{id}` is a realtime ES
+get. Kahuna polls by ID (`getSynced` → `image.get()`) at both gates. A passive
+ten-image shadow on the prior candidate: Rights ACK 336-436 ms, by-ID GET
+matched by 552-737 ms, mget only at 1,309 ms; Kupua dispatched derived POSTs
+at ~1.46 s. The grouped tick schedule alone (first candidate) did not change
+the save (one arm, 3.68 s verified); the refresh, not the ladder, was binding.
+
+**Change (uncommitted).** Rights observer: one tab-wide schedule at 0, 0.25,
+0.5, 1, 1.5, 2, 3, 4.5 and 6.5 s after each ACK on 250 ms ticks; due groups of
+≤50 read by ID through the shared read budget, larger groups use one mget.
+Final confirmation: the existing singleton by-ID read now covers up to 50
+pending images of an original, non-resumed save. Exact Rights/grant matching,
+session halt, Stop, and non-replay are unchanged.
+
+**Live, hosted vs Kahuna, same verified local Grid.** Kupua via the mounted
+editor (`runRightsTail`), Kahuna via its real Search Rights form (scripted
+selection and field fill, exact form recipients and model checked, own XHR
+guard). Forward/reverse alternate equal-length Creator values; all arms
+verified every Rights PUT and derived POST, plus full and owning results
+for every target and both controls. No trips or unknown writes. Times are ms
+from Save to the end of the common independent verification.
+
+| Images | Kupua (final build) | Kahuna |
+| ---: | ---: | ---: |
+| 10 | 1,264 / 1,732\*, 1,408 / 1,267 | 1,510 / 1,475, 1,538 / 1,497 |
+| 50 | 2,595 / 2,452 | 2,930 / 3,280\* |
+| 100 | 5,540 / 4,323 | 6,311\* / 4,675 |
+
+\* The arm overlapped a GRID-035 stall (metadata-editor log: six concurrent
+Rights PUT handlers 0.5-1.4 s). Stalls hit both clients. Earlier ten-image
+candidate arms with stalls verified at 2.33-2.70 s. Stall-free ten-image Kupua
+spans from last Rights ACK to verification were 0.98-1.16 s, versus 1.33-1.40
+s for Kahuna. At 50 a 20-image by-ID bound still took final confirmation
+through mget (4,184/3,190 ms); raising it to 50 produced the 50 row. App
+reads: Kupua at 10 used 31 by-ID GETs + 10 mget IDs; at 50, 155-167 GETs + 50
+IDs; at 100, 236-256 GETs + 200 IDs. Kahuna used 60/300/600 by-ID GETs.
+Previous Kupua at 10/50/100 verified in 2.36/1.90, 5.75/5.82 and 8.58/8.42 s.
+
+**Competing edit, one arm.** Description committed at the tenth of 100 Rights
+ACKs: PUT ACK 586 ms, observed 1,098 ms; all 201 writes and 102 checks
+passed. Earlier same-trigger arms: 387-411 ms ACK / 920-940 ms receipt.
+This is possibly a small cost and was not crossed over.
+
+**Decision:** adopt the candidate pending operator commit approval. Kupua now
+matches or beats Kahuna at 10, 50 and 100 on stall-free arms. This is not a
+capacity claim. Local GRID-035 stalls dominate the remaining variance.
+
 ## Studies Added 19 December 2026
 
 <a id="study-keywords-source-to-peer-2026-12-18"></a>

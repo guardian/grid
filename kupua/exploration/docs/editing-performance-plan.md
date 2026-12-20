@@ -432,6 +432,12 @@ threshold between 500 and 625 selections on Kahuna with 750 results loaded;
 Kupua selected the same 750 IDs in 51 ms. That is a measured interaction
 limit on this workload, not a save failure, crash or universal ceiling.
 
+**Superseded 20 December: by-ID Rights observation and confirmation.** The
+binding wait was the mget index refresh, not the retry spacing. See
+[the study](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-rights-by-id-2026-12-20):
+Kupua matches or beats Kahuna at 10/50/100 on stall-free arms. The note below
+is historical.
+
 **Parked client design: Opus's tab-wide Rights observation schedule.** Replace
 the attempt-count-derived gaps, not add a singleton opportunity on top of
 them. The current observer typically samples near 0, 1, 3.33 and 6.67 s

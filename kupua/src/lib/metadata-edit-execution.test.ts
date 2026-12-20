@@ -55,6 +55,116 @@ describe("metadata edit execution", () => {
     } finally { editor.getState().dispose(); vi.useRealTimers(); }
   });
 
+  it("advances a save's confirmed count image by image as by-ID reads return", async () => {
+    const { confirmedOf } = await import("./activity-view");
+    vi.useFakeTimers();
+    const ids = ["a", "b", "c"];
+    const delays: Record<string, number> = { a: 30, b: 10, c: 20 };
+    const read = (id: string) => { const image = observedImage(id); attachEnrichment(image, { resource }); return image; };
+    const readImages = vi.fn(async (requested: string[]) => requested.map(read));
+    const readSingleImage = vi.fn((id: string) => new Promise<Image>(resolve => setTimeout(() => resolve(read(id)), delays[id])));
+    const editor = createMetadataEditorStore(async () => ({ outcome: "acknowledged" }), { readImages, readSingleImage, publishImages: vi.fn() }, createEditingCoordination());
+    const counts: number[] = [];
+    const off = editor.subscribe(state => { const save = [...state.saves.values()][0]; if (save) counts.push(confirmedOf(save)); });
+    try {
+      editor.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ids });
+      await vi.runAllTimersAsync();
+      expect(readSingleImage).toHaveBeenCalledTimes(3);
+      // One step per image, never backwards.
+      expect([...new Set(counts)]).toEqual([0, 1, 2, 3]);
+      expect(counts.every((value, index) => index === 0 || value >= counts[index - 1])).toBe(true);
+    } finally { off(); editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("keeps observing healthy peers when one by-ID read fails transiently", async () => {
+    vi.useFakeTimers();
+    let indexed = false, failed = false;
+    const read = (id: string) => {
+      const image = observedImage(id, id === "b" && !indexed ? "old" : "news");
+      if (indexed) image.userMetadata = { ...image.userMetadata, lastModified: "2026-11-07T00:00:00Z" };
+      attachEnrichment(image, { resource }); return image;
+    };
+    const readSingleImage = vi.fn(async (id: string) => {
+      if (id === "a" && !failed) { failed = true; throw Object.assign(new Error("Unavailable"), { status: 503 }); }
+      return read(id);
+    });
+    const editor = createMetadataEditorStore(async () => ({ outcome: "acknowledged" }), { readImages: async ids => ids.map(read), readSingleImage, publishImages: vi.fn() }, createEditingCoordination());
+    try {
+      const id = editor.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ["a", "b", "c"] })!;
+      await vi.advanceTimersByTimeAsync(0);
+      indexed = true;
+      await vi.runAllTimersAsync();
+      expect(editor.getState().saves.get(id)?.items.map(item => item.observation)).toEqual(["observed", "observed", "observed"]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("sends a successor save even while grouped reads still lag a by-ID confirmation", async () => {
+    vi.useFakeTimers();
+    const ids = ["a", "b"];
+    const state = new Map(ids.map(id => [id, { labels: [] as string[], version: 0 }]));
+    const body = (id: string, current: boolean) => {
+      const { labels, version } = current ? state.get(id)! : { labels: [], version: 0 };
+      const image = { ...observedImage(id), userMetadata: { labels, lastModified: new Date(Date.UTC(2026, 10, 6, 0, 0, version)).toISOString() } };
+      attachEnrichment(image, { resource }); return image;
+    };
+    const sent: string[] = [];
+    const execute = vi.fn(async (command: { imageId: string; labels?: string[] }): Promise<GridCommandResult> => {
+      const current = state.get(command.imageId)!;
+      state.set(command.imageId, { labels: [...current.labels, ...(command.labels ?? [])], version: current.version + 1 });
+      sent.push(`${command.imageId}:${command.labels?.join()}`);
+      return { outcome: "acknowledged" };
+    });
+    // The search index never catches up in this fixture; only by-ID reads see the writes.
+    const editor = createMetadataEditorStore(execute as never, { readImages: async requested => requested.map(id => body(id, false)),
+      readSingleImage: async id => body(id, true), publishImages: vi.fn() }, createEditingCoordination());
+    try {
+      const first = editor.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ids })!;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(editor.getState().saves.get(first)?.items.map(item => item.observation)).toEqual(["observed", "observed"]);
+      editor.getState().submit({ fieldId: "labels", action: "add", value: "sport", targetIds: ids });
+      await vi.runAllTimersAsync();
+      expect(sent).toEqual(["a:news", "b:news", "a:sport", "b:sport"]);
+    } finally { editor.getState().dispose(); vi.useRealTimers(); }
+  });
+
+  it("stops a successor save when its reread is refused after another reread failed", async () => {
+    vi.useFakeTimers();
+    const ids = ["a", "b"];
+    const state = new Map(ids.map(id => [id, { labels: [] as string[], version: 0 }]));
+    const body = (id: string, current: boolean) => {
+      const { labels, version } = current ? state.get(id)! : { labels: [], version: 0 };
+      const image = { ...observedImage(id), userMetadata: { labels, lastModified: new Date(Date.UTC(2026, 10, 6, 0, 0, version)).toISOString() } };
+      attachEnrichment(image, { resource }); return image;
+    };
+    const sent: string[] = [];
+    const execute = vi.fn(async (command: { imageId: string; labels?: string[] }): Promise<GridCommandResult> => {
+      const current = state.get(command.imageId)!;
+      state.set(command.imageId, { labels: [...current.labels, ...(command.labels ?? [])], version: current.version + 1 });
+      sent.push(`${command.imageId}:${command.labels?.join()}`);
+      return { outcome: "acknowledged" };
+    });
+    let rereading = false;
+    const readSingleImage = vi.fn(async (id: string) => {
+      if (!rereading) return body(id, true);
+      // An ordinary failure arrives first; the session refusal arrives second.
+      if (id === "a") throw Object.assign(new Error("Unavailable"), { status: 503 });
+      await new Promise(resolve => setTimeout(resolve, 10));
+      throw Object.assign(new Error("Session expired"), { status: 419 });
+    });
+    const editor = createMetadataEditorStore(execute as never, { readImages: async requested => requested.map(id => body(id, false)),
+      readSingleImage, publishImages: vi.fn() }, createEditingCoordination());
+    try {
+      const first = editor.getState().submit({ fieldId: "labels", action: "add", value: "news", targetIds: ids })!;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(editor.getState().saves.get(first)?.items.map(item => item.observation)).toEqual(["observed", "observed"]);
+      rereading = true;
+      editor.getState().submit({ fieldId: "labels", action: "add", value: "sport", targetIds: ids });
+      await vi.runAllTimersAsync();
+      expect(sent).toEqual(["a:news", "b:news"]);
+      expect(isGridSessionInvalidated()).toBe(true);
+    } finally { editor.getState().dispose(); resetGridSessionForTests(); vi.useRealTimers(); }
+  });
+
   it("halts every editor's unsent work as reload-required when the session expires", async () => {
     vi.useFakeTimers();
     const editing = createEditingCoordination({ permits: 2, reserved: 0 });

@@ -6,6 +6,7 @@ import { createEditGate, createEditScheduler, ALL_LABELS_KEY, type EditFamily, t
 import { addressableLabel } from "@/lib/grid-mutation-policy";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { createMetadataOperation, createRightsReadback, matchesPhotoshoot, type MetadataIntent, type MetadataReceipt } from "@/lib/metadata-operation";
+import { readConfirmations } from "@/lib/confirmation-read";
 import { NOT_CONFIRMED, NOT_SAVED, TOO_MANY_EDITS, blockedWording } from "@/lib/outcome-wording";
 import { createItemJournal, isNotSaved, isSavedUnseen, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals, resumeJournal, type JournalItem, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
@@ -251,7 +252,7 @@ export function createMetadataEditorStore(
     invalidateGridSession();
     return true;
   };
-  const rightsReadback = observation && createRightsReadback(observation.readImages, sessionReadError);
+  const rightsReadback = observation && createRightsReadback(observation.readImages, sessionReadError, observation.readSingleImage);
   let disposed = false;
   let nextId = 0;
   let restoredId = 0;
@@ -1054,7 +1055,7 @@ export function createMetadataEditorStore(
       let carriedUsed = false;
       const resumed = resumes.get(id);
       const turnObservation = { ...observation, onReadError: sessionReadError,
-        readSingleImage: members.length === 1 && save.intent.targetIds.length === 1 && !resumed
+        readSingleImage: members.length === 1 && !resumed
           ? observation.readSingleImage : undefined };
       const notSent = (ids: readonly string[], reason: "unavailable" | "disabled" | "reload-required") => {
         for (const imageId of ids) {
@@ -1134,9 +1135,19 @@ export function createMetadataEditorStore(
             stopWatching = watchAcceptedImageReads(overtakingReads);
           }
           try {
-            const fresh = await preflightRead([...stale], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs));
-            for (const image of fresh) ensureImageRead(image, again, "lean", attachedEnrichment(image));
-            images = [...images.filter(image => !stale.has(image.id)), ...fresh];
+            // The first reread of a few stale images goes by ID: a grouped read can still predate a by-ID confirmation's body.
+            // Later rereads stay grouped so an overtaking selection hydration (also grouped) remains comparable.
+            let refused = false;
+            const reread = await readConfirmations([...stale], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
+              { grouped: preflightRead, byId: priority === "interactive" ? unlimitedObservation!.readSingleImage : observation.readSingleImage },
+              { byId: retry === 0, onError: error => { refused ||= turnObservation.onReadError(error); } });
+            if (refused) break;
+            const fresh = reread.images;
+            for (const image of fresh) ensureImageRead(image, again, reread.byId ? "full" : "lean", attachedEnrichment(image));
+            const returned = new Set(fresh.map(image => image.id));
+            images = [...images.filter(image => !returned.has(image.id)), ...fresh];
+            // Recheck the remaining targets once after a failed reread; do not retry the failed request.
+            if (reread.errors.length) { overtakingReads.clear(); rereadFailed = true; }
           } catch (error) {
             overtakingReads.clear();
             if (turnObservation.onReadError(error)) break;

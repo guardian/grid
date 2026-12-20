@@ -6,6 +6,9 @@ import { acceptImageOverlay, acceptObservedImages, admitLabelObservation, captur
 import { BATCH_POLICY, createBatchExecution } from "./batch-execution";
 import type { EditItemContext, EditPriority, EditScheduler } from "./edit-scheduler";
 import type { JournalItem, JournalRecord, WorkJournal } from "./work-journal";
+import { BY_ID_CONFIRMATION_MAX, readConfirmations } from "./confirmation-read";
+
+const SESSION_REFUSED = Symbol("session refused");
 
 export interface MetadataEditTarget {
   archiveGrant?: boolean;
@@ -341,17 +344,14 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
       lastAttempt = Date.now();
       running = true;
       const issued = captureImageRead();
-      const result = receipt.items[0]?.result;
       const owner = observation!.readSingleImage ? observation!.standalone?.() : undefined;
-      const byId = observation!.readSingleImage && !execution?.restored?.size && receipt.intent.targetIds.length === 1 && ids.length === 1
-        && result?.outcome === "acknowledged" && !result.reloadRequired && !(owner?.imageId === ids[0] && owner.isCurrent())
-        && observation!.canRetainSingleImage?.(ids[0]) !== false;
-      const read = byId ? observation!.readSingleImage!(ids[0], controller.signal).then(image => image ? [image] : [])
-        : observation!.readImages(ids, controller.signal);
-      void read.then(async images => {
-        if (settled || !receipt) return;
-        latestRecoveryReads = undefined;
-        const missingAuthority = refreshRecoveredSelection ? new Set(ids.filter(id => execution?.restored?.has(id))) : undefined;
+      const byId = observation!.readSingleImage && !execution?.restored?.size && ids.length <= BY_ID_CONFIRMATION_MAX
+        && ids.every(id => {
+          const result = receipt!.items.find(item => item.imageId === id)?.result;
+          return result?.outcome === "acknowledged" && !result.reloadRequired && !(owner?.imageId === id && owner.isCurrent())
+            && observation!.canRetainSingleImage?.(id) !== false;
+        });
+      const consider = (images: Image[], missingAuthority?: Set<string>) => {
         for (const image of images) {
           if (!ids.includes(image.id)) continue;
           const overlay = attachedEnrichment(image);
@@ -363,6 +363,8 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           if (matchesExpectedMetadata(image)) {
             const owner = observation!.standalone?.();
             if (byId && observation!.canRetainSingleImage?.(image.id) === false) continue;
+            // Detail opened on this image mid-round: the next round reads it through Detail's own path.
+            if (byId && ids.length > 1 && owner?.imageId === image.id && owner.isCurrent()) continue;
             if (owner?.imageId === image.id && owner.isCurrent()) {
               if (!fullAttempted) {
                 fullAttempted = true;
@@ -373,7 +375,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
           } else {
             if (hasNewerImageOperation(image.id, operationId!)) {
               const witness = getMetadataWriteWitness(image.id);
-              if (typeof witness === "string" && behavior.metadataWitness?.(image, receipt.intent) === witness) superseded.add(image.id);
+              if (typeof witness === "string" && behavior.metadataWitness?.(image, receipt!.intent) === witness) superseded.add(image.id);
             }
             if (refreshRecoveredSelection && execution?.restored?.get(image.id)?.state === "unknown" && !superseded.has(image.id)) {
               // A non-matching read can refresh Details without observing the write.
@@ -381,6 +383,23 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
             }
           }
         }
+      };
+      // Each by-ID confirmation publishes as it arrives, so progress advances image by image.
+      let refused = false;
+      const read = byId && receipt.intent.targetIds.length === 1 ? observation!.readSingleImage!(ids[0], controller.signal).then(image => image ? [image] : [])
+        : byId ? readConfirmations(ids, controller.signal, { grouped: observation!.readImages, byId: observation!.readSingleImage }, { onImages: images => {
+        if (settled || !receipt || refused) return;
+        consider(images);
+        if (batched) publishVerified();
+      }, onError: error => { refused ||= observation!.onReadError?.(error) === true; } }).then(() =>
+        // A failed by-ID read only affects its image, which the next round reads again; a session refusal halts the round.
+        refused ? Promise.reject(SESSION_REFUSED) : [] as Image[])
+        : observation!.readImages(ids, controller.signal);
+      void read.then(async images => {
+        if (settled || !receipt) return;
+        latestRecoveryReads = undefined;
+        const missingAuthority = refreshRecoveredSelection ? new Set(ids.filter(id => execution?.restored?.has(id))) : undefined;
+        consider(images, missingAuthority);
         if (missingAuthority?.size) {
           const started = getImageBatchReadSequence(images) ?? issued;
           for (const id of missingAuthority) noteRecoveryAuthorityOmission(id, started);
@@ -406,7 +425,7 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
         observe();
       }, (error: unknown) => {
         if (settled) return;
-        reloadRequired = observation!.onReadError?.(error) === true;
+        reloadRequired = error === SESSION_REFUSED || observation!.onReadError?.(error) === true;
         if (reloadRequired) { finish("unavailable"); return; }
         if (execution?.continueAfterLocalBlock && dispatching) {
           for (const id of ids) unavailable.add(id);

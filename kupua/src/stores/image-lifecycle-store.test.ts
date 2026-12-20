@@ -8,7 +8,11 @@ import { publishImages } from "@/lib/image-publication";
 import type { Image } from "@/types/image";
 import { captureLifecycleIssueRead, startImageLifecycle, useImageLifecycleStore } from "./image-lifecycle-store";
 
-vi.mock("@/dal/grid-api-search-adapter", () => ({ apiGetByIds: vi.fn(async () => []), apiGetImage: async () => undefined }));
+// Small rounds read by ID; the fixture serves them from the same grouped reader so one mock owns every read.
+vi.mock("@/dal/grid-api-search-adapter", () => {
+  const apiGetByIds = vi.fn(async (_ids: string[]) => [] as Image[]);
+  return { apiGetByIds, apiGetImage: async (id: string) => { const [image] = await apiGetByIds([id]); return image && { image }; } };
+});
 vi.mock("@/lib/grid-commands", () => ({ gridLabelEditingEnabled: () => true, executeImageLifecycle: vi.fn(async () => ({ outcome: "acknowledged" })) }));
 vi.mock("@/lib/image-publication", () => ({ publishImages: vi.fn(), hasNewerImageCopy: () => false,
   ownsStandalonePublication: () => false, readForStandalonePublication: async () => undefined }));

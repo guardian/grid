@@ -4,7 +4,7 @@ import { addToast } from "./toast-store";
 import { beginCropSave, finishCropSave } from "./crop-save-store";
 import { attachedEnrichment } from "./enrichment-store";
 import { createBatchExecution } from "@/lib/batch-execution";
-import { CROP_CONCURRENCY, CROP_SAVE_TIMEOUT_MS, CROP_VISIBILITY_MS } from "@/constants/tuning";
+import { CROP_CONCURRENCY, CROP_READ_TIMEOUT_MS, CROP_SAVE_TIMEOUT_MS, CROP_VISIBILITY_MS } from "@/constants/tuning";
 import { imageHasFullFrame } from "@/lib/crop/crop-policy";
 import { openJournal, readJournals, resumeJournal, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
 import { recordAbandonment, recordDiscard } from "@/lib/recovery-issues";
@@ -14,6 +14,7 @@ import { invalidateGridSession, isGridSessionInvalidated } from "@/lib/grid-api-
 import { isImageMetadataCurrent } from "@/lib/image-read-freshness";
 import { hasNewerImageCopy, publishImages, readForStandalonePublication } from "@/lib/image-publication";
 import { apiGetByIds, SearchAfterApiError } from "@/dal/grid-api-search-adapter";
+import { readConfirmations } from "@/lib/confirmation-read";
 import type { Image } from "@/types/image";
 
 export type FullFrameStatus = "queued" | "preflight" | "working" | "acknowledged" | "saved" | "unchanged" | "rejected" | "uncertain" | "unsent" | "skipped";
@@ -78,31 +79,34 @@ export function createImageActionStore(execute = executeGridCommand,
           else journal.set(id, { s: "done", final: { status: "uncertain" } });
         }
         if (!awaiting.size || isGridSessionInvalidated()) break;
-        let images: Image[];
-        try { images = await readImages([...awaiting.keys()], AbortSignal.timeout(5000)); }
-        catch (error) {
-          if (error instanceof SearchAfterApiError && (error.status === 401 || error.status === 419)) {
-            invalidateGridSession();
-            const acknowledged = [...awaiting].filter(([, entry]) => entry.receipt).map(([id]) => id);
-            update(new Set(acknowledged), "acknowledged");
-            journal.setMany(acknowledged.map(id => [id, { s: "done", final: { status: "acknowledged", reason: "Reload page" } }]));
-            break;
-          }
-          continue;
+        const accept = (images: Image[]) => {
+          const seen = images.flatMap(image => {
+            const entry = awaiting.get(image.id);
+            return entry && (entry.receipt ? showsSavedCrop(image, attachedEnrichment(image), entry.receipt) : imageHasFullFrame(image)) && isImageMetadataCurrent(image)
+              ? [{ image, receipt: entry.receipt }] : [];
+          });
+          if (!seen.length || isGridSessionInvalidated()) return;
+          for (const { image } of seen) awaiting.delete(image.id);
+          publishImages(seen.filter(({ image }) => !hasNewerImageCopy(image)).map(({ image }) => ({ image, enrichment: attachedEnrichment(image) })));
+          update(new Set(seen.map(({ image }) => image.id)), "saved");
+          // The open Detail refresh must not delay confirming the batch's other crops.
+          for (const { image: { id }, receipt } of seen) if (receipt) void readForStandalonePublication(id, () => observeSavedCrop(id, receipt, STANDALONE_READ_MS)).then(full => {
+            if (full && isImageMetadataCurrent(full.image) && !hasNewerImageCopy(full.image) && !isGridSessionInvalidated()) publishImages([full]);
+          }, () => {});
+        };
+        // By-ID results are accepted as they return, so each crop shows as saved on its own.
+        const refused = (error: unknown) => error instanceof SearchAfterApiError && (error.status === 401 || error.status === 419);
+        // Grouped only: a crop has no version fence, so a later-issued but unrefreshed Search read could undo a by-ID confirmation.
+        const { images, errors, byId } = await readConfirmations([...awaiting.keys()], AbortSignal.timeout(CROP_READ_TIMEOUT_MS), { grouped: readImages },
+          { onImages: accept, onError: error => { if (refused(error)) invalidateGridSession(); } });
+        if (errors.some(refused)) {
+          invalidateGridSession();
+          const acknowledged = [...awaiting].filter(([, entry]) => entry.receipt).map(([id]) => id);
+          update(new Set(acknowledged), "acknowledged");
+          journal.setMany(acknowledged.map(id => [id, { s: "done", final: { status: "acknowledged", reason: "Reload page" } }]));
+          break;
         }
-        const seen = images.flatMap(image => {
-          const entry = awaiting.get(image.id);
-          return entry && (entry.receipt ? showsSavedCrop(image, attachedEnrichment(image), entry.receipt) : imageHasFullFrame(image)) && isImageMetadataCurrent(image)
-            ? [{ image, receipt: entry.receipt }] : [];
-        });
-        if (!seen.length || isGridSessionInvalidated()) continue;
-        for (const { image } of seen) awaiting.delete(image.id);
-        publishImages(seen.filter(({ image }) => !hasNewerImageCopy(image)).map(({ image }) => ({ image, enrichment: attachedEnrichment(image) })));
-        update(new Set(seen.map(({ image }) => image.id)), "saved");
-        // The open Detail refresh must not delay confirming the batch's other crops.
-        for (const { image: { id }, receipt } of seen) if (receipt) void readForStandalonePublication(id, () => observeSavedCrop(id, receipt, STANDALONE_READ_MS)).then(full => {
-          if (full && isImageMetadataCurrent(full.image) && !hasNewerImageCopy(full.image) && !isGridSessionInvalidated()) publishImages([full]);
-        }, () => {});
+        if (!byId) accept(images);
       }
     };
     const observe = (): Promise<void> => observing ??= poll().finally(() => {

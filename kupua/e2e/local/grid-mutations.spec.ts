@@ -139,6 +139,7 @@ test.describe("U3 isolated uploads", () => {
       const response = await route.fetch();
       const entity = await response.json();
       entity.actions = id === protectedId ? [] : [{ name: "delete", method: "DELETE", href: `https://api.media.local.dev-gutools.co.uk/images/${id}` }];
+      if (writes.includes(id)) entity.data.softDeletedMetadata = marker;
       return route.fulfill({ response, json: entity });
     });
     await page.route(`${origin}/api/images/mget`, async route => {
@@ -408,17 +409,26 @@ test.describe("U3 isolated uploads", () => {
       const app = window as CommandWindow;
       const source = app.__kupua_store__.getState().dataSource;
       const original = source.getByIds;
+      // The grouped preflight, the first reread (by ID) and the second reread (grouped) are each held while selection hydration overtakes them.
       let remaining = 3;
       let release: (() => void) | undefined;
       const reads: string[][] = [];
+      const hold = async (ids: string[]) => {
+        remaining--;
+        reads.push(ids);
+        await new Promise<void>(resolve => { release = resolve; });
+      };
       source.getByIds = async (ids, signal) => {
         const images = await original.call(source, ids, signal);
-        if (remaining && signal && ids.includes(overtaken) && ids.every(id => peers.includes(id))) {
-          remaining--;
-          reads.push(ids);
-          await new Promise<void>(resolve => { release = resolve; });
-        }
+        if (remaining && signal && ids.includes(overtaken) && ids.every(id => peers.includes(id))) await hold(ids);
         return images;
+      };
+      const originalFetch = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await originalFetch(input, init);
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (remaining && (init?.method ?? "GET") === "GET" && new URL(url, location.href).pathname.endsWith(`/images/${overtaken}`)) await hold([overtaken]);
+        return response;
       };
       app.__kupua_selection_store__.setState({ selectedIds: new Set([overtaken]) });
       const editor = app.editorFixture.appEditor();
@@ -432,7 +442,7 @@ test.describe("U3 isolated uploads", () => {
         const accepted = selection.metadataCache.get(overtaken);
         if (!accepted || accepted === preceding || accepted.metadata.description !== "Batch caption") throw new Error("Selection did not publish a new peer body");
         release?.();
-      }, stop() { source.getByIds = original; release?.(); } };
+      }, stop() { source.getByIds = original; window.fetch = originalFetch; release?.(); } };
     }, { peers, overtaken });
     try {
       for (const [index, ids] of [peers, [overtaken], [overtaken]].entries()) {
@@ -3319,7 +3329,7 @@ test.describe("Unit B isolated continuation", () => {
     const idleBounds = await idleDelete.boundingBox();
     await idleDelete.click();
     expect(writes).toBe(0);
-    const firstRead = page.waitForResponse(response => writes > 0 && response.url().endsWith("/images/mget"));
+    const firstRead = page.waitForResponse(response => writes > 0 && /\/images\/(mget|local-0)$/.test(response.url()) && response.request().method() !== "DELETE");
     const confirmDelete = detail.getByRole("button", { name: "Confirm delete", exact: true });
     await page.mouse.move(0, 0);
     await expect(confirmDelete).toHaveCSS("background-color", "rgb(237, 89, 53)");
@@ -5737,7 +5747,10 @@ test("built hosted commands fail closed, use direct service origins and stop aft
       data: [imageEntity("fixture")], total: 1, sortValues: [[Date.UTC(2026, 0, 1), "fixture"]],
     };
     if (connected && url.origin === config.mediaApiUri && url.pathname === "/images/count") body = { total: request.postDataJSON().since ? 0 : 1 };
-    if (url.origin === config.mediaApiUri && /^\/images\/(fixture|other|queued)$/.test(url.pathname)) body = imageEntity(url.pathname.split("/").at(-1)!);
+    if (url.origin === config.mediaApiUri && /^\/images\/(fixture|other|queued)$/.test(url.pathname)) {
+      body = url.pathname === "/images/fixture" && heldProjection ? heldProjection : imageEntity(url.pathname.split("/").at(-1)!);
+      if (!url.pathname.endsWith("/queued")) await readbackHold?.();
+    }
     if (url.origin === config.mediaApiUri && url.pathname === "/images/mget") {
       if (heldMetadata) await heldMetadata;
       body = { data: (request.postDataJSON().ids as string[])

@@ -9,6 +9,7 @@ import { SELECTION_CAP } from "@/constants/tuning";
 import { attachedEnrichment } from "./enrichment-store";
 import { acceptImageRead, lockImageMetadata, recordImageLifecycleRead } from "@/lib/image-read-freshness";
 import type { Image } from "@/types/image";
+import { readConfirmations } from "@/lib/confirmation-read";
 
 interface LifecycleProgress {
   id: string;
@@ -104,26 +105,34 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
       if (!awaiting.size || sessionEnded()) break;
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       if (sessionEnded()) break;
-      const images = await apiGetByIds([...awaiting], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs)).catch(() => []);
-      if (sessionEnded()) break;
-      const seen = images.filter(image => awaiting.has(image.id) && matches(action, image));
-      const entries = await Promise.all(seen.map(async image => {
-        const standalone = await readForStandalonePublication(image.id,
-          () => apiGetImage(image.id, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs))).catch(() => undefined);
-        if (!standalone && ownsStandalonePublication(image.id)) return undefined;
-        return standalone ?? { image, enrichment: attachedEnrichment(image) };
-      }));
-      if (sessionEnded()) break;
-      const accepted = entries.filter(entry => entry && matches(action, entry.image) && !hasNewerImageCopy(entry.image)
-        && acceptImageRead(entry.image) === entry.image).filter(entry => entry !== undefined);
-      for (const { image } of accepted) recordImageLifecycleRead(image);
-      publishImages(accepted);
-      for (const { image } of accepted) {
-        awaiting.delete(image.id);
-        issues.uncertain.delete(image.id);
-        confirmedIds.push(image.id);
-      }
-      if (accepted.length) useImageLifecycleStore.setState({ active: { ...progress, confirmed: confirmedIds.length } });
+      const accept = async (images: Image[]) => {
+        const seen = images.filter(image => awaiting.has(image.id) && matches(action, image));
+        const entries = await Promise.all(seen.map(async image => {
+          const standalone = await readForStandalonePublication(image.id,
+            () => apiGetImage(image.id, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs))).catch(() => undefined);
+          if (!standalone && ownsStandalonePublication(image.id)) return undefined;
+          return standalone ?? { image, enrichment: attachedEnrichment(image) };
+        }));
+        if (sessionEnded()) return;
+        const accepted = entries.filter(entry => entry && matches(action, entry.image) && !hasNewerImageCopy(entry.image)
+          && acceptImageRead(entry.image) === entry.image).filter(entry => entry !== undefined);
+        for (const { image } of accepted) recordImageLifecycleRead(image);
+        publishImages(accepted);
+        for (const { image } of accepted) {
+          awaiting.delete(image.id);
+          issues.uncertain.delete(image.id);
+          confirmedIds.push(image.id);
+        }
+        if (accepted.length) useImageLifecycleStore.setState({ active: { ...progress, confirmed: confirmedIds.length } });
+      };
+      // By-ID results are accepted as they return, so progress advances image by image.
+      const pending: Promise<void>[] = [];
+      // Grouped only: lifecycle fences are read-order based, so a later-issued but unrefreshed Search read could undo a by-ID confirmation.
+      const { images, byId } = await readConfirmations([...awaiting], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
+        { grouped: apiGetByIds },
+        { onImages: images => { if (!sessionEnded()) pending.push(accept(images)); } });
+      if (!byId && !sessionEnded()) pending.push(accept(images));
+      await Promise.all(pending);
     }
     for (const imageId of awaiting) if (!issues.uncertain.has(imageId)) issues["not-visible"].add(imageId);
   }

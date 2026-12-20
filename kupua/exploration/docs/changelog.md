@@ -24,6 +24,20 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 20 December 2026 - Confirm Small Rounds By ID
+
+A shared confirmation read now reads up to 50 due images by ID, which sees a
+write before the search index refreshes, and uses one grouped read above that.
+Rights readback (on a shared 250 ms tick schedule after each Rights
+acknowledgement), final metadata confirmation and the preflight reread of
+overlapping saves use it. Final confirmation extends by-ID from singletons to
+original, non-resumed saves. Each by-ID result is accepted as it returns, so a
+Rights match releases its derived write at once and Activity progress advances
+image by image. Full frame and Delete/Undelete keep grouped reads, whose fences
+depend on read order. Each owner's predicate, the exact Rights and edit-grant
+match, shared read budget, session halt, Stop semantics and non-replay of
+uncertain writes are unchanged.
+
 ### 20 December 2026 - Widen Admission Within Usage Rights Groups
 
 Allow up to 100 unfinished images per Rights group so the next image can start

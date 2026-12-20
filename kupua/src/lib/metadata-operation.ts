@@ -6,15 +6,18 @@ import type { LabelListCommand, PhotoshootCommand, MembershipCommand, ArchiveCom
 import { BATCH_POLICY, type BatchPacing } from "./batch-execution";
 import { attachedEnrichment } from "@/stores/enrichment-store";
 import { isGridSessionInvalidated } from "./grid-api-instance";
-import { MGET_CHUNK_SIZE } from "@/constants/tuning";
+import { CONFIRMATION_READS, MGET_CHUNK_SIZE } from "@/constants/tuning";
 import type { EditItemContext } from "./edit-scheduler";
 import { lockImageMetadata } from "./image-read-freshness";
+import { readConfirmations } from "./confirmation-read";
+import type { Image } from "@/types/image";
 
-const RIGHTS_EARLY_READ_MS = 1000;
+const { rightsScheduleMs: RIGHTS_READ_SCHEDULE_MS, rightsTickMs: RIGHTS_READ_TICK_MS, rightsReadTimeoutMs: RIGHTS_READ_TIMEOUT_MS } = CONFIRMATION_READS;
 
 /** One instance per tab batches every action's Rights visibility reads. */
-export function createRightsReadback(readImages: MetadataEditObservation["readImages"], onReadError?: MetadataEditObservation["onReadError"]): ObserveRights {
-  type Waiting = { rights: string | undefined; metadata: string; grant: string | undefined; resolve: (seen: boolean) => void; attempts: number; deadline: number; due: number; laterDue?: number; onMatch?: Parameters<ObserveRights>[2] };
+export function createRightsReadback(readImages: MetadataEditObservation["readImages"], onReadError?: MetadataEditObservation["onReadError"],
+  readSingleImage?: MetadataEditObservation["readSingleImage"]): ObserveRights {
+  type Waiting = { rights: string | undefined; metadata: string; grant: string | undefined; resolve: (seen: boolean) => void; start: number; deadline: number; due: number; onMatch?: Parameters<ObserveRights>[2] };
   const waiting = new Map<string, Waiting>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
@@ -28,49 +31,47 @@ export function createRightsReadback(readImages: MetadataEditObservation["readIm
     // One request per poll; later-due items wait for the next poll.
     const entries = [...waiting].filter(([, item]) => item.due <= Date.now()).sort(([, a], [, b]) => a.due - b.due).slice(0, MGET_CHUNK_SIZE);
     if (!entries.length) { running = false; schedule(); return; }
-    // Each item checks its own deadline, so the poll may wait for the latest one.
-    const remaining = Math.max(1, Math.max(...entries.map(([, item]) => (item.laterDue ?? item.deadline) - Date.now())));
-    try {
-      const images = await readImages(entries.map(([id]) => id), AbortSignal.timeout(remaining));
-      const byId = new Map(images.map(image => [image.id, image]));
-      for (const [id, item] of entries) {
-        const image = byId.get(id);
-        if (Date.now() <= item.deadline && image && item.grant && attachedEnrichment(image)?.resource?.links.some(link => link.rel === "edits" && link.href === item.grant)
+    const remaining = Math.max(1, Math.max(...entries.map(([, item]) => item.deadline - Date.now())));
+    const ids = entries.map(([id]) => id);
+    // A later save on the same image can register mid-round; this round only answers the waiters it read for.
+    const round = new Map(entries);
+    let halted = false;
+    const match = (images: Image[]) => {
+      if (halted || isGridSessionInvalidated()) return;
+      for (const image of images) {
+        const item = round.get(image.id);
+        if (item && waiting.get(image.id) === item && Date.now() <= item.deadline && item.grant && attachedEnrichment(image)?.resource?.links.some(link => link.rel === "edits" && link.href === item.grant)
           && metadataWriteFingerprint(image.userMetadata?.usageRights) === item.rights) {
-          item.onMatch?.(image.metadata); waiting.delete(id); item.resolve(true);
+          item.onMatch?.(image.metadata); waiting.delete(image.id); item.resolve(true);
         }
       }
-    } catch (error) {
-      if (onReadError?.(error)) {
-        for (const item of waiting.values()) item.resolve(false);
-        waiting.clear();
-        running = false;
-        return;
-      }
+    };
+    // A by-ID match releases its derived write without waiting for the rest of the round.
+    // A session refusal stops later results in the round from releasing a derived write.
+    const { images, byId } = await readConfirmations(ids, AbortSignal.timeout(remaining), { grouped: readImages, byId: readSingleImage },
+      { onImages: match, onError: error => { halted ||= onReadError?.(error) === true; }, readTimeoutMs: RIGHTS_READ_TIMEOUT_MS });
+    if (halted) {
+      for (const item of waiting.values()) item.resolve(false);
+      waiting.clear();
+      running = false;
+      return;
     }
-    for (const [id, item] of entries) if (waiting.has(id)) {
-      if (item.laterDue !== undefined && Date.now() < item.deadline) {
-        item.due = Math.max(Date.now(), item.laterDue);
-        item.laterDue = undefined;
-        continue;
-      }
-      if (++item.attempts >= BATCH_POLICY.observationAttempts || Date.now() >= item.deadline) {
-        waiting.delete(id); item.resolve(false);
-      } else {
-        const now = Date.now();
-        const due = now + Math.max(BATCH_POLICY.observationIntervalMs, Math.floor((item.deadline - now) / (BATCH_POLICY.observationAttempts - item.attempts + 1)));
-        if (item.attempts === 1 && due > now + RIGHTS_EARLY_READ_MS) {
-          item.laterDue = due;
-          item.due = now + RIGHTS_EARLY_READ_MS;
-        } else item.due = due;
-      }
+    if (!byId) match(images);
+    const now = Date.now();
+    for (const [id, item] of entries) if (waiting.get(id) === item) {
+      // A slow read skips missed steps rather than queueing them back to back.
+      const next = RIGHTS_READ_SCHEDULE_MS.map(offset => item.start + offset).find(due => due > now);
+      if (next === undefined || next >= item.deadline) { waiting.delete(id); item.resolve(false); }
+      // Later reads share tab-wide ticks, so staggered actions join one request.
+      else item.due = Math.ceil(next / RIGHTS_READ_TICK_MS) * RIGHTS_READ_TICK_MS;
     }
     running = false; schedule();
   }
   return (command, metadata, onMatch) => new Promise(resolve => {
     if (isGridSessionInvalidated()) { resolve(false); return; }
+    const start = Date.now();
     waiting.set(command.imageId, { metadata, onMatch, rights: metadataWriteFingerprint(command.value.category ? command.value : {}),
-      grant: command.resource.links.find(link => link.rel === "edits")?.href, resolve, attempts: 0, due: Date.now(), deadline: Date.now() + BATCH_POLICY.observationWindowMs });
+      grant: command.resource.links.find(link => link.rel === "edits")?.href, resolve, start, due: start, deadline: start + BATCH_POLICY.observationWindowMs });
     schedule();
   });
 }

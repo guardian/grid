@@ -516,7 +516,7 @@ describe("metadata field preparation", () => {
       // The unsent B is replaced by the later A, so only A is ever written.
       expect(execute.mock.calls.some(([command]) => command.value === "B")).toBe(false);
       expect(peers.map(id => credits.get(id))).toEqual(peers.map(() => "A"));
-      expect(readSingleImage).not.toHaveBeenCalled();
+      readSingleImage.mockClear();
       const single = click("C", peers.slice(0, 1))!;
       await vi.runAllTimersAsync();
       expect(editor.getState().saves.get(single)?.items[0].observation).toBe("observed");
@@ -748,7 +748,7 @@ describe("metadata field preparation", () => {
         expect(order.filter(entry => entry.startsWith("metadata_byline")).length).toBeLessThan(BATCH_POLICY.maxTargets);
       } else expect(parent.items.filter(item => item.observation === "observed")).toHaveLength(ids.length);
       if (scenario === "outside") {
-        expect(readSingleImage.mock.calls.map(([id]) => id)).toEqual([target]);
+        expect(readSingleImage).toHaveBeenCalledWith(target, expect.anything());
         expect(counts.at(-1)).toBe(ids.length);
         expect(counts.every((value, index) => index === 0 || value >= counts[index - 1])).toBe(true);
       }

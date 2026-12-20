@@ -417,6 +417,8 @@ export const DOWNLOAD_CONCURRENCY = 3;
 
 /** How long an acknowledged full frame is polled for before it is left unconfirmed. */
 export const CROP_VISIBILITY_MS = 65_000;
+/** One Full frame confirmation read is abandoned after this; the next poll still runs until CROP_VISIBILITY_MS. */
+export const CROP_READ_TIMEOUT_MS = 5_000;
 
 /** How long a manual crop stays in its saving state after acknowledgement waiting for its crop to show; the user needs the crop to appear. */
 export const CROP_OBSERVATION_MS = 120_000;
@@ -464,4 +466,18 @@ export const BATCH_POLICY = Object.freeze({
   observationAttempts: 3,
   observationIntervalMs: 500,
   throttleDelayMs: 1_000,
+});
+
+/**
+ * Confirmation reads after a write. A grouped read is a search and sees a write only after the index refreshes;
+ * a by-ID read sees it once stored, as Kahuna confirms. Rounds of at most `byIdMax` images read by ID,
+ * `byIdConcurrency` at a time; larger rounds use one grouped read.
+ */
+export const CONFIRMATION_READS = Object.freeze({
+  byIdMax: 50,
+  byIdConcurrency: 6,
+  /** Usage Rights readback: reads this long after each Rights ACK, sharing tab-wide ticks; the last stays inside the observation window. */
+  rightsScheduleMs: Object.freeze([0, 250, 500, 1000, 1500, 2000, 3000, 4500, 6500]),
+  rightsTickMs: 250,
+  rightsReadTimeoutMs: 3000,
 });
