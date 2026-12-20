@@ -381,7 +381,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
           if (accepted && (accepted === found.image || current || accepted.__availability)) publish(accepted);
           else setStandalone({ imageId, image: null, enrichment: undefined, failed: true, unresolved: true });
           if (accepted === found.image && !accepted.__availability && !accepted.softDeletedMetadata && accepted.userMetadata?.archived === true) {
-            void import("@/stores/upload-jobs-store").then(({ reconcileRestoredUploadDuplicate }) => reconcileRestoredUploadDuplicate(imageId));
+            void import("@/stores/upload-jobs-store").then(({ reconcileRestoredUploadDuplicate }) => reconcileRestoredUploadDuplicate(imageId, ids => dataSource.getByIds(ids)));
           }
         } else settleAbsence(false);
       },

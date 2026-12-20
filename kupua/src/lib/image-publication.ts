@@ -4,7 +4,7 @@ import { getSearchGeneration, useSearchStore } from "@/stores/search-store";
 import { useSelectionStore } from "@/stores/selection-store";
 import { imageRatio, retainResultsGeometry } from "@/lib/result-geometry";
 import type { ImageByIdResult, ImageDataSource } from "@/dal/types";
-import { copyImageRead, getImageAvailability, getImageReadSequence, getOrderingRevision, isImageAuthorityReadCurrent, isImageMetadataCurrent, isLabelAuthorityCurrent, recordImageAvailability, resolveImageOverlay, unavailableImage } from "@/lib/image-read-freshness";
+import { copyImageRead, getImageAvailability, getImageReadSequence, getOrderingRevision, isImageAuthorityReadCurrent, isImageMetadataCurrent, isIndexedImageRead, isLabelAuthorityCurrent, recordImageAvailability, resolveImageOverlay, unavailableImage } from "@/lib/image-read-freshness";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { findLink } from "@/dal/grid-api/argo";
 import type { MetadataEditObservation, MetadataEditStandaloneOwner } from "@/lib/metadata-edit-execution";
@@ -31,14 +31,15 @@ export function ownsStandalonePublication(imageId: string): boolean {
   return standaloneOwner?.imageId === imageId && standaloneOwner.isCurrent();
 }
 
-/** True when results, selection or standalone Detail already hold a later read of this image. */
-export function hasNewerImageCopy(image: Image): boolean {
+/** True when results, selection or standalone Detail already hold a later read of this image; `realtimeOnly` ignores lagging Search copies that are not newer versions. */
+export function hasNewerImageCopy(image: Image, realtimeOnly = false): boolean {
   const search = useSearchStore.getState();
   const position = search.imagePositions.get(image.id);
   const resident = position === undefined ? undefined : search.results[position - search.bufferOffset];
   const standalone = standaloneOwner?.imageId === image.id && standaloneOwner.isCurrent() ? standaloneOwner.current?.() : undefined;
   return [resident, useSelectionStore.getState().metadataCache.get(image.id), standalone]
-    .some(copy => copy?.id === image.id && getImageReadSequence(copy) > getImageReadSequence(image));
+    .some(copy => copy?.id === image.id && getImageReadSequence(copy) > getImageReadSequence(image)
+      && !(realtimeOnly && isIndexedImageRead(copy) && !(Date.parse(copy.lastModified ?? "") > Date.parse(image.lastModified ?? ""))));
 }
 
 /** Lets a read issued for another purpose also refresh standalone Detail, if it still shows that image. */

@@ -72,7 +72,7 @@ flowchart LR
 | [Upload jobs](../../../src/stores/upload-jobs-store.ts#L234), [commands](../../../src/lib/upload-commands.ts), [follow-up wiring](../../../src/main.tsx#L99) | Owns file queue, preparation/identity, signed transfer, notification and loader/image observation. A storage response, loader status and a visible image are separate milestones. Live observation can overlap later file transfers. Once visible, an owning live attempt can submit an if-empty filename Description and captured preset labels through the metadata editor. Automatic follow-ups suppress generic metadata Activity issues/retries: the upload descriptor owns their terminal feedback and dismissal. Manual Upload-form edits retain normal metadata issues. |
 | [Manual crop](../../../src/stores/crop-save-store.ts#L108) and [Full frame](../../../src/stores/image-action-store.ts#L123) | Separate controllers. Manual sends the editor frame for one image; Full frame queues per-image work, including skip/unchanged cases. Crop acknowledgement is followed by readback because the user needs the crop to appear: a manual crop stays saving (spinner, session record, lock) until it shows or two minutes pass, then says "Crop saved, but Grid isn't showing it yet" with a read-only Check again for that attempt. A Full frame crop acknowledged but unseen when its poll ends is saved. Uncertainty can lock further crop submission rather than permitting a second write. Both record applicable terminal issues; a later successful manual crop clears that image's manual-crop issue, not a Full frame batch issue. |
 | [Collection membership](../../../src/components/CollectionTree.tsx#L68) versus [tree commands](../../../src/lib/collection-tree-command.ts#L42) | Membership is a metadata edit, whether triggered from a pill, selection action or drop. Creating or deleting the collection node is a separate command with capability checks and Browse verification; it records dispatched failures/uncertainty, not every local refusal. Neither path deletes an image. |
-| [Image lifecycle](../../../src/stores/image-lifecycle-store.ts) and [downloads](../../../src/lib/image-download.ts#L185) | Delete and Undelete use paced submission and explicit grouped projection checks. Activity projects live work and records unresolved outcomes; it does not retry lifecycle writes. Download is adjacent read/packaging work, not a Grid mutation; failures record in shared Activity. Share is clipboard/URL work, not a mutation. |
+| [Image lifecycle](../../../src/stores/image-lifecycle-store.ts) and [downloads](../../../src/lib/image-download.ts#L185) | Delete and Undelete use paced submission and explicit projection checks (by ID for small rounds, item 6). Activity projects live work and records unresolved outcomes; it does not retry lifecycle writes. Download is adjacent read/packaging work, not a Grid mutation; failures record in shared Activity. Share is clipboard/URL work, not a mutation. |
 
 [Grid commands](../../../src/lib/grid-commands.ts), the [API contract](../../../src/dal/grid-api/README.md) and [mutation policy](../../../src/lib/grid-mutation-policy.ts) own transport and admission. [Image publication](../../../src/lib/image-publication.ts) and [read freshness](../../../src/lib/image-read-freshness.ts#L417) reconcile reads and cached views without treating stale bodies/grants as current. Delivery and observation are different dimensions: **never sent**, **rejected**, **send outcome unknown**, **acknowledged**, **observed**, **unchanged**, **superseded**, and **skipped/excluded** are not interchangeable. An observed value can make a repair unnecessary without retroactively confirming delivery of a lost response. A bulk operation can combine several outcomes, including within one image (e.g. Rights and its derived fields).
 
@@ -125,8 +125,23 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
   confirmation and the preflight reread of images a newer confirmation has
   overtaken use it, each with its own predicate; metadata bodies carry a
   version floor, so a later but unrefreshed grouped read cannot undo a by-ID
-  confirmation. Full frame and Delete/Undelete stay on grouped reads: their
-  fences rely on read order, which a realtime read would break. Manual crop already confirms its single image by ID. Metadata
+  confirmation. Full frame and Delete/Undelete use it too. Their changes need a
+  different fence: Delete and Undelete do not change the image's version and a
+  crop changes it but is not part of the metadata floor. A by-ID confirmation
+  therefore records the confirmed state itself (deletion marker present or
+  absent; crop present). For a short hold (`stateHoldMs`, 5 s against Search's
+  roughly 1 s lag) an indexed body that contradicts it is ignored unless the
+  image's version is newer; the shown copy, or the confirming body if it passes
+  every other fence, stays. Realtime reads are never held, so another user's
+  reversal shows as soon as any by-ID read sees it, and this tab's own next
+  acknowledged Delete/Undelete replaces its earlier state. Kahuna has no such
+  guard: a stale Search result shows the old state until the index catches up.
+  A by-ID confirmation is not vetoed by a later but lagging Search copy, but a
+  later realtime copy still wins publication. A restored Upload duplicate keeps
+  its special batch place until Search shows it restored, because Upload reads
+  it through Search. Manual crop already confirms its single image by ID. Photoshoot
+  edits confirm only the edited image; Grid then recalculates syndication rights
+  on its shoot siblings server-side, which no client observes ([GRID-029](../bug-backlog.md#grid-029)). Metadata
   by-ID reads go through the shared read budget, except a user's own
   interactive preflight, which bypasses it as before. Final confirmation reads by ID
   only for live, non-resumed work whose due images are all acknowledged and
@@ -170,7 +185,7 @@ errors; they do not make server read-modify-write atomic across users/tabs.
 
 Bulk metadata saves reconstruct an exceptional terminal receipt from execution outcomes and send records. A sent target without a known outcome stays uncertain; deliberately stopped targets stay out of persistent Activity failures. Recovery retains recorded outcomes without resending them. A newer edit can supersede older unsent work, but does not erase a restored rejection merely by being submitted.
 
-Soft Delete and Undelete share one editing-gated lifecycle owner across Search selection, Details and Upload. An acknowledgement is not a refreshed image: grouped readback confirms Delete with an explicit deletion marker and Undelete with the marker cleared and Archive confirmed. An omitted image, singleton 404, or failed read does not prove deletion. A complete result set that fits can compact after confirmed deletion; scrolling lists retain the slot, withhold media and actions, and skip it in traversal. An unavailable captured target is not silently dropped to dispatch an eligible subset. A deleted re-upload can join its batch by exact ID without qualifying for ordinary Search; confirmed restore reconciles that membership. There is no Activity Undo.
+Soft Delete and Undelete share one editing-gated lifecycle owner across Search selection, Details and Upload. An acknowledgement is not a refreshed image: readback confirms Delete with an explicit deletion marker and Undelete with the marker cleared and Archive confirmed. An omitted image, singleton 404, or failed read does not prove deletion. A complete result set that fits can compact after confirmed deletion; scrolling lists retain the slot, withhold media and actions, and skip it in traversal. An unavailable captured target is not silently dropped to dispatch an eligible subset. A deleted re-upload can join its batch by exact ID without qualifying for ordinary Search; confirmed restore reconciles that membership. There is no Activity Undo.
 
 Signed Upload deduplicates within a submission before transfer. Across submissions, optional exact-ID evidence of an ordinary prior image is sampled at storage PUT dispatch; it is not the conditional transfer-recovery baseline. The attempt records the match flag at dispatch so it survives interruption without asserting transfer success. Original attribution is not persisted. [The upload contract](../../../src/dal/grid-api/README.md#upload-transport-and-jobs) describes the read and batch behavior; [the visual ledger](../mutation-ui-visual-ledger.md#how-activity-reads) owns presentation details.
 

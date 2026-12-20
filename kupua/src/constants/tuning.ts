@@ -480,4 +480,8 @@ export const CONFIRMATION_READS = Object.freeze({
   rightsScheduleMs: Object.freeze([0, 250, 500, 1000, 1500, 2000, 3000, 4500, 6500]),
   rightsTickMs: 250,
   rightsReadTimeoutMs: 3000,
+  /** After a by-ID confirmation of a state that does not bump the image version (Delete/Undelete), Search bodies that contradict it are ignored this long. Search catches up about 1 s after a write. */
+  stateHoldMs: 5000,
+  /** Reads after a by-ID confirmation until Search agrees, where a workflow reads through Search (restored Upload duplicates). */
+  indexAgreementScheduleMs: Object.freeze([0, 1000, 2500, 5000]),
 });

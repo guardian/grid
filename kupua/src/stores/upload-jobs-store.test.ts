@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadBatchMembership } from "@/lib/browsing-context";
 import { acknowledgeUploadNavigation, applyAttemptPatch, checkUploadAttempt, checkUploadAttempts, configureUploadFollowups, dismissUploadAttempt, disposeUploadJobs, outstandingBatch, retainUploadBatches, submitUploadFiles, uploadAttention, useUploadJobsStore, useUploadPresets, type UploadBatch } from "./upload-jobs-store";
-import { markUploadDuplicatesRestored } from "./upload-jobs-store";
+import { markUploadDuplicatesRestored, reconcileRestoredDuplicates } from "./upload-jobs-store";
+import { captureImageRead, noteLifecycleIntent, stampImageRead } from "@/lib/image-read-freshness";
+import type { Image } from "@/types/image";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
 import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { invalidateGridSession, resetGridSessionForTests, restoreGridSession } from "@/lib/grid-api-instance";
@@ -247,6 +249,25 @@ describe("route-independent upload jobs", () => {
     expect(useUploadJobsStore.getState().batches[0].attempts[0]).toMatchObject({ phase: restored ? "restored-duplicate" : "deleted-duplicate", statusId: imageId });
     expect(observeUploadedImage).toHaveBeenCalledOnce();
     expect(followups).not.toHaveBeenCalled();
+    if (restored) return;
+    const restoredBody = () => {
+      const body = { id: imageId, userMetadata: { archived: true } } as Image;
+      stampImageRead(body, undefined, captureImageRead(), "lean");
+      return body;
+    };
+    // A Search read issued before a later Delete, or a poll that outlives one, cannot settle the duplicate as restored.
+    const early = restoredBody();
+    noteLifecycleIntent([imageId]);
+    let fresh = false;
+    void reconcileRestoredDuplicates([imageId], async () => [fresh ? restoredBody() : early]);
+    await vi.advanceTimersByTimeAsync(0);
+    noteLifecycleIntent([imageId]);
+    fresh = true;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe("deleted-duplicate");
+    void reconcileRestoredDuplicates([imageId], async () => [restoredBody()]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe("restored-duplicate");
   });
 
   it("captures submission presets once and retains separate uncertain follow-up activity without replay", async () => {

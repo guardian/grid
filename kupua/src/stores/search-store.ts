@@ -77,7 +77,7 @@ import { DEFAULT_SEARCH } from "@/lib/home-defaults";
 import { beginTraceInteraction, trace, traceInteraction } from "@/lib/perceived-trace";
 import type { SearchContinuity, OwnedSearchContinuity } from "@/lib/search-continuity";
 import { getUploadFormRevision, getUploadScrollRevision } from "@/stores/upload-layout-store";
-import { acceptImageOverlay, acceptImageRead, copyImageRead, getOrderingRevision, hasImageFence, hasImageFences, hasOrderingUncertainty, isImageMetadataCurrent } from "@/lib/image-read-freshness";
+import { acceptImageOverlay, acceptImageRead, copyImageRead, getOrderingRevision, hasImageFence, hasImageFences, hasOrderingUncertainty, isImageMetadataCurrent, isIndexedImageRead, predatesLifecycleIntent } from "@/lib/image-read-freshness";
 import { acceptEnrichedImage, attachedEnrichment, attachEnrichment } from "@/stores/enrichment-store";
 import { useSelectionStore } from "@/stores/selection-store";
 
@@ -2281,9 +2281,9 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
     else rawSet(update, false);
     const duplicateIds = get().params.recentUploadScope?.batch?.deletedDuplicateIds;
     if (duplicateIds?.size && update.results && update.results !== current.results) {
-      const restored = update.results.flatMap(image => image && duplicateIds.has(image.id) && !image.__availability
+      const restored = update.results.flatMap(image => image && duplicateIds.has(image.id) && !image.__availability && isIndexedImageRead(image) && !predatesLifecycleIntent(image)
         && !image.softDeletedMetadata && image.userMetadata?.archived === true ? [image.id] : []);
-      if (restored.length) void import("./upload-jobs-store").then(({ markUploadDuplicatesRestored }) => markUploadDuplicatesRestored(restored, false));
+      if (restored.length) void import("./upload-jobs-store").then(({ markUploadDuplicatesRestored }) => markUploadDuplicatesRestored(restored, { pending: false }));
     }
   };
   api.setState = set;

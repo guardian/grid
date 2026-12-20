@@ -5,17 +5,26 @@ import { BATCH_POLICY } from "@/lib/batch-execution";
 import { executeImageLifecycle } from "@/lib/grid-commands";
 import { invalidateGridSession, resetGridSessionForTests, restoreGridSession } from "@/lib/grid-api-instance";
 import { publishImages } from "@/lib/image-publication";
+import { acceptImageRead, captureImageRead, hasImageFence, recordConfirmedState, recordImageLifecycleRead, resetImageFreshnessForTests, stampImageRead, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { CONFIRMATION_READS } from "@/constants/tuning";
 import type { Image } from "@/types/image";
 import { captureLifecycleIssueRead, startImageLifecycle, useImageLifecycleStore } from "./image-lifecycle-store";
 
+const byId = vi.hoisted(() => ({ reads: [] as string[], refuse: new Set<string>() }));
 // Small rounds read by ID; the fixture serves them from the same grouped reader so one mock owns every read.
 vi.mock("@/dal/grid-api-search-adapter", () => {
+  class SearchAfterApiError extends Error { constructor(readonly kind: string, readonly status?: number) { super(kind); } }
   const apiGetByIds = vi.fn(async (_ids: string[]) => [] as Image[]);
-  return { apiGetByIds, apiGetImage: async (id: string) => { const [image] = await apiGetByIds([id]); return image && { image }; } };
+  return { apiGetByIds, SearchAfterApiError, apiGetImage: async (id: string) => {
+    byId.reads.push(id);
+    if (byId.refuse.has(id)) throw new SearchAfterApiError("refused", 419);
+    const [image] = await apiGetByIds([id]);
+    return image && { image };
+  } };
 });
 vi.mock("@/lib/grid-commands", () => ({ gridLabelEditingEnabled: () => true, executeImageLifecycle: vi.fn(async () => ({ outcome: "acknowledged" })) }));
 vi.mock("@/lib/image-publication", () => ({ publishImages: vi.fn(), hasNewerImageCopy: () => false,
-  ownsStandalonePublication: () => false, readForStandalonePublication: async () => undefined }));
+  ownsStandalonePublication: () => false, readForStandalonePublication: async () => undefined, tagStandalonePublication: (result: unknown) => result }));
 vi.mock("./enrichment-store", () => ({ attachedEnrichment: () => undefined }));
 
 const image = (id: string, state: "archived" | "deleted" | "ordinary") => ({ id,
@@ -28,7 +37,104 @@ beforeEach(() => {
   vi.stubGlobal("window", new EventTarget());
   activityIssues.setState({ entries: new Map(), imageIds: new Set() });
 });
-afterEach(() => { resetGridSessionForTests(); vi.resetAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  resetGridSessionForTests(); resetImageFreshnessForTests(); vi.resetAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals();
+  byId.reads.length = 0; byId.refuse.clear();
+});
+const stamped = (body: Image) => { stampImageRead(body, undefined, captureImageRead(), "lean"); return body; };
+
+it("a realtime read that moves the version floor does not make an older indexed body current again", () => {
+  const body = (version: string, issued: number, projection: "lean" | "full") => {
+    const read = { id: "floor", userMetadata: { archived: true, lastModified: version } } as Image;
+    stampImageRead(read, undefined, issued, projection);
+    return read;
+  };
+  recordImageLifecycleRead(body("2026-12-20T00:00:01Z", 1, "lean"));
+  const indexed = body("2026-12-20T00:00:01Z", 20, "lean");
+  expect(acceptImageRead(indexed)).toBe(indexed);
+  const realtime = body("2026-12-20T00:00:02Z", 19, "full");
+  expect(acceptImageRead(realtime)).toBe(realtime);
+  expect(acceptImageRead(indexed)).toBeUndefined();
+});
+
+it("a shown copy that fails the metadata floor is not kept to satisfy a confirmed crop", () => {
+  const crop = (lastModified: string, version: string, issued: number, withCrop: boolean) => {
+    const read = { id: "held", lastModified, userMetadata: { lastModified: version }, ...(withCrop && { exports: [{ id: "crop" }] }) } as unknown as Image;
+    stampImageRead(read, undefined, issued, "lean");
+    return read;
+  };
+  recordConfirmedState(crop("2026-12-20T00:00:01Z", "2026-12-20T00:00:01Z", 5, true), "crop", body => !!body.exports?.length);
+  const newerMetadata = crop("2026-12-20T00:00:01Z", "2026-12-20T00:00:02Z", 10, true);
+  expect(acceptImageRead(newerMetadata)).toBe(newerMetadata);
+  const shown = crop("2026-12-20T00:00:01Z", "2026-12-20T00:00:01Z", 6, true);
+  expect(acceptImageRead(crop("2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z", 11, false), shown)).not.toBe(shown);
+});
+
+it("a hold and a queued edit's reservation never delete each other's record", () => {
+  const expiry = CONFIRMATION_READS.stateHoldMs + 1;
+  const hold = (id: string) => recordConfirmedState({ id } as Image, "crop", () => true);
+  const release = watchQueuedLabelTargets(["reserved"])!;
+  hold("reserved");
+  vi.advanceTimersByTime(expiry);
+  expect(hasImageFence("reserved")).toBe(true);
+  release();
+  expect(hasImageFence("reserved")).toBe(false);
+  hold("held-first");
+  watchQueuedLabelTargets(["held-first"])!();
+  expect(hasImageFence("held-first")).toBe(true);
+  vi.advanceTimersByTime(expiry);
+  expect(hasImageFence("held-first")).toBe(false);
+});
+
+it("a later unrefreshed Search hit cannot undo a Delete confirmed by ID", async () => {
+  vi.mocked(apiGetByIds).mockImplementation(async ids => ids.map(id => stamped(image(id, "deleted"))));
+  const confirmed = vi.fn();
+  expect(startImageLifecycle("delete", ["fenced-delete"], confirmed)).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(confirmed).toHaveBeenCalledWith(["fenced-delete"]));
+  expect(byId.reads).toEqual(["fenced-delete"]);
+  const deleted = vi.mocked(publishImages).mock.calls[0][0][0].image;
+  expect(acceptImageRead(stamped(image("fenced-delete", "ordinary")), deleted)).toBe(deleted);
+  expect(acceptImageRead(stamped(image("fenced-delete", "ordinary")))).toBe(deleted);
+  vi.mocked(executeImageLifecycle).mockResolvedValueOnce({ outcome: "rejected", status: 403, errorKey: "forbidden" });
+  expect(startImageLifecycle("undelete", ["fenced-delete"])).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(acceptImageRead(stamped(image("fenced-delete", "ordinary")), deleted)).toBe(deleted);
+  // A realtime read is authoritative: another user's restore shows at once.
+  const restored = { ...image("fenced-delete", "archived"), userMetadata: { archived: true, lastModified: "2026-12-20T00:00:00Z" } } as Image;
+  stampImageRead(restored, undefined, captureImageRead(), "full");
+  expect(acceptImageRead(restored, deleted)).toBe(restored);
+});
+
+it("a by-ID body is not overtaken by an equivalent Search read issued after it", () => {
+  const body = (projection: "lean" | "full") => {
+    const read = { ...image("equivalent", "archived"), userMetadata: { archived: true, lastModified: "2026-12-20T00:00:00Z" } } as Image;
+    stampImageRead(read, undefined, captureImageRead(), projection);
+    return read;
+  };
+  recordImageLifecycleRead(body("lean"));
+  const realtime = body("full");
+  const indexed = body("lean");
+  expect(acceptImageRead(indexed)).toBe(indexed);
+  expect(acceptImageRead(realtime)).toBe(realtime);
+});
+
+it("a session refusal during by-ID confirmation stops a matching peer from publishing", async () => {
+  const peer = "refused-peer";
+  byId.refuse.add("refused-first");
+  vi.mocked(apiGetByIds).mockImplementation(async ids => {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return ids.map(id => stamped(image(id, "deleted")));
+  });
+  const confirmed = vi.fn();
+  expect(startImageLifecycle("delete", ["refused-first", peer], confirmed)).toBe(true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(useImageLifecycleStore.getState().active).toBeNull();
+  expect(byId.reads).toContain(peer);
+  expect(publishImages).not.toHaveBeenCalled();
+  expect(confirmed).not.toHaveBeenCalled();
+  useImageLifecycleStore.setState({ uncertain: new Set() });
+});
 
 it.each([1, 101, 500])("bounds lifecycle writes and readback with %i targets", async count => {
   const targets = Array.from({ length: count }, (_, index) => `rollover-${count}-${index}`);

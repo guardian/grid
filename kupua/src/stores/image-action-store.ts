@@ -11,9 +11,9 @@ import { recordAbandonment, recordDiscard } from "@/lib/recovery-issues";
 import { reconcileFullFrameIssues, recordFullFrameIssues } from "@/lib/operation-issues";
 import { executeGridCommand, observeSavedCrop, showsSavedCrop, type CropReceipt } from "@/lib/grid-commands";
 import { invalidateGridSession, isGridSessionInvalidated } from "@/lib/grid-api-instance";
-import { isImageMetadataCurrent } from "@/lib/image-read-freshness";
-import { hasNewerImageCopy, publishImages, readForStandalonePublication } from "@/lib/image-publication";
-import { apiGetByIds, SearchAfterApiError } from "@/dal/grid-api-search-adapter";
+import { isImageMetadataCurrent, recordConfirmedState } from "@/lib/image-read-freshness";
+import { hasNewerImageCopy, publishImages, readForStandalonePublication, tagStandalonePublication } from "@/lib/image-publication";
+import { apiGetByIds, apiGetImage, SearchAfterApiError } from "@/dal/grid-api-search-adapter";
 import { readConfirmations } from "@/lib/confirmation-read";
 import type { Image } from "@/types/image";
 
@@ -38,10 +38,14 @@ interface ImageActionState {
 type FullFrameCommand = PreparedImageAction["commands"][number];
 type Restored = { status: FullFrameStatus; reason?: string; receipt?: CropReceipt; lockedUntil?: number };
 const finalStatuses = new Set<FullFrameStatus>(["saved", "unchanged", "rejected", "unsent", "skipped", "uncertain"]);
+// Without a receipt the crop was sent before a reload with no answer: any full frame shows it landed.
+const shows = (image: Image, receipt: CropReceipt | undefined) => receipt ? showsSavedCrop(image, attachedEnrichment(image), receipt) : imageHasFullFrame(image);
 
 /** Full frame crops run on their own plane: they share nothing with metadata and label editing. One batch at a time. */
 export function createImageActionStore(execute = executeGridCommand,
-  readImages: (ids: string[], signal: AbortSignal) => Promise<Image[]> = apiGetByIds) {
+  readImages: (ids: string[], signal: AbortSignal) => Promise<Image[]> = apiGetByIds,
+  readImage: ((id: string, signal: AbortSignal) => Promise<Image | undefined>) | undefined = readImages === apiGetByIds
+    ? async (id, signal) => tagStandalonePublication(await apiGetImage(id, signal))?.image : undefined) {
   let batches = 0;
   let restoring = false;
   const pacing = { nextStart: 0 };
@@ -79,26 +83,30 @@ export function createImageActionStore(execute = executeGridCommand,
           else journal.set(id, { s: "done", final: { status: "uncertain" } });
         }
         if (!awaiting.size || isGridSessionInvalidated()) break;
-        const accept = (images: Image[]) => {
+        const accept = (images: Image[], full: boolean) => {
           const seen = images.flatMap(image => {
             const entry = awaiting.get(image.id);
-            return entry && (entry.receipt ? showsSavedCrop(image, attachedEnrichment(image), entry.receipt) : imageHasFullFrame(image)) && isImageMetadataCurrent(image)
+            return entry && shows(image, entry.receipt) && isImageMetadataCurrent(image)
               ? [{ image, receipt: entry.receipt }] : [];
           });
           if (!seen.length || isGridSessionInvalidated()) return;
-          for (const { image } of seen) awaiting.delete(image.id);
-          publishImages(seen.filter(({ image }) => !hasNewerImageCopy(image)).map(({ image }) => ({ image, enrichment: attachedEnrichment(image) })));
+          const fenced = new Set<string>();
+          for (const { image, receipt } of seen) {
+            awaiting.delete(image.id);
+            if (full && recordConfirmedState(image, "crop", body => shows(body, receipt))) fenced.add(image.id);
+          }
+          publishImages(seen.filter(({ image }) => !hasNewerImageCopy(image, fenced.has(image.id))).map(({ image }) => ({ image, enrichment: attachedEnrichment(image) })));
           update(new Set(seen.map(({ image }) => image.id)), "saved");
+          if (full) return;
           // The open Detail refresh must not delay confirming the batch's other crops.
-          for (const { image: { id }, receipt } of seen) if (receipt) void readForStandalonePublication(id, () => observeSavedCrop(id, receipt, STANDALONE_READ_MS)).then(full => {
-            if (full && isImageMetadataCurrent(full.image) && !hasNewerImageCopy(full.image) && !isGridSessionInvalidated()) publishImages([full]);
+          for (const { image: { id }, receipt } of seen) if (receipt) void readForStandalonePublication(id, () => observeSavedCrop(id, receipt, STANDALONE_READ_MS)).then(result => {
+            if (result && isImageMetadataCurrent(result.image) && !hasNewerImageCopy(result.image) && !isGridSessionInvalidated()) publishImages([result]);
           }, () => {});
         };
         // By-ID results are accepted as they return, so each crop shows as saved on its own.
         const refused = (error: unknown) => error instanceof SearchAfterApiError && (error.status === 401 || error.status === 419);
-        // Grouped only: a crop has no version fence, so a later-issued but unrefreshed Search read could undo a by-ID confirmation.
-        const { images, errors, byId } = await readConfirmations([...awaiting.keys()], AbortSignal.timeout(CROP_READ_TIMEOUT_MS), { grouped: readImages },
-          { onImages: accept, onError: error => { if (refused(error)) invalidateGridSession(); } });
+        const { images, errors, byId } = await readConfirmations([...awaiting.keys()], AbortSignal.timeout(CROP_READ_TIMEOUT_MS), { grouped: readImages, byId: readImage },
+          { onImages: images => accept(images, true), onError: error => { if (refused(error)) invalidateGridSession(); } });
         if (errors.some(refused)) {
           invalidateGridSession();
           const acknowledged = [...awaiting].filter(([, entry]) => entry.receipt).map(([id]) => id);
@@ -106,7 +114,7 @@ export function createImageActionStore(execute = executeGridCommand,
           journal.setMany(acknowledged.map(id => [id, { s: "done", final: { status: "acknowledged", reason: "Reload page" } }]));
           break;
         }
-        if (!byId) accept(images);
+        if (!byId) accept(images, false);
       }
     };
     const observe = (): Promise<void> => observing ??= poll().finally(() => {

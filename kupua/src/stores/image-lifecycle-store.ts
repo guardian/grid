@@ -1,13 +1,13 @@
 import { create } from "zustand";
-import { apiGetByIds, apiGetImage } from "@/dal/grid-api-search-adapter";
+import { apiGetByIds, apiGetImage, SearchAfterApiError } from "@/dal/grid-api-search-adapter";
 import { activityIssues } from "@/lib/activity-issues";
 import { BATCH_POLICY, createBatchExecution } from "@/lib/batch-execution";
 import { executeImageLifecycle, gridLabelEditingEnabled, type ImageLifecycleAction } from "@/lib/grid-commands";
-import { getLastGridSessionLoss, isGridSessionInvalidated } from "@/lib/grid-api-instance";
-import { hasNewerImageCopy, ownsStandalonePublication, publishImages, readForStandalonePublication } from "@/lib/image-publication";
+import { getLastGridSessionLoss, invalidateGridSession, isGridSessionInvalidated } from "@/lib/grid-api-instance";
+import { hasNewerImageCopy, ownsStandalonePublication, publishImages, readForStandalonePublication, tagStandalonePublication } from "@/lib/image-publication";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { attachedEnrichment } from "./enrichment-store";
-import { acceptImageRead, lockImageMetadata, recordImageLifecycleRead } from "@/lib/image-read-freshness";
+import { acceptImageRead, clearConfirmedState, lockImageMetadata, noteLifecycleIntent, recordConfirmedState, recordImageLifecycleRead } from "@/lib/image-read-freshness";
 import type { Image } from "@/types/image";
 import { readConfirmations } from "@/lib/confirmation-read";
 
@@ -28,6 +28,10 @@ const matches = (action: ImageLifecycleAction, image: Image) => action === "dele
   ? Boolean(image.softDeletedMetadata) : !image.softDeletedMetadata && image.userMetadata?.archived === true;
 
 const acknowledgedUnseen = new Map<string, ImageLifecycleAction>();
+const refusal = (error: unknown): undefined => {
+  if (error instanceof SearchAfterApiError && (error.status === 401 || error.status === 419)) invalidateGridSession();
+  return undefined;
+};
 const lifecycleIssueReads = new Set<Set<string>>();
 
 export function captureLifecycleIssueRead(ids: readonly string[]): ((images: readonly Image[]) => void) | undefined {
@@ -82,6 +86,7 @@ export function startImageLifecycle(action: ImageLifecycleAction, targetIds: rea
   if (!gridLabelEditingEnabled() || isGridSessionInvalidated() || active || !ids.length || ids.length > SELECTION_CAP
     || ids.some(id => uncertain.has(id))) return false;
   for (const request of lifecycleIssueReads) for (const imageId of ids) request.delete(imageId);
+  noteLifecycleIntent(ids);
   const progress = { id: crypto.randomUUID(), action, ids, targetIds: targets, confirmed: 0 };
   const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
   window.addEventListener("beforeunload", warn);
@@ -97,6 +102,7 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
   const { id, action, ids } = progress;
   const issues = { "not-sent": new Set<string>(), rejected: new Set<string>(), uncertain: new Set<string>(), "not-visible": new Set<string>() };
   const confirmedIds: string[] = [];
+  const confirmedById = new Set<string>();
   const pacing = { nextStart: 0 };
   const session = getLastGridSessionLoss();
   const sessionEnded = () => isGridSessionInvalidated() || getLastGridSessionLoss() !== session;
@@ -105,33 +111,40 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
       if (!awaiting.size || sessionEnded()) break;
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       if (sessionEnded()) break;
-      const accept = async (images: Image[]) => {
+      const accept = async (images: Image[], full: boolean) => {
         const seen = images.filter(image => awaiting.has(image.id) && matches(action, image));
         const entries = await Promise.all(seen.map(async image => {
+          if (full) return { image, enrichment: attachedEnrichment(image) };
           const standalone = await readForStandalonePublication(image.id,
-            () => apiGetImage(image.id, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs))).catch(() => undefined);
+            () => apiGetImage(image.id, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs))).catch(refusal);
           if (!standalone && ownsStandalonePublication(image.id)) return undefined;
           return standalone ?? { image, enrichment: attachedEnrichment(image) };
         }));
         if (sessionEnded()) return;
-        const accepted = entries.filter(entry => entry && matches(action, entry.image) && !hasNewerImageCopy(entry.image)
+        const accepted = entries.filter(entry => entry && matches(action, entry.image) && (full || !hasNewerImageCopy(entry.image))
           && acceptImageRead(entry.image) === entry.image).filter(entry => entry !== undefined);
-        for (const { image } of accepted) recordImageLifecycleRead(image);
-        publishImages(accepted);
+        const fenced = new Set<string>();
+        for (const { image } of accepted) {
+          recordImageLifecycleRead(image);
+          if (full && recordConfirmedState(image, "lifecycle", body => action === "delete" ? Boolean(body.softDeletedMetadata) : !body.softDeletedMetadata)) fenced.add(image.id);
+        }
+        // Once the realtime state is fenced, only a newer realtime copy outranks it; lagging Search copies are arbitrated by the fence.
+        publishImages(accepted.filter(({ image }) => !full || !hasNewerImageCopy(image, fenced.has(image.id))));
         for (const { image } of accepted) {
           awaiting.delete(image.id);
           issues.uncertain.delete(image.id);
           confirmedIds.push(image.id);
+          if (full) confirmedById.add(image.id);
         }
         if (accepted.length) useImageLifecycleStore.setState({ active: { ...progress, confirmed: confirmedIds.length } });
       };
       // By-ID results are accepted as they return, so progress advances image by image.
       const pending: Promise<void>[] = [];
-      // Grouped only: lifecycle fences are read-order based, so a later-issued but unrefreshed Search read could undo a by-ID confirmation.
       const { images, byId } = await readConfirmations([...awaiting], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
-        { grouped: apiGetByIds },
-        { onImages: images => { if (!sessionEnded()) pending.push(accept(images)); } });
-      if (!byId && !sessionEnded()) pending.push(accept(images));
+        { grouped: apiGetByIds, byId: async (imageId, signal) => tagStandalonePublication(await apiGetImage(imageId, signal))?.image },
+        { onImages: images => { if (!sessionEnded()) pending.push(accept(images, true)); },
+          onError: refusal });
+      if (!byId && !sessionEnded()) pending.push(accept(images, false));
       await Promise.all(pending);
     }
     for (const imageId of awaiting) if (!issues.uncertain.has(imageId)) issues["not-visible"].add(imageId);
@@ -152,6 +165,7 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
         return { stop: true, throttled: false };
       }
       const result = await executeImageLifecycle(action, imageId).finally(unlock);
+      if (result.outcome === "acknowledged" || result.outcome === "unknown") clearConfirmedState(imageId, "lifecycle");
       if (result.outcome === "acknowledged") awaiting.add(imageId);
       else if (result.outcome === "unknown") { issues.uncertain.add(imageId); awaiting.add(imageId); }
       else if (result.outcome === "rejected") issues.rejected.add(imageId);
@@ -174,9 +188,13 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
   }));
   if (confirmedIds.length && !sessionEnded()) {
     if (action === "undelete") {
-      const { markUploadDuplicatesRestored } = await import("./upload-jobs-store");
+      const { markUploadDuplicatesRestored, reconcileRestoredDuplicates } = await import("./upload-jobs-store");
       if (sessionEnded()) return;
-      markUploadDuplicatesRestored(confirmedIds);
+      markUploadDuplicatesRestored(confirmedIds.filter(imageId => !confirmedById.has(imageId)));
+      markUploadDuplicatesRestored([...confirmedById], { duplicates: false });
+      void reconcileRestoredDuplicates([...confirmedById],
+        ids => apiGetByIds(ids, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs)).catch(error => { refusal(error); throw error; }),
+        () => !sessionEnded());
     }
     if (!sessionEnded()) onConfirmed?.(confirmedIds);
   }

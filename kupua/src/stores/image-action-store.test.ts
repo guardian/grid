@@ -2,11 +2,14 @@ import { expect, it, vi } from "vitest";
 import { CROP_CONCURRENCY, CROP_UNCERTAIN_LOCK_MS } from "@/constants/tuning";
 import type { GridCommandResult } from "@/lib/grid-commands";
 import type { PreparedImageAction } from "@/lib/image-actions";
-import { attachEnrichment } from "./enrichment-store";
+import { attachedEnrichment, attachEnrichment } from "./enrichment-store";
 import type { Image } from "@/types/image";
 import { createImageActionStore, resumeFullFrameWork } from "./image-action-store";
 import { isCropBusy, resetCropSavesForTests } from "./crop-save-store";
 import { activityIssues } from "@/lib/activity-issues";
+import { acceptImageRead, captureImageRead, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { hasNewerImageCopy } from "@/lib/image-publication";
+import { useSearchStore } from "./search-store";
 
 const fullFrameIssues = () => [...activityIssues.getState().entries.values()].filter(entry => entry.kind === "full-frame");
 const receipt = (id: string) => ({ id: "0_0_1200_800", date: `2026-11-26T12:34:5${id.length}.000Z` });
@@ -49,6 +52,32 @@ it("keeps dispatching while acknowledged full frames await one batched visibilit
   expect(read.mock.calls.flatMap(([requested]) => requested).sort()).toEqual(ids);
   expect(store.getState().fullFrameBatches[0].receipts.map(item => item.status)).toEqual(["saved", "saved", "saved", "skipped"]);
   expect(fullFrameIssues()).toEqual([]);
+});
+
+it("a later unrefreshed Search read cannot hide a crop confirmed by ID", async () => {
+  const stamped = (lastModified: string, exports?: Image["exports"]) => {
+    const image = Object.assign(visible("fenced"), { lastModified }, exports && { exports });
+    stampImageRead(image, attachedEnrichment(image), captureImageRead(), "lean");
+    return image;
+  };
+  const grouped = vi.fn(async () => [] as Image[]);
+  const store = createImageActionStore(async command => ({ outcome: "acknowledged", crop: receipt((command as { imageId: string }).imageId) }),
+    grouped, async () => stamped("2026-12-20T10:00:01Z"));
+  expect(store.getState().submitFullFrame(intent(["fenced"]))).toBe(true);
+  await vi.waitFor(() => expect(store.getState().fullFrameBatches[0]).toMatchObject({ active: false, receipts: [{ status: "saved" }] }));
+  expect(grouped).not.toHaveBeenCalled();
+  expect(acceptImageRead(stamped("2026-12-20T10:00:00Z", []))?.exports).toHaveLength(1);
+  const newer = stamped("2026-12-20T10:00:02Z", []);
+  expect(acceptImageRead(newer)).toBe(newer);
+  // A lagging Search copy does not outrank the by-ID body, but one with a newer image version does.
+  const byId = stamped("2026-12-20T10:00:01Z");
+  stampImageRead(byId, attachedEnrichment(byId), 0, "full");
+  useSearchStore.setState({ results: [stamped("2026-12-20T10:00:01Z")], imagePositions: new Map([["fenced", 0]]), bufferOffset: 0 });
+  expect(hasNewerImageCopy(byId, true)).toBe(false);
+  useSearchStore.setState({ results: [stamped("2026-12-20T10:00:03Z")] });
+  expect(hasNewerImageCopy(byId, true)).toBe(true);
+  useSearchStore.setState({ results: [], imagePositions: new Map() });
+  resetImageFreshnessForTests();
 });
 
 it("after a reload sends only unsent full frames, observes acknowledged ones and locks one sent without an answer", async () => {

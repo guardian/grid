@@ -2,6 +2,7 @@ import type { Image } from "@/types/image";
 import { attachedEnrichment, attachEnrichment, type EnrichmentFields } from "@/stores/enrichment-store";
 import type { GridCommandResult } from "./grid-commands";
 import { BATCH_POLICY } from "./batch-execution";
+import { CONFIRMATION_READS } from "@/constants/tuning";
 
 interface ReadEvidence {
   issued: number;
@@ -113,7 +114,11 @@ interface ImageFact {
   witnessContested?: boolean;
   availability?: { state: NonNullable<Image["__availability"]>; issued: number };
   lifecycleRead?: number;
+  confirmedStates?: Map<ConfirmedKind, ConfirmedState>;
 }
+
+export type ConfirmedKind = "lifecycle" | "crop";
+interface ConfirmedState { image: Image; holds: (image: Image) => boolean; version?: number; timer: ReturnType<typeof setTimeout> }
 
 const facts = new Map<string, ImageFact>();
 const queuedReservations = new Map<string, number>();
@@ -131,6 +136,11 @@ export const noteEditedSinceLoad = (key: string) => { editedSinceLoad.add(key); 
 export const wasEditedSinceLoad = (key: string) => editedSinceLoad.has(key);
 const evidence = new WeakMap<object, ReadEvidence>();
 const withheldOverlays = new WeakSet<EnrichmentFields>();
+const overlayBodies = new WeakMap<EnrichmentFields, Image>();
+const contradictedOverlay = (fact: ImageFact, overlay: EnrichmentFields) => {
+  const body = overlayBodies.get(overlay);
+  return !!body && contradictsConfirmedState(fact, body);
+};
 const batchReadSequences = new WeakMap<readonly Image[], number>();
 const unavailableAuthority: EnrichmentFields = { resource: { links: [] }, actions: [] };
 let sequence = 0;
@@ -147,6 +157,8 @@ function hasActiveOperation(fact: ImageFact): boolean {
 
 export function captureImageRead(): number { return ++sequence; }
 export function getImageReadSequence(value: object | undefined): number { return value ? evidence.get(value)?.issued ?? 0 : 0; }
+/** Lean bodies come from Search, which can lag a by-ID read. */
+export function isIndexedImageRead(image: Image): boolean { return evidence.get(image)?.projection === "lean"; }
 export function stampImageBatchRead(images: readonly Image[], issued: number): void { batchReadSequences.set(images, issued); }
 export function getImageBatchReadSequence(images: readonly Image[]): number | undefined { return batchReadSequences.get(images); }
 export function hasImageFences(): boolean { return facts.size > 0; }
@@ -195,6 +207,63 @@ export function recordImageLifecycleRead(image: Image): void {
   orderingRevision++;
 }
 
+const imageVersion = (image: Image) => { const parsed = Date.parse(image.lastModified ?? ""); return Number.isFinite(parsed) ? parsed : undefined; };
+
+/**
+ * Records a state confirmed by a realtime by-ID read. Search can return the pre-write body for about a second after,
+ * so for `stateHoldMs` an indexed body is accepted only if it agrees or the image has since changed. False at capacity.
+ */
+export function recordConfirmedState(image: Image, kind: ConfirmedKind, holds: (image: Image) => boolean): boolean {
+  const existing = facts.get(image.id);
+  if (!existing && facts.size >= BATCH_POLICY.maxTouchedImages) return false;
+  const fact = existing ?? { operation: 0, command: "blocked", hasFloor: false, acceptedRead: 0, authorityRead: 0 };
+  const states = fact.confirmedStates ??= new Map();
+  clearTimeout(states.get(kind)?.timer);
+  const state: ConfirmedState = { image, holds, version: imageVersion(image), timer: setTimeout(() => {
+    if (states.get(kind) !== state) return;
+    states.delete(kind);
+    orderingRevision++;
+    // A fact that only carried this hold must not keep using freshness capacity.
+    if (!states.size && !fact.operation && !fact.hasFloor && !fact.authorityRead && !fact.availability && !fact.lifecycleRead
+      && !fact.lease && !fact.collections && !fact.ops?.size && !queuedReservations.has(image.id) && facts.get(image.id) === fact) facts.delete(image.id);
+  }, CONFIRMATION_READS.stateHoldMs) };
+  states.set(kind, state);
+  facts.set(image.id, fact);
+  orderingRevision++;
+  return true;
+}
+
+/** This tab's newest Delete/Undelete intent per image, as a read sequence: earlier reads cannot settle its Upload status. */
+const lifecycleIntents = new Map<string, number>();
+export function noteLifecycleIntent(ids: readonly string[]): void { for (const id of ids) lifecycleIntents.set(id, ++sequence); }
+export function getLifecycleIntent(id: string): number | undefined { return lifecycleIntents.get(id); }
+export function predatesLifecycleIntent(image: Image): boolean { return getImageReadSequence(image) < (lifecycleIntents.get(image.id) ?? 0); }
+
+/** This tab's next acknowledged write of the same kind replaces its confirmed state, which would otherwise hide the result. */
+export function clearConfirmedState(id: string, kind: ConfirmedKind): void {
+  const states = facts.get(id)?.confirmedStates;
+  const state = states?.get(kind);
+  if (!state) return;
+  clearTimeout(state.timer);
+  states!.delete(kind);
+  orderingRevision++;
+}
+
+function contradictsConfirmedState(fact: ImageFact | undefined, image: Image): boolean {
+  if (!fact?.confirmedStates?.size || evidence.get(image)?.projection === "full") return false;
+  const version = imageVersion(image);
+  for (const state of fact.confirmedStates.values()) {
+    if (!state.holds(image) && (state.version === undefined || version === undefined || version <= state.version)) return true;
+  }
+  return false;
+}
+
+function confirmedFallback(fact: ImageFact): Image | undefined {
+  let latest: Image | undefined;
+  for (const { image } of fact.confirmedStates?.values() ?? []) if (!latest || getImageReadSequence(image) > getImageReadSequence(latest)) latest = image;
+  return latest;
+}
+
 export function retainsEditGrant(id: string, resource: NonNullable<EnrichmentFields["resource"]>): boolean {
   const fact = facts.get(id);
   const href = resource.links.find(link => link.rel === "edits")?.href;
@@ -229,7 +298,7 @@ export function stampImageRead(image: Image, overlay: EnrichmentFields | undefin
   const stamp = { issued, projection, version: Number.isFinite(parsed) ? parsed : undefined, leases: image.leases,
     collections: image.collections, imageModified: image.lastModified };
   evidence.set(image, stamp);
-  if (overlay) evidence.set(overlay, stamp);
+  if (overlay) { evidence.set(overlay, stamp); overlayBodies.set(overlay, image); }
   if (overlay?.resource) evidence.set(overlay.resource, stamp);
 }
 
@@ -302,7 +371,7 @@ export function watchQueuedLabelTargets(ids: readonly string[]): (() => void) | 
         queuedReservations.delete(id);
         const fact = facts.get(id);
         if (fact) { fact.metadataWitness = undefined; fact.otherWitnesses = undefined; }
-        if (fact && !fact.operation && !fact.hasFloor && !fact.authorityRead && !fact.availability) facts.delete(id);
+        if (fact && !fact.operation && !fact.hasFloor && !fact.authorityRead && !fact.availability && !fact.confirmedStates?.size) facts.delete(id);
       }
     }
   };
@@ -318,7 +387,7 @@ export function discardUnsentLabelTargets(operation: number, unsent: readonly st
     // Entries that would restore to this discarded operation restore to what preceded it.
     for (const other of fact.ops!.values()) if (other.before.operation === operation) other.before = entry.before;
     if (fact.operation === operation) { fact.operation = entry.before.operation; fact.command = entry.before.command; }
-    if (!entry.before.operation && !fact.ops!.size && !fact.hasFloor && !fact.authorityRead && !fact.availability && !queuedReservations.has(id)) facts.delete(id);
+    if (!entry.before.operation && !fact.ops!.size && !fact.hasFloor && !fact.authorityRead && !fact.availability && !queuedReservations.has(id) && !fact.confirmedStates?.size) facts.delete(id);
   }
 }
 
@@ -476,6 +545,13 @@ export function isEquivalentOvertakenRead(image: Image, observed: Image): boolea
 function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: number, confirmedCollections = false): Image | undefined {
   const fact = facts.get(image.id);
   if (!fact) return image;
+  if (contradictsConfirmedState(fact, image)) {
+    if (current && !contradictsConfirmedState(fact, current) && isImageMetadataCurrent(current)
+      && (!fact.collections || collectionKey(current.collections) === fact.collections.key)) return current;
+    // The confirming body still has to pass every other fence.
+    const fallback = confirmedFallback(fact);
+    return fallback && acceptRead(fallback, current);
+  }
   const stamp = evidence.get(image);
   if (fact.lifecycleRead && (!stamp || stamp.issued < fact.lifecycleRead)) {
     return current && getImageReadSequence(current) >= fact.lifecycleRead ? current : undefined;
@@ -491,8 +567,11 @@ function acceptRead(image: Image, current?: Image, confirmedLeaseOperation?: num
   if (stamp.issued === fact.acceptedRead && !confirmed && !confirmedCollections && !fact.collections) return image;
   const projection = metadataProjection(image);
   if (fact.hasFloor && (stamp.version === undefined || (fact.floor !== undefined && stamp.version <= fact.floor))) {
-    const sameProjection = stamp.issued >= fact.acceptedRead && stamp.version === fact.floor && projection === fact.projection;
+    // A realtime read that is equivalent to a later indexed one is not older evidence.
+    const sameProjection = (stamp.issued >= fact.acceptedRead || stamp.projection === "full") && stamp.version === fact.floor && projection === fact.projection;
     if (!sameProjection) return retained;
+    // Equivalent to the body already accepted; it must not move the read-order floor backwards.
+    if (stamp.issued < fact.acceptedRead) return image;
   }
   if (!fact.hasFloor || stamp.version !== fact.floor) orderingRevision++;
   fact.hasFloor = true;
@@ -522,6 +601,7 @@ export function acceptObservedImages(images: Image[], operation: number, confirm
   return images.flatMap(image => {
     const owns = facts.get(image.id)?.operation === operation || !!facts.get(image.id)?.ops?.has(operation);
     if (!owns && !activeGroups.get(operation)?.includes(image.id)) return [];
+    if (contradictsConfirmedState(facts.get(image.id), image)) return [];
     const membership = confirmedCollections?.(image);
     if (membership && !owns) return [];
     const accepted = acceptRead(image, undefined, confirmedLease?.(image) ? operation : undefined, membership);
@@ -533,6 +613,7 @@ export function acceptImageOverlay(id: string, overlay: EnrichmentFields, curren
   const fact = facts.get(id);
   if (!fact) return overlay;
   if (fact.availability) return unavailableAuthority;
+  if (contradictedOverlay(fact, overlay)) return current ?? unavailableAuthority;
   const stamp = evidence.get(overlay);
   if (fact.lifecycleRead && (!stamp || stamp.issued < fact.lifecycleRead)) {
     return current && getImageReadSequence(current) >= fact.lifecycleRead ? current : unavailableAuthority;
@@ -573,7 +654,7 @@ export function resolveImageOverlay(image: Image, ...overlays: (EnrichmentFields
   let latest = Math.max(fact.operation, fact.authorityRead);
   for (const overlay of overlays) {
     const stamp = overlay && evidence.get(overlay);
-    if (overlay && stamp && stamp.issued >= latest && leaseCurrent(fact, stamp)) {
+    if (overlay && stamp && stamp.issued >= latest && leaseCurrent(fact, stamp) && !contradictedOverlay(fact, overlay)) {
       latest = stamp.issued;
       accepted = fact.hasFloor && stamp.issued !== fact.acceptedRead && (stamp.version === undefined || fact.floor === undefined || stamp.version < fact.floor)
         ? unavailableAuthority : collectionOverlay(fact, overlay);
@@ -583,6 +664,8 @@ export function resolveImageOverlay(image: Image, ...overlays: (EnrichmentFields
 }
 
 export function resetImageFreshnessForTests(): void {
+  for (const fact of facts.values()) for (const state of fact.confirmedStates?.values() ?? []) clearTimeout(state.timer);
+  lifecycleIntents.clear();
   metadataLockTails.clear();
   facts.clear();
   editedSinceLoad.clear();

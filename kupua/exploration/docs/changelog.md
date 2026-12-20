@@ -24,6 +24,29 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 20 December 2026 - Confirm Full Frame and Delete/Undelete By ID
+
+Full frame and Delete/Undelete now use the shared confirmation read, so small
+rounds confirm by ID and Activity advances image by image. Delete and Undelete
+do not change the image version, so the old read-order fence could let a later
+but unrefreshed Search body undo a by-ID confirmation. A by-ID confirmation now
+records the confirmed state (deletion marker, or the saved crop) per kind; for
+`stateHoldMs` an indexed body that contradicts it is ignored unless the image
+version is newer, and the shown copy or the confirming body (subject to the
+other fences) stays. Realtime reads are never held, and only this tab's next
+acknowledged lifecycle write replaces the lifecycle state. Overlays from
+contradicting bodies are withheld with them. A by-ID confirmation is not vetoed
+by a later lagging Search copy, but a later realtime copy or a newer image
+version still wins publication. A realtime read equivalent to a later indexed
+one no longer delays confirmation, and a fact created only for a hold is
+released when the hold ends.
+
+A restored Upload duplicate keeps its batch place until a Search read shows it
+restored, from lifecycle confirmation, Detail and Search alike; a read issued
+before a later Delete or Undelete of the same image cannot settle it. Lifecycle
+confirmation, its Detail follow-up and the Upload reconciliation now stop on a
+401/419 instead of ignoring it.
+
 ### 20 December 2026 - Confirm Small Rounds By ID
 
 A shared confirmation read now reads up to 50 due images by ID, which sees a

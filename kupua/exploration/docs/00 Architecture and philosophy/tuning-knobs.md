@@ -483,6 +483,8 @@ clusters use the default 100,000 (overridden by `start.sh --use-TEST`).
 | `rightsTickMs` | 250 | Tab-wide tick that staggered Rights saves share |
 | `rightsReadTimeoutMs` | 3000 | Usage Rights readback only: each read is abandoned this long after it is sent; queued reads get their full time |
 | `CROP_READ_TIMEOUT_MS` | 5000 | Full frame only: one confirmation read is abandoned after this; polling continues until `CROP_VISIBILITY_MS` |
+| `stateHoldMs` | 5000 | After a by-ID confirmation of Delete/Undelete or a Full frame crop, Search bodies that contradict it are ignored this long unless the image has changed since |
+| `indexAgreementScheduleMs` | 0…5000 | Reads until Search agrees, where a workflow itself reads through Search (a restored Upload duplicate keeps its batch place meanwhile) |
 
 **Why by ID:** a grouped read (`POST /images/mget`) is a search and sees a
 write only after the index refreshes (about 1 s). A by-ID read
@@ -497,6 +499,13 @@ them, timing verified completion, app read volume and a competing edit. Pick
 the smallest value past which completion stops improving. `byIdConcurrency`
 shares the editing read budget (`BATCH_POLICY.maxConcurrentReads`, 6), so
 raising it alone gains little for metadata saves.
+
+**Why `stateHoldMs` is 5 s:** Search usually catches up about 1 s after a
+write, so 5 s leaves margin without hiding someone else's later change for
+long. Delete and Undelete do not change the image's version, so a hold is the
+only way to tell an unrefreshed Search body from a real reversal; realtime
+reads are never held. Kahuna has no such guard (a stale Search result simply
+shows the old state until refresh), so any bounded hold is already stricter.
 
 ---
 
