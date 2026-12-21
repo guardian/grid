@@ -13,7 +13,7 @@ import {
 import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
   ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, GRID_READY_FILE, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL,
-  LOCALSTACK_PORT, MEDIA_API_URL, OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
+  LOCALSTACK_PORT, MEDIA_API_URL, OIDC_HOST, OIDC_ISSUER, SERVICE_CONFIGS,
 } from '../constants.ts';
 import { buildImage, resolveDockerBuildEnv } from '../docker-build.ts';
 import {
@@ -176,7 +176,8 @@ export async function startStack(
           // The container builds Kahuna and stages the services while LocalStack and
           // Elasticsearch start, then waits for release:grid before launching them.
           step('start:grid', async ({ network }) => {
-            const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...GRID_S3_HOSTS] : [];
+            // Without Chekov, Grid reaches the OIDC issuer through the host's dev-nginx.
+            const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...GRID_S3_HOSTS] : [OIDC_HOST];
             const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyHosts));
             gridExitWatch = watchGridExit(grid);
           }),
@@ -193,7 +194,7 @@ export async function startStack(
             }),
             step('seed:config', ({ aws, core }) => seedBuckets(aws.s3, core, signal)),
             step('seed:auth', ({ aws, auth }) => seedAuthBuckets(aws.s3, auth, {
-              oidcIssuer: getOidcIssuer(proxy),
+              oidcIssuer: OIDC_ISSUER,
               addSecrets: diagnostics.addSecrets,
               signal,
             })),
@@ -205,7 +206,8 @@ export async function startStack(
             step('generate:config', async (ctx) => {
               if (proxy) assertGridS3Hosts(ctx.core);
               generateServiceConfig(CONFIG_DIR, ctx.core, ctx.auth, proxy);
-              ctx.caRoot = proxy ? prepareChekov(CONFIG_DIR) : undefined;
+              // Grid trusts the mkcert CA in both modes: it reaches the OIDC issuer over HTTPS.
+              ctx.caRoot = prepareChekov(CONFIG_DIR);
             }),
           ]),
           step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
@@ -238,8 +240,7 @@ export async function startStack(
       ]),
       createBuildAndStartTask('imgops', IMGOPS_CONTEXT, IMGOPS_IMAGE,
         (image, network) => imgopsContainer(image, network, proxy)),
-      createBuildAndStartTask('oidc', OIDC_CONTEXT, OIDC_IMAGE,
-        (image, network) => oidcContainer(image, network, proxy), 'OIDC provider'),
+      step('start:oidc', ({ network }) => startContainer('oidc', oidcContainer(network))),
     ]),
     { ...step('check:routes', ({ chekov }) => registerChekovAliases(chekov!, signal)), enabled: proxy },
   ];

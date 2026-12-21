@@ -1,20 +1,24 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ApplicationContainer, ChekovContainer, LocalAwsContainer } from '@guardian/end-to-end-testing';
+import {
+  ApplicationContainer, ChekovContainer, LocalAwsContainer, OidcProviderContainer,
+} from '@guardian/end-to-end-testing';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedNetwork } from 'testcontainers';
 import { CHEKOV_IMAGE } from './chekov.ts';
 import {
-  DOMAIN, EMAIL_DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
+  DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
   GRID_IMAGE, IMGOPS_ALIAS, IMGOPS_NGINX_CONF, IMGOPS_PORT,
   LOCALSTACK_ALIAS, LOCALSTACK_IMAGE, LOCALSTACK_PORT,
-  OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_HOST, OIDC_LOCAL_HOST, OIDC_PORT,
-  REGION, REPO_ROOT, SERVICE_CONFIGS, getOidcIssuer,
+  OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_PORT,
+  REGION, REPO_ROOT, SERVICE_CONFIGS,
 } from '../constants.ts';
 
 const ROLE_LABEL = 'uk.co.guardian.grid.role';
 const LOCALSTACK_SERVICES = 'cloudformation,cloudwatch,dynamodb,kinesis,s3,sns,sqs,iam';
+// The port OidcProviderContainer listens on.
+const OIDC_CONTAINER_PORT = 8080;
 
 export function elasticsearchContainer(network: StartedNetwork): GenericContainer {
   return new GenericContainer(ELASTICSEARCH_IMAGE)
@@ -143,36 +147,20 @@ export function gridContainer(
     .withStartupTimeout(10_000);
 }
 
-export function oidcContainer(image: GenericContainer, network: StartedNetwork, proxy: boolean): GenericContainer {
-  const container = image
-    .withNetwork(network)
-    .withLabels({
-      [ROLE_LABEL]: 'the local OIDC provider',
-      ...(proxy ? { 'devcontainer.hostname': 'oidc', 'devcontainer.application.port': String(OIDC_PORT) } : {}),
-    })
-    .withEnvironment({
-      DOMAIN,
-      EMAIL_DOMAIN,
-      OIDC_CLIENT_ID,
-      OIDC_CLIENT_SECRET,
-      OIDC_ISSUER: getOidcIssuer(proxy),
-      OIDC_TRUST_PROXY: String(proxy),
-    })
-    .withCopyFilesToContainer([
-      {
-        source: path.join(REPO_ROOT, 'e2e-tests', 'fixtures', 'auth', 'users.json'),
-        target: '/etc/grid/users.json',
-      },
-    ])
-    .withExposedPorts({ container: OIDC_PORT, host: OIDC_PORT })
-    .withWaitStrategy(
-      Wait.forHttp('/.well-known/openid-configuration', OIDC_PORT, { abortOnContainerExit: true })
-        .withHeaders(proxy ? { Host: OIDC_HOST, 'X-Forwarded-Proto': 'https' } : {})
-        .forStatusCode(200),
-    )
-    .withStartupTimeout(60_000);
-
-  return proxy ? container : container.withNetworkAliases(OIDC_LOCAL_HOST);
+export function oidcContainer(network: StartedNetwork): GenericContainer {
+  return new OidcProviderContainer({
+    name: 'grid-oidc-provider',
+    network,
+    hostname: 'oidc.media',
+    domain: DOMAIN,
+    userListPath: path.join(REPO_ROOT, 'e2e-tests', 'fixtures', 'auth', 'users.json'),
+    allowedRedirectUris: [`https://media-auth.${DOMAIN}/oauthCallback`],
+    clientId: OIDC_CLIENT_ID,
+    clientSecret: OIDC_CLIENT_SECRET,
+  })
+    .withLabels({ [ROLE_LABEL]: 'the local OIDC provider' })
+    // Fixed host port, so an external dev-nginx can map the `oidc.media` prefix to it.
+    .withExposedPorts({ container: OIDC_CONTAINER_PORT, host: OIDC_PORT });
 }
 
 export function chekovContainer(

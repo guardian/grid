@@ -16,14 +16,9 @@ export const AUTH_STACK_NAME = 'grid-dev-auth';
 export const OIDC_CLIENT_ID = 'grid-local-id';
 export const OIDC_CLIENT_SECRET = 'grid-local-secret';
 export const OIDC_PORT = 9014;
-export const OIDC_HOST = `oidc.${DOMAIN}`;
-export const OIDC_LOCAL_HOST = 'oidc.localhost';
-export function getOidcIssuer(proxy: boolean): string {
-  return proxy ? `https://${OIDC_HOST}` : `http://${OIDC_LOCAL_HOST}:${OIDC_PORT}`;
-}
-export const OIDC_ISSUER = getOidcIssuer(process.env.GRID_PROXY !== 'false');
-export const OIDC_CONTEXT = path.join(REPO_ROOT, 'dev', 'oidc-provider');
-export const OIDC_IMAGE = 'grid-e2e-oidc-provider';
+export const OIDC_HOST = `oidc.media.${DOMAIN}`;
+/** Served by Chekov, or by an external dev-nginx with `GRID_PROXY=false`. */
+export const OIDC_ISSUER = `https://${OIDC_HOST}`;
 export const TEST_ACCOUNTS = {
   fullAccess: `grid-e2e-account@${EMAIL_DOMAIN}`,
   restricted: `grid-e2e-restricted-account@${EMAIL_DOMAIN}`,

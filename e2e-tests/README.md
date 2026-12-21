@@ -7,8 +7,9 @@ step definitions in [`steps/`](steps).
 Stack code lives in [`setup/`](setup), static data in [`fixtures/`](fixtures), and
 Dockerfiles and entrypoints in [`container-images/`](container-images). Search scenario
 planning notes live in [`docs/search/`](docs/search), and generated files go under
-`target/`. The stack also uses Grid's [`dev/`](../dev) CloudFormation templates, local
-OIDC provider, and imgops image, and builds Grid from the repository root.
+`target/`. The stack also uses Grid's [`dev/`](../dev) CloudFormation templates and imgops
+image, the OIDC provider image from `@guardian/end-to-end-testing`, and builds Grid from the
+repository root.
 
 ## Running the tests
 
@@ -93,19 +94,18 @@ network alias and port 9008 remain available. The shared local-development nginx
 configuration and imgops-to-LocalStack upstream are unchanged.
 
 The harness applies both development CloudFormation templates to LocalStack, seeds Panda
-settings and permissions from [`fixtures/`](fixtures), and builds the local provider from
-[`dev/oidc-provider`](../dev/oidc-provider). Browser scenarios sign in through Panda and
+settings and permissions from [`fixtures/`](fixtures), and starts the published OIDC provider
+image from `@guardian/end-to-end-testing` with the users in
+[`fixtures/auth/users.json`](fixtures/auth/users.json). Browser scenarios sign in through Panda and
 OIDC as `grid-e2e-account@guardian.co.uk`; authentication is not bypassed. The provider
-is served through Chekov at `https://oidc.local.dev-gutools.co.uk`, which forwards to
-the provider's HTTP port 9014. Chekov discovers the `oidc` hostname directly, without
+is served at `https://oidc.media.local.dev-gutools.co.uk`, which forwards to the provider's
+port 8080, published on host port 9014. Chekov discovers the `oidc.media` hostname directly, without
 an extra alias. Grid resolves the issuer through `host-gateway`, not a provider network
-alias. Stack startup checks OIDC discovery over verified HTTPS,
-and only Chekov mode sets `OIDC_TRUST_PROXY=true` for secure cookies and redirects.
-With `GRID_PROXY=false`, OIDC retains its direct `http://oidc.localhost:9014` issuer
-and container network alias; no OIDC dev-nginx mapping is needed. Use the same
+alias. Stack startup checks OIDC discovery over verified HTTPS.
+With `GRID_PROXY=false`, the issuer is unchanged and is served by the external dev-nginx's
+`oidc.media` mapping to port 9014 (not in `dev/nginx-mappings.yml`), so Grid trusts the mkcert CA in that mode too. Use the same
 `GRID_PROXY=false` setting when running tests against that stack. Normal local
-development retains the provider's `http://localhost:9014` default and does not
-enable proxy trust.
+development still uses [`dev/oidc-provider`](../dev/oidc-provider) at `http://localhost:9014`.
 
 Sign-in happens once per run, in the `auth` setup project
 ([`setup/auth.setup.ts`](setup/auth.setup.ts)), which signs in every test account and saves
