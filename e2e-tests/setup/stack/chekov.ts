@@ -8,7 +8,7 @@ import { DOMAIN, IMGOPS_HOST, OIDC_HOST, SERVICE_CONFIGS } from '../constants.ts
 export const CHEKOV_IMAGE = 'ghcr.io/guardian/chekov/nginx:sha-4841ed355fb10451dc697ef164a59fba01f7dfbc';
 
 const LOCALSTACK_ROUTE = {
-  sourceHostname: `grid-localstack.${DOMAIN}`,
+  sourceHostname: `localstack.grid.${DOMAIN}`,
   alias: `localstack.media.${DOMAIN}`,
   healthPath: '/_localstack/health',
 };

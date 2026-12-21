@@ -13,7 +13,7 @@ import {
 import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
   ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, GRID_READY_FILE, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL,
-  MEDIA_API_URL, OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
+  LOCALSTACK_PORT, MEDIA_API_URL, OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
 } from '../constants.ts';
 import { buildImage, resolveDockerBuildEnv } from '../docker-build.ts';
 import {
@@ -183,7 +183,7 @@ export async function startStack(
           sequence('LocalStack', [
             step('start:localstack', async (ctx) => {
               const localstack = await startContainer('localstack', localstackContainer(ctx.network));
-              ctx.aws = provisioningClients(localstack.getConnectionUri());
+              ctx.aws = provisioningClients(`http://${localstack.getHost()}:${localstack.getMappedPort(LOCALSTACK_PORT)}`);
             }),
             step('provision:core', async (ctx) => {
               ctx.core = await createCoreStack(ctx.aws.cfn, signal);

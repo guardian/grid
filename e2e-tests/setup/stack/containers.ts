@@ -1,8 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ApplicationContainer } from '@guardian/end-to-end-testing';
-import { LocalstackContainer } from '@testcontainers/localstack';
+import { ApplicationContainer, LocalAwsContainer } from '@guardian/end-to-end-testing';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedNetwork } from 'testcontainers';
 import { CHEKOV_IMAGE } from './chekov.ts';
@@ -35,22 +34,26 @@ export function elasticsearchContainer(network: StartedNetwork): GenericContaine
     .withStartupTimeout(180_000);
 }
 
-export function localstackContainer(network: StartedNetwork): LocalstackContainer {
-  return new LocalstackContainer(LOCALSTACK_IMAGE)
-    .withNetwork(network)
+export function localstackContainer(network: StartedNetwork): GenericContainer {
+  return new LocalAwsContainer({
+    image: LOCALSTACK_IMAGE,
+    name: 'grid-localstack',
+    network,
+    hostname: 'localstack.grid',
+    containerPort: LOCALSTACK_PORT,
+  })
     .withNetworkAliases(LOCALSTACK_ALIAS)
-    .withLabels({ [ROLE_LABEL]: 'LocalStack', 'devcontainer.hostname': 'grid-localstack', 'devcontainer.application.port': String(LOCALSTACK_PORT) })
+    .withLabels({ [ROLE_LABEL]: 'LocalStack' })
+    // Fixed host port, so a stack started by `dev.ts` can be reached without a container handle.
     .withExposedPorts({ container: LOCALSTACK_PORT, host: LOCALSTACK_PORT })
     .withEnvironment({
       SERVICES: LOCALSTACK_SERVICES,
-      DEFAULT_REGION: REGION,
-      KINESIS_ERROR_PROBABILITY: '0.0',
+      AWS_DEFAULT_REGION: REGION,
       // Make resource URLs resolve via the network alias so the
       // app container can reach them, and keep queue URLs path-style.
       LOCALSTACK_HOST: `${LOCALSTACK_ALIAS}:${LOCALSTACK_PORT}`,
       SQS_ENDPOINT_STRATEGY: 'path',
-    })
-    .withStartupTimeout(120_000);
+    });
 }
 
 /**
