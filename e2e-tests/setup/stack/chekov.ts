@@ -53,17 +53,6 @@ export function assertGridS3Hosts({ ImageBucket, ImageOriginBucket }: Record<str
   }
 }
 
-export function gridRouteLabels(): Record<string, string> {
-  return {
-    'devcontainer.metadata': JSON.stringify({
-      forwardPorts: Object.values(SERVICE_CONFIGS).map(({ port }) => port),
-      portsAttributes: Object.fromEntries(
-        Object.values(SERVICE_CONFIGS).map(({ port, primaryHostname }) => [port, { label: primaryHostname }]),
-      ),
-    }),
-  };
-}
-
 export function s3BucketHosts(coreStackProps: Record<string, string>): string[] {
   return Object.entries(coreStackProps)
     .filter(([resource]) => resource.endsWith('Bucket'))

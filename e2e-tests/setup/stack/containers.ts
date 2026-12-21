@@ -1,10 +1,11 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { ApplicationContainer } from '@guardian/end-to-end-testing';
 import { LocalstackContainer } from '@testcontainers/localstack';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedNetwork } from 'testcontainers';
-import { CHEKOV_IMAGE, gridRouteLabels } from './chekov.ts';
+import { CHEKOV_IMAGE } from './chekov.ts';
 import {
   DOMAIN, EMAIL_DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
   GRID_IMAGE, IMGOPS_ALIAS, IMGOPS_NGINX_CONF, IMGOPS_PORT,
@@ -77,38 +78,11 @@ export function imgopsContainer(image: GenericContainer, network: StartedNetwork
 }
 
 /**
- * Reuse the host's npm, bun and sbt dependency caches so the container does not re-download
- * dependencies on every run. The devenv exposes persistent sbt cache dirs via env vars;
- * we also accept the standard user locations. Mounts are skipped when the host dir is
- * absent, so local runs without an existing cache remain unaffected.
+ * Resolves a host dependency cache dir so the container does not re-download dependencies
+ * on every run, or undefined when it is absent so runs without an existing cache are unaffected.
  */
-function dependencyCacheBindMounts(): { source: string; target: string; mode: 'rw' }[] {
-  const candidates: { host: string | undefined; target: string }[] = [
-    {
-      host: path.join(os.homedir(), '.npm'),
-      target: '/root/.npm',
-    },
-    {
-      host: path.join(os.homedir(), '.bun', 'install', 'cache'),
-      target: '/root/.bun/install/cache',
-    },
-    {
-      host: process.env.DEVENV_COURSIER_CACHE_MOUNT_DIR ?? path.join(os.homedir(), '.cache', 'coursier', 'v1'),
-      target: '/root/.cache/coursier/v1',
-    },
-    {
-      host: process.env.DEVENV_IVY_CACHE_MOUNT_DIR ?? path.join(os.homedir(), '.ivy2', 'cache'),
-      target: '/root/.ivy2/cache',
-    },
-  ];
-
-  return candidates.flatMap(({ host, target }) => {
-    if (!host || !fs.existsSync(host)) {
-      return [];
-    }
-    const source = fs.realpathSync.native(host);
-    return [{ source, target, mode: 'rw' as const }];
-  });
+function hostCacheDir(dir: string): string | undefined {
+  return fs.existsSync(dir) ? fs.realpathSync.native(dir) : undefined;
 }
 
 /**
@@ -121,22 +95,35 @@ export function gridContainer(
   configDir: string,
   proxyHosts: string[],
 ): GenericContainer {
-  return new GenericContainer(GRID_IMAGE)
-    .withNetwork(network)
+  const bunCacheDir = hostCacheDir(path.join(os.homedir(), '.bun', 'install', 'cache'));
+
+  return new ApplicationContainer({
+    image: GRID_IMAGE,
+    name: 'grid-services',
+    network,
+    exposedPorts: Object.values(SERVICE_CONFIGS).map(({ port, primaryHostname }) => ({
+      port: { container: port, host: port },
+      hostNames: [primaryHostname],
+    })),
+    healthCheckPort: SERVICE_CONFIGS.kahuna.port,
+    healthCheckPath: '/management/healthcheck',
+    // Both images run the services from source with sbt, so mount the repo over
+    // /build. CI compiles once and runs; dev recompiles live on host edits.
+    projectHostPath: REPO_ROOT,
+    projectContainerPath: '/build',
+    coursierCacheDir: hostCacheDir(
+      process.env.DEVENV_COURSIER_CACHE_MOUNT_DIR ?? path.join(os.homedir(), '.cache', 'coursier', 'v1'),
+    ),
+    ivyCacheDir: hostCacheDir(process.env.DEVENV_IVY_CACHE_MOUNT_DIR ?? path.join(os.homedir(), '.ivy2', 'cache')),
+    npmCacheDir: hostCacheDir(path.join(os.homedir(), '.npm', '_cacache')),
+  })
     .withExtraHosts(proxyHosts.map((host) => ({ host, ipAddress: 'host-gateway' })))
-    .withLabels({ [ROLE_LABEL]: 'the Grid services', ...gridRouteLabels() })
-    .withExposedPorts(
-      ...Object.values(SERVICE_CONFIGS).map(({ port }) => ({ container: port, host: port })),
-    )
+    .withLabels({ [ROLE_LABEL]: 'the Grid services' })
     .withBindMounts([
       // Services read config from ~/.grid; /etc/grid is honoured too. Mount both.
       { source: configDir, target: '/root/.grid', mode: 'ro' },
       { source: configDir, target: '/etc/grid', mode: 'ro' },
-      // Both images run the services from source with sbt, so mount the repo over
-      // /build. CI compiles once and runs; dev recompiles live on host edits.
-      { source: REPO_ROOT, target: '/build', mode: 'rw' as const },
-      // Reuse host dependency caches when present, so runs avoid re-downloading deps.
-      ...dependencyCacheBindMounts(),
+      ...(bunCacheDir ? [{ source: bunCacheDir, target: '/root/.bun/install/cache', mode: 'rw' as const }] : []),
     ])
     .withEnvironment({
       AWS_ACCESS_KEY_ID: 'test',
@@ -147,8 +134,8 @@ export function gridContainer(
       // The entrypoint builds, then waits for GRID_READY_FILE before launching the services.
       GRID_WAIT_FOR_STACK: 'true',
     })
-    // Waiting on the healthchecks here would collapse every service into one opaque wait;
-    // the first line of output is enough to hand over to the per-service checks below.
+    // Replaces ApplicationContainer's healthcheck wait: the services only launch once the
+    // stack is ready, and the per-service checks below report each one separately.
     .withWaitStrategy(Wait.forLogMessage(/./))
     .withStartupTimeout(10_000);
 }
