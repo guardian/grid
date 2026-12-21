@@ -2012,6 +2012,25 @@ describe("metadata edit execution", () => {
     } finally { operation.stopRemaining(); operation.cancelObservation(); vi.useRealTimers(); }
   });
 
+  it.each(["current", "old", "unknown"] as const)("observes explicit filing with %s evidence alongside unrelated memberships", async evidence => {
+    const filedAt = "2026-11-06T00:02:00Z";
+    const image = { ...observedImage(), collections: [
+      { pathId: "news", actionData: { date: evidence === "old" ? "2026-11-06T00:01:00Z" : filedAt } }, { pathId: "desk" },
+    ] };
+    const publishImages = vi.fn();
+    const operation = createMetadataOperation(async () => ({ outcome: evidence === "unknown" ? "unknown" : "acknowledged",
+      expected: { filedCollections: ["news"], "filed:news": evidence === "unknown" ? "" : filedAt } }), {
+      readImages: async () => [image], publishImages,
+    });
+    try {
+      await operation.confirm({ fieldId: "collections", action: "add", value: ["news"], targetIds: ["first"] },
+        new Map([["first", { resource, collectionGrant: true }]]));
+      expect(operation.getSnapshot()?.items[0]?.observation).toBe(evidence === "current" ? "observed" : "pending");
+      if (evidence === "current") expect(publishImages).toHaveBeenCalledWith([image]);
+      else expect(publishImages).not.toHaveBeenCalled();
+    } finally { operation.cancelObservation(); }
+  });
+
   it("keeps observed collections and their grants separate from newer metadata on stale projections", async () => {
     const first = "2026-11-06T00:01:00Z", later = "2026-11-06T00:02:00Z";
     const read = (paths: string[], lastModified: string, credit = "old") => {

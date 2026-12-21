@@ -144,15 +144,20 @@ export function createMetadataOperation(
       intent = perImageIntents?.get(image.id) ?? intent;
       if (intent.fieldId === "archived") return image.userMetadata?.archived === (intent.value === "archive");
       if (intent.fieldId === "collections") {
-        const expected = result && "expected" in result && result.expected?.collections;
-        if (!Array.isArray(expected) || image.collections?.length !== expected.length) return false;
+        const evidence = result && "expected" in result ? result.expected : undefined;
+        if (!image.collections) return false;
         const actual = new Map(image.collections.map(member => [member.pathId, member]));
-        return actual.size === expected.length && expected.every(path => {
-          const member = actual.get(path);
-          if (!member) return false;
-          const date = result && "expected" in result && result.expected?.[`filed:${path}`];
-          return date === undefined || typeof date === "string" && Number.isFinite(Date.parse(date)) && Date.parse(member.actionData?.date ?? "") === Date.parse(date);
-        });
+        if (actual.size !== image.collections.length) return false;
+        const matchesDate = (path: string, date: unknown) => typeof date === "string" && Number.isFinite(Date.parse(date))
+          && Date.parse(actual.get(path)?.actionData?.date ?? "") === Date.parse(date);
+        if (Array.isArray(evidence?.filedCollections)) {
+          return evidence.filedCollections.length > 0 && evidence.filedCollections.every(path => matchesDate(path, evidence[`filed:${path}`]));
+        }
+        return Array.isArray(evidence?.collections) && actual.size === evidence.collections.length
+          && evidence.collections.every(path => {
+            const date = evidence[`filed:${path}`];
+            return actual.has(path) && (date === undefined || matchesDate(path, date));
+          });
       }
       if (intent.fieldId === "photoshoot") return matchesPhotoshoot(image, intent.value);
       if (intent.fieldId === "leases") {

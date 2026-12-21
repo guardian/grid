@@ -423,15 +423,19 @@ async function executeCollectionChange(command: z.infer<typeof collectionSchema>
     const image = z.object({ data: z.object({ id: z.string(), collections: z.array(z.object({ data: collectionData, actions: z.array(collectionAction).optional() })) }), actions: z.array(collectionAction).optional() }).parse(await read.json());
     if (image.data.id !== command.imageId) return blocked;
     const add = command.action === "add";
-    const sourceUrl = gridServiceUrl("collections", origin + path, path, origin);
-    if (!sourceUrl) return blocked;
-    const source = await fetch(sourceUrl, options);
-    if (!source.ok && source.status !== 404) return failure(source, false);
-    const sourceBody = await source.json();
-    const missing = parseArgoErrorBody(sourceBody);
-    if (!source.ok && (image.data.collections.length || missing.errorKey !== "not-found" || missing.errorMessage !== "No collections found")) return blocked;
-    const sourceMembers = source.ok ? z.object({ data: z.array(collectionData) }).parse(sourceBody).data : [];
+    const explicitFiling = add && !(command.operation === "edit-memberships" && command.fillMissing);
     const members = new Map(image.data.collections.map(member => [member.data.pathId, member]));
+    let sourceMembers = image.data.collections.map(member => member.data);
+    if (!explicitFiling) {
+      const sourceUrl = gridServiceUrl("collections", origin + path, path, origin);
+      if (!sourceUrl) return blocked;
+      const source = await fetch(sourceUrl, options);
+      if (!source.ok && source.status !== 404) return failure(source, false);
+      const sourceBody = await source.json();
+      const missing = parseArgoErrorBody(sourceBody);
+      if (!source.ok && (image.data.collections.length || missing.errorKey !== "not-found" || missing.errorMessage !== "No collections found")) return blocked;
+      sourceMembers = source.ok ? z.object({ data: z.array(collectionData) }).parse(sourceBody).data : [];
+    }
     const current = new Set(sourceMembers.map(member => member.pathId));
     if (members.size !== image.data.collections.length || current.size !== sourceMembers.length || members.size !== current.size || sourceMembers.some(item =>
       item.pathId !== item.path.join("/").toLowerCase() || JSON.stringify(members.get(item.pathId)?.data.path) !== JSON.stringify(item.path))) return blocked;
@@ -459,26 +463,28 @@ async function executeCollectionChange(command: z.infer<typeof collectionSchema>
       steps.push({ key, url, body });
     }
     const filingDates: Record<string, string> = {};
-    const expected = () => ({ collections: [...current], ...filingDates });
+    const expected = (): MetadataExpected => explicitFiling
+      ? { filedCollections: Object.keys(filingDates).map(key => key.slice("filed:".length)), ...filingDates }
+      : { collections: [...current] };
     for (const [index, step] of steps.entries()) {
       const labelSteps = { acknowledged: index, rejected: 0, uncertain: 0, notSent: steps.length - index };
-      if (options.signal.aborted || isGridSessionInvalidated()) return index ? { outcome: "partial", expected: { collections: [...current] }, labelSteps, reason: isGridSessionInvalidated() ? "reload-required" : "unavailable" } : blocked;
+      if (options.signal.aborted || isGridSessionInvalidated()) return index ? { outcome: "partial", expected: expected(), labelSteps, reason: isGridSessionInvalidated() ? "reload-required" : "unavailable" } : blocked;
       if (!index && canSend?.() === false) return { outcome: "blocked", reason: "stopped" };
       dispatched = true;
       let failed: Awaited<ReturnType<typeof failure>> | undefined;
       try {
         const response = await sendWrite(step.url, { ...options, method, ...(step.body && { headers: { "Content-Type": "application/json" }, body: step.body }) });
         if (!response.ok) failed = await failure(response, true);
-        if (response.ok && add && members.has(step.key)) {
+        if (response.ok && explicitFiling) {
           const body = await response.json().catch(() => undefined);
           const date = body?.data?.pathId === step.key && body?.data?.actionData?.date;
           filingDates[`filed:${step.key}`] = typeof date === "string" ? date : "";
         }
       } catch { failed = { outcome: "unknown" }; }
-      if (failed?.outcome === "rejected") return index ? { ...failed, outcome: "partial", expected: { collections: [...current] }, labelSteps: { ...labelSteps, rejected: 1, notSent: labelSteps.notSent - 1 } } : failed;
+      if (failed?.outcome === "rejected") return index ? { ...failed, outcome: "partial", expected: expected(), labelSteps: { ...labelSteps, rejected: 1, notSent: labelSteps.notSent - 1 } } : failed;
       if (add) current.add(step.key); else current.delete(step.key);
       if (failed) {
-        if (add && members.has(step.key)) filingDates[`filed:${step.key}`] = "";
+        if (explicitFiling) filingDates[`filed:${step.key}`] = "";
         return { ...failed, expected: expected(), labelSteps: { ...labelSteps, uncertain: 1, notSent: labelSteps.notSent - 1 } };
       }
     }
@@ -536,6 +542,17 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
     const session = await getGridSessionPermissions();
     if (isGridSessionInvalidated()) return { outcome: "blocked", reason: "reload-required" };
     if (!session) return { outcome: "blocked", reason: "unavailable" };
+    if (command.operation === "add-labels") {
+      const target = gridServiceUrl("metadata", `${origin}${path}/labels`, `${path}/labels`, origin);
+      if (!target) return { outcome: "blocked", reason: "invalid-command" };
+      if (canSend?.() === false) return stopped;
+      dispatched = true;
+      const response = await sendWrite(target, {
+        credentials: "include", redirect: "error", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: command.labels }),
+      });
+      return response.ok ? { outcome: "acknowledged" } : failure(response, true);
+    }
     let original: Record<string, unknown> | undefined;
     if (command.operation === "edit-metadata") {
       const full = await fetch(mediaApiUrl(`/images/${command.imageId}`), {
@@ -688,21 +705,10 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
         ? gridServiceUrl("metadata", matches[0].uri, removalPath, origin) : undefined;
     }
     if (!target) return { outcome: "blocked", reason: "invalid-command" };
-    let labels = command.operation === "add-labels" ? command.labels : undefined;
-    if (labels) {
-      // A label already on the image is not sent again; an unreadable member list sends them all.
-      const members = removalResourceSchema.safeParse(body);
-      if (members.success) {
-        const present = new Set(members.data.data.labels.data.map(member => member.data));
-        labels = labels.filter(label => !present.has(label));
-        if (!labels.length) return { outcome: "unchanged" };
-      }
-    }
     dispatched = true;
     const result = await sendWrite(target, {
       credentials: "include", redirect: "error", signal: AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),
-      ...(command.operation === "remove-label" ? { method: "DELETE" }
-        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: labels }) }),
+      method: "DELETE",
     });
     return result.ok ? { outcome: "acknowledged" } : failure(result, true);
   } catch {

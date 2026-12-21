@@ -353,6 +353,42 @@ unsupported or censored outcomes. A shorter app signal is not a win without
 correct independent readback. Keep ACK, app event and independent readback as
 distinct milestones. Record sanitized aggregates only.
 
+### Search Label Add Repeats at 10, 20, 50 and 100
+
+These are Kupua-only repeats on 21 December, mapped to the earlier paired
+arms by workflow and size. Kahuna was not rerun. Equivalent starting labels,
+recipient selection, and the excluded control were staged and checked; exact
+historical identities were not reconstructed from offsets. Foreground Chrome
+1355 x 915 at DPR 2 used a scripted Save on the same disposable Grid, with the
+served hosted entry verified against the rebuilt `index-BZJqzuZR.js`. All 13
+label arms below verified every indexed target and the control, with all writes
+acknowledged, no guard trips or unknown writes, and guards restored. Owning
+postconditions and native selection readiness were not timed. The recorded
+exact indexed clock is a periodic sample, not the index transition.
+
+Times are milliseconds from Save. Dispatch and ACK columns give the 10/50/90%
+milestones. Peak/pause shows browser write concurrency and the longest dispatch
+pause, including startup. Read work is app mget calls/IDs, image GETs, owning
+metadata GETs and other API calls, in that order; verifier reads are separate.
+Handler median/max is from the bounded metadata-editor log window. The final
+column gives historical Kahuna last ACK, settlement and exact indexed sample.
+
+| Kupua repeat | First dispatch / last ACK | Dispatch 10/50/90% | ACK 10/50/90% | Settlement / exact indexed | Peak / pause | App read work | Handler median / max | Historical Kahuna |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Add 10 | 68 / 285 | 68 / 69 / 70 | 205 / 252 / 279 | 780 / 693 | 10 / 68 | Route mix not retained; 0 owning GETs in logs | 117 / 159 | 244 / 782 / 1,191 |
+| Add 20 | 91 / 429 | 91 / 92 / 93 | 175 / 280 / 410 | 779 / 2,120 | 20 / 91 | 1/20; 21; 0; 0 | 75 / 141 | 322 / 859 / 739 |
+| Add 20 reverse reference | 60 / 424 | 61 / 62 / 63 | 143 / 247 / 412 | 752 / 766 | 20 / 60 | 1/20; 21; 0; 0 | 86 / 144 | 393 / 935 / 2,090 |
+| Add 50 | 130 / 698 | 132 / 256 / 437 | 255 / 436 / 664 | 950 / 1,774 | 20 / 130 | 1/50; 51; 0; 0 | 54 / 114 | 1,183 / 1,745 / 2,152 |
+| Add 50 reverse reference | 114 / 718 | 115 / 238 / 480 | 238 / 480 / 684 | 1,310 / 2,149 | 20 / 114 | 1/50; 72; 0; 0 | 59 / 113 | 814 / 1,424 / 2,203 |
+| Add 100 | 263 / 1,588 | 264 / 750 / 1,246 | 448 / 1,035 / 1,495 | 2,218 / 3,383 | 20 / 263 | 2/200; 27; 0; 0 | 67 / 135 | 2,165 / 2,721 / not timed |
+| Add 100 reverse reference | 319 / 1,924 | 320 / 729 / 1,244 | 507 / 972 / 1,817 | 2,532 / 3,574 | 20 / 352 | 2/200; 25; 0; 0 | 67 / 425 | 1,819 / 2,559 / 3,091 |
+
+Commit epochs in table order: `1797891274865`, `1797891304115`, `1797891341074`,
+`1797891462492`, `1797891467733`, `1797891474166`, `1797891482927`.
+
+<details>
+<summary>Earlier paired label-add tables (Kupua and Kahuna)</summary>
+
 | Workflow / size / transition | App / order | Selection ready / longest frame gap | Save to first dispatch / final ACK | App signal / independent check | App reads (calls / IDs) and writes | Handler tail / verdict / significant oddities |
 | --- | --- | --- | --- | --- | --- | --- |
 | Label add / 10 | Hosted Kupua / first | Staged; not timed | Final ACK 383 ms | Settlement 892 ms; exact 10/10 with control unchanged by the final 2,085 ms sample | 10 successful writes | Complete; exact removal separately restored the baseline before Kahuna |
@@ -370,7 +406,19 @@ distinct milestones. Record sanitized aggregates only.
 | Label add / 100 reverse | Kahuna / first | Staged; not timed | Final ACK 1,819 ms | Settlement 2,559 ms; first exact check 3,091 ms | 100 successful writes | Exact targets and control. Positional restore refused after order shifted; ID-based restore verified before Kupua. |
 | Label add / 100 reverse | Hosted Kupua / second | Original cohort and baseline rechecked | Final ACK 2,082 ms | Settlement 2,692 ms; first exact check 3,705 ms | 100 successful writes | Exact targets and unchanged control; no pending writes, guard restored. |
 
+</details>
+
 ### Search label removal at 10
+
+| Kupua repeat | First dispatch / last ACK | Dispatch 10/50/90% | ACK 10/50/90% | Settlement / exact indexed | Peak / pause | App read work | Handler median / max | Historical Kahuna |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Remove 10 | 130 / 290 | 130 / 131 / 156 | 208 / 244 / 270 | 755 / 693 | 10 / 130 | 1/10; 11; 10; 0 | 59 / 79 | 183 / 733 / 710 |
+
+Commit epoch `1797891299914`. Used the exact cohort and control captured in the
+10-image add, and verified absence and preservation without replay.
+
+<details>
+<summary>Earlier paired removal at 10</summary>
 
 Same ten targets and excluded control at offset 896, Kahuna first. Before
 each timed removal, a guarded setup added the same fresh label and verified
@@ -387,6 +435,8 @@ post-write state and trusted Shift readiness were not measured.
 
 The first exact check is sampled and can finish before app settlement. One
 app order does not establish an order-independent lead.
+
+</details>
 
 ### Search Library Add and Remove at 10
 
@@ -435,6 +485,17 @@ returned no witness for `has:crops`, and no lifecycle write was sent.
 
 ### Search labels at 300
 
+| Kupua repeat | First dispatch / last ACK | Dispatch 10/50/90% | ACK 10/50/90% | Settlement / exact indexed | Peak / pause | App read work | Handler median / max | Historical Kahuna |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Add 300 | 250 / 3,912 | 414 / 1,751 / 3,370 | 623 / 1,960 / 3,588 | 4,642 / 5,477 | 20 / 250 | 8/792; 69; 0; 0 | 65 / 196 | 7,638 / 8,359 / 10,011 |
+| Remove 300 | 251 / 4,987 | 634 / 2,549 / 4,247 | 828 / 2,701 / 4,436 | 5,645 / 6,332 | 20 / 251 | 7/660; 68; 300; 0 | 59 / 161 | 5,241 / 5,847 / 7,349 |
+
+Commit epochs `1797891442810` and `1797891452801`. Staged at offset 400;
+removal used the captured add cohort and control.
+
+<details>
+<summary>Earlier paired add and removal at 300</summary>
+
 Same ordered 300 targets and one untouched control at offset 400. Kahuna ran
 add then remove; Kupua independently rechecked the restored baseline and ran
 the same cycle. All four arms ACKed 300/300, verified exact indexed labels
@@ -456,7 +517,26 @@ sooner in this order. Removal milestones split. First exact readback durations
 were 1,060 / 744 / 1,491 / 834 ms in table order, so the indexed result is not
 a pure measure of app speed. Overlapping reads do not prove prerequisites.
 
+</details>
+
 ### Search labels at 500
+
+| Kupua repeat | First dispatch / last ACK | Dispatch 10/50/90% | ACK 10/50/90% | Settlement / exact indexed | Peak / pause | App read work | Handler median / max | Historical Kahuna |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Add 500 | 290 / 8,990 | 2,052 / 4,741 / 8,101 | 2,342 / 5,120 / 8,405 | 10,040 / 11,153 | 20 / 1,394 | 13/1,241; 115; 0; 1 | 72 / 1,416 | 8,419 / 9,012 / 12,381 |
+| Remove 500 | 302 / 8,766 | 938 / 4,613 / 7,872 | 1,120 / 4,884 / 8,124 | 9,441 / 10,392 | 20 / 302 | 11/1,055; 130; 500; 1 | 65 / 197 | 8,132 / 8,969 / 12,418 |
+| Add 500 reverse reference | 217 / 8,350 | 649 / 3,273 / 5,710 | 920 / 3,481 / 6,001 | 9,069 / 10,078 | 20 / 1,680 | 13/1,245; 101; 0; 1 | 68 / 1,744 | 9,683 / 10,084 / 13,245 |
+
+Commit epochs `1797891348639`, `1797891368423`, `1797891404122`. Adds used
+disjoint offsets 159 and 5010; removal used the first add's captured IDs and
+control. Local metadata-editor windows corroborated the expected writes and
+zero owning GETs in every add arm; removals still read current membership.
+Both 500 adds had handlers exceeding one second. Snapshot overlap is unknown;
+the faster observed acknowledgements are not a clean attribution or proof of
+Kahuna parity. Collection filing was not measured in this campaign.
+
+<details id="earlier-500-label-pairs">
+<summary>Earlier paired add and removal at 500, including reverse add</summary>
 
 Same 500 targets and untouched control, initially staged at offset 0. Kupua
 ran add then remove first; Kahuna rechecked the restored baseline before its
@@ -500,6 +580,8 @@ browser commit-through-ACK window plus a 250 ms log allowance matched 500
 distinct handlers, none reaching 1 s. Snapshot overlap unknown. Kahuna's
 final ACK lead repeated in both 500-image orders; the repeats use different
 cohorts and do not pin a crossover between 300 and 500.
+
+</details>
 
 ### Description overwrite anchors
 

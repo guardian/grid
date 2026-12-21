@@ -20,24 +20,23 @@ deployment authorized.
 
 ## Next Steps
 
-**Resume with a client-only prerequisite screen.** At the boundary between
-the scheduler and command executor, identify work that could finish before a
-write slot is taken without putting a decoded owning snapshot in a queue.
-Check whether it is material in a warm save: discovery and session reads are
-already shared, so moving those calls is not a throughput candidate without
-evidence of a real wait. If a candidate only helps another edit family, state
-that explicitly rather than crediting it against the label gap.
+**Validate the client-only additive changes.** Explicit label adds now send
+the requested members without reading the label list. Explicit collection
+filing skips the owning membership lookup but retains the fresh filing action
+and tree checks. Repeat adds can update Last modified or the collection filing
+date. Retain reads for label removal/clear/mixed edits, collection fill-missing
+and removal, and edits that merge a whole map. Keep the group gate, ordering,
+write ceiling, Stop/session checks and handling of uncertain outcomes.
 
-Use the [offline research suite](../experiments/editing-gap-closure.test.ts)
-first (`npm --prefix kupua run test:editing-gap-closure` from the repo root).
-Compare against the current path with the same write ceiling. Require unchanged
-recipients, no-ops, authority, same-image ordering, Stop/session behavior and
-uncertain outcomes. Preserve the final owning read and its dependent decision
-together. Reject a candidate that needs an extra read on the usual path just
-to recreate the baseline, or that moves no meaningful work. If no candidate
-passes, record the blocker and stop, rather than commissioning another sweep.
-Only a viable offline candidate earns a bounded local performance comparison,
-including added read work and latency of an unrelated edit.
+Use the existing [offline suite](../experiments/editing-gap-closure.test.ts)
+and [hosted recorder](browser-playbook/editing-comparisons.md#reuse-the-label-add-and-removal-recorder).
+The [single hosted 500-target arm](editing-gap-closure-evidence.md#hosted-direct-label-add)
+verified all recipients, removed all 500 owning GETs and reached last ACK
+in 9.350 s. It does not establish a repeatable settlement gain or hosted
+parity. Do not rerun unless the remaining difference would change a decision.
+Collection filing still needs a small hosted check of repeated filing dates
+and unrelated membership if live qualification is required; the label recorder
+does not authorize collection writes.
 
 **Do not rerun the baseline.** In the [500-label reverse pair](editing-kupua-kahuna-comparisons.md#search-labels-at-500),
 0.589 s of the 2.607 s last-ACK gap was present at first dispatch; 2.018 s
@@ -52,17 +51,17 @@ or reopen [GRID-035](bug-backlog.md#grid-035).
 
 **Parked:** the [server response candidate](editing-gap-closure-evidence.md#shadow-evidence-qualification)
 passed only mocked wire-to-client controls. No new route or shared builder work
-in the client-only scope; shared optimization stays under
-[GRID-041](bug-backlog.md#grid-041). Do not revisit TTL, cached or in-flight
+in the client-only scope. Shared response construction is not a lever:
+[GRID-041](bug-backlog.md#grid-041) closed without a change (21 December) after
+finding no contract-preserving removable work. Do not revisit TTL, cached or in-flight
 reuse, plain by-ID substitution, or speculative owning reads without new
-evidence. Keep the group fence and `byIdMax=50`. No production candidate is
-selected.
+evidence. Keep the group fence and `byIdMax=50`.
 
 ## Evidence to Start From
 
 - [Campaign, startup trace](editing-gap-closure-evidence.md#label-startup-trace): first POST at 65/160 ms for natural ten-image runs and 417 ms at 500; first 100-ID grouped read took 337 ms in the latter. The owning read was causally on the path in a bounded hold test.
 - [Dashboard](editing-kupua-kahuna-chart.html): First write dispatch is distinct from last ACK and exact readback. Kahuna's faster start is real; the evidence does not attribute its unrelated errors to that speed.
 - Confirm by ID: `284bf4b8f7c5cdeed013489da1f68eea035c9057`, `8b4cfe77cf2ab9be4397042eb5989dc11f878ef1`, `59d8ced3b58006f35704c4a962c0c90f01cbabfa`. The existing helper is used for confirmation and a stale reread, not the initial grouped check. By-ID image and owning-label reads answer different questions.
-- The campaign and its linked evidence ledger own the earlier run history. No more volume runs are needed for this question. Use MCP only for any separately authorized browser work; do not open the VS Code embedded browser.
+- The campaign and its linked evidence ledger own the earlier run history. Use MCP for any further authorized browser work; do not open the VS Code embedded browser.
 
 [Offline fixtures, diagnosis and reviewer notes](editing-gap-closure-evidence.md).

@@ -768,7 +768,7 @@ test.describe("U3 isolated uploads", () => {
     await expect.poll(async () => Object.values((await results()).metadata).filter(value => value.credit === "Shared batch credit").length).toBe(3);
     expect((await results()).metadataWrites.slice(beforeArrow).filter(write => write.method === "PUT").map(write => write.id).sort()).toEqual([...ids].sort());
     expect((await results()).metadataWrites.filter(write => write.id === laterId).map(write => write.method)).toEqual(["POST"]);
-    expect((await results()).metadataReads[laterId]).toBe(1);
+    expect((await results()).metadataReads[laterId] ?? 0).toBe(0);
     expect(Object.values((await results()).metadata).every(value => JSON.stringify(value.domainMetadata) === JSON.stringify({ desk: { reference: "retained" } }))).toBe(true);
     const rightsGeometry = () => first.getByRole("form", { name: "Image usage rights" }).evaluate(form => {
       const top = form.getBoundingClientRect().top;

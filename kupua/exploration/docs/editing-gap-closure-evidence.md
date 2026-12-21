@@ -345,6 +345,36 @@ decision adjacent without synchronizing on an invented revision. A reread
 after acquiring a write permit is a correctness control, not a demonstrated
 speedup. No product change or live timing arm followed these controls.
 
+### Hosted direct label add
+
+21 December: foreground Chrome at 1355 x 915, local hosted Kupua with the
+served entry matched to the rebuilt artifact (`index-B0Xmrhio.js`), disposable
+Grid, unchanged 20-write ceiling. One fresh staged 500-target range and one
+excluded control; scripted selection and commit, not physical-input timing.
+Used the historical periodic indexed verifier schedule, not a lean arm.
+
+First dispatch / last ACK / settlement / first exact indexed sample:
+335 / 9,350 / 10,509 / 11,198 ms. Dispatch at 10/50/90%: 1,397 / 5,149 /
+8,311 ms; ACK at 10/50/90%: 1,927 / 5,512 / 8,680 ms. Peak writes: 20.
+The recorder verified 500/500, all 501 preserved-field checks, and the untouched
+control, with zero guard trips or unknown writes and clean teardown. App
+traffic included 13 mget, 131 image GET and one other API read; periodic
+verifier traffic was separate. The local metadata-editor log window matched
+500 label POSTs (median 87 ms, max 399 ms) and zero owning GETs. No snapshot
+overlap attribution or owning readback was made.
+
+Last ACK was 0.500 s and 2.940 s earlier than the historical [forward and reverse arms](editing-kupua-kahuna-comparisons.md#earlier-500-label-pairs);
+settlement was respectively 0.024 s later and 2.545 s earlier. The cohorts and
+run order differ. This verifies the request reduction and indexed correctness
+for this cohort, not a repeatable speedup or parity. The indexed sample does not
+measure when the index caught up. When labels are already present, skipping the
+read can replace a GET with a POST and an indexing event, so this arm does not
+establish lower backend load on duplicate-heavy saves. An unchanged write
+ceiling also does not establish unchanged interference with another edit;
+no overlap was timed. Collection filing retains the per-image API action read,
+and decodes the filing response for the date. It was checked in fixtures, not
+measured in this arm.
+
 ### Existing label-only read: read-only screen
 
 On the mounted local hosted build, alternated full edit-record GET and
@@ -415,7 +445,7 @@ HTTP/1.1. No writes, backend changes or GRID-035 investigation.
 | **Merge check: Description after Credit changed** | The real command, with mocked transport, preserves newer Credit from the owning map, not stale selected Credit, while clearing Description. | Keep operation-specific merge rules separate from recipient admission. Does not cover changes after the owning read. |
 | **Reduced preflight: 10 and 100/101 boundary** | Full and reduced reads matched recipients and receipts: nine writes and one no-op at 10; zero writes with target 100 missing; 99 first-group writes with target 101 missing. Confirmation publishes full image bodies only. | Isolated label fixture with fake transport. Not a minimal schema, cross-command equivalence, or a measured speedup. |
 | **Reduced preflight: Description and grant** | Both shapes sent zero PUTs and excluded the recipient when the current Save-time read withdrew its grant. With a valid grant, both sent one exact Description replacement preserving newer owning Credit and published a full confirmation image. | Real store and command, mocked transport. Single Search image; not a claim about a grant or metadata change after the last check, all edit types, or speed. |
-| **Grouped evidence contract assessment** | No existing cheaper read preserves the same evidence. The branch-only `mget` lookup can be reused, but its evidence response would need to preserve effective metadata normalization and server-derived capabilities without building display fields. | Candidate only. Validate response equivalence before benchmarking; do not deduce savings from payload size. Shared builder work remains GRID-041. |
+| **Grouped evidence contract assessment** | No existing cheaper read preserves the same evidence. The branch-only `mget` lookup can be reused, but its evidence response would need to preserve effective metadata normalization and server-derived capabilities without building display fields. | Candidate only. Validate response equivalence before benchmarking; do not deduce savings from payload size. Shared builder work was closed without a change under GRID-041. |
 | **Shadow wire-to-client control** | Actual grouped mapper preserved exact projection and edit authority when normalized display fields were trimmed. Raw legacy Rights and reordered keys mismatched; missing edits and withdrawn authority were checked separately. | Mocked wire responses only. No same-hit backend projector yet: normalization is embedded in the display builder. No route, timings or partial-image retention claim. |
 | **Admission evidence vs display** | Current preflight needs exact visible IDs, local read order and availability, metadata version **and** metadata/userMetadata/Rights projection; tracked lease, collection and confirmed-state checks also apply. Commands retain relevant links/actions or read owning state. Matching-version wrong labels fail the tracked-edit fixture; changing dimensions passes. | Not an exhaustive minimal schema. Thumbnail/media and drag decoration are not inputs to that freshness decision; do not feed a reduced body into the full image cache or replace later UI readback. See [store](../../src/stores/metadata-editor-store.ts#L1092), [freshness](../../src/lib/image-read-freshness.ts#L548) and [fixture](../../src/lib/metadata-edit-execution.test.ts#L129). |
 | Astra follow-up: Kahuna label behavior | Kahuna writes from the loaded selection and checks afterward. Server set-add preserves other labels, but a duplicate updates the timestamp and publishes an event. No matched label run showed Kahuna losing edits. | Kupua's no-op check is observable; selecting recently is not proof of visibility at Save. Labels are the first witness, not a label-only design or a freshness TTL. |

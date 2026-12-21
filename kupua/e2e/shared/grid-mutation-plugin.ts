@@ -19,9 +19,12 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
   const leaseOrigin = "https://leases.example.test";
   const collectionOrigin = "https://media-collections.local.dev-gutools.co.uk";
   const collectionPaths = ["news", "sport"].map(name => ({ path: [name], pathId: name }));
-  const collections = new Map<string, Set<string>>();
+  const collections = new Map<string, Map<string, string>>();
   const collectionWrites: { id: string; method: string; pathId: string }[] = [];
-  const memberships = (id: string) => collectionPaths.filter(member => collections.get(id)?.has(member.pathId));
+  const memberships = (id: string) => collectionPaths.flatMap(member => {
+    const date = collections.get(id)?.get(member.pathId);
+    return date ? [{ ...member, actionData: { date } }] : [];
+  });
   const projectedCollections = (id: string) => memberships(id).map(data => ({ data, actions: [
     { name: "remove", method: "DELETE", href: `${collectionOrigin}/images/${id}/${data.pathId}` },
   ] }));
@@ -190,8 +193,10 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
             for await (const chunk of request) chunks.push(Buffer.from(chunk));
             const { data } = JSON.parse(Buffer.concat(chunks).toString());
             if (!Array.isArray(data) || data.length !== 1 || !collectionPaths.some(path => path.pathId === data[0])) return send({}, 400);
-            collections.set(id, new Set(collections.get(id)).add(data[0]));
+            const date = new Date(Date.UTC(2026, 10, 20) + (collectionWrites.length + 1) * 1000).toISOString();
+            collections.set(id, new Map(collections.get(id)).set(data[0], date));
             collectionWrites.push({ id, method: "POST", pathId: data[0] });
+            return send({ data: memberships(id).find(entry => entry.pathId === data[0]) });
           } else if (member && request.method === "DELETE" && collections.get(id)?.delete(member)) {
             collectionWrites.push({ id, method: "DELETE", pathId: member });
           } else return send({}, 403);

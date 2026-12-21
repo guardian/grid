@@ -363,8 +363,8 @@ describe("Prerequisite reads outside write permits", () => {
   });
 });
 
-describe("Owning snapshot across a write-permit wait", () => {
-  it("can suppress a needed add if an already-read membership snapshot is reused", async () => {
+describe("Explicit label additions", () => {
+  it("sends an explicit add without relying on a membership snapshot", async () => {
     vi.resetModules();
     const metadataOrigin = "https://metadata.example.test";
     const authOrigin = "https://auth.example.test";
@@ -373,21 +373,11 @@ describe("Owning snapshot across a write-permit wait", () => {
     vi.stubEnv("VITE_GRID_AUTH_ORIGIN", authOrigin);
     vi.stubGlobal("localStorage", { getItem: () => "true" });
     const source = "/grid-metadata/metadata/fixture";
-    const captured = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    let present = true, hold = true;
     const transport = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api") return Response.json({ links: [{ rel: "edits", href: metadataOrigin }, { rel: "session", href: `${authOrigin}/session` }] });
       if (url === "/grid-auth/session") return Response.json({ data: { user: { permissions: {} } } });
-      if (url === source) {
-        const snapshot = present;
-        if (hold) { captured.resolve(); await release.promise; }
-        return Response.json({ data: { labels: { uri: `${metadataOrigin}/metadata/fixture/labels`,
-          data: snapshot ? [{ uri: `${metadataOrigin}/metadata/fixture/labels/news`, data: "news" }] : [] } } });
-      }
       if (url === `${source}/labels` && init?.method === "POST") {
         expect(JSON.parse(String(init.body))).toEqual({ data: ["news"] });
-        present = true;
         return Response.json({});
       }
       throw new Error("Unexpected fixture request");
@@ -396,18 +386,10 @@ describe("Owning snapshot across a write-permit wait", () => {
     try {
       const { executeGridCommand } = await import("@/lib/grid-commands");
       const command = { operation: "add-labels", imageId: "fixture", resource: { links: [] }, labels: ["news"] };
-      const pending = executeGridCommand(command);
-      await Promise.race([captured.promise, pending.then(result => { throw new Error(`No owning read: ${result.outcome}`); })]);
-      present = false;
-      release.resolve();
-      expect(await pending).toMatchObject({ outcome: "unchanged" });
-      expect(present).toBe(false);
-      hold = false;
       expect(await executeGridCommand(command)).toMatchObject({ outcome: "acknowledged" });
-      expect(present).toBe(true);
+      expect(transport.mock.calls.some(([url]) => url === source)).toBe(false);
       expect(transport.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
     } finally {
-      release.resolve();
       vi.unstubAllEnvs();
       vi.unstubAllGlobals();
     }

@@ -27,6 +27,15 @@
   .rail { position:relative; height:21px; background:linear-gradient(to right,#e2efe9 0 50%,#f3e6e0 50% 100%); }
   .rail::before { content:''; position:absolute; left:50%; height:100%; border-left:1px solid #6e7b70; }
   .dot { position:absolute; top:50%; width:10px; height:10px; border-radius:50%; background:currentColor; transform:translate(-50%,-50%); }
+  .rail:has(.old-dot) .dot:not(.old-dot) { top:75%; }
+  .old-dot { top:25%; border:0; padding:0; opacity:.32; cursor:pointer; }
+  .old-dot::before { content:''; position:absolute; inset:-5px; }
+  .old-dot:is(:hover,:focus-visible) { opacity:1; outline:2px solid currentColor; outline-offset:2px; }
+  .previous-values,#previous-losses { display:none; }
+  main:has(.old-dot:is(:hover,:focus-visible)) .row:has(.old-dot) .current-values,
+  main:has(.old-dot:is(:hover,:focus-visible)) #losses { display:none; }
+  main:has(.old-dot:is(:hover,:focus-visible)) .previous-values { display:inline; }
+  main:has(.old-dot:is(:hover,:focus-visible)) #previous-losses { display:table-row-group; }
   .values { font-variant-numeric:tabular-nums; white-space:nowrap; }
   .headline { font-size:1.4rem; font-weight:bold; color:var(--ink); }
   .trace { width:100%; height:7px; background:#e5eae4; margin:5px 0 12px; }
@@ -60,12 +69,13 @@
     <div class="legend"><span class="kup">Kupua faster</span><span>Kupua time ÷ Kahuna time</span><span class="kah">Kahuna faster</span></div>
     <div class="row" aria-hidden="true"><span></span><div class="axis"><span>⅛×</span><span>¼×</span><span>½×</span><span>1×</span><span>2×</span><span>4×</span><span>8×</span></div><span>Kupua / Kahuna</span></div>
     <div id="plots" aria-live="polite"></div>
-    <p>Log scale centered on parity. Dots beyond the scale are pinned to its edge; the printed ratio is unchanged. Each dot is one pair; repeats are not averaged. Missing clocks are omitted, not treated as zero.</p>
+    <p>Log scale centered on parity. Dots beyond the scale are pinned to its edge; the printed ratio is unchanged. Repeats are not averaged. A missing reference clock has no dot or ratio.</p>
+    <p>Label dots compare the current Kupua repeat with the historical Kahuna reference, not a new matched pair. Hover or focus a faint dot to see earlier timings where available.</p>
   </section>
   <section aria-labelledby="trails">
     <h2 id="trails">Where Kupua trails</h2>
     <p>Largest observed time differences for the selected milestone. Repeat rows are observations, not independent findings.</p>
-    <table><thead><tr><th>Workflow</th><th>Files / order</th><th>Kupua extra</th></tr></thead><tbody id="losses"></tbody></table>
+    <table><thead><tr><th>Workflow</th><th>Files / order</th><th>Kupua extra</th></tr></thead><tbody id="losses"></tbody><tbody id="previous-losses"></tbody></table>
   </section>
   <section aria-labelledby="limits">
     <h2 id="limits">Incomplete observations</h2>
@@ -119,27 +129,51 @@
     ['Upload Form · upload + automatic Description + two manual arrows', [
       [100,'Kahuna first',[41.074,49.248],null,[42.973,71.234]], [500,'Kupua first',[164.095,826.689],null,[168.678,1353.398]]]]
   ];
+  // Current Kupua label repeats: ACK, settlement, exact indexed sample, first dispatch.
+  const labelRepeats = {
+    'Search · add label': [
+      [.285,.780,.693,.068], [.429,.779,2.120,.091], [.424,.752,.766,.060],
+      [.698,.950,1.774,.130], [.718,1.310,2.149,.114], [1.588,2.218,3.383,.263],
+      [1.924,2.532,3.574,.319], [3.912,4.642,5.477,.250], [8.990,10.040,11.153,.290],
+      [8.350,9.069,10.078,.217]],
+    'Search · remove label': [[.290,.755,.693,.130], [4.987,5.645,6.332,.251], [8.766,9.441,10.392,.302]],
+  };
   const control = document.querySelector('#metric');
   const plots = document.querySelector('#plots');
   const losses = document.querySelector('#losses');
+  const previousLosses = document.querySelector('#previous-losses');
   const seconds = value => `${value.toFixed(3)} s`;
+  const position = ratio => Math.max(1, Math.min(99, 50 + Math.log2(ratio) * 100 / 6));
+  const values = (kup, kah) => `${seconds(kup)} / ${seconds(kah)} <small>· ${(kup / kah).toFixed(2)}×</small>`;
+  const rank = rows => rows.sort((left, right) => right.delta - left.delta).slice(0,8)
+    .map(({name, size, order, delta}) => `<tr><td>${name}</td><td>${size} · ${order}</td><td>+${seconds(delta)}</td></tr>`).join('') || '<tr><td colspan="3">No paired observations where Kupua trails.</td></tr>';
   function render() {
     const index = control.selectedIndex + 2;
-    const trailing = [];
+    const trailing = [], previousTrailing = [];
     plots.innerHTML = groups.map(([name, rows]) => {
-      const entries = rows.filter(row => row[index]);
+      const entries = rows.flatMap((row, rowIndex) => {
+        const historical = row[index];
+        const repeat = labelRepeats[name]?.[rowIndex];
+        const kup = repeat ? repeat[index - 2] : historical?.[0];
+        const kah = historical?.[1];
+        return Number.isFinite(kup) ? [{ row, kup, kah, past: repeat && historical ? historical[0] : null }] : [];
+      });
       if (!entries.length) return '';
-      return `<div class="workflow"><h3>${name}</h3>${entries.map(row => {
+      return `<div class="workflow"><h3>${name}</h3>${entries.map(({ row, kup, kah, past }) => {
         const [size, order] = row;
-        const [kup, kah] = row[index];
+        if (!Number.isFinite(kah)) {
+          return `<div class="row"><small>${size} · ${order}</small><div class="rail" aria-hidden="true"></div><span class="values current-values">${seconds(kup)} / <small>not recorded</small></span></div>`;
+        }
         const ratio = kup / kah;
-        const x = Math.max(1, Math.min(99, 50 + Math.log2(ratio) * 100 / 6));
         if (kup > kah) trailing.push({ name, size, order, delta: kup - kah });
-        return `<div class="row"><small>${size} · ${order}</small><div class="rail" aria-hidden="true"><span class="dot ${ratio <= 1 ? 'kup' : 'kah'}" style="left:${x}%"></span></div><span class="values">${seconds(kup)} / ${seconds(kah)} <small>· ${ratio.toFixed(2)}×</small></span></div>`;
+        const previousDelta = (past ?? kup) - kah;
+        if (previousDelta > 0) previousTrailing.push({ name, size, order, delta: previousDelta });
+        const oldDot = past === null ? '' : `<button type="button" class="dot old-dot ${past <= kah ? 'kup' : 'kah'}" style="left:${position(past / kah)}%" aria-label="Earlier ${name}, ${size}, ${order}: Kupua ${seconds(past)}, Kahuna ${seconds(kah)}, ${(past / kah).toFixed(2)} times"></button>`;
+        return `<div class="row"><small>${size} · ${order}</small><div class="rail">${oldDot}<span aria-hidden="true" class="dot ${ratio <= 1 ? 'kup' : 'kah'}" style="left:${position(ratio)}%"></span></div><span class="values current-values">${values(kup, kah)}</span>${past === null ? '' : `<span class="values previous-values">${values(past, kah)}</span>`}</div>`;
       }).join('')}</div>`;
     }).join('');
-    losses.innerHTML = trailing.sort((left, right) => right.delta - left.delta).slice(0,8)
-      .map(({name, size, order, delta}) => `<tr><td>${name}</td><td>${size} · ${order}</td><td>+${seconds(delta)}</td></tr>`).join('') || '<tr><td colspan="3">No paired observations where Kupua trails.</td></tr>';
+    losses.innerHTML = rank(trailing);
+    previousLosses.innerHTML = rank(previousTrailing);
   }
   control.addEventListener('change', render);
   render();

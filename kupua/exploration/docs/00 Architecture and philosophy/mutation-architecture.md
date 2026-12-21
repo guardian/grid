@@ -95,7 +95,7 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
   a selection cap. Ordinary selection
   edits use captured targets up to the configured selection limit.
 3. Fresh group preflight establishes bodies and current authority. Commands
-  retain their own owning-service reads, merge rules and last send checks.
+  retain their last send checks and read owning state where the write depends on it.
   A failed preflight preserves completed groups and leaves the remainder
   unsent; it does not authorize replay. Shared read budgeting is separate
   from write permits; interactive preflight bypasses that read budget.
@@ -173,8 +173,8 @@ edit, archive, restore, crop and administrative capabilities are not interchange
 | --- | --- | --- |
 | Ordinary metadata, including date, Location and pill fields | Replaces the image's whole ordinary override map, not one scalar cell. | Fresh original/owning reads and merge/witness checks preserve unrelated values in this client. Different fields can still overwrite each other across clients: [GRID-020](../bug-backlog.md#grid-020). Date, Location, ordered Subjects and append/if-empty have distinct matching/merge rules. |
 | Usage Rights | Rights object plus a separate derived ordinary-metadata write. | Record each step's delivery and observation; one acknowledgement does not prove the other. Current grant, ordering and explicit newer publisher edits remain protected. |
-| Labels | Set-member add/remove, with list changes composed of steps. | Membership/no-op reads matter; opposite changes to the same member are ordered. A partly applied list is not atomic success. |
-| Collection membership | Addition and read/filter/replace removal are different operations. | Exact membership/filing-date checks; concurrent removal can lose an independent add: [GRID-011](../bug-backlog.md#grid-011). Tree administration is separate. |
+| Labels | Set-member add/remove, with list changes composed of steps. | Explicit adds do not read current membership. Removals resolve the exact advertised member; clear and mixed edits still use current membership. Opposite changes to the same member are ordered in this tab. A partly applied list is not atomic success. |
+| Collection membership | Addition appends a filing record; removal reads, filters and replaces the list. | Explicit filing keeps the fresh image action and tree checks, then verifies the filed paths and dates rather than the whole collection list. Fill-missing and removal still reconcile membership. Concurrent removal can lose an independent add: [GRID-011](../bug-backlog.md#grid-011). Tree administration is separate. |
 | Leases | Individual create/delete versus replacing a set; syndication addition can also replace. | Retain lease identity and set checks; clear/recreate can partially fail or change IDs: [GRID-027](../bug-backlog.md#grid-027). |
 | Library | Sets/removes the explicit archive flag. | Other persistence reasons are not that flag; unarchive is not image deletion. |
 | Photoshoot | Membership change can recalculate syndication rights on old/new shoot siblings. | Disjoint image IDs do not prove independence from another Photoshoot/Rights action. Preserve conservative compatibility; [GRID-029](../bug-backlog.md#grid-029) owns the observed server side effect. |
@@ -185,14 +185,19 @@ the [legacy inventory](../01%20Research/01-kahuna-editing-inventory.md) maps
 Kahuna's corresponding operations. These safeguards reduce reachable client
 errors; they do not make server read-modify-write atomic across users/tabs.
 
-For labels, the group preflight checks which captured images can still be
-edited. A separate owning-service read checks current membership, including
-whether the requested add is already satisfied. `Unchanged` means the read
-showed the requested state and no write was sent. Another client can remove
-that label after the read, so the result does not guarantee membership at
-completion. Local ordering does not close that gap; queuing the membership
-answer before acting on it would widen it. See the
-[offline witness](../editing-gap-closure-evidence.md#separate-read-capacity-offline-correctness-gate).
+Compared with Kahuna's use of the loaded selection, Kupua checks captured
+recipients again at Save, then builds whole-map edits from fresh owning
+values. For example, a colleague's Credit correction made after selection but
+before the owning read is preserved when you edit Description. The check is
+not a lock: a change after the read can still be overwritten by Grid's whole-map
+write. Same-tab ordering does not cover another tab or user.
+
+Explicit label adds instead ask Grid to add the specified members without
+touching unrelated labels. Re-adding an existing member sends a write and can
+advance the indexed Last modified date. Explicit collection re-filing also
+records a new filing date used by Added to collection. Neither timestamp is an
+edit history. Success feedback does not separately count already-present
+members; failed, unsent and uncertain writes still retain their own outcomes.
 
 Bulk metadata saves reconstruct an exceptional terminal receipt from execution outcomes and send records. A sent target without a known outcome stays uncertain; deliberately stopped targets stay out of persistent Activity failures. Recovery retains recorded outcomes without resending them. A newer edit can supersede older unsent work, but does not erase a restored rejection merely by being submitted.
 

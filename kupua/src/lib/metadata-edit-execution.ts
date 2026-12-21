@@ -242,7 +242,8 @@ export function createMetadataEditExecution<Intent extends { targetIds: readonly
         return !!result && "expectedLeases" in result;
       }, image => {
         const result = receipt?.items.find(item => item.imageId === image.id)?.result;
-        return !!result && "expected" in result && Array.isArray(result.expected?.collections);
+        return !!result && "expected" in result
+          && (Array.isArray(result.expected?.collections) || Array.isArray(result.expected?.filedCollections));
       });
       if (accepted.length) {
         const retainUnselected = ready.some(image => singletonReads.has(image) && accepted.some(acceptedImage => acceptedImage.id === image.id));

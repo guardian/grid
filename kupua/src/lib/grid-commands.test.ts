@@ -162,11 +162,12 @@ describe("Grid command admission", () => {
     const { useCollectionStore } = await import("@/stores/collection-store");
     await useCollectionStore.getState().loadCollections();
     const change = (action: string, path = member.path) => executeGridCommand({ operation: "edit-collection", imageId: "fixture", action, path });
-    expect((await change("add")).outcome).toBe("blocked");
-    emptyRecord = true;
+    const fillMissing = () => executeGridCommand({ operation: "edit-memberships", imageId: "fixture", action: "add", pathIds: [member.pathId], fillMissing: true });
+    expect((await fillMissing()).outcome).toBe("blocked");
     expect((await change("add", ["Unknown"])).outcome).toBe("blocked");
     expect((await change("add")).outcome).toBe("acknowledged");
-    expect(await change("add")).toMatchObject({ outcome: "acknowledged", expected: { "filed:desk a": "2026-11-24T12:01:00Z" } });
+    emptyRecord = true;
+    expect(await change("add")).toEqual({ outcome: "acknowledged", expected: { filedCollections: ["desk a"], "filed:desk a": "2026-11-24T12:01:00Z" } });
     expect((await executeGridCommand({ operation: "edit-memberships", imageId: "fixture", action: "add", pathIds: [member.pathId], fillMissing: true })).outcome).toBe("unchanged");
     removeHref = `${origin}/images/other/Desk%20A`;
     expect((await change("remove")).outcome).toBe("blocked");
@@ -649,7 +650,7 @@ describe("Grid command admission", () => {
       ...(sessionExpired && { reloadRequired: true }) });
   });
 
-  it.each(["withdrawn", "changed", "same", "withdrawn (label)"] as const)("checks %s edit authority after a held source GET", async authority => {
+  it.each(["withdrawn", "changed"] as const)("checks %s edit authority after a held source GET", async authority => {
     const { acceptImageOverlay, captureImageRead, stampImageRead, watchQueuedLabelTargets } = await import("./image-read-freshness");
     const { executeGridCommand } = await import("./grid-commands");
     const releaseTarget = watchQueuedLabelTargets([command.imageId])!;
@@ -662,8 +663,6 @@ describe("Grid command admission", () => {
       return overlay.resource;
     };
     const resource = accept(command.resource.links);
-    const metadata = authority === "changed" || authority === "withdrawn";
-    const sends = authority === "same" || authority === "withdrawn (label)";
     const source = "/grid-metadata/metadata/fixture";
     let releaseSource!: (response: Response) => void;
     const transport = vi.fn(async (url: string, init?: RequestInit) => {
@@ -675,18 +674,16 @@ describe("Grid command admission", () => {
     });
     vi.stubGlobal("fetch", transport);
     try {
-      const pending = executeGridCommand(metadata ? { operation: "edit-metadata", imageId: command.imageId, resource,
-        fieldId: "metadata_credit", action: "overwrite", value: "New credit" } : { ...command, resource });
+      const pending = executeGridCommand({ operation: "edit-metadata", imageId: command.imageId, resource,
+        fieldId: "metadata_credit", action: "overwrite", value: "New credit" });
       await vi.waitFor(() => expect(releaseSource).toBeTypeOf("function"));
-      accept(authority === "withdrawn" || authority === "withdrawn (label)" ? [] : authority === "changed"
-        ? [{ rel: "edits", href: `${metadataOrigin}/metadata/replacement` }] : [...resource.links]);
-      releaseSource(metadata ? Response.json({ data: { metadata: { uri: `${metadataOrigin}/metadata/fixture/metadata`, data: {} } } }) : edits());
+      accept(authority === "withdrawn" ? [] : [{ rel: "edits", href: `${metadataOrigin}/metadata/replacement` }]);
+      releaseSource(Response.json({ data: { metadata: { uri: `${metadataOrigin}/metadata/fixture/metadata`, data: {} } } }));
       const result = await pending;
       expect(transport.mock.calls.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual([
-        "GET /api", "GET /grid-auth/session", ...(metadata ? ["GET /api/images/fixture"] : []), `GET ${source}`,
-        ...(sends ? [`POST ${source}/labels`] : []),
+        "GET /api", "GET /grid-auth/session", "GET /api/images/fixture", `GET ${source}`,
       ]);
-      expect(result).toEqual(sends ? { outcome: "acknowledged" } : { outcome: "blocked", reason: "unavailable" });
+      expect(result).toEqual({ outcome: "blocked", reason: "unavailable" });
     } finally { releaseTarget(); }
   });
 
@@ -1088,13 +1085,13 @@ describe("Grid command admission", () => {
     vi.stubGlobal("window", { __KUPUA_CONFIG__: { mediaApiUri: "https://api.example.test" } });
     const transport = vi.fn().mockResolvedValueOnce(Response.json({ links: [
       { rel: "edits", href: metadataOrigin }, { rel: "session", href: `${authOrigin}/session` },
-    ] })).mockResolvedValueOnce(session()).mockResolvedValueOnce(edits())
+    ] })).mockResolvedValueOnce(session())
       .mockResolvedValueOnce(new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", transport);
     const { executeGridCommand } = await import("./grid-commands");
     await expect(executeGridCommand(command)).resolves.toEqual({ outcome: "acknowledged" });
     expect(transport.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.example.test", `${authOrigin}/session`, `${metadataOrigin}/metadata/fixture`,
+      "https://api.example.test", `${authOrigin}/session`,
       `${metadataOrigin}/metadata/fixture/labels`,
     ]);
   });
@@ -1169,12 +1166,12 @@ describe("Grid command admission", () => {
 
   it("adds labels only through the authoritative collection, with credentials and no redirects", async () => {
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session())
-      .mockResolvedValueOnce(edits()).mockResolvedValueOnce(new Response(null, { status: 200 }));
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", transport);
     const { executeGridCommand } = await import("./grid-commands");
     await expect(executeGridCommand(command)).resolves.toEqual({ outcome: "acknowledged" });
     expect(transport.mock.calls.map(([url]) => url)).toEqual([
-      "/api", "/grid-auth/session", "/grid-metadata/metadata/fixture", "/grid-metadata/metadata/fixture/labels",
+      "/api", "/grid-auth/session", "/grid-metadata/metadata/fixture/labels",
     ]);
     expect(transport).toHaveBeenLastCalledWith("/grid-metadata/metadata/fixture/labels", expect.objectContaining({
       method: "POST", credentials: "include", redirect: "error", body: JSON.stringify({ data: command.labels }),
@@ -1230,11 +1227,11 @@ describe("Grid command admission", () => {
       .mockResolvedValueOnce(edits("https://other.example.test/metadata/fixture/labels"));
     vi.stubGlobal("fetch", transport);
     const { executeGridCommand } = await import("./grid-commands");
-    expect((await executeGridCommand(command)).outcome).toBe("blocked");
+    expect((await executeGridCommand({ operation: "remove-label", imageId: command.imageId, resource: command.resource, label: "news" })).outcome).toBe("blocked");
     expect(transport).toHaveBeenCalledTimes(3);
-    transport.mockResolvedValueOnce(edits()).mockRejectedValueOnce(new TypeError("connection lost"));
+    transport.mockRejectedValueOnce(new TypeError("connection lost"));
     await expect(executeGridCommand(command)).resolves.toEqual({ outcome: "unknown" });
-    expect(transport).toHaveBeenCalledTimes(5);
+    expect(transport).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -1257,16 +1254,16 @@ describe("Grid command admission", () => {
     let release!: (value: Response) => void;
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session())
       .mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }))
-      .mockResolvedValueOnce(edits()).mockResolvedValueOnce(Response.json({ errorKey: "authentication-expired" }, { status: 419 }));
+      .mockResolvedValueOnce(Response.json({ errorKey: "authentication-expired" }, { status: 419 }));
     vi.stubGlobal("fetch", transport);
     const { executeGridCommand } = await import("./grid-commands");
-    const pending = executeGridCommand(command);
+    const pending = executeGridCommand({ operation: "remove-label", imageId: command.imageId, resource: command.resource, label: "news" });
     await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(3));
     expect((await executeGridCommand(command)).outcome).toBe("rejected");
     release(edits());
     expect((await pending).outcome).toBe("blocked");
     expect((await executeGridCommand(command)).outcome).toBe("blocked");
-    expect(transport).toHaveBeenCalledTimes(5);
+    expect(transport).toHaveBeenCalledTimes(4);
     const { getGridSessionPermissions } = await import("./grid-api-instance");
     await expect(getGridSessionPermissions()).resolves.toBeNull();
   });

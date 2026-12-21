@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 21 December 2026 - Direct additive metadata commands
+
+Send explicit label additions without reading current membership. Skip the separate collection membership lookup for explicit filing while retaining the current filing action and tree checks. Confirm the filed paths and dates without requiring unrelated memberships to stay unchanged. Keep owning reads where the command depends on current contents, including collection fill-missing and removal. Repeat adds can refresh the corresponding dates; recipient checks and uncertain-write handling are unchanged.
+
 ### 21 December 2026 - Polish Metadata Links
 
 Match Kahuna by hiding the email domain in the visible Uploader link while preserving the full identity for search and leaving other surfaces unchanged.
