@@ -53,6 +53,9 @@ export const ELASTICSEARCH_ALIAS = 'elasticsearch';
 export const ELASTICSEARCH_PORT = 9200;
 export const LOCALSTACK_ALIAS = 'localstack';
 export const LOCALSTACK_PORT = 4566;
+/** Chekov serves this and `*.s3.<it>` from the LocalStack container's labels. */
+export const LOCALSTACK_HOST = `localstack.media.${DOMAIN}`;
+export const s3BucketHost = (bucket: string) => `${bucket}.s3.${LOCALSTACK_HOST}`;
 
 export type ServiceConfig = {
   port: number;

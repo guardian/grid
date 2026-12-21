@@ -62,15 +62,16 @@ so it exercises the same code paths as a deployed Grid. No source or compiled ar
 are baked into the image, so the build is quick and staging happens on first run.
 The test bundle includes source map references so Playwright can report coverage of
 the original Kahuna sources. Release builds still use hidden maps.
-The stack starts the published Chekov image on ports `80` and `443` in both dev and CI.
+The stack starts the Chekov image from `@guardian/end-to-end-testing` on ports `80` and `443` in both dev and CI.
 Chekov discovers each Grid service at its primary hostname from the port label and
-registers only additional hostnames as aliases (for example, `loader-projection.media`
+any additional hostnames from its `chekov.aliases.<port>` label (for example, `loader-projection.media`
 aliases `loader.media`). These names retain the existing browser origins under `<domain>`.
-Core-stack S3 buckets get `<bucket>.s3.<domain>` aliases of the LocalStack route.
-Image and crop URLs use these aliases, allowing LocalStack to select the bucket from
-the Host header without custom nginx configuration. Grid's runtime AWS calls and
+LocalStack is discovered at `localstack.media.<domain>` from its labels, which also route
+`<bucket>.s3.localstack.media.<domain>`. Image and crop URLs use these hosts, allowing
+LocalStack to select the bucket from the Host header without custom nginx configuration
+or alias registration. Grid's runtime AWS calls and
 configured SQS queue URLs use `https://localstack.media.<domain>` through Chekov.
-The LocalStack and S3 bucket aliases are registered and checked over verified HTTPS
+The LocalStack and S3 bucket routes are checked over verified HTTPS
 before Grid starts. Bootstrap provisioning and seeding still connect directly to
 LocalStack; imgops retains its direct `http://localstack:4566` upstream.
 Chekov uses the local mkcert CA; its public certificate is installed into the Grid

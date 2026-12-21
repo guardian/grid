@@ -8,7 +8,7 @@ import {
 import { GenericContainer, Network } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
-  assertGridS3Hosts, CHEKOV_HOSTS, GRID_S3_HOSTS, prepareChekov, registerChekovAliases, registerLocalstackAliases,
+  assertGridS3Hosts, CHEKOV_HOSTS, GRID_S3_HOSTS, prepareChekov, waitForChekovRoutes, waitForLocalstackRoutes,
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
@@ -225,7 +225,7 @@ export async function startStack(
                 const logsDir = diagnostics.createExtraLogDirectory('chekov');
                 ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot, logsDir));
               }),
-              step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov, core, signal)),
+              step('check:localstack-routes', ({ chekov }) => waitForLocalstackRoutes(chekov, signal)),
             ]),
           ]),
         ]),
@@ -233,7 +233,7 @@ export async function startStack(
       createBuildAndStartTask('imgops', IMGOPS_CONTEXT, IMGOPS_IMAGE, imgopsContainer),
       step('start:oidc', ({ network }) => startContainer('oidc', oidcContainer(network))),
     ]),
-    step('check:routes', ({ chekov }) => registerChekovAliases(chekov, signal)),
+    step('check:routes', ({ chekov }) => waitForChekovRoutes(chekov, signal)),
   ];
 
   try {

@@ -6,7 +6,6 @@ import {
 } from '@guardian/end-to-end-testing';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedNetwork } from 'testcontainers';
-import { CHEKOV_IMAGE } from './chekov.ts';
 import {
   DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
   GRID_IMAGE, IMGOPS_NGINX_CONF, IMGOPS_PORT,
@@ -43,7 +42,7 @@ export function localstackContainer(network: StartedNetwork): GenericContainer {
     image: LOCALSTACK_IMAGE,
     name: 'grid-localstack',
     network,
-    hostname: 'localstack.grid',
+    hostname: 'localstack.media',
     containerPort: LOCALSTACK_PORT,
   })
     .withNetworkAliases(LOCALSTACK_ALIAS)
@@ -104,9 +103,9 @@ export function gridContainer(
     image: GRID_IMAGE,
     name: 'grid-services',
     network,
-    exposedPorts: Object.values(SERVICE_CONFIGS).map(({ port, primaryHostname }) => ({
+    exposedPorts: Object.values(SERVICE_CONFIGS).map(({ port, primaryHostname, additionalHostnames }) => ({
       port: { container: port, host: port },
-      hostNames: [primaryHostname],
+      hostNames: [primaryHostname, ...additionalHostnames],
     })),
     healthCheckPort: SERVICE_CONFIGS.kahuna.port,
     healthCheckPath: '/management/healthcheck',
@@ -164,7 +163,6 @@ export function chekovContainer(
   logsDir: string,
 ): GenericContainer {
   return new ChekovContainer({
-    image: CHEKOV_IMAGE,
     name: 'grid-chekov-nginx',
     network,
     hostnames: ['chekov.media'],
