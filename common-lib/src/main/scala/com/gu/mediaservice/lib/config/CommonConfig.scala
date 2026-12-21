@@ -104,13 +104,7 @@ abstract class CommonConfig(resources: GridConfigResources) extends AwsClientBui
   val corsAllowedOrigins: Set[String] = getStringSet("security.cors.allowedOrigins")
 
   val imgopsBaseUriOverride: Option[String] = stringOpt("images.imgops.baseUri").filter(_.nonEmpty)
-  val imgproxyBaseUriOverride: Option[String] = stringOpt("images.imgproxy.baseUri")
-    .filter(_.nonEmpty)
-    .orElse(
-      Option.when(stage == "TEST")(
-        s"${imgopsBaseUriOverride.getOrElse(s"https://${serviceHosts.imgopsPrefix}${domainRootOverride.getOrElse(domainRoot)}")}/imgproxy"
-      )
-    )
+  val imgproxyBaseUriOverride: Option[String] = stringOpt("images.imgproxy.baseUri").filter(_.nonEmpty)
 
   val services = new Services(
     domainRoot,
