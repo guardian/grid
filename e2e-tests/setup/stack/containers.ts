@@ -9,7 +9,7 @@ import type { StartedNetwork } from 'testcontainers';
 import { CHEKOV_IMAGE } from './chekov.ts';
 import {
   DOMAIN, ELASTICSEARCH_ALIAS, ELASTICSEARCH_IMAGE, ELASTICSEARCH_PORT,
-  GRID_IMAGE, IMGOPS_ALIAS, IMGOPS_NGINX_CONF, IMGOPS_PORT,
+  GRID_IMAGE, IMGOPS_NGINX_CONF, IMGOPS_PORT,
   LOCALSTACK_ALIAS, LOCALSTACK_IMAGE, LOCALSTACK_PORT,
   OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_PORT,
   REGION, REPO_ROOT, SERVICE_CONFIGS,
@@ -64,24 +64,20 @@ export function localstackContainer(network: StartedNetwork): GenericContainer {
  * imgops: standalone nginx image resizer, built from dev/imgops. Its nginx.conf proxies to
  * the `localstack` alias on 4566, so it shares the stack network.
  */
-export function imgopsContainer(image: GenericContainer, network: StartedNetwork, proxy: boolean): GenericContainer {
-  const container = image
+export function imgopsContainer(image: GenericContainer, network: StartedNetwork): GenericContainer {
+  return image
     .withNetwork(network)
     .withLabels({
       [ROLE_LABEL]: 'imgops',
-      ...(proxy ? {
-        'devcontainer.metadata': JSON.stringify({
-          forwardPorts: [80],
-          portsAttributes: { '80': { label: 'media-imgops' } },
-        }),
-      } : {}),
+      'devcontainer.metadata': JSON.stringify({
+        forwardPorts: [80],
+        portsAttributes: { '80': { label: 'media-imgops' } },
+      }),
     })
     .withCopyFilesToContainer([{ source: IMGOPS_NGINX_CONF, target: '/etc/nginx/nginx.conf' }])
     .withExposedPorts({ container: 80, host: IMGOPS_PORT })
     .withWaitStrategy(Wait.forHttp('/_', 80).forStatusCode(200))
     .withStartupTimeout(120_000);
-
-  return proxy ? container : container.withNetworkAliases(IMGOPS_ALIAS);
 }
 
 /**
@@ -95,7 +91,7 @@ function hostCacheDir(dir: string): string | undefined {
 /**
  * All Grid services under test run inside this single container and talk to each
  * other over its localhost. Chekov uses the service labels and published host
- * ports for routing. The same ports are used with the developer's dev-nginx.
+ * ports for routing.
  */
 export function gridContainer(
   network: StartedNetwork,
@@ -159,7 +155,6 @@ export function oidcContainer(network: StartedNetwork): GenericContainer {
     clientSecret: OIDC_CLIENT_SECRET,
   })
     .withLabels({ [ROLE_LABEL]: 'the local OIDC provider' })
-    // Fixed host port, so an external dev-nginx can map the `oidc.media` prefix to it.
     .withExposedPorts({ container: OIDC_CONTAINER_PORT, host: OIDC_PORT });
 }
 

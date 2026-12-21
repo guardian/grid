@@ -68,13 +68,11 @@ registers only additional hostnames as aliases (for example, `loader-projection.
 aliases `loader.media`). These names retain the existing browser origins under `<domain>`.
 Core-stack S3 buckets get `<bucket>.s3.<domain>` aliases of the LocalStack route.
 Image and crop URLs use these aliases, allowing LocalStack to select the bucket from
-the Host header without custom nginx configuration. External dev-nginx mode retains
-the existing `images.media` and `public.media` origins. Grid's runtime AWS calls and
+the Host header without custom nginx configuration. Grid's runtime AWS calls and
 configured SQS queue URLs use `https://localstack.media.<domain>` through Chekov.
 The LocalStack and S3 bucket aliases are registered and checked over verified HTTPS
 before Grid starts. Bootstrap provisioning and seeding still connect directly to
 LocalStack; imgops retains its direct `http://localstack:4566` upstream.
-With `GRID_PROXY=false`, Grid's runtime AWS calls retain their direct LocalStack endpoints.
 Chekov uses the local mkcert CA; its public certificate is installed into the Grid
 container's JVM and OS trust stores. Only Chekov receives the CA private-key directory.
 The proxy also mounts the Docker socket for discovery, so run only a trusted image
@@ -89,8 +87,7 @@ test asserts this network isolation; no Chekov source changes are needed.
 
 Imgops is discovered directly at `https://media-imgops.local.dev-gutools.co.uk`
 from its port label, without a Chekov alias or Docker network alias. Stack startup
-checks its health endpoint over verified HTTPS. With `GRID_PROXY=false`, its `imgops`
-network alias and port 9008 remain available. The shared local-development nginx
+checks its health endpoint over verified HTTPS. The shared local-development nginx
 configuration and imgops-to-LocalStack upstream are unchanged.
 
 The harness applies both development CloudFormation templates to LocalStack, seeds Panda
@@ -101,10 +98,7 @@ OIDC as `grid-e2e-account@guardian.co.uk`; authentication is not bypassed. The p
 is served at `https://oidc.media.local.dev-gutools.co.uk`, which forwards to the provider's
 port 8080, published on host port 9014. Chekov discovers the `oidc.media` hostname directly, without
 an extra alias. Grid resolves the issuer through `host-gateway`, not a provider network
-alias. Stack startup checks OIDC discovery over verified HTTPS.
-With `GRID_PROXY=false`, the issuer is unchanged and is served by the external dev-nginx's
-`oidc.media` mapping to port 9014 (not in `dev/nginx-mappings.yml`), so Grid trusts the mkcert CA in that mode too. Use the same
-`GRID_PROXY=false` setting when running tests against that stack. Normal local
+alias. Stack startup checks OIDC discovery over verified HTTPS. Normal local
 development still uses [`dev/oidc-provider`](../dev/oidc-provider) at `http://localhost:9014`.
 
 Sign-in happens once per run, in the `auth` setup project
@@ -237,7 +231,6 @@ holds it open until you press Ctrl-C, which tears it all down.
 
 ```bash
 mise run dev:local                   # starts Chekov for HTTPS routing
-GRID_PROXY=false mise run dev:local  # use an existing external dev-nginx instead
 ```
 
 Use `mise run dev:local:prod` for the same local stack with staged Grid services and
@@ -256,7 +249,6 @@ not enable Playwright's CI settings. Restart the stack to pick up source changes
 | Environment variable | Effect                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `E2E_DEBUG=1`        | Stream stack and container logs. Set by `mise run debug`; for a reused stack, set it when starting the stack. |
-| `GRID_PROXY=false`   | Use an existing external dev-nginx rather than bundled Chekov.                                                |
 | `GRID_APP_MODE=prod` | Select the staged image without setting `CI`. Set by `dev:local:prod`.                                        |
 | `SLOWMO=<ms>`        | Slow down Playwright browser actions.                                                                         |
 | `STEP_DELAY=<ms>`    | Pause after each Gherkin step. Use for debugging, not timing-sensitive tests.                                 |

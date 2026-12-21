@@ -1,8 +1,7 @@
 /**
  * Boots the Grid stack outside Playwright and holds it open until Ctrl-C.
  *
- * Chekov serves the https://*.media.<domain> domains by default.
- * Set `GRID_PROXY=false` to use an external dev-nginx instead.
+ * Chekov serves the https://*.media.<domain> domains.
  */
 import { createStackDiagnostics } from '@guardian/end-to-end-testing';
 import { getContainerRuntimeClient, ImageName } from 'testcontainers';
