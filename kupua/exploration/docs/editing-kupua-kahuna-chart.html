@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kupua / Kahuna comparison</title>
+<style>
+  :root { color-scheme: light; --ink:#202924; --muted:#54645a; --line:#d6ded7; --paper:#f5f7f3; --kup:#087358; --kah:#a33d28; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); background:var(--paper); font:16px/1.5 'Trebuchet MS',sans-serif; }
+  main { max-width:1100px; margin:auto; padding:32px 20px 56px; }
+  h1,h2 { font-family:Georgia,serif; line-height:1.12; font-weight:normal; }
+  h1 { font-size:2.45rem; margin:0 0 8px; } h2 { font-size:1.55rem; margin:0 0 12px; }
+  p { margin:0 0 14px; color:var(--muted); }
+  a { color:var(--kup); }
+  section { border-top:1px solid var(--line); padding:24px 0; }
+  .top,.settings,.legend { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; justify-content:space-between; }
+  .settings { justify-content:flex-start; margin:16px 0 20px; }
+  select { padding:7px; background:white; color:var(--ink); border:1px solid #84958a; border-radius:4px; font:inherit; }
+  a:focus-visible,select:focus-visible { outline:3px solid var(--kup); outline-offset:3px; }
+  .legend { font-weight:bold; font-size:.85rem; margin-bottom:6px; }
+  .kup { color:var(--kup); } .kah { color:var(--kah); }
+  .workflow { padding:15px 0; border-top:1px solid var(--line); }
+  h3 { font-size:1rem; margin:0 0 8px; }
+  .row { display:grid; grid-template-columns:155px minmax(120px,1fr) 225px; align-items:center; gap:12px; min-height:32px; font-size:.86rem; }
+  .row small { color:var(--muted); white-space:nowrap; }
+  .axis { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+  .rail { position:relative; height:21px; background:linear-gradient(to right,#e2efe9 0 50%,#f3e6e0 50% 100%); }
+  .rail::before { content:''; position:absolute; left:50%; height:100%; border-left:1px solid #6e7b70; }
+  .dot { position:absolute; top:50%; width:10px; height:10px; border-radius:50%; background:currentColor; transform:translate(-50%,-50%); }
+  .values { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .headline { font-size:1.4rem; font-weight:bold; color:var(--ink); }
+  .trace { width:100%; height:7px; background:#e5eae4; margin:5px 0 12px; }
+  .trace span { display:block; height:100%; background:currentColor; }
+  .responsive { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+  table { width:100%; border-collapse:collapse; text-align:left; font-size:.88rem; }
+  th,td { padding:7px 5px; border-bottom:1px solid var(--line); }
+  @media (max-width:680px) {
+    main { padding:20px 14px 36px; } h1 { font-size:1.95rem; }
+    .row { grid-template-columns:1fr auto; gap:3px 8px; padding:5px 0; }
+    .row .rail,.row .axis { grid-column:1 / -1; grid-row:2; }
+    .values { white-space:normal; text-align:right; } .responsive { grid-template-columns:1fr; }
+  }
+</style>
+<main>
+  <header class="top"><div><h1>Kupua / Kahuna</h1><p>Hosted local comparison · December 2026</p></div>
+    <a href="editing-kupua-kahuna-comparisons.md">Campaign evidence</a></header>
+  <section aria-labelledby="responsiveness">
+    <h2 id="responsiveness">500 files · competing arrows</h2>
+    <div class="responsive">
+      <div><strong class="headline kup">Kupua · 50 ms</strong><div class="trace kup" aria-hidden="true"><span style="width:0.34%"></span></div><p>0 gaps over 100 ms · verified 500/500</p></div>
+      <div><strong class="headline kah">Kahuna · 14.852 s</strong><div class="trace kah" aria-hidden="true"><span style="width:100%"></span></div><p>486 gaps over 100 ms · verified 500/500</p></div>
+    </div>
+    <p>Largest gap between page update callbacks, from the first arrow click to the last arrow ACK. Not a measured click delay.</p>
+  </section>
+  <section aria-labelledby="by-volume">
+    <h2 id="by-volume">How the gap changes with volume</h2>
+    <div class="settings">
+      <label>Milestone <select id="metric"><option>Last write ACK</option><option>App receipt / settlement</option><option>Independent readback</option><option>First write dispatch</option><option>Library opposite action ready</option></select></label>
+    </div>
+    <div class="legend"><span class="kup">Kupua faster</span><span>Kupua time ÷ Kahuna time</span><span class="kah">Kahuna faster</span></div>
+    <div class="row" aria-hidden="true"><span></span><div class="axis"><span>⅛×</span><span>¼×</span><span>½×</span><span>1×</span><span>2×</span><span>4×</span><span>8×</span></div><span>Kupua / Kahuna</span></div>
+    <div id="plots" aria-live="polite"></div>
+    <p>Log scale centered on parity. Dots beyond the scale are pinned to its edge; the printed ratio is unchanged. Each dot is one pair; repeats are not averaged. Missing clocks are omitted, not treated as zero.</p>
+  </section>
+  <section aria-labelledby="trails">
+    <h2 id="trails">Where Kupua trails</h2>
+    <p>Largest observed time differences for the selected milestone. Repeat rows are observations, not independent findings.</p>
+    <table><thead><tr><th>Workflow</th><th>Files / order</th><th>Kupua extra</th></tr></thead><tbody id="losses"></tbody></table>
+  </section>
+  <section aria-labelledby="limits">
+    <h2 id="limits">Incomplete observations</h2>
+    <p>Upload 300 original: Kahuna hit the recorder cutoff. A fresh paired repeat supplies the plotted ACKs. Upload 500 and settled Description arrow 500: Kahuna ACKed all writes but full timed verification was unavailable. Their ACKs are plotted; no verification ratio is shown. Competing arrows 500 is a separate run and verified in both apps.</p>
+    <p>The 300-image Search Description overwrite pair and both 500-image orders keep their observed timings. Six Kahuna handlers reached or exceeded one second in each pair. Snapshot overlap is unknown; these are not clean client-speed rankings.</p>
+    <p>The two-large-JPEG upload is not plotted: Kupua completed, but Kahuna's storage PUTs failed before loader completion. The large Search selection probes also have no paired timing: they used different target counts and trigger paths, and neither timed a Save.</p>
+    <p>Selected paired evidence, not an overall score or a complete transcription. Readback is the first retained exact check, not the instant the index changed. Library readback uses the first exact indexed check; the later owning verification is reported in the campaign evidence. Library opposite-action readiness is a UI observation, not app settlement.</p>
+    <p>Workflow clocks differ: upload starts at dispatch, Search at edit, settled arrows at click, competing arrows at upload dispatch.</p>
+  </section>
+</main>
+<script>
+  // Milestones are seconds in Kupua/Kahuna order; null means no comparable retained pair.
+  const groups = [
+    ['Upload · automatic filename Description', [
+      [2,'Kahuna first',[2.620,1.388],[3.179,1.342]], [2,'Kupua first',[2.720,1.413],[3.288,1.380]],
+      [10,'Kahuna first',[6.077,3.408],[6.618,3.371],[7.432,4.164]],
+      [20,'Kupua first',[7.508,6.788],[8.062,6.765],[8.740,7.609]], [20,'Kahuna first',[7.713,6.120],[8.234,5.931],[8.905,6.933]],
+      [40,'Kahuna first',[12.941,12.938],[13.463,12.650],[14.340,13.147]], [40,'Kupua first',[11.105,13.159],[11.627,12.823],[11.851,13.692]],
+      [60,'Kahuna first',[17.905,19.978],[18.435,19.132],[18.559,20.851]], [60,'Kupua first',[17.392,23.460],[17.913,22.725],[18.815,24.986]],
+      [100,'Kahuna first',[28.273,37.944],[28.799,35.509],[29.868,39.784]],
+      [300,'Kahuna first',[78.389,221.716],[78.911,211.492]], [500,'Kupua first',[130.380,590.190],[130.893,566.134]]]],
+    ['Search · add label', [
+      [10,'Kupua first',[.383,.244],[.892,.782],[2.085,1.191]],
+      [20,'Kupua first',[.536,.322],[.947,.859],[2.145,.739]], [20,'Kahuna first',[.470,.393],[.855,.935],[2.084,2.090]],
+      [50,'Kahuna first',[1.228,1.183],[1.758,1.745],[2.290,2.152]], [50,'Kupua first',[1.195,.814],[1.739,1.424],[2.211,2.203]],
+      [100,'Kupua first',[1.990,2.165],[3.009,2.721]], [100,'Kahuna first',[2.082,1.819],[2.692,2.559],[3.705,3.091]],
+      [300,'Kahuna first',[5.705,7.638],[6.470,8.359],[7.233,10.011],[.446,.008]], [500,'Kupua first',[9.850,8.419],[10.485,9.012],[11.333,12.381],[.402,.012]],
+      [500,'Kahuna first',[12.290,9.683],[13.054,10.084],[14.334,13.245],[.602,.013]]]],
+    ['Search · remove label', [
+      [10,'Kahuna first',[.306,.183],[.816,.733],[1.463,.710],[.145,.001]],
+      [300,'Kahuna first',[5.434,5.241],[6.150,5.847],[7.007,7.349],[.368,.006]], [500,'Kupua first',[10.081,8.132],[11.205,8.969],[12.784,12.418],[.408,.009]]]],
+    ['Search · Library add', [
+      [10,'Kahuna first',[.259,1.711],null,[1.884,2.456],null,[.727,2.349]]]],
+    ['Search · Library remove', [
+      [10,'Kahuna first',[.199,.157],null,[.793,1.297],null,[.755,.803]]]],
+    ['Search · overwrite Description', [
+      [10,'Kupua first',[.371,.278],[.812,.842],[1.177,2.081]], [10,'Kahuna first',[.268,.185],[.755,.742],[2.061,.725]],
+      [50,'Kahuna first',[1.288,1.288],[1.816,1.845],[3.699,3.751]], [50,'Kupua first',[1.455,1.215],[1.991,1.770],[2.180,2.160]],
+      [100,'Kupua first',[2.724,2.868],[3.770,3.455],[5.771,3.973]], [100,'Kahuna first',[3.285,2.448],[3.940,3.002],[5.745,3.799]],
+      [300,'Kupua first',[6.285,9.441],[6.987,10.066],[10.882,11.718],[.366,.015]],
+      [500,'Kupua first',[11.881,17.063],[12.555,17.789],[21.504,22.205],[.603,.026]],
+      [500,'Kahuna first',[11.633,15.527],[12.432,16.210],[12.277,21.229],[.525,.026]]]],
+    ['Search · append Description', [
+      [10,'Kupua first',[.380,.308],[.868,.876],[1.151,1.145],[.149,.014]],
+      [100,'Kupua first',[2.626,3.180],[3.329,3.798],[3.849,5.823],[.403,.005]], [100,'Kahuna first',[3.013,2.297],[3.703,2.846],[5.766,3.791],[.452,.009]]]],
+    ['Search · overwrite City', [
+      [1,'Kahuna first',[.176,.060],[.746,.612],[1.137,.664],[.111,.004]], [10,'Kahuna first',[.370,.211],[.838,.762],[1.152,2.054],[.107,.004]],
+      [100,'Kahuna first',[2.215,2.589],[2.966,3.155],[3.777,3.777],[.351,.007]], [100,'Kupua first',[2.370,2.246],[3.424,2.806],[5.804,3.793],[.383,.006]]]],
+    ['Upload Form · settled Description arrow (click to ACK)', [
+      [10,'Kahuna retry',[.276,.221]], [100,'Kupua first',[1.891,2.933]], [100,'Kahuna first',[2.101,3.679]], [500,'Kupua first',[9.422,48.249]]]],
+    ['Upload Form · upload + automatic Description + two manual arrows', [
+      [100,'Kahuna first',[41.074,49.248],null,[42.973,71.234]], [500,'Kupua first',[164.095,826.689],null,[168.678,1353.398]]]]
+  ];
+  const control = document.querySelector('#metric');
+  const plots = document.querySelector('#plots');
+  const losses = document.querySelector('#losses');
+  const seconds = value => `${value.toFixed(3)} s`;
+  function render() {
+    const index = control.selectedIndex + 2;
+    const trailing = [];
+    plots.innerHTML = groups.map(([name, rows]) => {
+      const entries = rows.filter(row => row[index]);
+      if (!entries.length) return '';
+      return `<div class="workflow"><h3>${name}</h3>${entries.map(row => {
+        const [size, order] = row;
+        const [kup, kah] = row[index];
+        const ratio = kup / kah;
+        const x = Math.max(1, Math.min(99, 50 + Math.log2(ratio) * 100 / 6));
+        if (kup > kah) trailing.push({ name, size, order, delta: kup - kah });
+        return `<div class="row"><small>${size} · ${order}</small><div class="rail" aria-hidden="true"><span class="dot ${ratio <= 1 ? 'kup' : 'kah'}" style="left:${x}%"></span></div><span class="values">${seconds(kup)} / ${seconds(kah)} <small>· ${ratio.toFixed(2)}×</small></span></div>`;
+      }).join('')}</div>`;
+    }).join('');
+    losses.innerHTML = trailing.sort((left, right) => right.delta - left.delta).slice(0,8)
+      .map(({name, size, order, delta}) => `<tr><td>${name}</td><td>${size} · ${order}</td><td>+${seconds(delta)}</td></tr>`).join('') || '<tr><td colspan="3">No paired observations where Kupua trails.</td></tr>';
+  }
+  control.addEventListener('change', render);
+  render();
+</script>

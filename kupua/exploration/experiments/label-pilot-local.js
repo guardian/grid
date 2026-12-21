@@ -1,4 +1,4 @@
-(() => {
+(function installLabelPilot() {
   const vite = location.origin === 'https://kupua.media.local.dev-gutools.co.uk';
   const gridOrigin = 'https://media.local.dev-gutools.co.uk';
   const apiOrigin = 'https://api.media.local.dev-gutools.co.uk';
@@ -42,13 +42,15 @@
   const descriptionForm = () => [...document.querySelectorAll('form[name="descriptionEditForm"]')].find(node => !node.closest('ui-preview-image'));
   const locationForm = () => [...document.querySelectorAll('form[name="locationEditForm"]')].find(node => !node.closest('ui-preview-image'));
   const kahunaLocationHover = 'dd:has(> [data-cy="it-edit-loc-button"]):not(ui-preview-image dd)';
-  const locationHoverStep = () => {
-    if (kupua || !p.location || !same(currentTargets(),p.targets)) return;
-    const rows = document.querySelectorAll(kahunaLocationHover);
+  const kahunaDescriptionHover = '[data-cy="metadata-description"]:has([data-cy="it-edit-description-button"]):not(ui-preview-image *)';
+  const editHoverStep = () => {
+    if (kupua || !(p.location || p.description) || !same(currentTargets(),p.targets)) return;
+    const hoverSelector = p.location ? kahunaLocationHover : kahunaDescriptionHover;
+    const rows = document.querySelectorAll(hoverSelector);
     const row = rows.length === 1 && rows[0];
-    const edit = row && row.querySelector('[data-cy="it-edit-loc-button"]');
+    const edit = row && row.querySelector(p.location ? '[data-cy="it-edit-loc-button"]' : '[data-cy="it-edit-description-button"]');
     if (row && row.getClientRects().length && edit && !edit.disabled && !edit.getClientRects().length) {
-      return { next:'hover-location', hoverSelector:kahunaLocationHover };
+      return { next:p.location ? 'hover-location' : 'hover-description', hoverSelector };
     }
   };
   const addControl = () => p.location ? (kupua ? visible('button[aria-label="Edit Location"]') :
@@ -89,10 +91,174 @@
     .map(node => node.dataset.imageId))].slice(0,limit);
   const selector = action => `input[ng-click="ctrl.${action}(image)"]`;
   const boxId = box => previewId(box.closest('li').querySelector('ui-preview-image'));
-  p.stage = async ({ start, size, control, offset = 0, expectedOrder, field, remove, action = 'overwrite', component, compareViews = false }) => {
-    if (p.started || p.staging || p.ready || !(field === 'location' ? [1,2,10,100,101,500,501] : [1,10]).includes(size) || (field && !['description','location'].includes(field)) ||
-      (hosted && (size !== 1 || field !== 'location' && !(compareViews && field === 'description'))) ||
+  p.stageCapturedLabels = async ({ cohort, expectedOrder, remove } = {}) => {
+    if (!Array.isArray(cohort) || !/^[a-f0-9]{64}$/.test(expectedOrder ?? '') || bridge.dispatch) {
+      return { ready:false, reason:'captured cohort or digest required' };
+    }
+    const labelCohort = [...cohort];
+    const size = labelCohort.length - 1;
+    return p.stage({ start:0, size, control:size, labelCohort, remove, expectedOrder });
+  };
+  p.stageEditRange = async ({offset = 0, size, remove, expectedOrder, field, action, component, mixedLabelBaseline = false} = {}) => {
+    if (vite || kahunaDetail || p.ready || p.started || p.staging || bridge.dispatch ||
+      document.visibilityState !== 'visible' || (field !== undefined && (!['description','location'].includes(field) || remove !== undefined)) ||
+      (field === 'location' && component !== 'city') ||
+      !(field === 'location' ? [1,10,100] : field === 'description' ? [10,50,100,...((action ?? 'overwrite') === 'overwrite' ? [300,500] : [])] : [1,10,20,50,100,300,500]).includes(size) ||
+      !Number.isInteger(offset) || offset < 0 || offset + size >= (size >= 300 && field === 'description' || size === 500 && !field ? 6000 : field ? 2500 : 1000)) return {ready:false, reason:'range arguments'};
+    const ordered = [];
+    for (let index = offset; index <= offset + size; index += 32) {
+      const length = Math.min(32, offset + size + 1 - index);
+      const query = new URLSearchParams({q:'', offset:String(index), length:String(length)});
+      const response = await nativeFetch.call(window, `${apiOrigin}/images?${query}`, {
+        credentials:'include', redirect:'error', signal:AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return {ready:false, reason:'cohort read'};
+      const rows = (await response.json()).data;
+      if (!Array.isArray(rows) || rows.length !== length) return {ready:false, reason:'cohort length'};
+      ordered.push(...rows.map(row => row.data?.id));
+    }
+    if (!kupua) {
+      const controller = [...document.querySelectorAll('ui-view')].map(node => angular.element(node).data()?.$ngControllerController)
+        .find(value => typeof value?.loadRange === 'function' && Array.isArray(value.imagesAll));
+      if (!controller) return {ready:false, reason:'Kahuna results controller unavailable'};
+      const loaded = () => ordered.every((id,index) => controller.imagesAll[offset + index]?.data?.id === id);
+      if (!loaded()) {
+        for (let index = offset; index <= offset + size; index += 32) controller.loadRange(index, Math.min(index + 31, offset + size));
+        const deadline = performance.now() + 5000;
+        while (!loaded() && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+        if (!loaded()) return {ready:false, reason:'Kahuna cohort not loaded or order differs'};
+      }
+    }
+    return p.stage({start:0, size, control:size, labelCohort:ordered, remove, expectedOrder, field, action, component, mixedLabelBaseline});
+  };
+  p.stageLabelRange = options => p.stageEditRange(options);
+  p.observeShiftReady = ({ timeoutMs = 15000 } = {}) => {
+    if (!p.ready || p.started || !p.targets?.length || same(currentTargets(),p.targets) ||
+        document.visibilityState !== 'visible' || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60000) {
+      return Promise.resolve({ observed:false, reason:'stage the cohort and leave the range unselected first' });
+    }
+    const targets = [...p.targets];
+    return new Promise(resolve => {
+      let clicked, exactSelectionMs = null, frame;
+      const finish = result => {
+        clearTimeout(timer);
+        cancelAnimationFrame(frame);
+        document.removeEventListener('click',click,true);
+        document.removeEventListener('visibilitychange',visibility);
+        resolve(result);
+      };
+      const visibility = () => { if (document.visibilityState !== 'visible') finish({ observed:false, reason:'tab hidden' }); };
+      const observe = () => {
+        if (same(currentTargets(),targets)) {
+          const elapsed = Math.round(performance.now()-clicked);
+          exactSelectionMs ??= elapsed;
+          const input = p.removal ? removeControl(p.removal) : findInput();
+          if (input?.getClientRects().length && !input.disabled && !input.readOnly &&
+              (!p.description || targets.length === 1 || descriptionMode(p.descriptionAction))) {
+            finish({ observed:true, exactSelectionMs, editorReadyMs:elapsed, selected:targets.length });
+            return;
+          }
+        }
+        frame = requestAnimationFrame(observe);
+      };
+      const click = event => {
+        if (!event.isTrusted || !event.shiftKey) return;
+        document.removeEventListener('click',click,true);
+        clicked = performance.now();
+        frame = requestAnimationFrame(observe);
+      };
+      const timer = setTimeout(() => finish({ observed:false, exactSelectionMs, selected:currentTargets().length,
+        reason:clicked === undefined ? 'no trusted Shift-click observed' : 'exact selection or enabled editor not observed' }),timeoutMs);
+      document.addEventListener('click',click,true);
+      document.addEventListener('visibilitychange',visibility);
+    });
+  };
+  const firstExactSample = (samples, expected, checkedCount) => samples.reduce((first, sample) =>
+    sample.exactMembership && sample.matched === expected && sample.preserved === checkedCount &&
+    sample.untouched === checkedCount-expected && Number.isFinite(sample.end) &&
+    (!first || sample.end < first.end) ? sample : first, null);
+  const timingEvidence = (result, expected, checkedCount) => {
+    const writes = result.writes ?? [], reads = result.reads ?? [];
+    const starts = writes.map(write => write.start).sort((left,right) => left-right);
+    const acks = writes.filter(write => write.status === 200 && Number.isFinite(write.end))
+      .map(write => write.end).sort((left,right) => left-right);
+    const lastAckMs = acks.at(-1) ?? null;
+    let longestDispatchPause = null;
+    for (let index = 0; index < starts.length; index++) {
+      const start = starts[index-1] ?? 0, end = starts[index];
+      if (!longestDispatchPause || end-start > longestDispatchPause.durationMs) {
+        longestDispatchPause = { startMs:start, endMs:end, durationMs:end-start, targetsYetToStart:expected-index };
+      }
+    }
+    if (longestDispatchPause) {
+      const { startMs, endMs } = longestDispatchPause;
+      longestDispatchPause.writesOutstandingAtStart = writes.filter(write => write.start <= startMs && (write.end ?? Infinity) > startMs).length;
+      longestDispatchPause.readsOverlapping = {};
+      for (const read of reads) if (read.start < endMs && (read.end ?? Infinity) > startMs) {
+        const key = `${read.kind}/${read.transport}`;
+        longestDispatchPause.readsOverlapping[key] = (longestDispatchPause.readsOverlapping[key] ?? 0) + 1;
+      }
+    }
+    const samples = (result.verifier ?? []).filter(sample => Number.isFinite(sample.start));
+    const exact = firstExactSample(samples,expected,checkedCount);
+    return { expected, started:writes.length, acknowledged:acks.length, lastAckMs,
+      admissionMs:result.admission ?? null, labelStartup:result.labelStartup ?? null,
+      milestones:[10,50,90].map(percent => {
+        const index = Math.ceil(expected*percent/100)-1;
+        return { percent, startedMs:starts[index] ?? null, acknowledgedMs:acks[index] ?? null };
+      }), longestDispatchPause,
+      appSettlementAfterLastAckMs:lastAckMs !== null && Number.isFinite(result.settlement) ? result.settlement-lastAckMs : null,
+      indexed:{ firstStartMs:samples[0]?.start ?? null, firstExactStartMs:exact?.start ?? null,
+        firstExactReadMs:exact ? exact.end-exact.start : null,
+        firstExactAfterLastAckMs:exact && lastAckMs !== null ? exact.end-lastAckMs : null,
+        nonExactBeforeFirstExact:samples.filter(sample => !sample.failed && Number.isFinite(sample.end) &&
+          (!exact || sample.end < exact.end)).length },
+      failedReadSamples:samples.filter(sample => sample.failed).length,
+      owning:result.finalVerification || result.verifierFailed ? { matched:result.finalVerification?.owning ?? null,
+        expected:checkedCount, failed:!!result.verifierFailed, combinedCheckMs:result.phasesMs?.verification ?? null } : null };
+  };
+  p.runEditAndReport = async value => {
+    if (!p.ready || !(p.description || p.location)) return {refused:true, reason:'metadata arm not staged'};
+    const result = await p.run(value);
+    const writes = result.writes ?? [];
+    const reads = {};
+    for (const read of result.reads ?? []) {
+      const key = `${read.kind}/${read.transport}`;
+      const counts = reads[key] ??= {calls:0, requestedIds:0, failed:0, pending:0};
+      counts.calls++;
+      counts.requestedIds += read.requestedIds ?? 0;
+      if (read.status === undefined) counts.pending++;
+      else if (read.status === 0 || read.status >= 400) counts.failed++;
+    }
+    return {refused:result.refused, reason:result.reason, trips:result.trips, cleanup:result.cleanup,
+      verified:result.verifierComplete, writes:writes.length, acks:writes.filter(write => write.status === 200).length,
+      firstWriteMs:writes.length ? Math.min(...writes.map(write => write.start)) : null,
+      lastAckMs:writes.some(write => write.status === 200) ? Math.max(...writes.filter(write => write.status === 200).map(write => write.end)) : null,
+      peakWrites:result.peak, settlementMs:result.settlement, firstTargetObservedMs:result.receiptObserved,
+      receipt:result.receipt, reads, verification:result.verifier, commitEpochMs:result.commitEpochMs,
+      timing:timingEvidence(result,p.targets.length,p.ids.length)};
+  };
+  p.runLabelAndReport = async (label, options) => {
+    if (p.description || p.location || !p.ready) return {verified:false, reason:'label arm not staged'};
+    const result = await p.run(label, options);
+    const exact = firstExactSample(result.verifier ?? [],p.targets.length,p.ids.length);
+    const writes = result.writes ?? [];
+    return {refused:result.refused, trips:result.trips, cleanup:result.cleanup, pending:result.unknownWrites,
+      verified:result.verifierComplete && writes.length === p.targets.length && writes.every(write => write.status === 200),
+      writes:writes.length, acknowledged:writes.filter(write => write.status === 200).length,
+      lastAckMs:writes.length ? Math.max(...writes.map(write => write.end ?? 0)) : null,
+      settlementMs:result.settlement, firstExactMs:exact?.end ?? null, commitEpochMs:result.commitEpochMs,
+      firstWriteMs:writes[0]?.start ?? null, peakWrites:result.peak, verification:result.verifier,
+      timing:timingEvidence(result,p.targets.length,p.ids.length)};
+  };
+  p.stage = async ({ start, size, control, offset = 0, expectedOrder, field, remove, action = 'overwrite', component, compareViews = false, labelCohort, preservationOnly = false, mixedLabelBaseline = false }) => {
+    if (p.started || p.staging || p.ready || !(field === 'location' ? [1,2,10,100,101,500,501] : labelCohort ? (field === 'description' ? [10,50,100,...(action === 'overwrite' ? [300,500] : [])] : [1,10,20,50,100,300,500]) : [1,10]).includes(size) || (field && !['description','location'].includes(field)) ||
+      (labelCohort && (vite || kahunaDetail || offset || !Array.isArray(labelCohort) || labelCohort.length !== size + 1 ||
+        new Set(labelCohort).size !== labelCohort.length || labelCohort.some(id => typeof id !== 'string' || !/^[a-f0-9]{40}$/.test(id)) || start !== 0 || control !== size)) ||
+      (hosted && field === 'location' && ![1,2,10,100,101,500,501].includes(size)) ||
       (compareViews && (vite || size !== 1 || !['description','location'].includes(field))) ||
+      (preservationOnly && (!hosted || size !== 1 || field || remove || labelCohort)) ||
+      (mixedLabelBaseline && (!hosted || field || remove)) ||
       (field && !['overwrite','append'].includes(action)) || (field && size === 1 && action !== 'overwrite') ||
       (field === 'location' && (action !== 'overwrite' || !['city','country'].includes(component) || size > 1 && component !== 'city')) ||
       (remove !== undefined && (field || typeof remove !== 'string' || !/^[a-zA-Z0-9-]+$/.test(remove))) ||
@@ -101,6 +267,9 @@
       document.visibilityState !== 'visible') return { refused:true };
     p.description = field === 'description';
     p.compareViews = compareViews;
+    p.explicitCohort = labelCohort !== undefined;
+    p.preservationOnly = preservationOnly === true;
+    p.mixedLabelBaseline = mixedLabelBaseline === true;
     p.location = field === 'location';
     p.component = component;
     p.descriptionAction = action;
@@ -113,14 +282,15 @@
         vite && (!search || search.loading || search.dataSource?.constructor.name !== 'ApiDataSource' ||
           field === 'location' && search.bufferOffset !== offset)) return { refused:true, reason:'Datasource or selection not ready' };
       const limit = field === 'location' ? Math.max(32, start + size, control + 1) : 32;
-      if (!kupua && field === 'location' && (limit > 32 || offset)) {
+      if (!kupua && (labelCohort || field === 'location' && (limit > 32 || offset))) {
         p.kahunaResults = [...document.querySelectorAll('ui-view')].map(node => angular.element(node).data()?.$ngControllerController)
           .find(controller => typeof controller?.loadRange === 'function' && Array.isArray(controller.imagesAll));
+        if (labelCohort && !p.kahunaResults) return { refused:true, reason:'Kahuna results controller unavailable' };
       }
-      const ordered = hosted ? hostedOrder(limit) : vite ? search.results.slice(0,limit).map(row => row.id) : kahunaDetail ?
+      const ordered = labelCohort ?? (hosted ? hostedOrder(limit) : vite ? search.results.slice(0,limit).map(row => row.id) : kahunaDetail ?
         [window.__descriptionCohort.target,window.__descriptionCohort.control] :
         p.kahunaResults ? Array.from(p.kahunaResults.imagesAll.slice(offset,offset + limit), image => image?.data?.id) :
-          [...document.querySelectorAll('ui-preview-image')].slice(0,limit).map(previewId);
+          [...document.querySelectorAll('ui-preview-image')].slice(0,limit).map(previewId));
       const order = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ordered.join(',')))))
         .map(byte => byte.toString(16).padStart(2,'0')).join('');
       p.targets = kahunaDetail ? ordered.slice(0,1) : ordered.slice(start,start + size);
@@ -144,8 +314,8 @@
           return { refused:true, reason:'Location batch requires shared untouched components' };
         }
       }
-      if (p.description && size === 10 || p.location || compareViews) {
-        if (p.description && size === 10) {
+      if (p.description && size > 1 || p.location || compareViews) {
+        if (p.description && size > 1) {
           const descriptions = p.targets.map(id => baseline.get(id).data.metadata.description);
           if (descriptions.some(value => typeof value !== 'string' || !value.trim()) || new Set(descriptions).size < 2) return { refused:true, reason:'Descriptions must be mixed and nonempty' };
         }
@@ -160,8 +330,9 @@
       } else if (p.kahunaResults) {
         const selected = Array.from(p.kahunaResults.selectedImages ?? []);
         if (selected.some(image => !image?.data?.id)) return { refused:true, reason:'Incomplete current selection' };
-        const resources = p.kahunaResults.imagesAll.slice(offset + start,offset + start + size);
-        if (resources.some((image,index) => image?.data?.id !== p.targets[index])) return { refused:true, reason:'Loaded cohort changed' };
+        const resources = labelCohort ? p.targets.map(id => p.kahunaResults.imagesAll.find(image => image?.data?.id === id)) :
+          p.kahunaResults.imagesAll.slice(offset + start,offset + start + size);
+        if (resources.length !== size || resources.some((image,index) => image?.data?.id !== p.targets[index])) return { refused:true, reason:'Loaded cohort changed' };
         selected.forEach(image => p.kahunaResults.deselect(image));
         resources.forEach(image => p.kahunaResults.select(image));
       } else if (!kahunaDetail) {
@@ -185,7 +356,7 @@
           }
           return { order, size, ...(await p.prepare()) };
         }
-        const hover = locationHoverStep();
+        const hover = editHoverStep();
         if (hover) return { order, size, ready:false, ...hover };
         if (performance.now() >= deadline || document.visibilityState !== 'visible') return { refused:true, reason:'Selection controls not ready' };
         await new Promise(resolve => setTimeout(resolve,50));
@@ -299,6 +470,7 @@
       return grant && path.origin === 'https://media-metadata.local.dev-gutools.co.uk' && path.pathname === `/metadata/${id}/${suffix}`;
   });
   const sameLoadedOrder = () => {
+    if (p.explicitCohort) return true;
     if (!p.location) return true;
     if (hosted) {
       const loaded = hostedOrder(p.ordered.length);
@@ -321,19 +493,24 @@
     const before = baseline.get(p.targets[0]);
     const sameBefore = p.location ? input?.value === (p.mixedComponent ? '' : before.data.metadata[p.component] ?? '') : p.description ? input?.value === (p.targets.length === 1 ? before.data.metadata.description ?? '' : '') &&
       (p.targets.length === 1 || !!descriptionMode(p.descriptionAction)) :
-      new Set((p.removal ? p.targets : [...p.targets, p.ids.at(-1)]).map(id => stable(labels(baseline.get(id))))).size === 1;
+      (p.preservationOnly || p.mixedLabelBaseline || new Set((p.removal ? p.targets : [...p.targets, p.ids.at(-1)]).map(id => stable(labels(baseline.get(id))))).size === 1);
     p.ready = sameLoadedOrder() && same(currentTargets(), p.targets) && !!input && !input.disabled && !input.readOnly && editLinks && verification.exactMembership && sameBefore &&
       (!p.removal || p.targets.every(id => labels(baseline.get(id)).includes(p.removal))) &&
       verification.matched === p.targets.length && verification.untouched === p.ids.length - p.targets.length &&
       verification.preserved === p.ids.length && (!kupua || !!p.editor);
     return { ready:p.ready, editLinks, input:!!input, sameBefore, selected:currentTargets().length, verification,
-      ...(!p.ready && locationHoverStep()),
+      ...(!p.ready && editHoverStep()),
       ...(p.description && { beforeType:[typeof before.data.metadata.description,typeof raw(before).description] }) };
   };
-  p.run = async (label, { compareById = false, shiftSecondRead = false, maxMs, lean = false, traceLocation = false, probeCitySearch = false, compareCityViews = false } = {}) => {
+  p.run = async (label, { compareById = false, shiftSecondRead = false, maxMs, lean = false, traceLocation = false, probeCitySearch = false, compareCityViews = false, traceLabelStartup = false, owningDelayMs = 0 } = {}) => {
     const runStart = performance.now();
+    if (typeof traceLabelStartup !== 'boolean' || ![0,200].includes(owningDelayMs) || owningDelayMs && !traceLabelStartup ||
+        traceLabelStartup && (!hosted || p.description || p.location || p.removal ||
+          ![10,500].includes(p.targets?.length) || owningDelayMs && p.targets.length !== 10)) return { refused:true };
+    const startupReads = new Map();
+    const phaseTrace = hosted && lean && !p.description && !p.location && !p.removal && window.__labelPhaseTrace;
     if (p.started || !p.ready || document.visibilityState !== 'visible' || !sameLoadedOrder() || !same(currentTargets(), p.targets) ||
-      lean && !p.location && !p.compareViews ||
+      lean && !p.location && !p.compareViews && (p.description || !kupua) || p.mixedLabelBaseline && !lean ||
       traceLocation && (!kupua || !p.location || p.targets.length !== 1) ||
       probeCitySearch && (!hosted || !lean || !traceLocation || p.component !== 'city' || p.targets.length !== 1) ||
       compareCityViews && (vite || !lean || probeCitySearch || !(p.component === 'city' || p.compareViews && p.description) || p.targets.length !== 1) ||
@@ -365,7 +542,7 @@
     const stats = { writes:[], reads:[], verifier:[], trips:0, peak:0, settlement:null, visible:null, receipt:null };
     const now = () => Math.round(performance.now() - started);
     const locationBatch = p.location && p.targets.length > 1;
-    const offsets = p.targets.length > 101 ? [1000,4000,10000,20000,40000] : locationBatch ? [300,650,1100,2000,3500,5500,8000] : [300,650,1100,2000];
+    const offsets = p.targets.length > 101 ? [1000,4000,10000,20000,40000] : locationBatch || p.description && p.targets.length > 10 ? [300,650,1100,2000,3500,5500,8000] : [300,650,1100,2000];
     const timers = [], samples = [], pending = new Set(), tracked = new Set(), sent = new Set();
     const matches = sample => sample.exactMembership && sample.matched === p.targets.length &&
       sample.preserved === p.ids.length && sample.untouched === p.ids.length - p.targets.length;
@@ -476,11 +653,15 @@
       }
       return reject(path.origin !== metadata ? 'other-origin' : id ? 'label-not-allowed' : 'other-route');
     };
-    const begin = (kind, transport) => {
+    const begin = (kind, transport, body) => {
       if (!kind || started === undefined) return null;
       const list = kind === 'write' ? stats.writes : stats.reads;
       if (list.length >= Math.max(100, p.targets.length * 6 + 50)) { stats.overflow = true; return null; }
       const line = { kind, transport, start:now() };
+      if (kind === 'image') line.requestedIds = 1;
+      if (kind === 'mget') {
+        try { line.requestedIds = JSON.parse(body)?.ids?.length ?? 0; } catch {}
+      }
       list.push(line);
       if (kind === 'write') { pending.add(line); stats.peak = Math.max(pending.size,stats.peak); }
       return line;
@@ -530,8 +711,58 @@
       try { kind = classify(resource instanceof Request ? resource.url : resource, (options?.method ?? resource.method ?? 'GET').toUpperCase(), options?.body); }
       catch (error) { return Promise.reject(error); }
       const dispatch = () => {
-        const line = begin(kind,'fetch');
-        const result = nativeFetch.apply(this,arguments);
+        const line = begin(kind,'fetch',options?.body);
+        let result = nativeFetch.apply(this,arguments);
+        if (phaseTrace && line && ['metadata', 'mget', 'write'].includes(kind)) {
+          const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
+          const target = url.origin === metadata && /^\/metadata\/([a-f0-9]{40})(?:\/labels)?$/.exec(url.pathname)?.[1];
+          const ids = kind === 'mget' ? JSON.parse(options.body ?? '{}').ids : target && [target];
+          if (ids) {
+            phaseTrace(kind, 'start', ids, performance.now());
+            result = result.then(response => {
+              phaseTrace(kind, 'headers', ids, performance.now());
+              if (!response.ok || kind === 'write') return response;
+              const descriptor = Object.getOwnPropertyDescriptor(response,'json'), original = response.json;
+              const wrapper = function() {
+                return original.apply(this,arguments).then(value => {
+                  phaseTrace(kind, 'decoded', ids, performance.now());
+                  return value;
+                });
+              };
+              Object.defineProperty(response,'json',{ configurable:true, writable:true, value:wrapper });
+              bodyHooks.set(response,{descriptor,wrapper});
+              return response;
+            });
+          }
+        }
+        if (traceLabelStartup && line && !stats.labelStartup) {
+          const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
+          const match = url.origin === metadata && /^\/metadata\/([a-f0-9]{40})(\/labels)?$/.exec(url.pathname);
+          if (match && p.targets.includes(match[1])) {
+            if (kind === 'metadata' && !match[2] && (options?.method ?? resource.method ?? 'GET').toUpperCase() === 'GET') {
+              const read = { startedMs:line.start };
+              startupReads.set(match[1],read);
+              result = result.then(async response => {
+                read.headersMs = now();
+                if (response.ok && owningDelayMs) await new Promise(resolve => setTimeout(resolve,owningDelayMs));
+                read.releasedMs = now();
+                if (!response.ok) return response;
+                const descriptor = Object.getOwnPropertyDescriptor(response,'json'), original = response.json;
+                const wrapper = function() {
+                  return original.apply(this,arguments).then(value => { read.decodedMs = now(); return value; });
+                };
+                Object.defineProperty(response,'json',{ configurable:true, writable:true, value:wrapper });
+                bodyHooks.set(response,{descriptor,wrapper});
+                return response;
+              });
+            } else if (kind === 'write' && match[2]) {
+              stats.labelStartup = { firstWriteMs:line.start, owningDelayMs, owningReadsStarted:startupReads.size,
+                firstOwningStartMs:Math.min(line.start,...[...startupReads.values()].map(read => read.startedMs)),
+                sameTargetOwning:startupReads.get(match[1]) ? { ...startupReads.get(match[1]) } : null,
+                earlyReads:stats.reads.slice(0,25).map(({kind,start,end,requestedIds})=>({kind,start,end,requestedIds})) };
+            }
+          }
+        }
         const locationReadback = traceLocation && kind === 'mget' && stats.writes.some(write => write.status === 200);
         if (line) void result.then(response => {
           end(line,response.status);
@@ -557,7 +788,7 @@
     const guardedSend = function(body) {
       const route = xhrRequests.get(this);
       if (!route) return reject('xhr-not-opened-by-guard');
-      const line = begin(classify(route[1],route[0],body),'xhr');
+      const line = begin(classify(route[1],route[0],body),'xhr',body);
       if (line) {
         const listener = () => { end(line,this.status); tracked.delete(pair); };
         const pair = [this,listener]; tracked.add(pair);
@@ -579,7 +810,7 @@
       try { xhr.send(); } catch {}
       if (stats.trips !== 2) return { refused:true, guardControls:stats.trips };
       stats.trips = 0; stats.controls = 2;
-      if (p.description && p.targets.length === 10) {
+      if (p.description && p.targets.length > 1) {
         const mode = descriptionMode(p.descriptionAction);
         if (!mode || mode.disabled) return { refused:true, reason:'Description mode unavailable' };
         mode.click();
@@ -653,8 +884,8 @@
         off = () => { offStart(); offComplete(); };
       }
       p.started = true; p.result = stats;
-      stats.commitEpochMs = Date.now();
       started = performance.now(); frame = requestAnimationFrame(observe);
+      stats.commitEpochMs = Math.round(performance.timeOrigin + started);
       for (const offset of lean ? [] : offsets) timers.push(setTimeout(() => {
         if (stats.trips || stats.writes.some(write => write.status !== undefined && (write.status < 200 || write.status >= 300))) return;
         if (p.targets.length > 101 && sampleActive) { stats.verifier.push({offset,skipped:true}); return; }
@@ -674,18 +905,34 @@
       const deadline = performance.now() + (maxMs ?? (p.targets.length > 101 ? 60000 : p.targets.length > 10 ? 30000 : locationBatch ? 10000 : 4200));
       while (performance.now() < deadline && document.visibilityState === 'visible') {
         if (stats.trips || stats.overflow || stats.uncertainReceipt || stats.writes.some(write => write.status !== undefined && write.status !== 200) ||
-          stats.verifier.some(sample => sample.failed) || writesSettled() && performance.now() >= cityViewsUntil && (lean || stats.verifier.some(matches))) break;
+          stats.verifier.some(sample => sample.failed) || writesSettled() && performance.now() >= cityViewsUntil &&
+          (lean || !p.description && !p.location || stats.verifier.some(matches))) break;
         await new Promise(resolve => setTimeout(resolve,50));
       }
       await Promise.allSettled(samples);
+      for (let attempt = 0; attempt < 3 && !lean && !p.description && !p.location && writesSettled() &&
+        !stats.trips && !stats.overflow && !stats.uncertainReceipt && foreground &&
+        document.visibilityState === 'visible' && !stats.verifier.some(sample => sample.failed || matches(sample)); attempt++) {
+        const final = { start:now() };
+        stats.verifier.push(final);
+        try { Object.assign(final, await p.check(label), { end:now() }); }
+        catch { Object.assign(final, { end:now(), failed:true }); }
+        if (attempt < 2 && !final.failed && !matches(final)) await new Promise(resolve => setTimeout(resolve,500));
+      }
       if (lean) {
         const appEnd = performance.now();
         cancelAnimationFrame(frame);
         stats.phasesMs = { preparation:Math.round(started - runStart), app:Math.round(appEnd - started), verification:null };
         if (foreground && document.visibilityState === 'visible' && !pending.size && !stats.trips && !stats.overflow && !stats.uncertainReceipt && writesSettled()) {
           try {
-            const checked = stats.finalVerification = await p.check(label);
-            stats.verifierComplete = matches(checked) && checked.originals === p.ids.length && checked.owning === p.ids.length;
+            const attempts = p.location || p.compareViews ? 1 : 3;
+            for (let attempt = 0; attempt < attempts; attempt++) {
+              if (attempt) await new Promise(resolve => setTimeout(resolve,500));
+              const checked = stats.finalVerification = await p.check(label);
+              stats.verifierComplete = matches(checked) && (!(p.location || p.compareViews) ||
+                checked.originals === p.ids.length && checked.owning === p.ids.length);
+              if (stats.verifierComplete) break;
+            }
           } catch { stats.verifierFailed = true; }
           stats.phasesMs.verification = Math.round(performance.now() - appEnd);
         }
@@ -698,7 +945,7 @@
       for (const timer of timers) clearTimeout(timer);
       cancelAnimationFrame(frame);
       if (p.started && (pending.size || stats.settlement === null || stats.uncertainReceipt || stats.overflow || !stats.foreground ||
-        stats.verifier.some(sample => sample.failed) || (p.location || p.compareViews) && !stats.verifierComplete ||
+        stats.verifier.some(sample => sample.failed) || (lean || p.location || p.compareViews) && !stats.verifierComplete ||
         p.location && (stats.trips || sent.size !== p.targets.length) ||
         stats.writes.some(write => write.status === 0 || write.status >= 500))) {
         stats.cleanup = false;
@@ -721,5 +968,6 @@
       if (stats.phasesMs) stats.phasesMs.total = Math.round(performance.now() - runStart);
     }
   };
+  window.__installLabelPilot = installLabelPilot;
   return { installed:true, variant:kupua ? 'Kupua' : 'Kahuna' };
 })()

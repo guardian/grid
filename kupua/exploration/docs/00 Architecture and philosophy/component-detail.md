@@ -1419,7 +1419,7 @@ a reload continues unsent work and never resends a write that may have been sent
 writes use keepalive so a sent write survives the reload. Full frame crops run on their
 own plane and neither wait for nor hold up this work. The
 [mutation architecture](mutation-architecture.md#admission-dispatch-and-observation)
-owns the current model; the [comparison overview](../editing-performance-evidence.md)
+owns the current model; the [comparison overview](../zz%20Archive/editing/2026-12-consolidation/2026-12-20-editing-performance-overview.md)
 owns measurements and their source-shape limits.
 A field is never locked for its own pending save: a later edit of it supersedes the earlier
 one if that has not been sent and otherwise follows it, and a manual edit of Byline, Credit

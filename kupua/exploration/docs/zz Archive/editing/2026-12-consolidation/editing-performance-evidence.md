@@ -1,6 +1,6 @@
 > Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
-> Start with the [comparison overview](../../../editing-performance-evidence.md),
-> [work plan](../../../editing-performance-plan.md),
+> Start with the [comparison overview](2026-12-20-editing-performance-overview.md),
+> [work plan](2026-12-19-editing-performance-work-plan.md),
 > [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
 > and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
 
@@ -9,6 +9,232 @@
 # Editing Performance: Evidence Ledger
 
 ## Studies Added 20 December 2026
+
+<a id="study-hosted-rights-by-id-refresh-2026-12-20"></a>
+### Hosted Rights By-ID Follow-Up on Committed Source
+
+Local hosted Kupua and Kahuna, the same disposable Grid (loopback proxy,
+Elasticsearch and LocalStack), visible desktop Search tabs, 1258 x 915 at
+DPR 2, warm, scripted setup and Save. Kupua `59d8ced3b5`, `byIdMax=50`, served
+entry `index-BudiwhIy.js` verified byte-for-byte against the rebuilt artifact.
+Uniform Publisher Rights alternated equal-length Creator values. Kupua used
+the mounted editor through the Rights tail recorder; Kahuna used the real
+form and the [guarded local recorder](../../../../experiments/kahuna-rights-local.js).
+Save-to-ACK is fetch headers for Kupua and XHR completion for Kahuna. App
+settlement is a Kupua receipt or Kahuna's exact `images-updated` event; the
+later time includes independently reading every full and owning resource,
+including two untouched controls. All listed arms verified and restored the
+write guard. Setup and verification reads are excluded from the app counts.
+Kupua's scripted submission does not exercise its visible Rights Save handler
+or the rendering and contention of a mounted multi-selection form. It uses
+the app's real save executor but has not been calibrated against a visible
+Kupua Save on the same cohort. These timings are not end-to-end UI parity.
+
+| App / targets / direction | Last Rights ACK / derived ACK / app / verified (ms) | App image GETs + mget IDs | Local Rights handlers over 300 ms |
+| --- | ---: | ---: | --- |
+| Kupua / 10 / reverse | 378 / 953 / 1,268 / 1,363 | 31 + 10 | 0/10, max 217 ms |
+| Kahuna / 10 / forward rerun | 185 / 835 / 1,409 / 1,532 | 60 + 0 | 0/10, max 94 ms |
+| Kahuna / 10 / reverse rerun | 158 / 830 / 1,389 / 1,510 | 60 + 0 | 0/10, max 86 ms |
+| Kupua / 50 / reverse crossover | 1,639 / 2,171 / 2,711 / 3,043 | 158 + 50 | 0/50, max 170 ms |
+| Kahuna / 50 / forward | 1,502 / 2,184 / 2,749 / 3,273 | 300 + 0 | 0/50, max 170 ms |
+| Kahuna / 50 / reverse | 1,300 / 2,139 / 2,699 / 3,196 | 300 + 0 | 0/50, max 128 ms |
+| Kupua / 100 / forward crossover | 2,929 / 3,608 / 6,130 / 6,794 | 257 + 200 | 0/100, max 131 ms |
+
+**Stalled arms, excluded from the clean comparison.** Timestamp-bounded
+metadata-editor request-log windows account for every Rights PUT in each row.
+
+| App / targets / direction | Last Rights ACK / derived ACK / app / verified (ms) | App image GETs + mget IDs | Local Rights handlers over 300 ms |
+| --- | ---: | ---: | --- |
+| Kupua / 10 / forward | 416 / 1,253 / 1,709 / 1,814 | 31 + 10 | 0/10 PUT; six derived POSTs at 349-384 ms |
+| Kupua / 50 / reverse | 2,113 / 4,172 / 4,355 / 4,732 | 154 + 50 | 0/50 PUT; two derived POSTs at 1,574-1,576 ms |
+| Kupua / 100 / forward | 5,788 / 6,271 / 6,799 / 7,537 | 218 + 200 | 0/100 PUT; six derived POSTs at 1,935-1,993 ms |
+| Kahuna / 100 / reverse rerun | 3,136 / 5,468 / 6,040 / 6,983 | 600 + 0 | 0/100 PUT; six derived POSTs at 1,812-1,886 ms |
+| Kupua / 50 / forward | 3,037 / 3,779 / 4,312 / 4,733 | 172 + 50 | 12/50; six at 1,044-1,060 ms |
+| Kupua / 50 / forward rerun | 3,190 / 3,798 / 4,312 / 4,660 | 154 + 50 | 6/50, 1,154-1,196 ms |
+| Kahuna / 10 / forward | 525 / 1,215 / 1,829 / 1,988 | 50 + 0 | 6/10, 413-433 ms |
+| Kahuna / 10 / reverse | 1,852 / 2,534 / 3,087 / 3,209 | 60 + 0 | 6/10, 1,762-1,799 ms |
+| Kahuna / 100 / forward | 4,846 / 5,609 / 6,173 / 7,110 | 636 + 0 | 3/100, 1,748-1,793 ms |
+| Kahuna / 100 / forward rerun | 4,922 / 5,877 / 6,451 / 7,386 | 603 + 0 | 4/100, 1,740-1,986 ms |
+| Kahuna / 100 / reverse | 4,899 / 5,664 / 6,238 / 7,193 | 606 + 0 | 2/100, 1,698-1,706 ms |
+| Kupua / 100 / reverse | 6,150 / 6,630 / 7,282 / 7,908 | 275 + 200 | 6/100, 414-462 ms |
+| Kupua / 100 / reverse rerun | 4,653 / 5,274 / 5,882 / 6,446 | 279 + 200 | 4/100, 1,677-1,695 ms |
+
+The later crossover audited both routes in the originally PUT-clean cross-app
+windows; the rows with derived-only stalls above are reclassified. At 10 and
+50, the clean Kupua reverse observations are slightly faster than the two
+clean Kahuna directions, but there is no clean Kupua forward at those sizes.
+At 100 there is no Kahuna sample clean on both routes. The samples do not
+establish a consistent cross-app lead.
+
+<a id="study-label-matched-refresh-2026-12-20"></a>
+#### Matched Label Add/Removal Refresh, 1/10/100/300
+
+Hosted Kupua and Kahuna, same 301-resource cohort at 300, exact 100-prefix and
+unrelated 301st control, same label, equal starting labels, visible or mounted
+edit controls, independent indexed verification and the existing exact-write
+guard. Kupua and Kahuna sent 100 or 300 successful Label POST/DELETE requests
+where listed. The same 100/300 local slot had multiple GRID-035 stalls in both
+write routes, so stall-free 100/300 ranking is not established.
+
+| App / targets / operation | App completion (ms) | Successful writes | Independent verification |
+| --- | ---: | ---: | --- |
+| Kupua / 1 / add | 683 | 1 | 2/2 including control |
+| Kahuna / 1 / add | 585 | 1 | 2/2 including control |
+| Kupua / 1 / remove | 594 | 1 | 2/2 including control |
+| Kahuna / 1 / remove | 598 | 1 | 2/2 including control |
+| Kupua / 10 / add | 800 | 10 | 11/11 including control |
+| Kahuna / 10 / add | 788 | 10 | 11/11 including control |
+| Kupua / 10 / remove | 734 | 10 | 11/11 including control |
+| Kahuna / 10 / remove | 732 | 10 | 11/11 including control |
+| Kupua / 100 / add rerun | 3,340 | 100 | 101/101 including control |
+| Kupua / 100 / removal rerun | 3,762 | 100 | 101/101 including control |
+| Kahuna / 100 / add rerun | 5,495 | 100 | 101/101 including control |
+| Kahuna / 100 / removal rerun | 3,546 | 100 | 101/101 including control |
+| Kupua / 300 / add | 11,716 | 300 | 301/301 including control |
+| Kupua / 300 / remove | 9,852 | 300 | 301/301 including control |
+| Kahuna / 300 / add | 7,892 | 300 | 301/301 including control |
+| Kahuna / 300 / remove | 7,213 | 300 | 301/301 including control |
+
+Complete log windows accounted for all 300 writes per arm. Over 300 ms:
+Kupua add 18 (max 2,602 ms), removal seven (max 2,395 ms); Kahuna add six
+(max 2,576 ms), removal zero (max 178 ms). Both timings favored Kahuna in
+this bracket, but the stall imbalance prevents a clean ranking. The 100
+targets were a prefix of the 300, with the common control excluded from
+both. All eight 1/10 arms had no handler over 300 ms.
+
+<a id="study-rights-visible-save-crossover-2026-12-20"></a>
+#### Kupua Visible Save vs Direct Submission
+
+Same hosted `index-BudiwhIy.js`, local Grid, cohort within each size, two
+untouched controls, alternating equal-length Creator values, and same
+mounted multi-image Rights form and valid draft in both arms. Preparation
+was untimed. The visible arm activated the real submit button via scripted
+DOM click; the direct arm called the mounted editor without the form submit
+handler. Both used identical exact-write guards, new receipt checks and
+full/owning verification; every listed arm verified all targets plus two
+controls and restored the guard. The 50-image candidate failed staging
+because its Publication was not a valid form option; no write was sent.
+
+| Clean: size / path / direction | First PUT / last derived ACK / verified (ms) | Image GETs + mget IDs |
+| --- | ---: | ---: |
+| 10 / direct / reverse | 52 / 786 / 1,379 | 31 + 10 |
+| 10 / direct / forward | 55 / 838 / 1,421 | 31 + 10 |
+| 10 / visible / reverse | 78 / 822 / 1,395 | 31 + 10 |
+| 10 / direct / reverse repeat | 74 / 801 / 1,367 | 31 + 10 |
+| 10 / visible / forward rerun | 64 / 741 / 1,348 | 31 + 10 |
+| 24 / direct / forward | 86 / 1,032 / 1,722 | 73 + 24 |
+| 24 / visible / forward | 98 / 1,059 / 1,891 | 88 + 24 |
+| 24 / direct / reverse | 81 / 1,052 / 1,852 | 78 + 24 |
+| 24 / direct / forward repeat | 99 / 1,132 / 1,896 | 90 + 24 |
+| 24 / direct / forward repeat | 115 / 1,125 / 1,888 | 87 + 24 |
+
+| Stalled: size / path / direction | First PUT / last derived ACK / verified (ms) | Handler stalls |
+| --- | ---: | --- |
+| 10 / visible / forward | 74 / 2,814 / 3,373 | Six POSTs 2,047-2,078 ms |
+| 10 / visible / forward rerun | 80 / 2,011 / 2,575 | Six PUTs 1,312-1,328 ms |
+| 24 / visible / reverse | 127 / 3,407 / 3,854 | Six PUTs 2,356-2,389 ms |
+| 24 / visible / reverse rerun | 140 / 2,835 / 3,571 | Six PUTs 1,696-1,738 ms |
+| 24 / visible / reverse rerun | 90 / 3,207 / 3,924 | Six POSTs 2,211-2,243 ms |
+
+At ten, visible Save changed first dispatch by +3 to +26 ms against the
+same-direction direct samples; all clean verification times span 73 ms.
+At 24, visible forward took 1.891 s, within the 1.722-1.896 s direct forward
+range. There is no clean 24-image visible reverse. These are timed Save
+activations through verification, not manual selection/form-entry latency or
+a matched UI-vs-UI comparison against Kahuna.
+
+**Tuning overlap.** Separate uniform 125-target cohort, above 20/50/100;
+exact tenth Rights ACK triggered one ordinary Description Commit, with 115
+Rights PUTs still unacknowledged and ten writes outstanding in both arms.
+All 127 full and owning checks and both guarded write sets passed. Completion
+is from Rights submit; Description times are from its own commit.
+
+| `byIdMax` / targets / direction | Rights verified (ms) | Description ACK / observed (ms) | App image GETs + mget IDs | Local Rights handlers over 300 ms |
+| --- | ---: | ---: | ---: | --- |
+| 50 / 125 / reverse | 8,331 | 449 / 968 | 345 + 226 | 0/125, max 132 ms |
+| 50 / 125 / forward | 8,067 | 567 / 1,083 | 313 + 226 | 3/125, 1,702-1,743 ms (stalled) |
+
+The matched tuning sweep used the same ordered 125-image cohort and its
+50/100 prefixes, recovered after each rebuild by a cohort-and-controls
+fingerprint. Served entry bytes matched each local build: 20 `index-18Q7qrXe.js`,
+50 `index-BudiwhIy.js`, 100 `index-f1is_exo.js`. The [tuning runner](../../../../experiments/hosted-rights-tuning-local.js)
+checks that fingerprint before arming and stops on a failed verification.
+The rest of the sweep is below, in addition to the two initial 125-image
+observations above. All valid arms independently checked the target cohort
+plus two other images, with one Description PUT at Rights ACK ten. Times
+are rounded milliseconds. The read column separates by-ID GETs and mget IDs.
+
+| Clean: limit / size / direction | Verified | Description ACK / observed | GETs + mget IDs | Rights handlers |
+| --- | ---: | ---: | ---: | --- |
+| 20 / 50 / forward | 4,941 | 426 / 941 | 117 + 101 | 0/50 slow, max 133 ms |
+| 20 / 125 / forward | 6,736 | 395 / 907 | 269 + 333 | 0/125 slow, max 215 ms |
+| 20 / 125 / reverse | 7,995 | 400 / 918 | 293 + 251 | 0/125 slow, max 115 ms |
+| 50 / 50 / reverse | 4,917 | 441 / 951 | 165 + 51 | 0/50 slow, max 130 ms |
+| 100 / 50 / reverse | 4,900 | 379 / 893 | 164 + 51 | 0/50 slow, max 110 ms |
+| 100 / 125 / reverse | 6,096 | 370 / 894 | 384 + 126 | 0/125 slow, max 158 ms |
+
+| Stalled: limit / size / direction | Verified | Description ACK / observed | GETs + mget IDs | Rights handlers >300 ms (max) |
+| --- | ---: | ---: | ---: | --- |
+| 20 / 50 / reverse | 3,573 | 844 / 1,358 | 120 + 101 | 6/50 (460 ms) |
+| 20 / 50 / forward rerun | 3,808 | 387 / 908 | 113 + 151 | 6/50 (464 ms) |
+| 20 / 50 / reverse rerun | 4,651 | 419 / 933 | 125 + 151 | 4/50 (1,871 ms) |
+| 20 / 100 / forward | 5,719 | 380 / 906 | 193 + 307 | 6/100 (322 ms) |
+| 20 / 100 / reverse | 5,798 | 389 / 903 | 206 + 255 | 6/100 (475 ms) |
+| 20 / 100 / forward rerun | 7,397 | 381 / 896 | 205 + 259 | 4/100 (1,812 ms) |
+| 20 / 100 / reverse rerun | 7,670 | 398 / 932 | 222 + 201 | 6/100 (1,881 ms) |
+| 50 / 50 / forward | 5,224 | 2,468 / 2,991 | 185 + 51 | 6/50 (2,168 ms) |
+| 50 / 50 / forward rerun | 3,810 | 375 / 888 | 170 + 51 | 6/50 (622 ms) |
+| 50 / 100 / forward | 7,595 | 615 / 1,126 | 324 + 201 | 2/100 (2,167 ms) |
+| 50 / 100 / reverse | 7,499 | 2,036 / 2,549 | 329 + 201 | 6/100 (1,816 ms) |
+| 50 / 125 / forward rerun | 7,980 | 448 / excluded | 328 + 226 | 1/125 (1,718 ms) |
+| 50 / 125 / reverse crossover | 7,308 | 398 / excluded | 326 + 226 | 6/125 (1,521 ms) |
+| 100 / 50 / forward | 5,083 | 573 / 1,103 | 162 + 51 | 6/50 (1,909 ms) |
+| 100 / 100 / forward | 6,791 | 384 / 904 | 361 + 101 | 6/100 (2,049 ms) |
+| 100 / 100 / reverse | 7,484 | 374 / 885 | 353 + 101 | 4/100 (2,258 ms) |
+| 100 / 100 / forward rerun | 7,086 | 369 / 881 | 384 + 101 | 6/100 (2,406 ms) |
+| 100 / 125 / forward | 7,577 | 360 / 875 | 395 + 126 | 6/125 (1,207 ms) |
+| 100 / 125 / forward rerun | 8,268 | 446 / 961 | 396 + 126 | 6/125 (1,734 ms) |
+| 100 / 125 / reverse crossover | 8,212 | 429 / 948 | 383 + 126 | 1/125 (369 ms) |
+
+Two 50-limit 125-image repeats reused historical Description values and the
+recorder incorrectly identified an earlier receipt (0.4 ms observation before
+398-448 ms ACKs); only their Rights and transport timings are usable. The
+fixture reproduces this and passes after binding only a new receipt.
+Two other arms stopped on the independent verifier's ambiguous zero count:
+100 / 100 reverse rerun (2/100 slow, max 1,792 ms) and 50 / 50 reverse rerun
+(0/50 slow, max 123 ms). Both had every acknowledgement, observed item and
+clean guard restoration. The verifier overwrites its full/owning count if
+the immediate indexed sample disagrees. Later read-only indexed/full/owning
+agreement was 102/102 for the first, but cannot qualify its timed result.
+Neither rejected arm was replayed, and the runner stopped its remaining
+reruns rather than proceeding after a rejected verification.
+The recorder now reports full/owning matches and indexed matches separately.
+The mounted fixture reproduces one stale indexed row: it now reports 102/102
+full/owning and 101/102 indexed, rejects the campaign arm and restores the
+guard. This does not reclassify either historical result.
+
+**Two-route audit and decision: retain 50 provisionally.** The earlier clean
+classification screened only Rights PUTs. Four such rows had derived POSTs
+over 300 ms: 20/50 forward (one, 1,762 ms), 50/50 reverse (four, max
+1,735 ms), 50/125 reverse (six, max 2,036 ms), and 100/50 reverse (six,
+max 1,971 ms). Only three arms are clean on both write routes: 20/125
+forward and reverse (6.736/7.995 s verified) and 100/125 reverse (6.096 s).
+No 50 arm qualifies, so the clean 100 reverse can only be compared with
+the clean 20 reverse, not with 50. No limit had a clean 100-image overlap
+arm. These observations do not establish an improvement plateau or justify
+200. A less noisy backend and a matched comparison are needed for a firm
+choice. The separate 300-label comparison held the limit fixed and cannot
+select it, even though eligible metadata confirmation rounds share the limit.
+The hosted baseline was rebuilt and its served bytes reverified at 50.
+
+**Additional singleton Description diagnostic.** The restored hosted build
+used the ordinary mounted Search Description commit on one target with one
+untouched control. Save to PUT dispatch/ACK was 97/132 ms, receipt observation
+656 ms, settlement 660 ms, and total through independent verification 720 ms.
+Full, owning and originals checks passed for both resources, and the guard
+restored. Kahuna matched the two resource identities but its hover-only edit
+control was not qualified by the driver. No Kahuna write or new cross-app
+Description verdict. The ten-image hosted Description pilot is not supported.
 
 <a id="study-hosted-rights-by-id-2026-12-20"></a>
 ### Hosted Rights By-ID Observation and Confirmation vs Kahuna (20 December 2026)
@@ -1557,7 +1783,7 @@ earliest indexed availability, or show that the 100-item window caused it.
 
 **Decision:** keep 48 as default and 100 diagnostic. Do not repeat the Rights
 matrix or change read-slot counts, cadence or publication on this evidence.
-The next experiment is the separate [hosted City readback question](../../../editing-performance-plan.md#2-review-the-repeated-small-edit-startup-cost),
+The next experiment is the separate [hosted City readback question](2026-12-19-editing-performance-work-plan.md#2-review-the-repeated-small-edit-startup-cost),
 supported by City's own run of nonmatching bodies and earlier Description
 by-ID evidence, not by assuming a common cause for the slow `mget`.
 
@@ -2315,6 +2541,17 @@ balanced repeated benchmarks. Do not compare different workloads as one curve.
 
 ### Delete and Undelete
 
+**Current Kupua correctness, 20 December (not timing):** the isolated
+[lifecycle store suite](../../../../../src/stores/image-lifecycle-store.test.ts)
+confirmed exact 500-target Undelete rollover with bounded writes and held
+readback, as well as no continuation after session loss. Two
+[browser cases](../../../../../e2e/local/grid-mutations.spec.ts) passed for
+Delete markers, protected-image preservation, archived restoration and
+restoring a deleted Upload duplicate. No new hosted timing: the available
+local corpus did not provide the archived targets and protected control,
+and the lifecycle recorder requires a Vite source module. The table below
+is historical, including the later overlap observations.
+
 | Targets | Action | Kahuna ACK / selection clear | Kupua ACK / selection clear | Evidence |
 | ---: | --- | ---: | ---: | --- |
 | 5 | Delete | 0.207 / by 4.420 | 0.514 / by 5.180 | Distinct cohorts; explicit deletion markers verified. |
@@ -2334,6 +2571,15 @@ observers were not established; Kahuna was not rerun. Checked final states and
 the protected control were preserved, not every possible field or failure mode.
 
 ### Metadata Comparisons
+
+**Current hosted follow-up:** see the [same-cohort label refresh](#study-label-matched-refresh-2026-12-20)
+for 1/10/100/300 add and removal and the [committed Rights refresh](#study-hosted-rights-by-id-refresh-2026-12-20)
+for 10/50/100. At 300, label app completion was 7.892/7.213 s Kahuna
+versus 11.716/9.852 s Kupua (add/removal); the write-handler audit precludes
+a clean lead. The current [measurement fixture](../../../../../e2e/measurement/mixed-edit-recorder.spec.ts#L1324)
+also verified 500 Rights writes, 500 derived writes and 502 independent
+checks, plus separate 101-target rollover and lost-derived cases, on synthetic
+transport. That is a correctness result, not a live latency comparison.
 
 | Edit / targets | Kahuna ACK / app signal | Kupua ACK / app signal | Evidence and limitation |
 | --- | ---: | ---: | --- |
@@ -2553,6 +2799,30 @@ confirmation on this evidence. These sequential local observations do not
 establish production capacity or universal performance.
 
 ## Hosted Upload Comparison, 17–18 December
+
+**20 December, new live pair on disposable local Grid.** Current hosted
+Kupua (`index-BudiwhIy.js`, `byIdMax=50`) ran first, then Kahuna. Ten
+captionless synthetic 768 x 512 JPEGs per arm, 661,766 bytes per app. The
+pairs had identical decoded pixels and byte sizes; only equal-length JPEG
+comments differed in the files. All 20 hashes were distinct and fresh.
+These files are smaller than the historical ten-file workload below; do
+not use the two series as a before/after comparison.
+
+| App | Last storage ACK | Last status response | Last filename PUT ACK | App signal | Status GETs | Verified indexed Descriptions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current hosted Kupua | 1.306 s | 8.023 s | 8.204 s | 8.721 s | 32 | 10/10 |
+| Kahuna | 0.415 s | 5.751 s | 5.863 s | 5.809 s | 62 | 10/10 |
+
+Both arms passed source size and MIME, effective and raw filename
+Description, unrelated override, untouched JPEG control, and guard cleanup
+checks. The app signals differ; Kahuna's jobs counter completed before its
+last filename PUT. Local metadata-editor logs accounted for every filename
+write. Kupua had two handlers over 300 ms (max 1,861 ms); Kahuna had none
+(max 61 ms). The measured filename gap does not isolate a client delay.
+This qualifies the fresh-input method at ten, not a repeatable speed ranking
+or larger-file throughput. The guarded hosted and Kahuna upload fixtures
+also passed. The reusable comparator is bounded to 60 files; qualify a
+100-file extension separately before admitting that arm.
 
 On an initially empty disposable local Grid, hosted Kupua and Kahuna uploaded
 paired fresh-hash JPEGs. The same 20 and then 100 source images were copied
@@ -8664,7 +8934,7 @@ The two-path order was add A, add B, remove A, remove B. All 100 images retained
 | Experiments not retained | Parallel transfers, queued-request overlap and two observers did not earn their complexity or read cost in full availability. | Storage acknowledgement and first-check latency are not usable completion. |
 | Pre-commit checks | Build and **3,960 units with four workers** passed. Full E2E **596/598**; U5 passed, and both density failures passed unchanged in isolation. | Default-worker startup timeout recurred; causes unestablished. No clean full browser gate. Upload messaging and review remain open. |
 
-Use the [plan](../../../editing-performance-plan.md) for workload definitions, reset and
+Use the [plan](2026-12-19-editing-performance-work-plan.md) for workload definitions, reset and
 measurement rules. This is the cumulative sanitized record across sessions, not a
 new runner or a promise that all operation families are implemented.
 
@@ -10301,3 +10571,116 @@ values, supporting and contrary run IDs, correctness/response/resource reasoning
 deployment limits, required gates and rollback condition. Keep empirical values
 separate from hypotheses. A blank future collection/delete row is an honest gap,
 not evidence for copying today's metadata settings.
+
+## Separate `byIdMax` Decision
+
+### Prepare the Publisher Cohort (untimed)
+
+Use a verified disposable local hosted Search tab with the startup relay.
+Load `mixed-edit-guard.js`, `rights-tail-trace.js`, and `mixed-edit-recorder.js`
+from `kupua/exploration/experiments/` as scripts in that order. In a fresh
+document set `window.__prepareHostedRightsCohort = true`, then evaluate
+`hosted-rights-tuning-local.js`. A ready result stages 125 editable targets
+with no existing Rights override and two excluded controls; no write has run.
+Call `await window.__runHostedRightsSetup()` once. The guarded app editor sets
+the same publisher-photography override on all 125 (synthetic Creator A,
+publication Daily), then runs the normal derived write. Require a valid result,
+125 Rights ACKs and 125 derived ACKs, matching owning/full/indexed values and
+preserved controls with restored guard. Do not replay a failed setup. In a
+fresh document load the same scripts without the setup flag; the tuning helper
+discovers the prepared cohort and returns an aggregate fingerprint. Require
+that fingerprint across variants before starting any timed arm.
+
+The cross-app matrix holds `byIdMax=50` fixed. It can identify which workloads
+are worth tuning, but cannot select a setting. First obtain the missing
+125-target, forward/reverse clean 50 baseline with a disjoint Description edit
+triggered at the tenth Rights ACK and an untouched control. For a tuning
+comparison, hold hosted source, cohort, backend and submission path constant;
+compare 20/50/100 in matched arms varying only `byIdMax`. Record actual per-round sizes or routing,
+by-ID GET counts and grouped requests/IDs, not just total batch size. Compare
+bulk verification and competing Description latency. Recommend the smallest
+setting with repeatable, material completion benefit and acceptable read work
+and interactive latency. Retain 50 if the routes do not meaningfully differ
+or the result is inconclusive. Apply no default change without operator approval.
+
+| Limit / direction | Rights PUT ACK / derived ACK | App settlement / exact indexed check | Description dispatch / ACK / observed | By-ID GETs / mget calls / mget IDs | PUT / POST counts over 300 ms | Verdict / significant oddities |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20 / forward, 125 targets | 4.147 / 4.636 s | 5.782 / 7.221 s; 127/127 | Dispatch not retained; 0.429 / 0.944 s | 257 / not retained / 332 | 0 / 0 | Exact; trigger 10; guard restored |
+| 20 / reverse, 125 targets | 4.156 / 4.861 s | 5.455 / 6.606 s; 127/127 | Dispatch not retained; 0.560 / 1.076 s | 271 / not retained / 285 | 0 / 0 | Exact; trigger 10; guard restored |
+| 50 / forward, 125 targets | 4.394 / 4.957 s | 5.503 / 6.641 s; 127/127 owning/full and indexed | Dispatch not retained; 0.423 / 0.958 s from Description submit | 319 / not retained / 226 | Not retained | Exact, 125 Rights + 125 derived + 1 Description; trigger 10; guard restored |
+| 50 / reverse, 125 targets | 3.937 / 4.497 s | 5.054 / 6.187 s; 127/127 owning/full and indexed | Dispatch not retained; 0.329 / 0.851 s from Description submit | 326 / not retained / 226 | Not retained | Exact, 125 Rights + 125 derived + 1 Description; trigger 10; guard restored |
+| 100 / forward, 125 targets | 4.877 / 5.503 s | 6.071 / 7.264 s; 127/127 | Dispatch not retained; 0.488 / 1.003 s | 391 / not retained / 126 | 1 / 1 | Exact; trigger 10; guard restored. Slow handlers 389/395 ms; not a clean timing arm. |
+| 100 / reverse, 125 targets | 4.288 / 4.963 s | 5.513 / 7.226 s; 127/127 | Dispatch not retained; 0.428 / 0.965 s | 388 / not retained / 126 | 0 / 0 | Exact; trigger 10; guard restored |
+
+Handler screening also found zero Rights PUT or derived POST handlers over
+300 ms in both 50 arms (125 samples per route per arm). Each candidate sent
+125 Rights PUTs, 125 derived POSTs and one competing Description. Keep 50:
+it had the shortest independently verified bulk time in both directions;
+100 traded fewer grouped IDs for more singleton GETs without a completion
+gain. This was one forward/reverse pair per setting in 50/20/100 order,
+not counterbalanced across settings. Per-round sizes and grouped call counts
+were not retained, so do not generalize beyond this workload.
+
+### Reverse-order repeat with round counts
+
+For future diagnostics, build with `node kupua/exploration/experiments/build-hosted-rights-rounds.mjs 50`
+(or 20/100). The script emits a fingerprinted hosted bundle to the ignored
+Kupua cache and never installs it. At browser startup initialize both
+`window.__confirmationRoundCounts` and `window.__directMetadataRoundCounts`
+as `new Uint32Array(404)`. The runner resets and reports them separately:
+the former covers the shared helper, the latter direct singleton and grouped
+metadata observation that bypass it. They do not double-count delegated reads.
+Bucket 201 means 201 or more. The historical repeat below counted only the
+helper; do not infer missing round sizes from its HTTP totals.
+
+Repeat order: 100, 20, 50. Each cutoff used the same build-only numeric round
+counter at `readConfirmations` and the same cohort and competing Description
+trigger. Round counts cover that shared helper, not every grouped API request;
+request counts cover captured app reads and exclude independent verification.
+Each arm verified 127/127 in both checks and restored its guard.
+
+| Cutoff / direction | Exact bulk / competing Description observed | Singleton GETs / mget calls / IDs | Confirmation rounds | Rights PUT / derived POST handlers >300 ms |
+| --- | --- | --- | --- | --- |
+| 100 forward | 6.556 / 0.913 s | 389 / 3 / 126 | By-ID 1-100; one size-100 round | 0 / 1 (310 ms) |
+| 100 reverse | 6.389 / 0.893 s | 391 / 3 / 126 | By-ID 1-100; one size-100 round | 0 / 0 |
+| 20 forward | 6.298 / 0.966 s | 270 / 7 / 301 | By-ID 1-19; no grouped helper rounds | 0 / 0 |
+| 20 reverse | 7.117 / 0.941 s | 119 / 16 / 607 | By-ID 1-10; ten grouped rounds at 21-45 | 0 / 0 |
+| 50 forward | 6.639 / 1.032 s | 305 / 4 / 226 | By-ID 1-25; no grouped helper rounds | 0 / 0 |
+| 50 reverse | 6.667 / 0.900 s | 296 / 4 / 226 | By-ID 1-25; no grouped helper rounds | 0 / 6 (max 389 ms) |
+
+**Decision: retain 50; no repeatable alternative winner.** The repeat order
+split the fastest directions between 20 and 100, unlike the first sweep. The
+clean 100 reverse beat the repeat 50 reverse but not the original clean 50
+reverse. A larger cohort was not selected: the current workload already
+produced >20 grouped rounds and size-100 by-ID rounds. Neither the read-work
+trade-off nor the competing edit supports changing the default. This is not
+a universal optimum. The instrumented entries were `index-DnLh_OXp.js` (100),
+`index-HXM6v0cJ.js` (20), and `index-C2-4cj-K.js` (50). For future local swaps,
+use checksum sync and compare the full directory before reload: a quick sync
+left the previous HTML when file size and timestamp agreed. If a candidate
+does not mount after a verified swap, restore the baseline before retrying.
+
+The cutoff is on images due in one confirmation round, not on selection size.
+The initial scan found no eligible publisher overrides. The untimed setup
+then verified 125 Rights ACKs, 125 derived ACKs, and 127/127 including both
+controls. A fresh hosted document rediscovered the 125 targets and controls
+with fingerprint `d06fdf5e3e3426b2`; the mounted `index-BudiwhIy.js` supplied
+the two 50 arms. Build and identify the remaining hosted cutoff variants;
+the runner's `cap` argument labels the arm and does not change the app cutoff.
+
+Isolated candidates were built under `kupua/node_modules/.cache/rights-cutoff/`
+using hosted mode and a build-only transform of the single `byIdMax` value.
+Neither the source default nor the local served bundle was changed.
+
+| Cutoff | Candidate entry | Entry SHA-256 | Mounted |
+| ---: | --- | --- | --- |
+| 20 | `assets/index-C58hgUkt.js` | `e9bc12e8385e3ee16a4fa3facdaa9dc028338549c8647d918a2b295b9efdeaa0` | Verified |
+| 100 | `assets/index-CL-13Xky.js` | `1fc9c7e05827ce11409427ee4ebca79e6379b85a7e06ee34dc8aef690b8afc12` | Verified |
+
+The operator approved temporary local swaps. Both served hashes, mounted
+entries and cohort fingerprints matched. The exact original bundle was
+restored, its served hash rechecked, and the browser reloaded on the original
+entry with no active guard. Source default remains 50.
+If the candidates route nearly identically, find a workload with informative
+round sizes before adding cutoff values. Keep the same competing Description
+trigger and report per-round route and size beside the aggregate read counts.

@@ -1,6 +1,6 @@
 # Mutation UI: current visual ledger and inventory
 
-Local-browser capture pass, 8 December 2026; source inventory updated for 12 December upload and lifecycle changes. Screenshots show the UI at capture time, not the later behavior described in the inventory. The [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md) owns execution, persistence and recovery boundaries. The [comparison overview](editing-performance-evidence.md) and [work plan](editing-performance-plan.md) own performance/correctness comparisons. The [archived Activity plan](zz%20Archive/editing/2026-12-consolidation/editing-activity-ui-and-journal.md) is historical, not pending wiring.
+Local-browser capture pass, 8 December 2026; source inventory updated for 12 December upload and lifecycle changes. Screenshots show the UI at capture time, not the later behavior described in the inventory. The [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md) owns execution, persistence and recovery boundaries. The [comparison overview](zz%20Archive/editing/2026-12-consolidation/2026-12-20-editing-performance-overview.md) and [work plan](zz%20Archive/editing/2026-12-consolidation/2026-12-19-editing-performance-work-plan.md) own performance/correctness comparisons. The [archived Activity plan](zz%20Archive/editing/2026-12-consolidation/editing-activity-ui-and-journal.md) is historical, not pending wiring.
 
 ## Evidence and Limits
 

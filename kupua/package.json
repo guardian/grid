@@ -52,7 +52,8 @@
     "test:api-boundary": "node --test exploration/experiments/api-boundary/api-boundary-review.test.mjs",
     "test:es-transport": "node exploration/experiments/es-transport/run.mjs",
     "test:perf-research": "playwright test --config=e2e-perf/research/playwright.config.ts",
-    "test:editing-baseline": "vitest run --config e2e-perf/research/vitest.editing-baseline.config.ts"
+    "test:editing-baseline": "vitest run --config e2e-perf/research/vitest.editing-baseline.config.ts",
+    "test:editing-gap-closure": "vitest run --config exploration/experiments/vitest.editing-gap-closure.config.ts"
   },
   "dependencies": {
     "@guardian/cql": "^2.0.0",

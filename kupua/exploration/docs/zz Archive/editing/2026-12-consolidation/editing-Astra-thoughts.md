@@ -1,6 +1,6 @@
 > Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
-> Start with the [comparison overview](../../../editing-performance-evidence.md),
-> [work plan](../../../editing-performance-plan.md),
+> Start with the [comparison overview](2026-12-20-editing-performance-overview.md),
+> [work plan](2026-12-19-editing-performance-work-plan.md),
 > [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
 > and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
 

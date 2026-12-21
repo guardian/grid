@@ -117,8 +117,10 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
   (`GET /images/{id}`) sees it as soon as it is stored, which is how Kahuna
   confirms; both apply the same visibility rules. The shared
   [confirmation read](../../../src/lib/confirmation-read.ts) reads by ID when at
-  most 50 images are due in one round and uses one grouped read above that;
-  each by-ID result is handed to its owner as it returns. At most six by-ID
+  most 50 images are due in one eligible round and uses one grouped read above
+  that. The [tuning guide](tuning-knobs.md) records why 50 is the retained
+  default. The cutoff applies to the due round, not the original selection.
+  Each by-ID result is handed to its owner as it returns. At most six by-ID
   reads are in flight per round. One failed read does not end observation for
   the others, but a session refusal anywhere in the round halts it before any
   later result can release further work. Rights readback, final metadata
@@ -182,6 +184,15 @@ The [Grid commands](../../../src/lib/grid-commands.ts) own per-family constructi
 the [legacy inventory](../01%20Research/01-kahuna-editing-inventory.md) maps
 Kahuna's corresponding operations. These safeguards reduce reachable client
 errors; they do not make server read-modify-write atomic across users/tabs.
+
+For labels, the group preflight checks which captured images can still be
+edited. A separate owning-service read checks current membership, including
+whether the requested add is already satisfied. `Unchanged` means the read
+showed the requested state and no write was sent. Another client can remove
+that label after the read, so the result does not guarantee membership at
+completion. Local ordering does not close that gap; queuing the membership
+answer before acting on it would widen it. See the
+[offline witness](../editing-gap-closure-evidence.md#separate-read-capacity-offline-correctness-gate).
 
 Bulk metadata saves reconstruct an exceptional terminal receipt from execution outcomes and send records. A sent target without a known outcome stays uncertain; deliberately stopped targets stay out of persistent Activity failures. Recovery retains recorded outcomes without resending them. A newer edit can supersede older unsent work, but does not erase a restored rejection merely by being submitted.
 

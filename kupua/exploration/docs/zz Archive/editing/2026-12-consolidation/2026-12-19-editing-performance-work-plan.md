@@ -1,10 +1,14 @@
+> Archived on 21 December 2026. Historical assessment and decisions, not current instructions.
+> See the [current comparisons](../../../editing-kupua-kahuna-comparisons.md) and the
+> [gap-closure workplan](../../../editing-gap-closure-workplan.md).
+
 # Editing: Work Plan
 
 **19 December 2026.** Working direction, not permission for live mutations,
 shared-system access, destructive setup, backend changes, policy adoption or a
-commit. Read the [graphical overview](editing-performance-evidence.md) first;
-the [comparison playbook](browser-playbook/editing-comparisons.md) owns execution.
-This replaces the [historical plan](zz%20Archive/editing/2026-12-consolidation/editing-performance-plan.md).
+commit. Read the [graphical overview](2026-12-20-editing-performance-overview.md) first;
+the [comparison playbook](../../../browser-playbook/editing-comparisons.md) owns execution.
+This replaces the [historical plan](editing-performance-plan.md).
 
 ## Goals and Finish Line
 
@@ -26,12 +30,12 @@ captured recipients, current authority, fresh merges, unrelated fields, ordering
 partial outcomes and no replay of uncertain writes. Absolute cross-client
 transactional protection is not available from the existing backend contracts;
 do not claim it, weaken safeguards, or turn this into an unauthorized backend
-redesign. Known limits remain explicit in the [mutation architecture](00%20Architecture%20and%20philosophy/mutation-architecture.md#write-contracts-and-conflicts).
+redesign. Known limits remain explicit in the [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md#write-contracts-and-conflicts).
 
 At shared supported volumes, aim for parity or better on correctly completed
 work, allowing only tiny differences. Kahuna data loss or inability to operate
 is a workload-specific exception, not a waiver for unrelated operations.
-Judge parity using [local hosted Kupua versus local Kahuna](browser-playbook/editing-comparisons.md#measurement-environment)
+Judge parity using [local hosted Kupua versus local Kahuna](../../../browser-playbook/editing-comparisons.md#measurement-environment)
 with a verified hosted build. Use Vite to diagnose current code, not as a
 substitute for hosted confirmation.
 Accepted shipped scope does not close improvement work or certify every test.
@@ -72,7 +76,7 @@ Accepted shipped scope does not close improvement work or certify every test.
    not a production capacity result.
 - Run affected E2E cases during iteration. Reserve the full E2E suite for the
    final validation gate before adoption.
-- Reuse the [playbook](browser-playbook/editing-comparisons.md#setup-and-scope),
+- Reuse the [playbook](../../../browser-playbook/editing-comparisons.md#setup-and-scope),
    instruments, and existing evidence. For verified disposable local experiments
    work autonomously within operator authorization. Restore temporary source
    changes and service settings, redact auth and credentials, and never infer
@@ -100,7 +104,7 @@ requirement to finish all investigation before adopting an improvement.
 
 ### 1. Evaluate Rights Admission Trade-offs
 
-**Current status:** the [local ABBA counterfactual](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-rights-unfinished-counterfactual-2026-12-19)
+**Current status:** the [local ABBA counterfactual](editing-performance-evidence.md#study-rights-unfinished-counterfactual-2026-12-19)
 advanced both matching Creator transitions while requesting more mget IDs. The
 hook and logpoint were removed; no setting was adopted. Separate instrumented
 control and candidate traces now cover completion-critical grant/poll paths,
@@ -109,7 +113,7 @@ cost against an explicit service/read-ID budget, including relevant Stop,
 session and uncertain outcomes.
 Do not treat fewer mget calls or the local write peak as capacity evidence.
 
-**Why first:** the [19 December same-target diagnostics](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-rights-completion-tail-2026-12-18)
+**Why first:** the [19 December same-target diagnostics](editing-performance-evidence.md#study-rights-completion-tail-2026-12-18)
 now observe unfinished-command and shared-permit bounds on the actual completion
 tail. In the second action, gate readiness was at 2 ms, read-budget waits were
 0-0.1 ms and match-to-derived dispatch was 1-6 ms. Earlier Rights bodies really
@@ -149,12 +153,12 @@ traces alone did not select a new architecture or tuning candidate.
 
 The bounded artifact recovery found no original browser epoch, network
 `requestStart`, or reusable full-image/owning verifier for the historical
-overlap arms. The [offline association](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-rights-offline-log-check-2026-12-19)
+overlap arms. The [offline association](editing-performance-evidence.md#study-rights-offline-log-check-2026-12-19)
 remains provisional. The mixed overlap recorder has since been qualified with
 arm and clock mapping, separated network timing, no timed verifier reads in
 lean mode, and full-image/owning verification after settlement.
 
-The qualified [lean reversed-order comparison](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-rights-lean-fairness-2026-12-19)
+The qualified [lean reversed-order comparison](editing-performance-evidence.md#study-rights-lean-fairness-2026-12-19)
 now found small candidate pre-ACK delays in both matched pairs, but a large
 receipt delay in only one. Matched server handlers were short. The worse pair
 added about 1.8 seconds after ACK, while the other saved about half a second
@@ -164,7 +168,7 @@ mget calls is additional work, not a service-capacity guarantee. At the time,
 or tune write limits or cadence on this evidence.
 
 **Earlier disposition: park the Rights window decision.** The reported
-[matched Description trace](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-rights-description-confirmation-2026-12-19)
+[matched Description trace](editing-performance-evidence.md#study-rights-description-confirmation-2026-12-19)
 found an initial stale response in each arm. The matching `mget` took 1,564 ms
 candidate versus 366 ms control from fetch invocation to headers, with short
 shared-slot and post-match waits. No retained join attributes the gap to
@@ -187,7 +191,7 @@ and uncertainty gates. Vite is diagnostic, not hosted parity or capacity evidenc
 
 ### 2. Review the Repeated Small-Edit Startup Cost
 
-The [new Description, label-removal and City studies](editing-performance-evidence.md#what-the-new-evidence-changes)
+The [new Description, label-removal and City studies](2026-12-20-editing-performance-overview.md#what-the-new-evidence-changes)
 repeatedly show Kupua sending later on small actions. The ordinary metadata
 commands use fresh image and owning-map reads; label commands have a different
 membership/authority contract. Their observed costs are a source-review lead,
@@ -205,9 +209,9 @@ continue representative coverage. Do not weaken merge protection, copy an
 unobserved source value, or substitute optimistic UI for correct completion.
 
 **Closed discriminator: one hosted singleton City readback.** The
-[hosted City trace](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-lean-singleton-city-2026-12-19)
+[hosted City trace](editing-performance-evidence.md#study-hosted-lean-singleton-city-2026-12-19)
 saw three nonmatching indexed bodies and a receipt 5 ms after the first match.
-[Earlier Description shadows](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-description-by-id-shadow-2026-12-13)
+[Earlier Description shadows](editing-performance-evidence.md#study-description-by-id-shadow-2026-12-13)
 showed that the existing full by-ID route can return newer single-image data
 than the search-based `mget`; neither a PUT ACK nor an owning override read can
 prove the same full hosted projection. This is a City read-contract test, not
@@ -233,14 +237,14 @@ or unproven freshness establishes no usable lead. A positive result is evidence
 for earlier single-image confirmation only; it is not proof of Search
 visibility, membership or rank, or permission to add a read to every save.
 
-**Result: no lead.** In the [returned City shadow arm](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-city-by-id-shadow-2026-12-19),
+**Result: no lead.** In the [returned City shadow arm](editing-performance-evidence.md#study-hosted-city-by-id-shadow-2026-12-19),
 the paired `mget` matched at 1,151 ms and the app accepted it at 1,154 ms.
 The by-ID shadow decoded at 1,167 ms, after the receipt finished at 1,160 ms;
 shadow freshness also remained unproven. Do not add a by-ID read or repeat
 that arm to find a lead. This closes the tested by-ID opportunity only.
 
 **Rejected experiment: bounded earlier confirmation in the shared observer.**
-The [same-search probe](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-city-same-search-2026-12-19)
+The [same-search probe](editing-performance-evidence.md#study-hosted-city-same-search-2026-12-19)
 found the exact replacement at 365 ms, 281 ms before normal acceptance, in
 one guarded hosted save. Use singleton City as the first test case for one
 early normal-observer read after a successful but nonmatching response. Keep
@@ -262,7 +266,7 @@ singleton response. It allowed one early read across the shared coordinator,
 left a slot available for normal reads, and used the regular retry deadline
 as its cutoff. Focused tests exercised City and Description, fallback on miss
 and timeout, and the shared read budget.
-The [local hosted before/after pair](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-city-early-candidate-2026-12-19)
+The [local hosted before/after pair](editing-performance-evidence.md#study-hosted-city-early-candidate-2026-12-19)
 did not demonstrate a gain: the early attempt was stale, the normal retry
 started on time but was also stale, and the candidate finished at 1,125 ms
 versus 616 ms on the previously served baseline. The experiment and flag were
@@ -270,17 +274,17 @@ removed and hosted Kupua rebuilt. This pair is not a same-source benchmark or
 proof of a regression caused by the flag. Do not widen or sweep the timer.
 
 **Projection trace result: search can remain stale well after the update.**
-In the [joined traces](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-city-projection-clock-2026-12-19),
+In the [joined traces](editing-performance-evidence.md#study-hosted-city-projection-clock-2026-12-19),
 Thrall processing after receipt took 20/23 ms, versus 188/287 ms from ACK to
 receipt. In the slower save the app's search endpoint still returned a stale
 body for a read issued 641 ms after ES update completion. The 1 s local
 refresh interval is consistent with this, not a measured refresh timestamp.
 Do not tune client retries or treat the update return as search confirmation.
-The [local refresh counterfactual](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-city-local-refresh-2026-12-19)
+The [local refresh counterfactual](editing-performance-evidence.md#study-hosted-city-local-refresh-2026-12-19)
 found candidate finishes of 602-634 ms with two reads and independent correctness.
 Only one 1 s arm took extra confirmation rounds; the crossover gained 13 ms
 after ACK. Keep the inherited local 1 s interval. The
-[synthetic cost screen](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-local-refresh-cost-2026-12-19)
+[synthetic cost screen](editing-performance-evidence.md#study-local-refresh-cost-2026-12-19)
 found 4x as many refreshes and 3.7-4.6x refresh time at 200 ms, with no
 consistent search p95 regression at this load. Do not advance a global setting
 from this evidence. The operator observed PROD at 1 s in Cerebro on 19 December;
@@ -294,19 +298,19 @@ independent full/owning verification. Prior Description by-ID leads and the
 City no-lead both matter: the gain depends on which projection is current at
 the scheduled read. Stored ACK alone is not equivalent to either confirmation.
 
-The [first matched City staging](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-kahuna-city-contract-2026-12-19)
+The [first matched City staging](editing-performance-evidence.md#study-hosted-kahuna-city-contract-2026-12-19)
 reproduced KAH-004 for a singleton: Kahuna attempted to materialize an inherited
 Country and the guard allowed no write. Hosted confirmed correctly, but its
 by-ID and Search probes both stayed stale through the last paired sample.
 Do not count the blocked City arm as latency evidence or weaken the guard.
-The [Description pair and hosted crossover](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-description-by-id-confirmation-2026-12-19)
+The [Description pair and hosted crossover](editing-performance-evidence.md#study-description-by-id-confirmation-2026-12-19)
 produced correct results on both clients. The hosted by-ID substitution saved
 one scheduled confirmation round in the crossover (502 ms after ACK), and
 tied in the other transition. It adds no polls and changes no search ranking,
 query or membership read. Eligibility is the acknowledged live singleton
 image-read contract, not the edited field.
 
-The [qualification pass](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-by-id-adoption-qualification-2026-12-19)
+The [qualification pass](editing-performance-evidence.md#study-by-id-adoption-qualification-2026-12-19)
 fixed original-intent routing, per-save Activity counts during chunk overlap,
 and stale Search re-entry for an unselected confirmed image. Original live
 singles qualify, including Form source and one-peer arrow; grouped saves,
@@ -322,7 +326,7 @@ handoff. Ordinary cache fills prioritize selected metadata. This does not
 guarantee continuity if later cache churn evicts the accepted copy before
 Search catches up.
 
-The [hosted contention crossover](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-by-id-contention-2026-12-19)
+The [hosted contention crossover](editing-performance-evidence.md#study-hosted-by-id-contention-2026-12-19)
 repeated the singleton gain under the same trigger in both orders. Bulk
 latency moved in opposite directions, with no repeatable slowdown and less
 observed mget ID work in both candidate arms; this is not a capacity claim.
@@ -346,7 +350,7 @@ this reader change. The separate Activity accounting fix applies to chunked
 saves even when their confirmation reader is unchanged.
 
 **Upload remains conditional:** the older hosted ten-file Description-ACK gap
-was not reproduced in the [new Vite 1/10 diagnostics](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-upload-tail-local-2026-12-18).
+was not reproduced in the [new Vite 1/10 diagnostics](editing-performance-evidence.md#study-upload-tail-local-2026-12-18).
 Those different builds/workloads and incomplete phase boundaries do not explain
 or refute it. If this path is selected again, use one same-build hosted
 discriminator with actual per-target decoded readiness, authority, admission and
@@ -355,7 +359,7 @@ batch maxima. Loader completion alone is not safe edit readiness.
 
 ### 3. Complete Representative Coverage
 
-Use the overview's [coverage table](editing-performance-evidence.md#coverage-still-needed)
+Use the overview's [coverage table](2026-12-20-editing-performance-overview.md#coverage-still-needed)
 as the register; do not create a parallel audit or benchmark matrix. This is
 deliberate comparison work, not a rule that an unmeasured family must first
 prove it has a bug. Existing adequate comparisons count.
@@ -393,16 +397,16 @@ Retain 48 for unrelated work. The larger Rights-only window is a local
 uncommitted candidate, not a parity claim. Same-image succession stays a
 correctness check, not the next performance campaign.
 
-The [hosted 100-target window crossover](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-rights-window-crossover-2026-12-19)
+The [hosted 100-target window crossover](editing-performance-evidence.md#study-hosted-rights-window-crossover-2026-12-19)
 advanced verified bulk receipts by 1.29/4.32 s against the 48-item control.
-The subsequent [hosted/Kahuna comparison](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-kahuna-rights-parity-2026-12-19)
-did not establish parity at 10 or 100. At ten, a [bounded post-miss shadow](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-rights-post-miss-shadow-2026-12-19)
+The subsequent [hosted/Kahuna comparison](editing-performance-evidence.md#study-hosted-kahuna-rights-parity-2026-12-19)
+did not establish parity at 10 or 100. At ten, a [bounded post-miss shadow](editing-performance-evidence.md#study-hosted-rights-post-miss-shadow-2026-12-19)
 found the exact Rights and grant on all ten targets, including the final three,
 roughly two seconds before the normal fallback in one observed arm. The
-[direct app candidate](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-rights-post-miss-volumes-2026-12-19)
+[direct app candidate](editing-performance-evidence.md#study-hosted-rights-post-miss-volumes-2026-12-19)
 then advanced individual images but not the completion tail across natural
 hosted 10-, 24-, and 100-image comparisons and was removed. The separately
-measured 100-window is [wired and verified in hosted Kupua](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-rights-window-wired-2026-12-19)
+measured 100-window is [wired and verified in hosted Kupua](editing-performance-evidence.md#study-hosted-rights-window-wired-2026-12-19)
 without a runtime override. No new parity or capacity result follows.
 
 **Three-way volume table first.** Compare the ordinary 48-window hosted
@@ -416,7 +420,7 @@ Populate 10, 20, 50, 100 and 500 from genuinely comparable arms, not mixed
 historical topologies. Show missing rows explicitly. At 10/20 neither window
 binds; 50 crosses the old limit only narrowly. The 500-image local Rights
 timing was Vite/Kahuna, not hosted parity; a uniform disposable cohort is
-still needed. The [first current three-way row](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-rights-three-way-window-and-capacity-2026-12-19)
+still needed. The [first current three-way row](editing-performance-evidence.md#study-rights-three-way-window-and-capacity-2026-12-19)
 at 100 shows the wired window advances verified completion in both directions,
 but Kahuna remains faster. The table now also has exact ten- and 50-image
 rows; the ten-image timing difference cannot be a window effect, and the
@@ -434,9 +438,22 @@ limit on this workload, not a save failure, crash or universal ceiling.
 
 **Superseded 20 December: by-ID Rights observation and confirmation.** The
 binding wait was the mget index refresh, not the retry spacing. See
-[the study](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-rights-by-id-2026-12-20):
-Kupua matches or beats Kahuna at 10/50/100 on stall-free arms. The note below
-is historical.
+[the original study](editing-performance-evidence.md#study-hosted-rights-by-id-2026-12-20)
+and [the audited current-build refresh](editing-performance-evidence.md#study-hosted-rights-by-id-refresh-2026-12-20).
+The current 100-target comparison has no Kahuna arm clean on both write
+routes. Retain `byIdMax=50` provisionally; the sweep has no clean 50-limit
+arm. On a quieter disposable backend, prioritize matched 125-target Rights
+pairs with the competing edit and both write-route log windows. Do not use
+the fixed-limit 300-label timing to select a confirmation limit.
+
+For current large-workflow parity, keep old results as historical baselines.
+Prepare matched fresh captionless JPEG copies for a hosted 10/60 upload
+refresh before qualifying 100. For hosted lifecycle, prepare a disposable
+archived cohort and protected control, then qualify the mounted action and
+observe exact Delete markers, archived Undelete and protected-image
+preservation at 100 before expanding toward 500. Synthetic stress coverage
+can identify correctness failures but does not replace those timing pairs.
+The note below is historical.
 
 **Parked client design: Opus's tab-wide Rights observation schedule.** Replace
 the attempt-count-derived gaps, not add a singleton opportunity on top of
@@ -469,20 +486,20 @@ unrelated edit. Stop if it does not materially move verified completion or
 exceeds the agreed read/responsiveness budget; no cadence sweep. No backend
 changes are in scope.
 
-The [hosted 12-target crossover](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-rights-isolated-by-id-retry-2026-12-19)
+The [hosted 12-target crossover](editing-performance-evidence.md#study-hosted-rights-isolated-by-id-retry-2026-12-19)
 rejects substituting a by-ID read for an existing isolated early Rights poll.
 Do not repeat that candidate without evidence that it advances the
 completion-critical target consistently. This does not reject other ways to
 obtain earlier usable Rights and edit authority within the current budget.
 
-An [owning Rights read](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-hosted-owning-rights-contract-2026-12-19)
+An [owning Rights read](editing-performance-evidence.md#study-hosted-owning-rights-contract-2026-12-19)
 matched the settled Rights but returned no image edit grant. Do not substitute it
 for the intermediate check. Conditional server-side derivation is a separate
 design direction that needs its own authorization and correctness proof.
 
 ### 4. Fix and Verify One Demonstrated Problem at a Time
 
-Correctness work can interrupt any package. Use the [bug backlog](bug-backlog.md)
+Correctness work can interrupt any package. Use the [bug backlog](../../../bug-backlog.md)
 for concrete cases; source-only risks, controlled reproductions and natural
 failures are different evidence classes. KUP-060 is closed; retain its repaired
 interleaving as a control, not a general instruction to reopen its history.
@@ -525,7 +542,7 @@ allowance. Do not optimize around local HTTP/1.1 queueing or GRID-035 stalls.
 ## Recording Progress
 
 After a study, add the full dated record to
-[Full Studies](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md)
+[Full Studies](editing-performance-evidence.md)
 and update the overview's affected summary/coverage rows with direct links.
 Preserve contrary/invalid evidence without copying detailed narratives into the
 overview. Record bugs in the backlog, reusable procedure in the playbook and

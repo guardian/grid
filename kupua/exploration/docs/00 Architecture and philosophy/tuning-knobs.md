@@ -490,15 +490,16 @@ clusters use the default 100,000 (overridden by `start.sh --use-TEST`).
 write only after the index refreshes (about 1 s). A by-ID read
 (`GET /images/{id}`) sees it once stored, which is how Kahuna confirms.
 
-**Status: provisional.** `byIdMax` = 50 was a midpoint chosen during the
-Rights work, not a measured optimum; the other values are likewise starting
-points. At 10/50/100 Rights images, 50 already matched or beat Kahuna on
-stall-free arms. To choose properly, compare candidate values (for example 20,
-50, 100) on the same hosted cohort at a save size that is larger than all of
-them, timing verified completion, app read volume and a competing edit. Pick
-the smallest value past which completion stops improving. `byIdConcurrency`
-shares the editing read budget (`BATCH_POLICY.maxConcurrentReads`, 6), so
-raising it alone gains little for metadata saves.
+**Retained default: 50.** The [matched hosted sweeps](../zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#separate-byidmax-decision)
+compared 20, 50 and 100 on 125 Rights targets with a competing Description at
+the tenth Rights ACK. Neither alternative consistently improved exact completion
+and the competing edit across both cutoff orders. This supports keeping 50,
+not a universal optimum. No midpoint sweep or selection-size policy is planned.
+Reopen only on evidence that routing a specific due-round size materially
+delays completion, and compare the relevant alternative under the same read budget.
+`byIdConcurrency` shares the editing read budget
+(`BATCH_POLICY.maxConcurrentReads`, 6), so raising it alone gains little for
+metadata saves.
 
 **Why `stateHoldMs` is 5 s:** Search usually catches up about 1 s after a
 write, so 5 s leaves margin without hiding someone else's later change for

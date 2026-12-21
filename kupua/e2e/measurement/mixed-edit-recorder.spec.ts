@@ -395,7 +395,7 @@ test("mixed-edit XHR connection fence blocks an external redirect", async ({ pag
   expect(external).toBe(0);
 });
 
-for (const mode of ["held", "complete", "remove", "queued removal after add"] as const) test(`label pilot ${mode} write guard lifetime`, async ({ page }) => {
+for (const mode of ["held", "complete", "lean", "remove", "queued removal after add"] as const) test(`label pilot ${mode} write guard lifetime`, async ({ page }) => {
   const app = "https://kupua.media.local.dev-gutools.co.uk";
   const ids = ["a".repeat(40), "b".repeat(40)];
   const queuedRemoval = mode === "queued removal after add";
@@ -470,7 +470,7 @@ for (const mode of ["held", "complete", "remove", "queued removal after add"] as
     await page.locator('input[aria-label="Add label"]').evaluate(input => { (input as HTMLInputElement).readOnly = false; });
     expect(await page.evaluate(() => (window as any).__labelPilot.prepare())).toMatchObject({ ready: true });
   }
-  const result = await page.evaluate(() => (window as any).__labelPilot.run("synthetic-label"));
+  const result = await page.evaluate(mode => (window as any).__labelPilot.run("synthetic-label", { lean: mode === "lean" }), mode);
   if (mode === "held" || queuedRemoval) {
     if (queuedRemoval) {
       expect(result).toMatchObject({ admission: expect.any(Number), writes: [], settlement: null, receipt: null });
@@ -484,17 +484,25 @@ for (const mode of ["held", "complete", "remove", "queued removal after add"] as
     releaseWrite?.();
   } else {
     expect(result).toMatchObject({ unknownWrites: 0, cleanup: true, receipt: { excluded: 0 } });
-    expect(result.verifier.some((sample: { matched: number; untouched: number }) => sample.matched === 1 && sample.untouched === 1)).toBe(true);
+    if (mode === "lean") {
+      expect(result).toMatchObject({ verifier: [], verifierComplete: true,
+        finalVerification: { exactMembership: true, matched: 1, untouched: 1, preserved: 2 } });
+    } else {
+      expect(result.verifier.some((sample: { matched: number; untouched: number }) => sample.matched === 1 && sample.untouched === 1)).toBe(true);
+    }
     expect(await page.evaluate(() => (window as any).__labelPilot.check("synthetic-label"))).toMatchObject({ exactMembership: true, matched: 1, untouched: 1, preserved: 2 });
   }
 });
 
-for (const [client, action, scenario] of [["kupua", "append", "success"], ["kupua", "overwrite", "success"], ["kahuna", "append", "success"], ["kahuna", "overwrite", "success"], ["kupua", "append", "wrong payload"], ["kupua", "append", "queued successor"], ["kahuna", "append", "partial event"]] as const) {
+for (const [client, action, scenario] of [["kupua", "append", "success"], ["kupua", "overwrite", "success"], ["kahuna", "append", "success"], ["kahuna", "overwrite", "success"], ["kupua", "append", "wrong payload"], ["kupua", "append", "queued successor"], ["kahuna", "append", "partial event"], ["hosted", "overwrite", "large"], ["kahuna", "overwrite", "large"]] as const) {
   test(`description pilot ${client} mixed batch ${action} ${scenario}`, async ({ page }) => {
     const app = client === "kupua" ? "https://kupua.media.local.dev-gutools.co.uk" : "https://media.local.dev-gutools.co.uk";
     const api = client === "kupua" ? `${app}/api` : "https://api.media.local.dev-gutools.co.uk";
     const metadata = client === "kupua" ? `${app}/grid-local-metadata` : "https://media-metadata.local.dev-gutools.co.uk";
-    const ids = Array.from({ length: 11 }, (_, index) => (index + 1).toString(16).padStart(40, "0"));
+    const size = scenario === "large" ? 500 : 10;
+    const rangeOffset = scenario === "large" ? 5025 : 0;
+    const hoverEdit = client === "kahuna" && scenario === "large";
+    const ids = Array.from({ length: size + 1 }, (_, index) => (index + 1).toString(16).padStart(40, "0"));
     const descriptions = new Map(ids.map((id, index) => [id, `Caption ${index}`]));
     const writes: string[] = [];
     await page.route("**/*", async route => {
@@ -504,7 +512,8 @@ for (const [client, action, scenario] of [["kupua", "append", "success"], ["kupu
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
       if (request.url() === `${app}/search`) return route.fulfill({ contentType: "text/html", body: `<!doctype html>
         <ul>${ids.map(id => `<li><input type="checkbox" ng-click="ctrl.select(image)"><ui-preview-image data-id="${id}"></ui-preview-image></li>`).join("")}</ul>
-        <button aria-label="Edit Description" data-cy="it-edit-description-button">Edit</button><form name="descriptionEditForm"></form>
+        <ui-view></ui-view><div data-cy="metadata-description">Description<button aria-label="Edit Description" data-cy="it-edit-description-button">Edit</button><form name="descriptionEditForm"></form></div>
+        ${hoverEdit ? `<style>[data-cy="metadata-description"]:not(:hover)>button { display: none }</style>` : ""}
         <script>
           const ids = ${JSON.stringify(ids)}, client = '${client}', scenario = '${scenario}';
           const selected = new Set(), listeners = new Set(), rootListeners = new Map();
@@ -512,7 +521,11 @@ for (const [client, action, scenario] of [["kupua", "append", "success"], ["kupu
           window.__kupua_selection_store__ = { getState: () => selection };
           window.__kupua_store__ = { getState: () => ({ loading: false, dataSource: new (class ApiDataSource {})(), results: ids.map(id => ({id})) }) };
           const root = { $on(name, fn) { rootListeners.set(name, fn); return () => rootListeners.delete(name); }, emit(name, data) { rootListeners.get(name)?.(null, data); } };
-          window.angular = { element(node) { return { controller: () => ({ image: { data: { id: node.dataset.id } } }), injector: () => ({ get: () => root }) }; } };
+          const imagesAll = []; ids.forEach((id,index) => { imagesAll[${rangeOffset}+index] = {data:{id}}; });
+          const results = { imagesAll, loadRange() {}, get selectedImages() { return imagesAll.filter(image => selected.has(image.data.id)); },
+            select(image) { selected.add(image.data.id); }, deselect(image) { selected.delete(image.data.id); } };
+          if (client !== 'hosted') window.angular = { element(node) { return { data: () => ({$ngControllerController:results}), controller: () => ({ image: { data: { id: node.dataset.id } } }), injector: () => ({ get: () => root }) }; } };
+          else { window.__KUPUA_CONFIG__ = {mediaApiUri:'${api}'}; window.fetch = (...args) => window.__mixedFetchBridge.relay.apply(window, args); }
           for (const box of document.querySelectorAll('input')) box.onclick = () => { const id = box.nextElementSibling.dataset.id; box.checked ? selected.add(id) : selected.delete(id); box.setAttribute('ng-click', box.checked ? 'ctrl.deselect(image)' : 'ctrl.select(image)'); };
           const saves = new Map();
           if (scenario === 'queued successor') saves.set(6, { id: 6, intent: { fieldId: 'metadata_description', action: 'append', value: 'synthetic-suffix', targetIds: ids.slice(0,10) }, state: 'finished', excluded: 0, items: ids.slice(0,10).map(imageId => ({imageId, state: 'done', observation: 'observed'})) });
@@ -524,11 +537,15 @@ for (const [client, action, scenario] of [["kupua", "append", "success"], ["kupu
               if (scenario === 'queued successor') { saves.set(7, { id: 7, intent: {fieldId: 'metadata_description', action, value, targetIds: targets}, state: 'queued', excluded: 0, items: [] }); for (const fn of listeners) fn({saves}); return; }
               const done = ids => { const receipt = { id: 7, intent: { fieldId: 'metadata_description', action, value, targetIds: targets }, state: 'finished', excluded: 0, items: targets.map(imageId => ({imageId, state: 'done', observation: 'observed'})) };
                 for (const fn of listeners) fn({ saves: new Map([[7, receipt]]) }); root.emit('images-updated', scenario === 'partial event' ? ids.slice(0,-1) : ids); };
-              if (client === 'kupua') Promise.all(targets.map(id => fetch('/grid-local-metadata/metadata/' + id + '/metadata', { method: 'PUT', body: JSON.stringify({ data: { description: action === 'append' ? 'Caption ' + ids.indexOf(id) + ' ' + value + (scenario === 'wrong payload' && id === targets[0] ? '-wrong' : '') : value, credit: 'Keep' } }) }))).then(() => done(targets.map(id => ({data: {id, metadata: {description: action === 'append' ? 'Caption ' + ids.indexOf(id) + ' ' + value : value}}})))).catch(() => {});
+              if (client !== 'kahuna') Promise.all(targets.map(id => fetch('${metadata}/metadata/' + id + '/metadata', { method: 'PUT', body: JSON.stringify({ data: { description: action === 'append' ? 'Caption ' + ids.indexOf(id) + ' ' + value + (scenario === 'wrong payload' && id === targets[0] ? '-wrong' : '') : value, credit: 'Keep' } }) }))).then(() => done(targets.map(id => ({data: {id, metadata: {description: action === 'append' ? 'Caption ' + ids.indexOf(id) + ' ' + value : value}}})))).catch(() => {});
               else Promise.all(targets.map(id => new Promise(resolve => { const xhr = new XMLHttpRequest(); xhr.open('PUT', '${metadata}/metadata/' + id + '/metadata'); xhr.onloadend = resolve; xhr.send(JSON.stringify({ data: { description: action === 'append' ? 'Caption ' + ids.indexOf(id) + ' ' + value : value, credit: 'Keep' } })); }))).then(() => done(targets.map(id => ({data: {id, metadata: {description: action === 'append' ? 'Caption ' + ids.indexOf(id) + ' ' + value : value}}}))));
             };
           };
         </script>` });
+      if (request.method() === "GET" && request.url().startsWith(`${api}/images?`)) {
+        const offset = Number(url.searchParams.get("offset")) - rangeOffset, length = Number(url.searchParams.get("length"));
+        return route.fulfill({ headers, json: { data: ids.slice(offset, offset + length).map(id => ({ data: { id } })) } });
+      }
       if (request.url() === `${api}/images/mget`) {
         const requested = request.postDataJSON().ids as string[];
         const rows = requested.map(id => ({ links: [{ rel: "edits", href: `https://media-metadata.local.dev-gutools.co.uk/metadata/${id}` }], data: { id, metadata: { description: descriptions.get(id), credit: "Keep" }, originalMetadata: {}, usageRights: {}, userMetadata: { data: {
@@ -544,12 +561,21 @@ for (const [client, action, scenario] of [["kupua", "append", "success"], ["kupu
     await page.addInitScript({ path: resolve("exploration/experiments/mixed-fetch-bootstrap.js") });
     await page.goto(`${app}/search`);
     await page.addScriptTag({ path: resolve("exploration/experiments/label-pilot-local.js") });
-    expect(await page.evaluate(action => (window as any).__labelPilot.stage({ start: 0, size: 10, control: 10, field: "description", action }), action)).toMatchObject({ ready: true });
+    const staged = await page.evaluate(({ action, size, rangeOffset }) => size === 500
+      ? (window as any).__labelPilot.stageEditRange({ offset: rangeOffset, size, field: "description", action })
+      : (window as any).__labelPilot.stage({ start: 0, size, control: size, field: "description", action }), { action, size, rangeOffset });
+    if (hoverEdit) {
+      expect(staged).toMatchObject({ ready: false, next: "hover-description" });
+      expect(writes).toHaveLength(0);
+      await page.locator(staged.hoverSelector).hover();
+      expect(await page.evaluate(() => (window as any).__labelPilot.prepare())).toMatchObject({ ready: true });
+    } else expect(staged).toMatchObject({ ready: true });
     const result = await page.evaluate(() => (window as any).__labelPilot.run("synthetic-suffix"));
-    if (scenario === "success") {
+    if (scenario === "success" || scenario === "large") {
       expect(result).toMatchObject({ unknownWrites: 0, cleanup: true, trips: 0 });
-      expect(writes).toHaveLength(10);
-      expect(await page.evaluate(() => (window as any).__labelPilot.check("synthetic-suffix"))).toMatchObject({ exactMembership: true, matched: 10, untouched: 1, preserved: 11 });
+      expect(new Set(writes).size).toBe(size);
+      expect(writes).toHaveLength(size);
+      expect(await page.evaluate(() => (window as any).__labelPilot.check("synthetic-suffix"))).toMatchObject({ exactMembership: true, matched: size, untouched: 1, preserved: size + 1 });
     } else {
       expect(result).toMatchObject({ cleanup: false, cleanupBlocked: true, settlement: null });
       expect(writes).toHaveLength(scenario === "partial event" ? 10 : 0);
@@ -1028,8 +1054,16 @@ test("label pilot verifies Kahuna XHR removal when the preview also shows the la
   await page.goto(`${app}/search`);
   await page.addScriptTag({ path: resolve("exploration/experiments/label-pilot-local.js") });
   expect(await page.evaluate(() => (window as any).__labelPilot.stage({ start: 0, size: 1, control: 1, remove: "synthetic-label" }))).toMatchObject({ ready: true });
-  const result = await page.evaluate(() => (window as any).__labelPilot.run("synthetic-label"));
-  expect(result).toMatchObject({ unknownWrites: 0, cleanup: true, writes: [{ kind: "write", transport: "xhr", status: 200 }] });
+  const target = page.locator('input[type=checkbox]').first();
+  await target.click();
+  await page.evaluate(() => { (window as any).selectionEvidence = (window as any).__labelPilot.observeShiftReady(); });
+  await target.click({ modifiers: ["Shift"] });
+  expect(await page.evaluate(() => (window as any).selectionEvidence)).toMatchObject({ observed: true, selected: 1,
+    exactSelectionMs: expect.any(Number), editorReadyMs: expect.any(Number) });
+  const result = await page.evaluate(() => (window as any).__labelPilot.runLabelAndReport("synthetic-label"));
+  expect(result).toMatchObject({ pending: 0, cleanup: true, verified: true, writes: 1, acknowledged: 1,
+    timing: { expected: 1, milestones: [10,50,90].map(percent => ({ percent, startedMs: expect.any(Number), acknowledgedMs: expect.any(Number) })),
+      longestDispatchPause: { startMs: 0, targetsYetToStart: 1 }, indexed: { firstExactReadMs: expect.any(Number) }, owning: null } });
   expect(await page.evaluate(() => (window as any).__labelPilot.check("synthetic-label"))).toMatchObject({ exactMembership: true, matched: 1, untouched: 1, preserved: 2 });
 });
 
@@ -1211,7 +1245,7 @@ test("upload comparison guards a supervised hosted file-input journey", async ({
   expect(await page.evaluate(async () => {
     const original = Object.getOwnPropertyDescriptor(performance, "now");
     const now = performance.now.bind(performance);
-    Object.defineProperty(performance, "now", { configurable: true, value: () => now() + 121_000 });
+    Object.defineProperty(performance, "now", { configurable: true, value: () => now() + 301_000 });
     try { return await (window as any).uploadComparison.finish(); }
     finally { if (original) Object.defineProperty(performance, "now", original); else delete (performance as any).now; }
   })).toMatchObject({ complete: false, reason: "unsettled or failed" });
@@ -1226,6 +1260,10 @@ test("upload comparison guards a supervised hosted file-input journey", async ({
   })).toBe(true);
   releaseReadback?.();
   expect(await page.evaluate(() => (window as any).finishResult)).toMatchObject({ complete: false, reason: "unsettled or failed" });
+  holdReadback = false;
+  expect(await page.evaluate(() => (window as any).uploadComparison.observeAfterStop())).toMatchObject({
+    observed: true, verification: { returned: 1, exact: 1, raw: 1, source: 1, controlUnchanged: true },
+  });
   expect(await page.evaluate(() => typeof (window as any).__mixedFetchBridge.dispatch)).toBe("function");
   expect(await page.evaluate(() => (window as any).uploadComparison.cleanup({ settled: true }))).toEqual({ restored: true, pending: 0 });
 
@@ -1277,12 +1315,17 @@ test("upload comparison waits beyond Kahuna's uploaded counter for metadata", as
           await xhr('POST', '${loader}/uploadStatus/' + id, JSON.stringify({ status: 'QUEUED' }));
           await xhr('GET', '${loader}/uploadStatus/' + id);
           controller.jobs[0].status = 'uploaded'; controller.remaining = 0;
+          await new Promise(resolve => { window.releaseLateDescription = resolve; });
           await xhr('PUT', '${metadata}/metadata/' + id + '/metadata', JSON.stringify({ data: { description: 'fixture' } }));
         });
       </script>` });
     if (url.origin === api && url.pathname === "/") return json({ links: [{ rel: "loader", href: `${loader}/` }, { rel: "edits", href: `${metadata}/` }] });
     if (url.origin === api && url.pathname === "/images/mget") {
       const ids = request.postDataJSON().ids as string[];
+      if (saved) await page.evaluate(() => {
+        const now = performance.now.bind(performance);
+        Object.defineProperty(performance, "now", { configurable: true, value: () => now() + 121_000 });
+      });
       return json({ data: ids.flatMap(id => id === controlId ? [row(controlId, "control")] : id === targetId && saved ? [row(targetId, "fixture")] : []) });
     }
     if (url.origin === loader && url.pathname === "/prepare") {
@@ -1306,19 +1349,195 @@ test("upload comparison waits beyond Kahuna's uploaded counter for metadata", as
   await page.addScriptTag({ path: resolve("exploration/experiments/upload-comparison-local.js") });
   await page.evaluate(controlId => {
     (window as any).uploadComparison = (window as any).__createUploadComparison({ mode: "kahuna", count: 1, controlId,
+      reportAfterMs: 1000, maxMs: 120000,
       confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
   }, controlId);
   await page.locator("#upload-comparison-files").setInputFiles({ name: "fixture.jpg", mimeType: "image/jpeg", buffer: Buffer.from("abc") });
   expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true });
-  expect(await page.evaluate(() => (window as any).uploadComparison.run())).toMatchObject({ started: true });
+  await page.evaluate(() => { (window as any).comparisonReport = (window as any).uploadComparison.runAndReport(); });
   try {
+    await expect.poll(() => page.evaluate(() => typeof (window as any).releaseLateDescription)).toBe("function");
+    await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot().reportingCheckpoint)).toMatchObject({
+      descriptionAcknowledged: 0, loaderCompleted: 1,
+    });
+    await page.evaluate(() => (window as any).releaseLateDescription());
     await expect.poll(() => Boolean(releaseDescription)).toBe(true);
     await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ receiptMs: expect.any(Number), uploaded: 1, errors: 0, guard: { pending: 1 } });
     expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: false, reason: "unsettled or failed" });
   } finally { releaseDescription?.(); }
   await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ guard: { pending: 0, byKind: { description: { ok: 1 }, status: { completed: 1 } } } });
-  expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: true, result: { verification: [{ exact: 1, raw: 1, source: 1, controlUnchanged: true }], cleanup: { restored: true, pending: 0 } } });
+  expect(await page.evaluate(() => (window as any).comparisonReport)).toMatchObject({ complete: true,
+    reportingCheckpoint: { descriptionAcknowledged: 0, loaderCompleted: 1 },
+    verification: [{ exact: 1, raw: 1, source: 1, controlUnchanged: true }], cleanup: { restored: true, pending: 0 },
+  });
   expect(writes).toEqual(["prepare", "storage", "queued", "description"]);
+});
+
+for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["kahuna", true, false],
+  ["hosted", false, false], ["hosted", false, true], ["kahuna", false, true]] as const) test(`upload comparison drives the mounted ${mode} Description arrow ${competingByline ? "with competing Byline" : duringUpload ? "during ingest" : "after ingest"}`, async ({ page }) => {
+  const app = "https://media.local.dev-gutools.co.uk";
+  const api = "https://api.media.local.dev-gutools.co.uk";
+  const loader = "https://loader.media.local.dev-gutools.co.uk";
+  const metadata = "https://media-metadata.local.dev-gutools.co.uk";
+  const storage = "https://localstack.media.local.dev-gutools.co.uk";
+  const controlId = "b".repeat(40);
+  const value = "Synthetic arrow mounted overlap";
+  const byline = "Synthetic byline mounted overlap";
+  const descriptions = new Map([[controlId, "control"]]);
+  const bylines = new Map<string, string>();
+  let releaseDescription: (() => void) | undefined;
+  const queued = new Set<string>();
+  await page.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    const headers = { "access-control-allow-origin": app, "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, POST, PUT, OPTIONS", "access-control-allow-headers": "content-type, x-amz-meta-media-id" };
+    const json = (body: unknown, status = 200) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) });
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (url.href === `${app}/upload`) return route.fulfill({ contentType: "text/html", body: `<!doctype html><input type="file" multiple><ui-upload-jobs></ui-upload-jobs><button aria-label="Activity: idle"></button><script>
+      const kahuna = ${mode === "kahuna"};
+      window._clientConfig = { shouldUploadStraightToBucket: true };
+      window.__KUPUA_CONFIG__ = { mediaApiUri: '${api}' };
+      window.fetch = function (...args) { return window.__mixedFetchBridge.relay.apply(this, args); };
+      const controller = { jobs: [], remaining: 0 };
+      if (kahuna) window.angular = { element: node => ({ data: key => key === '$uiUploadJobsController' ? controller : node.editor }) };
+      if (kahuna) {
+        const older = document.createElement('ui-required-metadata-editor');
+        older.editor = { withBatch: false, userCanEdit: true, image: { data: { id: '${controlId}' } } };
+        older.innerHTML = '<textarea name="description">control</textarea>';
+        document.body.append(older);
+      }
+      const activity = document.querySelector('[aria-label^="Activity:"]');
+      const request = (method, url, data) => new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest(); xhr.open(method, url); xhr.withCredentials = true;
+        xhr.onload = () => resolve(JSON.parse(xhr.responseText)); xhr.onerror = reject; xhr.send(JSON.stringify(data));
+      });
+      const save = (id, description, byline) => request('PUT', '${metadata}/metadata/' + id + '/metadata', { data: { description, ...(byline ? { byline } : {}) } });
+      const editors = [];
+      document.querySelector('input').addEventListener('change', async event => {
+        const files = Array.from(event.target.files);
+        const ids = await Promise.all(files.map(async file => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', await file.arrayBuffer())),
+          byte => byte.toString(16).padStart(2, '0')).join('')));
+        controller.jobs = files.map(file => ({ name: file.name, status: 'uploading' })); controller.remaining = files.length;
+        activity.setAttribute('aria-label', 'Activity: 0 of 3 uploads confirmed');
+        const prepared = kahuna && await request('POST', '${loader}/prepare', Object.fromEntries(ids.map((id, index) => [id, files[index].name])));
+        for (const [index, id] of ids.entries()) {
+          const file = files[index];
+          if (${duringUpload} && index === 2) await new Promise(resolve => { window.releaseLate = resolve; });
+          const capability = prepared || await request('POST', '${loader}/prepare', { [id]: file.name });
+          await fetch(capability[id], { method: 'PUT', body: file, headers: { 'x-amz-meta-media-id': id } });
+          await request('POST', '${loader}/uploadStatus/' + id, { status: 'QUEUED' });
+          await request('GET', '${loader}/uploadStatus/' + id);
+          const description = file.name.slice(0, -4);
+          await save(id, description);
+          const card = document.createElement(kahuna ? 'ui-required-metadata-editor' : 'div');
+          card.editor = { withBatch: true, userCanEdit: true, image: { data: { id } } };
+          card.dataset.measuredCell = ''; card.dataset.imageId = id;
+          const input = document.createElement('textarea'); input.name = 'description'; input.value = description;
+          const arrow = document.createElement('button'); arrow.setAttribute('ng-click', "ctrl.batchApplyMetadata('description')");
+          arrow.textContent = 'Apply';
+          arrow.setAttribute('aria-label', 'Apply Description to peers');
+          const author = document.createElement('input'); author.name = 'byline';
+          input.onblur = async () => { arrow.disabled = true; await save(id, input.value, author.value); arrow.disabled = false; };
+          arrow.onclick = () => Promise.all(editors.filter(editor => kahuna || editor.id !== id)
+            .map(editor => { editor.input.value = input.value; return save(editor.id, input.value, editor.author.value); }));
+          const field = document.createElement('div'); field.dataset.measuredField = 'metadata_description';
+          const tool = document.createElement('div'); tool.className = 'metadata-batch-tool'; tool.append(arrow);
+          const props = arrow.__reactPropsFixture = {};
+          arrow.__reactFiberFixture = { memoizedProps: props, dependencies: { firstContext: { memoizedValue: { key: 'upload:fixture',
+            get ids() { return editors.map(editor => editor.id); } } } } };
+          const bylineField = document.createElement('div'); bylineField.dataset.measuredField = 'metadata_byline';
+          const bylineTool = document.createElement('div'); bylineTool.className = 'metadata-batch-tool';
+          const bylineArrow = document.createElement('button'); bylineArrow.setAttribute('ng-click', "ctrl.batchApplyMetadata('byline')");
+          bylineArrow.setAttribute('aria-label', 'Apply Byline to peers'); bylineArrow.textContent = 'Apply byline';
+          bylineArrow.__reactPropsFixture = props; bylineArrow.__reactFiberFixture = arrow.__reactFiberFixture;
+          author.onblur = async () => { bylineArrow.disabled = true; await save(id, input.value, author.value); bylineArrow.disabled = false; };
+          bylineArrow.onclick = () => Promise.all(editors.filter(editor => kahuna || editor.id !== id)
+            .map(editor => { editor.author.value = author.value; return save(editor.id, editor.input.value, author.value); }));
+          editors.push({ id, input, author }); field.append(input, tool); card.append(field);
+          bylineTool.append(bylineArrow); bylineField.append(author, bylineTool); card.append(bylineField);
+          document.querySelector('ui-upload-jobs').append(card);
+          controller.jobs[index].status = 'uploaded'; controller.remaining--;
+          if (!controller.remaining) activity.setAttribute('aria-label', 'Activity: 3 just uploaded');
+        }
+      });</script>` });
+    if (url.origin === api && url.pathname === "/") return json({ links: [{ rel: "loader", href: `${loader}/` }, { rel: "edits", href: `${metadata}/` }] });
+    const fields = (id: string) => ({ description: descriptions.get(id), ...(bylines.has(id) ? { byline: bylines.get(id) } : {}) });
+    const row = (id: string) => ({ data: { id, metadata: fields(id),
+      userMetadata: { data: { metadata: { data: fields(id) }, labels: { data: [] } } },
+      source: { size: 3, mimeType: "image/jpeg" } } });
+    if (url.origin === api && url.pathname === "/images/mget") {
+      return json({ data: (request.postDataJSON().ids as string[]).filter(id => descriptions.has(id)).map(row) });
+    }
+    const id = url.pathname.split("/")[2];
+    if (url.origin === loader && url.pathname === "/prepare") {
+      return json(Object.fromEntries(Object.keys(request.postDataJSON()).map(key => [key, `${storage}/${key}?X-Amz-Signature=fixture`])));
+    }
+    if (url.origin === storage && request.method() === "PUT") return json({});
+    if (url.origin === loader && id) {
+      if (request.method() === "POST") { queued.add(id); return json({}); }
+      return json({ data: { status: "COMPLETED" } }, queued.has(id) ? 200 : 404);
+    }
+    if (url.origin === metadata && id) {
+      if (request.method() === "PUT") {
+        const data = request.postDataJSON().data;
+        const hold = competingByline && descriptions.get(id) === "late" && data.description === value && !data.byline;
+        descriptions.set(id, data.description);
+        if (data.byline) bylines.set(id, data.byline); else bylines.delete(id);
+        if (hold) await new Promise<void>(resolve => { releaseDescription = resolve; });
+        return json({});
+      }
+      return json({ data: { metadata: { uri: `${metadata}/metadata/${id}/metadata`, data: fields(id) } } });
+    }
+    return route.abort();
+  });
+  await page.addInitScript({ path: resolve("exploration/experiments/mixed-fetch-bootstrap.js") });
+  await page.goto(`${app}/upload`);
+  await page.addScriptTag({ path: resolve("exploration/experiments/upload-comparison-local.js") });
+  await page.evaluate(({ controlId, mode, competingByline }) => {
+    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode, count: 3, controlId, descriptionArrows: true, competingByline,
+      confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
+  }, { controlId, mode, competingByline });
+  await page.locator("#upload-comparison-files").setInputFiles(["one", "two", "late"].map(name =>
+    ({ name: `${name}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(name.slice(0, 3)) })));
+  expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true });
+  expect(await page.evaluate(() => (window as any).uploadComparison.run())).toMatchObject({ started: true });
+  const readyCount = duringUpload ? 2 : 3;
+  await expect(page.locator("[data-measured-cell]")).toHaveCount(readyCount);
+  if (!duringUpload) {
+    await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot().receiptMs)).toEqual(expect.any(Number));
+    expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: false });
+  }
+  const act = (kind: string) => page.evaluate(args => (window as any).uploadComparison.descriptionAction(args),
+    { kind, ordinal: 1, value, duringUpload, readyCount });
+  expect(await act("source")).toMatchObject({ dispatched: true, automaticDescriptionAcknowledged: readyCount });
+  await expect(page.getByRole("button", { name: "Apply Description to peers" }).first()).toBeEnabled();
+  const actByline = (kind: string, pendingRange?: number[]) => page.evaluate(args => (window as any).uploadComparison.bylineAction(args),
+    { kind, value: byline, pendingRange });
+  if (competingByline) {
+    expect(await actByline("bylineSource")).toMatchObject({ dispatched: true });
+    await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot().guard.byKind.bylineSource.ok)).toBe(1);
+    expect(await page.evaluate(value => (window as any).uploadComparison.scheduleByline({ value, pendingRange: [2, 2] }), byline))
+      .toEqual({ scheduled: false });
+    expect(await page.evaluate(value => (window as any).uploadComparison.scheduleByline({ value, pendingRange: [1, 1] }), byline))
+      .toEqual({ scheduled: true });
+  }
+  expect(await act("arrow")).toMatchObject({ dispatched: true, loaderCompleted: readyCount });
+  if (competingByline) {
+    try {
+      await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot().bylineTrigger.outcome)).toMatchObject({ dispatched: true, remainingUploads: 0,
+        descriptionAcknowledged: 1, descriptionOutstanding: 1, descriptionInFlight: 1 });
+      await expect.poll(() => bylines.size).toBe(3);
+    } finally { releaseDescription?.(); }
+  }
+  await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot().guard.byKind))
+    .toMatchObject({ source: { ok: 1 }, arrow: { ok: readyCount - 1 }, arrowSource: { ok: mode === "kahuna" ? 1 : 0 } });
+  if (duringUpload) await page.evaluate(() => (window as any).releaseLate());
+  await expect.poll(() => page.evaluate(() => (window as any).uploadComparison.snapshot())).toMatchObject({ receiptMs: expect.any(Number), guard: { pending: 0 } });
+  expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: true, result: {
+    verification: [{ exact: 3, owningExact: 3, unrelatedPreserved: readyCount, controlUnchanged: true }], cleanup: { restored: true },
+  } });
+  expect([...descriptions.values()].sort()).toEqual([value, value, "control", duringUpload ? "late" : value].sort());
+  if (competingByline) expect([...bylines.values()]).toEqual([byline, byline, byline]);
 });
 
 for (const mode of ["singleton", "set publisher", "refused set", "change category", "clear rights", "small cohort", "complete", "held derived", "lost derived", "verification trip", "competing rights", "101 rollover", "large cohort", "large set publisher"] as const) test(`Rights tail recorder verifies guarded Rights-only ${mode}`, async ({ page }) => {
@@ -1664,6 +1883,18 @@ test("mixed-edit guard fixture observes mounted Rights and Description saves", a
     search.setState({ results: ids.map(id => byId.get(id)!), bufferOffset: 0, total: images.length });
   }, members.map(member => member.id));
   await page.addScriptTag({ path: resolve("exploration/experiments/mixed-edit-recorder.js") });
+  let staleIndexedServed = false;
+  await page.route("**/api/images/mget", async route => {
+    if (staleIndexedServed || route.request().postDataJSON()?.ids?.length !== members.length) return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    const row = body.data?.find((item: any) => item.data.id === descriptionId);
+    if (row?.data.metadata.description === "Synthetic description 08") {
+      row.data.metadata.description = "Synthetic description 07";
+      staleIndexedServed = true;
+    }
+    await route.fulfill({ response, json: body });
+  });
   const leanCampaign = await page.evaluate(async () => {
     const recorder = (window as any).__mixedEditRecorder, outcomes = [];
     for (let index = 0; index < 4; index++) {
@@ -1679,10 +1910,13 @@ test("mixed-edit guard fixture observes mounted Rights and Description saves", a
     return { outcomes };
   });
   expect(leanCampaign.outcomes, JSON.stringify(leanCampaign)).toHaveLength(4);
-  for (const result of leanCampaign.outcomes) {
+  for (const result of leanCampaign.outcomes.slice(0, -1)) {
     expect(result).toMatchObject({ valid: true, verifier: [], fullVerification: { expected: 102, matched: 102 },
       trigger: { acknowledgements: 10, remaining: 90 }, cleanup: { restored: true, pending: 0 } });
   }
+  expect(staleIndexedServed).toBe(true);
+  expect(leanCampaign.outcomes[3]).toMatchObject({ valid: false, fullVerification: { expected: 102, matched: 102 },
+    indexedVerification: { expected: 102, matched: 101 }, cleanup: { restored: true, pending: 0 } });
   expect(leanCampaign.outcomes[3].totalAttempts).toBe(804);
   await page.evaluate(async ids => {
     delete (window as any).__mixedEditRecorder;
@@ -1695,8 +1929,10 @@ test("mixed-edit guard fixture observes mounted Rights and Description saves", a
   const setup = { rightsStart: 0, rightsCount: 100, descriptionIndex: 100, controlIndex: 101,
     creators: ["Synthetic creator A", "Synthetic creator B"], leanCampaign: true };
   expect(await page.evaluate(options => (window as any).__mixedEditRecorder.stage(options), setup)).toMatchObject({ ready: true });
-  expect(await page.evaluate(() => (window as any).__mixedEditRecorder.run({ mode: "overlap", lean: true, armId: "baseline-test",
-    creator: "Synthetic creator A", descriptionValue: "Synthetic description 09" }))).toMatchObject({ valid: true });
+  const repeatedDescription = await page.evaluate(() => (window as any).__mixedEditRecorder.run({ mode: "overlap", lean: true, armId: "baseline-test",
+    creator: "Synthetic creator A", descriptionValue: "Synthetic description 02" }));
+  expect(repeatedDescription).toMatchObject({ valid: true });
+  expect(repeatedDescription.observed).toBeGreaterThanOrEqual(repeatedDescription.descriptionPut.ack);
   expect((await page.request.put(`${origin}/grid-metadata/metadata/${controlId}/metadata`, {
     data: { data: { description: "Unexpected external change" } },
   })).ok()).toBe(true);

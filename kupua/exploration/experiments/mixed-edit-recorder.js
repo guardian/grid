@@ -1,4 +1,4 @@
-(() => {
+(function installMixedEditRecorder() {
   const fixture = location.protocol === 'http:' && location.hostname === '127.0.0.1' &&
     typeof window.editorFixture?.select === 'function' && !!window.commandFixture;
   const bridge = window.__mixedFetchBridge;
@@ -52,14 +52,15 @@
   let nextArm = 0, attempts = 0, locked = false;
   const descriptions = [];
   let sequence = ['idle', 'overlap', 'overlap', 'idle'], campaign = false;
-  probe.stage = async ({ rightsStart, rightsCount = 100, descriptionIndex, controlIndex, hostedIds, creators, setRights, targetRights, leanCampaign = false }) => {
+  probe.stage = async ({ rightsStart, rightsCount = 100, descriptionIndex, controlIndex, hostedIds, creators, setRights, targetRights, leanCampaign = false, hostedSetup = false }) => {
     if (probe.ready || locked || nextArm >= sequence.length || document.visibilityState !== 'visible' || window.fetch !== nativeFetch ||
       (hostedIds === undefined ? ![rightsStart, descriptionIndex, controlIndex].every(index => Number.isInteger(index) && index >= 0) :
-        !hosted || ![10, 20, 24, 50, 100].includes(rightsCount) || !Array.isArray(hostedIds) || hostedIds.length !== rightsCount + 2 ||
+        !hosted || ![10, 20, 24, 50, 100, 125, 200].includes(rightsCount) || !Array.isArray(hostedIds) || hostedIds.length !== rightsCount + 2 ||
         !hostedIds.every(id => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id)) || new Set(hostedIds).size !== hostedIds.length) ||
       !Number.isInteger(rightsCount) || typeof leanCampaign !== 'boolean' ||
-      (hosted && !leanCampaign) ||
-      (leanCampaign && (!(hosted ? [10, 12, 20, 24, 50, 100] : [100]).includes(rightsCount) || setRights !== undefined || targetRights !== undefined)) ||
+      (hosted && !leanCampaign && !hostedSetup) ||
+      (hostedSetup && (!hosted || leanCampaign || !hostedIds || rightsCount !== 125 || !setRights || targetRights !== undefined)) ||
+      (leanCampaign && (!(hosted ? [10, 12, 20, 24, 50, 100, 125, 200] : [100]).includes(rightsCount) || setRights !== undefined || targetRights !== undefined)) ||
       !Array.isArray(creators) || creators.length !== 2 || creators.some(value => typeof value !== 'string' || !value) || creators[0] === creators[1] ||
       (setRights !== undefined && (!setRights || stable(Object.keys(setRights).sort()) !== stable(['category','creator','publication']) ||
         !['publisher-photography','publisher-illustration'].includes(setRights.category) || !creators.includes(setRights.creator) ||
@@ -70,7 +71,7 @@
     const search = window.__kupua_store__?.getState();
     const selection = window.__kupua_selection_store__?.getState();
     if (!selection || !hosted && (!search || search.loading || search.dataSource?.constructor.name !== 'ApiDataSource')) return { ready: false, reason: 'search readiness' };
-    const options = stable([rightsStart, rightsCount, descriptionIndex, controlIndex, hostedIds, creators, setRights, targetRights, leanCampaign]);
+    const options = stable([rightsStart, rightsCount, descriptionIndex, controlIndex, hostedIds, creators, setRights, targetRights, leanCampaign, hostedSetup]);
     if (cohortOptions && options !== cohortOptions) return { ready: false, reason: 'cohort options changed' };
     if (!cohortOptions && leanCampaign) { campaign = true; sequence = ['overlap', 'overlap', 'overlap', 'overlap']; }
     const ordered = hosted ? hostedIds ?? [...new Set([...document.querySelectorAll('[role="region"] [data-image-id]:not([data-unavailable])')].map(node => node.dataset.imageId))]
@@ -178,7 +179,7 @@
     return stable([omit(row.data.metadata),omit(raw(row)),row.data.originalMetadata,otherFields(row)]);
   };
   probe.run = async ({ mode, descriptionValue, creator, lean = false, armId }) => {
-    if (!probe.ready || probe.started || locked || hosted && ![12, 100].includes(rightsIds.length) ||
+    if (!probe.ready || probe.started || locked || hosted && ![12, 50, 100, 125, 200].includes(rightsIds.length) ||
       initialSetRights || categoryRights || mode !== sequence[nextArm] || typeof descriptionValue !== 'string' || !descriptionValue ||
       descriptions.includes(descriptionValue) || descriptions.length && descriptionValue.length !== descriptions[0].length ||
       (mode === 'overlap' && (!allowedCreators.includes(creator) || creator === rights(baseline.get(rightsIds[0])).creator)) ||
@@ -271,8 +272,9 @@
         networkObserver.observe({type:'resource'});
       }
       guard.arm();
+      const earlier = new Set(editor.getState().saves.keys());
       off = editor.subscribe(state => {
-        const save = [...state.saves.values()].find(item => item.intent.fieldId === 'metadata_description' &&
+        const save = [...state.saves.values()].find(item => !earlier.has(item.id) && item.intent.fieldId === 'metadata_description' &&
           item.intent.value === descriptionValue && item.intent.targetIds.length === 1 && item.intent.targetIds[0] === descriptionId);
         if (save && commit !== undefined) {
           descriptionSaveId = save.id;
@@ -337,10 +339,10 @@
           result.fullVerification = { start:verifyStart - commit, expected:ids.length, matched, fullReads:ids.length, owningReads:ids.length };
           if (campaign && matched === ids.length) {
             const indexed = await read(ids);
-            if (ids.some((id,index) => stable([raw(afterFull[index]),rights(afterFull[index]),afterFull[index].data.metadata,afterFull[index].data.usageRights]) !==
-              stable([raw(indexed.get(id)),rights(indexed.get(id)),indexed.get(id).data.metadata,indexed.get(id).data.usageRights]))) {
-              result.fullVerification.matched = 0;
-            } else priorVerified = new Map(ids.map(id => [id,whole(indexed.get(id))]));
+            const indexedMatched = ids.filter((id,index) => stable([raw(afterFull[index]),rights(afterFull[index]),afterFull[index].data.metadata,afterFull[index].data.usageRights]) ===
+              stable([raw(indexed.get(id)),rights(indexed.get(id)),indexed.get(id).data.metadata,indexed.get(id).data.usageRights])).length;
+            result.indexedVerification = { expected:ids.length, matched:indexedMatched };
+            if (indexedMatched === ids.length) priorVerified = new Map(ids.map(id => [id,whole(indexed.get(id))]));
           }
         }
         result.verified = { at: commit === undefined ? null : performance.now() - commit, elapsed: performance.now() - verifyStart,
@@ -392,7 +394,8 @@
       result.totalAttempts = attempts;
       result.valid = !result.stopped && !result.verifierFailed && !guard.stats.trips && !guard.stats.failed && result.cleanup.restored &&
         attempts <= (campaign ? 8 : 4) * rightsIds.length + 4 && result.guardControls && result.foreground && result.verifierControl?.match && result.verified?.description && result.writeCounts?.description === 1 &&
-        (!campaign || (hosted || result.descriptionNetwork?.status === 'observed') && result.verifier.length === 0 && result.fullVerification?.matched === ids.length) &&
+        (!campaign || (hosted || result.descriptionNetwork?.status === 'observed') && result.verifier.length === 0 &&
+          result.fullVerification?.matched === ids.length && result.indexedVerification?.matched === ids.length) &&
         (!hosted || result.progressMonotonic && result.trigger?.outstandingWrites > 0) &&
         result.writeCounts?.rights === (mode === 'idle' ? 0 : rightsIds.length) && result.writeCounts?.derived === (mode === 'idle' ? 0 : rightsIds.length) &&
         result.receiptCounts?.descriptionObserved === 1 &&
@@ -407,9 +410,11 @@
     window.__rightsTailTrace = window.__createRightsTailTrace(rightsIds);
     return { ready:true, targets:rightsIds.length };
   };
-  probe.runRightsTail = async ({creator,actions = 1}) => {
+  probe.runRightsTail = async ({creator,actions = 1,submission = 'direct',matchedForm = false}) => {
     const trace = window.__rightsTailTrace;
     if (!probe.ready || probe.started || locked || !trace?.matches(rightsIds) ||
+      !['direct','visible'].includes(submission) || (submission === 'visible' && !matchedForm) ||
+      (matchedForm && (actions !== 1 || initialSetRights || categoryRights)) ||
       !Number.isInteger(actions) || actions < 1 || actions > 5 || rightsIds.length % actions !== 0 ||
       (actions > 1 && (rightsIds.length !== 250 || actions !== 5 || initialSetRights || categoryRights)) ||
       (!categoryRights && (!allowedCreators.includes(creator) || creator === rights(baseline.get(rightsIds[0]))?.creator)) ||
@@ -446,10 +451,27 @@
       });
       guard.arm();
       if (!guard.isInstalled() || document.visibilityState !== 'visible' || trace.overflow) return {refused:true,reason:'Guard unavailable'};
+      const form = matchedForm && visible('form[aria-label="Image usage rights"]');
+      const button = form && form.querySelector('button[type="submit"]');
+      if (matchedForm) {
+        const selected = window.__kupua_selection_store__?.getState().selectedIds;
+        const category = form && form.querySelector('select[aria-label="Rights category"]');
+        const creatorInput = form && form.querySelector('input[aria-label="Creator"], input[role="combobox"]');
+        if (!button?.getClientRects().length || button.matches(':disabled') || !form.checkValidity() ||
+          category?.value !== expectedRights.category || creatorInput?.value !== creator ||
+          selected?.size !== rightsIds.length || rightsIds.some(id => !selected.has(id))) {
+          return {refused:true,reason:'Rights form or selection changed'};
+        }
+      }
       probe.started = true; result.started = true; started = performance.now();
       trace.group('submit',rightsIds);
       for (const targets of actionTargets) {
-        const saveId = editor.getState().submit({fieldId:'usageRights_category',action:'overwrite',value:intentRights,targetIds:targets});
+        let saveId;
+        if (submission === 'visible') {
+          button.click();
+          const added = [...editor.getState().saves.keys()].filter(id => !earlier.has(id));
+          if (added.length === 1) [saveId] = added;
+        } else saveId = editor.getState().submit({fieldId:'usageRights_category',action:'overwrite',value:intentRights,targetIds:targets});
         if (saveId === undefined || earlier.has(saveId) || saveIds.includes(saveId)) { locked = true; return result; }
         saveIds.push(saveId);
       }
@@ -471,6 +493,8 @@
       result.writes = {rights:writes.filter(write => write.route === 'usage-rights' && write.status === 200).length,
         derived:writes.filter(write => write.route === 'metadata/set-from-usage-rights' && write.status === 200).length};
       result.clock = {timeOrigin:performance.timeOrigin, submit:started};
+      const rightsStarts = writes.filter(write => write.route === 'usage-rights').map(write => write.start);
+      result.firstRightsStart = rightsStarts.length ? Math.min(...rightsStarts) - started : null;
       for (const [route, key] of [['usage-rights','lastRightsAck'],['metadata/set-from-usage-rights','lastDerivedAck']]) {
         const acknowledged = writes.filter(write => write.route === route && write.status === 200);
         result[key] = acknowledged.length ? Math.max(...acknowledged.map(write => write.end)) - started : null;
@@ -535,7 +559,11 @@
         result.traceCoverage.matchedTargets === rightsIds.length && result.traceCoverage.unlinkedPolls === 0 &&
         groupTypes.every(type => result.traceCoverage.groups[type] === rightsIds.length);
       delete result.trace;
-      if (!result.valid) locked = true;
+      if (result.valid && campaign) {
+        nextArm++;
+        probe.ready = false;
+        probe.started = false;
+      } else if (!result.valid) locked = true;
       return result;
     } catch (error) {
       locked = true; result.error = error.message; return result;
@@ -553,5 +581,6 @@
     try { const result = await run(options); if (!result.valid) locked = true; return result; }
     catch (error) { locked = true; throw error; }
   };
+  window.__installMixedEditRecorder = installMixedEditRecorder;
   return { installed: true, fixture };
 })();

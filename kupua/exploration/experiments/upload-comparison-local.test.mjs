@@ -11,7 +11,7 @@ const metadata = 'https://media-metadata.local.dev-gutools.co.uk';
 const storage = 'https://localstack.media.local.dev-gutools.co.uk';
 const signed = `${storage}/synthetic?X-Amz-Signature=fixture`;
 
-function fixture({ fetchImpl, mode = 'hosted', finalUrl, clock = performance } = {}) {
+function fixture({ fetchImpl, mode = 'hosted', finalUrl, clock = performance, cohort, maxMs = 60000 } = {}) {
   const forwarded = [];
   const file = { name: 'sample.jpg', size: 3, type: 'image/jpeg' };
   const native = fetchImpl ?? (async (url, options) => {
@@ -40,10 +40,61 @@ function fixture({ fetchImpl, mode = 'hosted', finalUrl, clock = performance } =
   const context = { window: { fetch: appFetch, __mixedFetchBridge: bridge }, XMLHttpRequest: XHR, URL, Headers, Request, Response, performance: clock,
     location: { href: `${pageOrigin}/upload`, origin: pageOrigin } };
   runInNewContext(source, context);
-  const guard = context.window.__createUploadComparisonGuard({ mode, files: new Map([[imageId, file]]), maxMs: 60000 });
+  const guard = context.window.__createUploadComparisonGuard({ mode, files: cohort ?? new Map([[imageId, file]]), maxMs });
   guard.install();
   return { context, guard, bridge, file, forwarded, native, appFetch };
 }
+
+test('verifies 3000 targets and a control in bounded pages with sanitized failure evidence', async () => {
+  const { context } = fixture();
+  const read = context.window.__readUploadVerificationPages;
+  const ids = Array.from({ length: 3001 }, (_, index) => index.toString(16).padStart(40, '0'));
+  const sizes = [];
+  const respond = requested => Response.json({ data: requested.map(id => ({ data: { id } })) });
+  const rows = await read(ids, (requested, timeoutMs) => {
+    assert.equal(timeoutMs, 20000);
+    sizes.push(requested.length);
+    return respond(requested);
+  });
+  assert.deepEqual(sizes, [...Array(300).fill(10), 1]);
+  assert.deepEqual(Array.from(rows, row => row.data.id), ids);
+  await assert.rejects(read(ids, requested => requested.includes(ids[50]) ? new Response('not retained', { status: 503 }) : respond(requested)),
+    error => {
+      assert.deepEqual({ ...error.readback }, { kind: 'http', status: 503, page: 6, requested: 10, priorRows: 50 });
+      return true;
+    });
+});
+
+test('admits the full pressure cohort but refuses to exceed its bound', () => {
+  const { context, file } = fixture();
+  const files = new Map(Array.from({ length: 3000 }, (_, index) => [index.toString(16).padStart(40, '0'), file]));
+  const createGuard = maxMs => context.window.__createUploadComparisonGuard({ mode: 'kahuna', files, maxMs });
+  assert.doesNotThrow(() => createGuard(5400000));
+  assert.throws(() => createGuard(7200001), /Invalid upload comparison budget/);
+  assert.equal(context.window.__uploadVerificationBudget(10, false), 60000);
+  assert.equal(context.window.__uploadVerificationBudget(500, true), 1335000);
+  assert.equal(context.window.__uploadVerificationBudget(3000, false), 1800000);
+  assert.equal(context.window.__uploadVerificationBudget(3000, true), 1800000);
+  files.set(otherId, file);
+  assert.throws(() => createGuard(5400000), /Invalid upload comparison budget/);
+});
+
+test('long upload admits legitimate late writes but fences after the agreed deadline', async () => {
+  let now = 0;
+  const { guard, bridge, file, forwarded } = fixture({ clock: { now: () => now }, maxMs: 5400000 });
+  assert.equal(await guard.control(), true);
+  guard.arm();
+  await bridge.relay(`${loader}/prepare`, { method: 'POST', body: JSON.stringify({ [imageId]: file.name }) });
+  await bridge.relay(signed, { method: 'PUT', body: file, headers: { 'x-amz-meta-media-id': imageId } });
+  now = 600001;
+  await bridge.relay(`${loader}/uploadStatus/${imageId}`, { method: 'POST', body: JSON.stringify({ status: 'QUEUED' }) });
+  now = 5400001;
+  await assert.rejects(bridge.relay(`${metadata}/metadata/${imageId}/metadata`, {
+    method: 'PUT', body: JSON.stringify({ data: { description: 'sample' } }),
+  }));
+  assert.equal(forwarded.length, 3);
+  assert.equal(guard.cleanup({ settled: true }).restored, true);
+});
 
 test('admits only the staged file and its exact signed capability', async () => {
   const { guard, bridge, file, forwarded } = fixture();
@@ -92,6 +143,7 @@ test('reports the first completed status per image, not a later duplicate', asyn
   await bridge.relay(`${loader}/uploadStatus/${imageId}`);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(guard.snapshot().byKind.status.lastCompletedMs, 10);
+  assert.equal(guard.progress().byKind.status.completed, 1);
   assert.equal(guard.cleanup({ settled: true }).restored, true);
 });
 
@@ -167,6 +219,49 @@ test('Vite accepts an exact relative local proxy route', async () => {
   assert.equal(guard.cleanup({ settled: true }).restored, true);
 });
 
+test('keeps an in-flight arrow separate from late automatic writes', async () => {
+  const lateId = 'c'.repeat(40);
+  const cohort = new Map([imageId, otherId, lateId].map((id, index) => [id, { name: `sample-${index}.jpg` }]));
+  const sent = [];
+  const { guard, bridge } = fixture({ cohort, fetchImpl: async (url, options) => {
+    sent.push({ url, options });
+    if (url === `${loader}/prepare`) {
+      const [id] = Object.keys(JSON.parse(options.body));
+      return Response.json({ [id]: signed });
+    }
+    return Response.json({ data: { status: 'COMPLETED' } });
+  } });
+  const put = (id, description) => bridge.relay(`${metadata}/metadata/${id}/metadata`, {
+    method: 'PUT', body: JSON.stringify({ data: { description } }),
+  });
+  const upload = async id => {
+    const file = cohort.get(id);
+    await bridge.relay(`${loader}/prepare`, { method: 'POST', body: JSON.stringify({ [id]: file.name }) });
+    await bridge.relay(signed, { method: 'PUT', body: file, headers: { 'x-amz-meta-media-id': id } });
+    await bridge.relay(`${loader}/uploadStatus/${id}`, { method: 'POST', body: JSON.stringify({ status: 'QUEUED' }) });
+    await bridge.relay(`${loader}/uploadStatus/${id}`);
+    await put(id, file.name.replace(/\.jpg$/, ''));
+  };
+  const value = 'Synthetic arrow overlap';
+  assert.equal(await guard.control(), true);
+  guard.arm();
+  await upload(imageId);
+  await upload(otherId);
+  assert.equal(guard.planDescription({ kind: 'source', ids: [imageId], value, duringUpload: false }), false);
+  assert.equal(guard.planDescription({ kind: 'source', ids: [imageId], value, duringUpload: true }), true);
+  await put(imageId, value);
+  assert.equal(guard.planDescription({ kind: 'arrow', ids: [otherId, lateId], value, duringUpload: true }), false);
+  assert.equal(guard.planDescription({ kind: 'arrow', ids: [otherId], value, duringUpload: true }), true);
+  await put(otherId, value);
+  await upload(lateId);
+  const { byKind } = guard.snapshot();
+  assert.deepEqual([byKind.description.ok, byKind.source.ok, byKind.arrow.ok, byKind.arrowSource.ok], [3, 1, 1, 0]);
+  const before = sent.length;
+  await assert.rejects(put(lateId, value));
+  assert.equal(sent.length, before);
+  assert.equal(guard.cleanup({ settled: true }).restored, true);
+});
+
 test('accepts the exact upload sequence and refuses duplicate writes', async () => {
   const { guard, bridge, file, forwarded, context, appFetch } = fixture();
   assert.equal(await guard.control(), true);
@@ -218,6 +313,8 @@ test('verifies exact membership, raw and effective description, and source integ
   const row = { data: { id: imageId, metadata: { description: 'sample' },
     userMetadata: { data: { metadata: { data: { description: 'sample' } } } }, source: { size: 3, mimeType: 'image/jpeg' } } };
   assert.deepEqual({ ...inspect([row], files) }, { returned: 1, exact: 1, raw: 1, source: 1, expected: 1 });
+  assert.deepEqual({ ...inspect([row], new Map([[imageId, file], [otherId, file]])) },
+    { returned: 1, exact: 1, raw: 1, source: 1, expected: 2 });
   assert.equal(inspect([{ data: { ...row.data, id: otherId } }], files).exact, 0);
   assert.equal(inspect([{ data: { ...row.data, userMetadata: { data: { metadata: { data: { description: 'sample', credit: 'unexpected' } } } } } }], files).raw, 0);
   assert.equal(inspect([{ data: { ...row.data, source: { size: 4, mimeType: 'image/jpeg' } } }], files).source, 0);

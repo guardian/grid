@@ -139,3 +139,75 @@ gesture behaviour or request counts.
 A 2xx is not intended-query proof: require canonical scope/positive controls.
 Configured tickers or duplicate index copies can explain small path differences;
 do not broaden into unsupported index-migration work without separate approval.
+
+## Local Kinesis Snapshot Interval
+
+[GRID-035](../bug-backlog.md#grid-035) can contaminate local write timings.
+For a disposable benchmark stack, use an opt-in Compose override outside the
+checkout (for example, `~/.grid/compose.kinesis-benchmark.yml`):
+
+```yaml
+services:
+  localstack:
+    environment:
+      KINESIS_MOCK_PERSIST_INTERVAL: "60s"
+```
+
+**Warning: set this before creating the benchmark corpus.** Adding or removing
+the override can recreate LocalStack but leave the Elasticsearch index intact.
+With general LocalStack persistence off, the new DynamoDB edits table can be
+empty while Search still shows old labels and overrides. The next edit can
+publish that incomplete owning row and erase the old projected edits despite
+returning success. Container health does not establish corpus consistency. The
+Kinesis snapshot interval does not enable general LocalStack persistence.
+
+Use an already empty, consistent stack or a fresh isolated stack. For the
+existing disposable Grid project, the normal recovery is an explicitly approved,
+operator-run clean setup of **both** stores, with the override present at setup
+time rather than added after setup. From the repository root:
+
+```sh
+export COMPOSE_FILE="$PWD/docker-compose.yml:$HOME/.grid/compose.kinesis-benchmark.yml"
+./dev/script/setup.sh --clean
+```
+
+`--clean` destroys local data and Compose volumes. Run it once for the new
+corpus, not on ordinary restarts or between benchmark arms. Keep the same
+`COMPOSE_FILE` for `./dev/script/start.sh` in that shell, with the usual other
+arguments and environment. This is independent of imgproxy and the nginx upload
+limit. Before measuring, verify owning and indexed values on an edited target.
+Leave Kinesis persistence on, run short arms between snapshots, and screen both
+Rights write routes. A longer interval does not remove the snapshot pause.
+
+When applying the override will recreate LocalStack, run
+`docker compose up -d --no-deps --wait localstack` with the same `COMPOSE_FILE`
+before calling the launcher. Its ordinary `up -d` does not wait for the seed
+script. Starting Play before that script copies the local quota object can make
+media-api fail with `QuotaStore.fetchQuota` / `None.get`. If LocalStack is
+already healthy and the quota object is present, start Play again with the
+same override; do not recreate LocalStack again to recover from that race.
+
+## Backend Logs and Clock Correlation
+
+The [request filter](../../../../rest-lib/src/main/scala/com/gu/mediaservice/lib/play/RequestLoggingFilter.scala#L42)
+logs completion and handler duration; the [logback layout](../../../../common-lib/src/main/resources/logback.xml#L25)
+puts the timestamped header and request message on separate lines. Stream active
+and relevant rotated gzip logs locally. Parse the `request` logger's header with
+its message, classify paths in memory and export only allowlisted timestamps,
+route classes, statuses and durations. Markers can contain sensitive values;
+never copy raw lines or identifiers into evidence or helper files.
+
+Record a sanitized arm ID, build/policy/cohort fingerprints and both monotonic
+action time and its wall-clock mapping (`performance.timeOrigin` plus the action
+timestamp). Verify the log timezone/clock relationship. A duration/order pattern
+without an arm mapping is a provisional association, not request attribution.
+Fetch invocation is not network dispatch: Resource Timing/CDP can separate
+`requestStart`, response and connection phases. Handler duration excludes
+pre-filter queues and transport and is not exclusive CPU time.
+
+Use lean capture for matched timing and deep traces for separate attribution.
+Default independent full/owning verification to after the timed operation; if
+periodic visibility sampling is itself required, label that workload and count
+its traffic separately. Bypassing app counters does not bypass backend or browser
+resource use. Preserve the actual reusable verifier and hook installer, not only
+an assertion that they ran; qualify changes in the existing fixture first.

@@ -1,6 +1,6 @@
 > Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
-> Start with the [comparison overview](../../../editing-performance-evidence.md),
-> [work plan](../../../editing-performance-plan.md),
+> Start with the [comparison overview](2026-12-20-editing-performance-overview.md),
+> [work plan](2026-12-19-editing-performance-work-plan.md),
 > [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
 > and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
 
@@ -370,7 +370,7 @@ Decisions from session 4 (slice 7, `lib/details-draft-persistence.ts`): the plan
 
 ## 15. Receipt rebuild cost for very large saves
 
-The unbounded `runSave` progress path repeatedly rebuilds accumulated receipts for large non-scalar saves; grouped and large scalar saves already have a bounded path. Existing measurements and their limits are in "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](../../../editing-performance-evidence.md); the related code finding is P3 in [editing-cost-ledger.md](../2026-11-23-editing-audit/editing-cost-ledger.md). Receipt cost alone has not been measured in a real browser.
+The unbounded `runSave` progress path repeatedly rebuilds accumulated receipts for large non-scalar saves; grouped and large scalar saves already have a bounded path. Existing measurements and their limits are in "Editing Baseline: M1-M5 and New Cases" in [editing-performance-evidence.md](2026-12-20-editing-performance-overview.md); the related code finding is P3 in [editing-cost-ledger.md](../2026-11-23-editing-audit/editing-cost-ledger.md). Receipt cost alone has not been measured in a real browser.
 
 For slice 0, use that evidence and measure only an unanswered question before changing publication. A possible generic fix is bounded progress with full items retained for the finished receipt, not a separate Activity projection. First inventory readers of unfinished `save.items`, including pending pills, derived Rights and label steps; preserve their behavior and decide whether counts-only live display is acceptable for large non-scalar saves. Use the existing `KUPUA_RECEIPT_SCALE=1` test for progress counts and final receipts. Selection hydration and range walks are separate, out-of-scope costs.
 

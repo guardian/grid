@@ -83,7 +83,7 @@ The cohort was not reset between these bug-hunt attempts; the test Rights value
 left by the final attempt remains on the local cohort. These timings are
 instrumented local request intervals, not a Kahuna comparison or application
 completion-signal benchmark. The existing matched Rights evidence in
-[the evidence ledger](../../editing-performance-evidence.md) was not repeated, in
+[the evidence ledger](2026-12-consolidation/2026-12-20-editing-performance-overview.md) was not repeated, in
 accordance with Section 11's instruction to reuse adequate baselines.
 
 B2-B5 and P2-P5 were not run in this session. No product source or test files

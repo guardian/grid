@@ -27,6 +27,34 @@ beforeEach(() => { resetImageFreshnessForTests(); vi.stubEnv("VITE_USE_MEDIA_API
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("metadata edit execution", () => {
+  it("does not let a fresh presence check make a stale label image current", () => {
+    const cached = observedImage("startup-target", "prior");
+    stampImageRead(cached, undefined, captureImageRead(), "lean");
+    expect(acceptImageRead(cached)).toBe(cached);
+
+    expect(admitLabelObservation([cached.id])).toEqual(expect.any(Number));
+    const confirmed = {
+      ...observedImage(cached.id, "news"),
+      userMetadata: { labels: ["news"], lastModified: "2026-11-07T00:00:00Z" },
+    };
+    stampImageRead(confirmed, undefined, captureImageRead(), "full");
+    expect(acceptImageRead(confirmed)).toBe(confirmed);
+
+    const cachedAtPresenceCheck = { ...cached };
+    stampImageRead(cachedAtPresenceCheck, undefined, captureImageRead(), "lean");
+    expect(acceptImageRead(cachedAtPresenceCheck)).toBeUndefined();
+
+    const sameVersionWrongProjection = {
+      ...cached,
+      userMetadata: { ...confirmed.userMetadata, labels: ["prior"] },
+    };
+    stampImageRead(sameVersionWrongProjection, undefined, captureImageRead(), "lean");
+    expect(acceptImageRead(sameVersionWrongProjection)).toBeUndefined();
+
+    const grouped = { ...confirmed, source: { ...confirmed.source, dimensions: { width: 800, height: 600 } } };
+    stampImageRead(grouped, undefined, captureImageRead(), "lean");
+    expect(acceptImageRead(grouped)).toBe(grouped);
+  });
   it("keeps an admitted upload grant when a later label read has older metadata", async () => {
     vi.useFakeTimers();
     const read = (lastModified: string) => {

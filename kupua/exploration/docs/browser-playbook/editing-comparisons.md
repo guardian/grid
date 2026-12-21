@@ -5,12 +5,7 @@ with [network and performance](network-and-performance.md) and, for the legacy
 app, [Kahuna operations](kahuna.md). This is an operating recipe, not standing
 permission to mutate any data or change an application's runtime policy.
 
-The [comparison overview](../editing-performance-evidence.md) owns current
-findings/coverage and the [work plan](../editing-performance-plan.md) owns the
-next engineering decisions. Historical setup narratives are not instructions
-to restart a recorder, reuse a cohort or resume an old experiment.
-Apply the plan's [standing decision rules](../editing-performance-plan.md#standing-decision-rules)
-before selecting an experiment or interpreting a result.
+Use the [current comparisons](../editing-kupua-kahuna-comparisons.md) to find existing runs and the [gap-closure evidence](../editing-gap-closure-evidence.md) for diagnostic results. This page only covers running and checking the recorders.
 
 ## Setup and Scope
 
@@ -117,6 +112,10 @@ including LocalStack data and compose volumes; never run it as an automatic
 benchmark step. The operator owns startup/restart/reset. Warm is the default;
 browser reload or bypassed cache does not establish cold backend/decoded media.
 
+### Local Kinesis Snapshot Interval
+
+Check the [disposable Grid setup and Kinesis caveats](network-and-performance.md#local-kinesis-snapshot-interval) before staging. Do not recreate or reset services as part of a comparison.
+
 ## Instrumentation
 
 - Choose and declare the action origin before collection. For two-step
@@ -165,28 +164,7 @@ paint evidence; foreground and align the captured window if they matter.
 
 ### Backend Logs and Clock Correlation
 
-The [request filter](../../../../rest-lib/src/main/scala/com/gu/mediaservice/lib/play/RequestLoggingFilter.scala#L42)
-logs completion and handler duration; the [logback layout](../../../../common-lib/src/main/resources/logback.xml#L25)
-puts the timestamped header and request message on separate lines. Stream active
-and relevant rotated gzip logs locally. Parse the `request` logger's header with
-its message, classify paths in memory and export only allowlisted timestamps,
-route classes, statuses and durations. Markers can contain sensitive values;
-never copy raw lines or identifiers into evidence or helper files.
-
-Record a sanitized arm ID, build/policy/cohort fingerprints and both monotonic
-action time and its wall-clock mapping (`performance.timeOrigin` plus the action
-timestamp). Verify the log timezone/clock relationship. A duration/order pattern
-without an arm mapping is a provisional association, not request attribution.
-Fetch invocation is not network dispatch: Resource Timing/CDP can separate
-`requestStart`, response and connection phases. Handler duration excludes
-pre-filter queues and transport and is not exclusive CPU time.
-
-Use lean capture for matched timing and deep traces for separate attribution.
-Default independent full/owning verification to after the timed operation; if
-periodic visibility sampling is itself required, label that workload and count
-its traffic separately. Bypassing app counters does not bypass backend or browser
-resource use. Preserve the actual reusable verifier and hook installer, not only
-an assertion that they ran; qualify changes in the existing fixture first.
+Use the [log correlation procedure](network-and-performance.md#backend-logs-and-clock-correlation) and keep only sanitized aggregates.
 
 ### Lean Capture for Matched Editing Arms
 
@@ -232,6 +210,24 @@ percentile from two runs. Per-target percentiles describe a different measure.
 | Correctness | Every actual recipient's intended values, relevant unrelated raw/effective fields, exclusions/partial steps and untouched control. Receipt flags are not independent verification. |
 | Variant | Actual frontend/build artifact, dirty source fingerprint where available, mounted store/runtime policy, data mode, backend locality, corpus/epoch, foreground/viewport/input and retained history. HEAD or served source alone can miss a stale instance. |
 
+For Search pilot reports, retain `timing`: time to start and ACK 10%, 50%
+and 90% of the expected cohort, longest pause through the last observed
+dispatch, outstanding writes at its start, and overlapping app reads by
+route/transport. Overlapping reads are candidates, not proven prerequisites.
+An unstarted tail has no observed dispatch endpoint; retain counts and cutoff
+separately. Keep app settlement and indexed sample timing separate from the
+combined full/owning check, when used. Record snapshot overlap as yes, no, or
+unknown from separate evidence; do not infer it from a slow ACK.
+
+For selection readiness, stage the exact cohort first, then clear the staged
+selection through the normal UI and select the first endpoint. Start
+`observeShiftReady()` before Shift-clicking the other endpoint. For an editor
+that needs opening, use the normal control; that wait is included. The observer
+reports time from trusted click delivery to first observed exact selection and
+enabled editor, not physical-input latency. Keep a missed/timeout result and
+re-run `prepare()` before a timed save. Do not substitute the pilot's internal
+staging selection for the user gesture.
+
 Do not infer one target's critical path by subtracting batch maxima from
 different targets. Bracket the actual completion-tail targets. Compare a common
 independent-check schedule when timing that check; record attempts and sampling
@@ -258,40 +254,7 @@ or guard failure **invalid instrumentation**. Preserve partial/unknown outcomes
 and right-censored tails. Neither authorizes replay. Missing measurements use
 `null`/`not measured`, never zero.
 
-### Compact Run Record
-
-Write detailed dated results in
-[Full Studies](../zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md)
-and link the overview's affected summary/coverage rows directly to them. Group
-related arms by question; do not grow another detailed ledger in the overview.
-This is a minimum shape, not an invitation to
-fill every optional field with another probe or build a benchmark platform:
-
-```yaml
-date_and_question: null
-workload_and_volume: null
-authorization_and_locality: null
-source_build_runtime: null
-corpus_bytes_before_state: null
-variants_arm_order_and_control: null
-changed_control_and_falsifier: null
-action_origin_and_transport_boundary: null
-timings_dispatch_ack_observed_next_action: null
-independent_postconditions_and_preservation: null
-work_by_service_requests_ids_bytes: null
-interaction_and_browsing: null
-invalid_unknown_pending_and_limits: null
-cleanup: null
-verdict_and_next_decision: null
-```
-
-Record an explicit invalid/not-run result rather than losing a failed arm.
-Adopted policy additionally needs family/service scope, exact selected values,
-supporting and contrary evidence, service budget/deployment limits, validation
-and rollback condition. Update findings in the overview, defects in the backlog,
-mechanics in architecture and implementation history in the changelog, not here.
-
-## Interpretation and Handoff
+## Recorder Run Cards
 
 ### Reuse the Label Add and Removal Recorder
 
@@ -303,7 +266,7 @@ tab and evaluate the [recorder](../../experiments/label-pilot-local.js) as a
 script; require its successful installation. Use ordinary
 Search and choose a disjoint target range and untouched control for each arm.
 Call `window.__labelPilot.stage({start, size, control, expectedOrder})` with
-zero-based positions in the first 32 results and size 1 or 10. Stage checks
+zero-based positions for a small visible cohort. For a supported larger hosted or Kahuna range, use `stageEditRange({offset, size, expectedOrder})`; this range helper uses an empty `q`, not the current Search text. Verify the exact range against the intended cohort. For labels already captured in page memory, `stageCapturedLabels({cohort, expectedOrder, remove})` takes the targets followed by the excluded control. Stage checks
 membership, starting labels, local edit links and independent readback without
 saving. Pass the first tab's returned `order` to the other as `expectedOrder`.
 Do not run an arm unless staging reports `ready: true` and both starting cohorts
@@ -368,7 +331,9 @@ the mode selector only for mixed values. The pilot verifies each fresh edit gran
 and owning override map, then guards each replacement against that image's exact
 expected value and unchanged overrides. It observes the new Kupua receipt or the
 full matching Kahuna `images-updated` cohort. Recheck `prepare()` after another
-arm; in Kahuna, hovering Description may be necessary to expose its Edit control.
+arm. In Kahuna, `next: 'hover-description'` identifies the unique visible row
+containing a hidden pencil, not a ready editor. Hover the returned `hoverSelector`
+with the normal browser interaction, then rerun `prepare()`.
 An append and a later overwrite on the same images have different starting data
 and order; record that limitation. This path is not Upload's automatic if-empty
 operation and does not establish source-to-peer arrow behavior.
@@ -446,20 +411,7 @@ on the controller. Record call count, total tool waiting time, and wall time
 from the first setup action to the last verified result. Subtract measured
 in-page command durations only from their corresponding tool calls; the
 remainder includes transport and controller overhead, not app latency.
-Keep mounted tabs open where possible: `/kupua/on` and `/kupua/off` change a
-same-origin cookie that affects later navigations. Recheck the mounted client
-after navigation and run just one timing arm at a time. Hosted Kupua staging
-supports one Location target and one control from the rendered Search results;
-it does not use a development-only Search store. Larger cohorts and other
-operations on hosted Kupua are not supported by this recorder. In Kahuna, a
-`next: 'hover-location'` staging result is an agent action, not an operator
-handoff. Use the browser hover tool on the visible row identified by
-`hoverSelector`, then call `prepare()` for the already captured selection.
-With a selector-capable Playwright bridge, use `page.locator(hoverSelector).hover()`;
-with a reference-based MCP tool, resolve the visible Location row to its
-current element reference before hovering. Require `ready: true`, with the
-same selection and baseline, before running the arm. Do not force a hidden
-button or include this readiness wait in save latency.
+Keep mounted tabs open where possible: `/kupua/on` and `/kupua/off` affect later navigations. Verify the mounted client and run one arm at a time. For larger hosted City cohorts use `stageEditRange({offset, size, field: 'location', component: 'city', expectedOrder})` with a supported size. In Kahuna, resolve `next: 'hover-location'` by hovering the visible row, then call `prepare()`; never force a hidden or disabled control.
 
 In a Chrome DevTools MCP tab, use Chrome MCP's hover, not the integrated
 browser's selector tool: their page IDs are not interchangeable. When a full
@@ -478,18 +430,6 @@ match (`bodyMatch`) and whether the complete raw replacement map matches
 (`replacementMatch`). It issues no additional timed reads. A match is when
 the app sampled that state, not when the index first held it. An absent match
 flag means no parsed body was witnessed, not a stale response.
-
-For one authorized hosted singleton City by-ID discriminator, combine
-`lean: true`, `traceLocation: true` and `shadowCity: true`. The recorder
-launches at most one independent full by-ID read alongside the third
-exact-target post-ACK mget; it never supplies that body to the app. If the
-third mget does not occur, the shadow remains unlaunched. Compare decoded
-identity, field, full override, originals, unrelated fields and edit authority
-with the paired body and accepted receipt. A version no older than the staged
-baseline is not itself proof of admissible freshness: without the live
-operation's actual read-order and freshness floor, report freshness unproven.
-Qualify the trigger in the fixture and separately on the actual mounted bundle
-using a write-blocked synthetic control before live use.
 
 For diagnostic mode use `check(value)` after terminal observation. In both
 modes, require exact membership, every
@@ -510,37 +450,65 @@ writes. Exercise accepted and refused paths over each write transport used.
 
 ### Reuse the Upload Comparator
 
-The [upload comparator](../../experiments/upload-comparison-local.js) is a
-supervised, **upload-only** comparison for 1–60 fresh, captionless JPEGs with
-no preset labels. It supports local Vite, local hosted Kupua and Kahuna. It
-does not cover mixed formats, already-indexed files, manual edits during upload,
-or failure/recovery experiments. The hosted and Kahuna drivers have synthetic
-browser controls; Vite's proxy path has a transport-level control, not a live
-qualification of this reusable tool.
+**Repeatable fixture:** `canvas-jpeg-v1` was generated in Chrome 158 from the
+recorder's 1,200 x 1,200 canvas and JPEG quality 0.9. The base is 14,641 bytes;
+the recorder pins its SHA-256 and refuses a different encoding. Timed files
+are 14,656 bytes each. Only a fixed-width JPEG comment changes across run,
+app and ordinal; names, dimensions, pixels and compressed image data stay
+the same. Keep the fixture version, browser, file count and corpus baseline
+in a build-to-build repeat. Use a fresh run number on a retained corpus so
+the app does not take its duplicate path. On an equivalent empty rebuild,
+reusing the original run number reproduces the original timed bytes.
 
-When extending CSP controls, match `SecurityPolicyViolationEvent.blockedURI`
-against the exact URL or parsed origin the browser reports for that probe.
-Cross-origin reports can omit the path, and Chromium reports the original
-request URL for a blocked redirect. For redirects, also verify that the target
-received no request. A URL prefix or unrelated violation is not evidence of
-containment.
+For a synthetic cohort, use `__stageSyntheticUploadComparison(options, runNumber)` with a fresh run number, then run the prepared foreground arm. Reverse app order when it can change the conclusion; record each arm separately.
+
+The [upload comparator](../../experiments/upload-comparison-local.js) is a
+supervised comparison for 1–3,000 fresh, captionless JPEG,
+PNG or TIFF files with no preset labels. It supports local Vite, local hosted
+Kupua and Kahuna. The bound is recorder admission, not evidence that either
+app can complete that size. Qualify pressure tiers progressively. This tool
+does not cover already-indexed targets, other manual fields, or recovery writes.
+The hosted and Kahuna drivers have small synthetic browser controls;
+Vite's proxy path has a transport-level control, not live qualification.
+
+For `runAndReport()`, `reportAfterMs` records a passive progress checkpoint;
+it does not stop the app or block writes. `emergencyMaxMs` is a separate hard
+guard bound (default five minutes, maximum two hours). Set it explicitly for
+long arms and keep both settings matched across apps. If it intervenes, label
+the result as a recorder cutoff, not an app failure. It does not cancel or
+authorize replay of a write already dispatched.
+
+After the write guard trips or the arm exceeds its emergency deadline,
+`observeAfterStop()` independently reads indexed target and control state in
+sequential pages, as does normal final verification. Below 500 files use
+25-ID indexed pages with a five-second timeout. From 500 files use 10-ID
+pages with a 20-second timeout. Preflight and owning-read timeouts do not
+change. Verification has a separate budget of 60 seconds to 30 minutes,
+scaled by indexed pages and, for arrows, groups of up to eight concurrent
+owning reads. This ceiling is not a prescribed wait. Failures report
+only category, HTTP status where available, page number and counts, not
+request IDs or response text. Stopped observation does not send or replay writes,
+releasing the guard, or marking the arm successful. Treat this readback as a
+separate observation, not a timed settlement or owning-store verification.
 
 Before each session, obtain permission for the exact uploads and verify the
 disposable backend independently, including Grid's Elasticsearch and storage
 connections. Confirm the current app/build, session, upload and editing access,
 no active work and no preset labels. Prepare matched files with distinct fresh
 hashes for every arm; verify the intended source content and captionlessness
-outside the timed window. Names must be unique JPEG names containing only
-letters, digits and hyphens before `.jpg` or `.jpeg`. Use copies and keep
+outside the timed window. Names must be unique and contain only letters,
+digits and hyphens before `.jpg`, `.jpeg`, `.png`, `.tif` or `.tiff`, with
+matching browser MIME types. Use copies and keep
 credentials, signed URLs and personal data out of the checkout.
 
-An already-indexed, untouched JPEG control is required. Its effective and raw
+An already-indexed, untouched JPEG control is required for timed arms. Its effective and raw
 Description must agree; its complete existing override map is retained and
 checked unchanged, as are its source size and JPEG MIME type. Keep its ID only
-in page memory. This tool
-cannot measure the first upload into an empty index without separately preparing
-that control, which changes the starting corpus. Use equivalent controls and
-record that limitation when comparing apps.
+in page memory. For a separately confirmed empty disposable corpus, use
+`bootstrap: true`, `count: 1` and no `controlId` to prepare that control, with
+the other upload confirmations unchanged. Use one fresh captionless JPEG and
+require successful indexed and owning readback before using the resulting
+`window.__uploadControlId`. Count it in the starting corpus, not in timings.
 
 1. Navigate the approved Upload tab with the literal contents of the existing
   [startup relay](../../experiments/mixed-fetch-bootstrap.js) in the MCP
@@ -560,7 +528,8 @@ record that limitation when comparing apps.
     confirmedCaptionless: true,
     confirmedNoPresets: true,
     confirmedIdle: true,
-    maxMs: 120000,
+    reportAfterMs: 120000,
+    emergencyMaxMs: 300000,
   });
   ```
 
@@ -620,13 +589,102 @@ It remains in force until the document is replaced, even after guard cleanup.
 XHR's final URL is checked only after the response; a redirect chain that returns
 to its original URL can escape that check. The guard and policy do not cover
 every transport or worker. Do not use them as proof that an unverified service
-is local. Its budget of up to 300 seconds invalidates late completion, but does
-not cancel work already dispatched.
+is local. The emergency bound does not cancel work already dispatched.
+
+### Upload Description Arrows
+
+Use a fresh captionless cohort and untouched control as above, with
+`descriptionArrows: true` in the staging options. Open the actual Upload Form
+in an idle tab; for Kupua select the new batch in Form density. Call `run()`
+instead of `runAndReport()`. Keep the tab foreground and the guard installed.
+
+Use a fixed 1-based staged source `ordinal` and the same `Synthetic arrow ...`
+value in both apps. `readyCount` includes the source. For a settled arm use
+the full cohort and `duringUpload: false` for both actions. For overlap, declare
+a smaller ready count before each action and use `duringUpload: true` for the
+arrow. The source may use an earlier, separately declared ready count. A call
+that misses its ready count or loader window refuses before dispatch; record a
+missed window rather than relabeling the arm. Do not repeat an action marked
+`dispatched` or `armed`.
+
+For a controlled 10-file overlap, stage with `overlapPrefix: 4` and use
+`readyCount: 4` for both actions. The guard holds admitted fetch storage PUTs
+for files 5 through 10 until 15 s from start, then releases them without a
+replay. For the controlled arm require nonzero `heldStorage` at the actual
+arrow dispatch. Report the held count and the completed count separately:
+the apps may have started different numbers of tail requests. Do not mix
+these arms into natural upload throughput rankings.
+
+```js
+await window.__uploadCompare.descriptionAction({
+  kind: 'source', ordinal: 1, value: 'Synthetic arrow overlap check', duringUpload: true, readyCount: 4,
+});
+await window.__uploadCompare.descriptionAction({
+  kind: 'arrow', ordinal: 1, value: 'Synthetic arrow overlap check', duringUpload: true, readyCount: 4,
+});
+```
+
+Run these separately. Between them, wait for `snapshot().guard.byKind.source.ok`
+to reach one and for the real source arrow to be enabled. The second call
+rechecks the verified membership immediately before clicking. It will not
+force-enable hidden controls or add late arrivals. Once all upload and arrow
+writes settle, call `finish()`. Report `descriptionActions` alongside separate
+`description`, `source`, `arrow` and `arrowSource` route clocks; the last is
+Kahuna's optional source rebroadcast. The observed readiness clock includes
+operator polling, and an ACK is not an app-specific arrow receipt. Final
+verification checks owning and indexed descriptions, unrelated metadata on
+captured targets and an unchanged control. Later uploads must keep their
+filename descriptions. Treat unsupported recipient sets, incomplete results
+and uncertain writes as such, and do not replay them.
+
+### Competing Upload Arrows
+
+Stage with `descriptionArrows: true` and `competingByline: true`. This arm
+starts after ingest. Save the source Description, then call
+`bylineAction({ kind: 'bylineSource', value })` with a synthetic Byline value
+and wait for its ACK. Before the Description arrow, call
+`scheduleByline({ value, pendingRange: [6, 8] })` for a 10-file arm.
+The range counts Description peers not yet acknowledged, excluding any
+Kahuna source rewrite. The recorder clicks Byline from the acknowledgement
+event, not from an external poll. Record both outstanding and actually
+in-flight writes, uploads still unfinished, and the recipient counts.
+Choose the same range before both arms; a small difference within it is
+acceptable, but record a missed range as a separate outcome. Verify both
+fields, unrelated metadata, and the control without replaying writes.
+
+Use the [Upload Form results template](../editing-kupua-kahuna-comparisons.md#results-templates).
+Report `arrowFrames` separately from whole-run frame gaps. Its sampling
+window is the first manual arrow click through the last arrow ACK; an
+incomplete interval is not evidence of a clean completion.
+
+### Small Library Add and Remove
+
+On verified disposable local Grid, load the startup relay before the hosted
+client captures fetch, then install the [Library recorder](../../experiments/library-comparison-local.js)
+in each owned Search tab. For Kahuna, additionally enforce and positively
+check a local-only browser connection policy before allowing XHR writes. Its
+final-URL check alone cannot prevent redirects.
+
+`__libraryComparison.stage()` checks ten explicitly unarchived, otherwise
+unkept targets and a separate excluded control. Use `stage(order, pinnedIds)`
+for the other app, keeping the original IDs in browser memory and requiring
+the same ordered digest. Kahuna's ordinary Search must already have loaded
+the exact targets. Do not use `archived=false` to rediscover or verify the
+cohort after writes; the Search filter tests field absence, not flag value.
+
+Foreground each arm and call `run(true)` for Add. Only after ten ACKs,
+`verified: 11`, zero trips and `cleanup: true`, call `run(false)` for Remove.
+The UI clock ends at the next enabled opposite action; indexed and owning
+verification are separate. Singleton GET counts exclude setup and readback.
+If the result is incomplete, retain the guard while any work may still be
+outstanding and check exact IDs read-only. Never repeat an uncertain action.
+Once settled, replace the owned document to remove any remaining guard and
+connection policy.
 
 ### Reuse the Lifecycle Recorder
 
 On a disposable local Grid authorized for Delete and Undelete, foreground the
-ordinary Search tab and evaluate the [lifecycle recorder](../../experiments/lifecycle-overlap-local.js)
+local Vite Search tab and evaluate the [lifecycle recorder](../../experiments/lifecycle-overlap-local.js)
 as a script. `window.__lifecycleOverlapLocal.stage(500)` verifies 500 eligible
 archived targets and a protected control before any write; 101 and 201 are
 also supported. On implemented builds run `run('delete', true)` only after
@@ -644,7 +702,7 @@ checks, and stop rule. The operator runs one approved card and returns the
 sanitized results; it does not change policy or improvise a failed arm. For
 a known standalone Rights trace, use the [Rights phase recorder](../../experiments/rights-phase-local.js)
 with the engineer's explicitly approved `stage(options)` and `run()` calls.
-Its default stage requires 24 unset Rights targets and an idle mounted editor;
+Use local Vite. Its default stage requires 24 unset Rights targets and an idle mounted editor;
 its same-category and sequence options require the exact synthetic prior
 values. These are Rights-only runs, not mixed workloads.
 
@@ -699,36 +757,7 @@ replacement. A redirect chain returning to its starting URL is not detected by
 final-URL comparison. These controls do not themselves provide a Kahuna Rights
 driver or authorize additional write routes.
 
-Install source-mapped DevTools logpoints before the action. Each expression
-calls the method below on `window.__rightsTailTrace` and returns `null`; never
-log raw arguments. Verify the served source and the exact mounted module.
-The `175:80` column matters: the line start binds at wrapper construction, not
-at each read. Requalify every binding after source changes.
-
-| Source location | Trace call |
-| --- | --- |
-| `edit-scheduler.ts:113`, `:185`, `:187` | `scheduler(actions,lanes,inUse,permits,reserved,nextStart,laneOf)` |
-| `edit-scheduler.ts:157`, `:98`, `:103` | `point('start'/'take'/'give',entry.item.imageId,{...})` |
-| `metadata-operation.ts:72`, `:98`, `:101` | `point('wait'/'release'/'reacquire',command.imageId)` |
-| `metadata-operation.ts:34` | `poll(entries,waiting.size)` |
-| `metadata-operation.ts:38` | `evidence(id, present, currentGrantMatches, rightsFingerprintMatches, withinDeadline)` using that command's captured grant |
-| `metadata-editor-store.ts:175:80` | `bind(signal,ids)` |
-| `metadata-editor-store.ts:166`, `:167` | `budget('before'/'after',signal,active,waiting.length,limit)` |
-| `metadata-editor-store.ts:1029`, `:1030` | `group('gate-wait'/'gate-ready',group.flatMap(member => member.intent.targetIds))` |
-| `metadata-editor-store.ts:1065`, `:1070` | `group('preflight-start'/'preflight-end',ids)` |
-| `metadata-editor-store.ts:1202` | `group('operation-confirm',[...targets.keys()])` |
-| `metadata-edit-execution.ts:233`, `:234` | `group('publish-call'/'publish-return',accepted.map(image => image.id))` |
-
-Before live use, positive-control the actual logpoint bindings on synthetic
-in-memory scheduler/editor instances: separately hold permits, the unfinished
-bound, a lane and all six read slots; exercise grant-only and fingerprint-only
-responses before a joint match. Qualify publication hooks against the actual
-synthetic callback if used. Require the intended trace classifications and
-the held-write/renewal guard fixtures. Select the actual final derived ACK
-targets retrospectively; do not infer one target's path by subtracting batch
-maxima. Scheduler flags can overlap, missed samples do not timestamp first
-availability, and logpoint overhead is unmeasured. Remove logpoints and owned
-hooks after a clean result. Do not use this trace as a matched speed benchmark.
+For an authorized deep trace, bind hooks to the actual loaded modules and qualify them on held scheduler/read slots and stale/matching response controls before a live run. Do not reuse old source-line logpoints across builds. Remove hooks after the run.
 
 ### Reuse the Isolated Browser Checks
 
@@ -813,8 +842,7 @@ The mounted fixture qualifies the lean overlap path, not the live candidate
 hook or timing correlation. Idle and legacy diagnostic arms retain sampling.
 
 For an explicitly bounded four-overlap comparison, pass `leanCampaign: true`
-to every `stage` and `lean: true` to every `run`. The recorder permits only
-100 Rights targets in this mode, caps four arms at 804 mutation attempts,
+to every `stage` and `lean: true` to every `run`. Vite staging requires 100 Rights targets; hosted staging allows other sizes, and the selected run mode applies its own admission checks. The recorder caps the four-arm bracket at eight times the Rights cohort size plus four mutation attempts (804 at 100),
 checks each newly staged baseline against the preceding verified indexed state,
 and requires unique observed Description network timing. Match transitions
 across reversed variant orders. Positive-control any action-scoped hook
@@ -835,73 +863,4 @@ after a synthetic 419 and renewal, the guard blocks the resend before native fet
 reported peak covers intercepted app fetches, not all browser requests or
 backend concurrency. Verification reads are counted separately.
 
-**Question:** does a current Kupua Rights batch materially delay the first
-ordinary Description PUT on an unrelated image? Use authorized disposable
-local Grid, one foreground Search tab with the actual mounted editor, and a
-fresh session. No product changes, Kahuna arm, old baseline reruns, restores,
-resets, or external requests. Confirm the exact mutation budget with the
-operator as part of session authorization.
-
-- **Stage:** capture the same 100 eligible Rights targets for both overlap
-  arms, one editable Description target outside that set, and one untouched
-  control outside both. Verify fresh edit links, baseline raw and effective
-  values, and no queued or running edits. Stage the actual Description editor
-  first; capture Rights targets for the mounted editor without changing that
-  Description target. Replace only the Rights creator within one category and
-  publication, alternating approved synthetic values known to produce the
-  intended derived fields. Use distinct equal-length Description replacements
-  with equivalent starting state; independently verify each before the next
-  arm. On an explicitly approved disposable index, cohort preparation can use
-  separately budgeted and guarded writes. Verify the resulting baseline and
-  keep those writes and any settling time outside the timed bracket.
-- **Bracket:** idle / overlap / overlap / idle. In each overlap arm submit the
-  captured Rights intent through the mounted editor, then commit Description
-  at the **10th successful Rights PUT acknowledgement**, while Rights still
-  has pending work. Record outstanding writes and remaining targets at actual
-  commit. In idle arms commit with no other work. Scope the combined guard to
-  exactly one Description PUT per arm, and in overlap at most 100 approved
-  Rights PUTs and one authorized derived POST per target. Across all arms:
-  at most 404 mutation attempts, no replay. For the 24-target smoke, each
-  overlap arm is limited to 24 of each Rights route and the whole bracket
-  to 100 attempts. Reaching an authorized budget is a stop, not permission to
-  expand or to infer a 100-target performance result from the smoke bracket.
-- **Measure:** start the small-edit clock at actual Commit. The primary
-  endpoint is first Description PUT minus Commit; record individual
-  prerequisite reads and dispatch/queue observations where independently
-  available. Also capture Description ACK, app observation, visible result,
-  independent correct-state check, Rights last PUT and derived POST ACK,
-  Rights settlement and independent verification. Count app reads, requested
-  IDs and writes by route and track peak intercepted app fetches awaiting
-  response headers. Keep
-  independent verifier requests separate. Use the same bounded verification
-  schedule in both modes, declared and positive-controlled before dispatch.
-- **Validity:** verify exact membership, expected Rights and derived fields,
-  exact raw/effective Description, preserved unrelated fields and untouched
-  control. Stop on a guard trip, unverified locality, changed baseline,
-  premature batch completion, missed trigger, unknown write, or incorrect
-  result. Preserve partial outcomes and verify cleanup; no automatic retries.
-- **Decision:** investigate admission only if both overlap arms materially
-  delay first PUT beyond idle variation and the trace separates a queue wait
-  from prerequisite reads. A post-send gap routes to that phase instead. On
-  small, inconsistent or unattributed effects, keep current behavior and
-  state the limitation. Do not tune policy as part of running the card.
-
-Report one row per arm: mode; trigger and active Rights work at Commit;
-Description first PUT / ACK / observed / visible / independently verified;
-Rights last PUT ACK / derived ACK / settled / verified; app request and ID
-counts; peak outstanding app fetches; exact verified / expected; guard and cleanup.
-Use `not measured` for absent evidence, not zero. Attach malformed or partial
-arms separately without dumping private request data.
-
-Compare like operations with the same semantics and separately report action
-admission, final acknowledgement, application settlement and independent
-postconditions. Record actual cohort, request counts, peak browser-outstanding
-requests, failed/unknown work, topology, instrumentation and limits. Browser
-outstanding counts do not measure server concurrency, and browser cancellation
-does not establish upstream cancellation. A single sequential pair is a lead,
-not proof of causation, production capacity or general parity.
-
-Record sanitized results in the existing evidence ledger and actionable defects
-in their owning backlog or visual ledger. Retain unexpected and invalid outcomes
-with their limits. Promote reusable techniques here only after positive controls;
-do not add session results or private payloads to the playbook.
+For a new overlap bracket, declare the approved recipient count and mutation limit before staging. Use disjoint Rights, Description and untouched-control recipients. Trigger the Description commit at the agreed Rights ACK count and record actual outstanding work. Report first PUT, ACK, settlement and independent verification separately. Stop on a missed trigger, changed baseline, guard trip, unknown write or incorrect verification; do not replay.

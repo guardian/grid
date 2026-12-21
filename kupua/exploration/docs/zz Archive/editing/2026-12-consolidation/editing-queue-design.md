@@ -1,6 +1,6 @@
 > Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
-> Start with the [comparison overview](../../../editing-performance-evidence.md),
-> [work plan](../../../editing-performance-plan.md),
+> Start with the [comparison overview](2026-12-20-editing-performance-overview.md),
+> [work plan](2026-12-19-editing-performance-work-plan.md),
 > [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
 > and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
 
@@ -23,7 +23,7 @@ checks are [recorded separately](editing-performance-evidence.md#manual-batch-co
 Current persistence and ownership are described in the
 [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md).
 Evidence stays in the
-[evidence ledger](../../../editing-performance-evidence.md); feature scope and prerequisites
+[evidence ledger](2026-12-20-editing-performance-overview.md); feature scope and prerequisites
 stay in the [editing steps plan](gradually-growing-teeth.kupua-edits-steps.md).
 Read the [decision summary](editing-performance-evidence.md#decision-summary-matched-rights-bracket-28-november)
 first if the numbers below are unfamiliar.
@@ -439,7 +439,7 @@ stored.
 | **P6 Supersede saving** | Kupua only: Description on 500 images, then 50 of them re-edited mid-flight with a different value | Writes avoided, completion time, final values verified, superseded items absent from the ledger |
 
 Existing baselines are reused where the method matches (see the
-[evidence ledger](../../../editing-performance-evidence.md)); a session repeats a
+[evidence ledger](2026-12-20-editing-performance-overview.md)); a session repeats a
 measurement only to answer a named question.
 
 After the supersede plan, B1 also covers: a Byline edit while that image's Rights save is pending (the Rights category must still be stored and only the derived Byline cancelled), a label and a Library change on an image inside the batch (immediate, no refusal), and add-then-remove of a keyword (no override and no `edited` afterwards). Where Kahuna overwrites a field, as it can when two fields of one image are edited at once, record it as Kahuna being wrong, not as a regression target.

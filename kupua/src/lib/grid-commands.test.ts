@@ -1003,7 +1003,8 @@ describe("Grid command admission", () => {
 
   it("preserves authoritative metadata across clear, location, list and conditional filename changes without replay", async () => {
     const original = { description: "Embedded", city: "London", country: "UK", keywords: ["Original", "News, features"], subjects: ["sport", "legacy"] };
-    let overrides: Record<string, unknown> = { credit: "Keep credit", domainMetadata: { desk: { reference: "keep" } } };
+    const selectedOverrides = { credit: "Selected credit", domainMetadata: { desk: { reference: "keep" } } };
+    let overrides: Record<string, unknown> = { ...selectedOverrides, credit: "Keep credit" };
     let lost = false;
     const transport = vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "PUT") {
@@ -1019,10 +1020,12 @@ describe("Grid command admission", () => {
     vi.stubGlobal("fetch", transport);
     const { executeGridCommand } = await import("./grid-commands");
     const edit = (fieldId: string, value: unknown, action = "overwrite") => executeGridCommand({
-      operation: "edit-metadata", imageId: "fixture", resource: command.resource, fieldId, value, action,
+      operation: "edit-metadata", imageId: "fixture", resource: { ...command.resource, data: {
+        userMetadata: { data: { metadata: { data: selectedOverrides } } },
+      } }, fieldId, value, action,
     });
     expect((await edit("metadata_description", "")).outcome).toBe("acknowledged");
-    expect(overrides.description).toBe("");
+    expect(overrides).toMatchObject({ description: "", credit: "Keep credit" });
     await edit("location", { city: "Paris" });
     expect(overrides.city).toBe("Paris");
     expect(overrides).not.toHaveProperty("country");

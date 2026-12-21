@@ -1,6 +1,6 @@
 > Archived on 18 December 2026. Historical evidence and decisions, not current instructions.
-> Start with the [comparison overview](../../../editing-performance-evidence.md),
-> [work plan](../../../editing-performance-plan.md),
+> Start with the [comparison overview](2026-12-20-editing-performance-overview.md),
+> [work plan](2026-12-19-editing-performance-work-plan.md),
 > [mutation architecture](../../../00%20Architecture%20and%20philosophy/mutation-architecture.md)
 > and [comparison playbook](../../../browser-playbook/editing-comparisons.md).
 
@@ -126,13 +126,13 @@ untouched control. No reset or deployed TEST comparison needed.
 
 Keep the verified Delete/Undelete improvement and the current Rights ordering,
 verification and recovery. Don't repeat a baseline unless it can distinguish
-specific causes. The [evidence ledger](../../../editing-performance-evidence.md) owns
+specific causes. The [evidence ledger](2026-12-20-editing-performance-overview.md) owns
 the measurements and their limits.
 
 ## Current Direction (12 December)
 
 Keep observation and delivery separate; earlier latency results are not current
-acceptance gates. The [evidence ledger](../../../editing-performance-evidence.md) owns
+acceptance gates. The [evidence ledger](2026-12-20-editing-performance-overview.md) owns
 measurements, and the [queue design](editing-queue-design.md) records as-built
 scheduling decisions. Relevant dispositions:
 
@@ -361,7 +361,7 @@ including strong source-backed cases in the bug backlog; they are not implementa
 permission or new prerequisites. The earlier strong-read backend recommendation was
 declined. Frontend-only research and tests below supersede that routing.
 
-Read this with the [evidence ledger](../../../editing-performance-evidence.md) and the active
+Read this with the [evidence ledger](2026-12-20-editing-performance-overview.md) and the active
 [worklog](../../../worklog-current.md). The [editing capability plan](gradually-growing-teeth.kupua-edits-steps.md)
 still owns feature scope and safety prerequisites; the
 [Upload workplan](gradually-growing-teeth.upload-workplan.md) owns Upload behavior.
