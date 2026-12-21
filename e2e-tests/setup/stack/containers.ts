@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ApplicationContainer, LocalAwsContainer } from '@guardian/end-to-end-testing';
+import { ApplicationContainer, ChekovContainer, LocalAwsContainer } from '@guardian/end-to-end-testing';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedNetwork } from 'testcontainers';
 import { CHEKOV_IMAGE } from './chekov.ts';
@@ -178,29 +178,16 @@ export function oidcContainer(image: GenericContainer, network: StartedNetwork, 
 export function chekovContainer(
   network: StartedNetwork,
   caRoot: string,
-  logsDir?: string,
+  logsDir: string,
 ): GenericContainer {
-  return new GenericContainer(CHEKOV_IMAGE)
-    .withName('grid-chekov-nginx')
-    .withNetwork(network)
-    .withExtraHosts([{ host: 'host.docker.internal', ipAddress: 'host-gateway' }])
-    .withLabels({ [ROLE_LABEL]: 'Chekov reverse proxy' })
-    .withBindMounts([
-      { source: process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE ?? '/var/run/docker.sock', target: '/var/run/docker.sock', mode: 'ro' },
-      { source: caRoot, target: '/etc/nginx/mkcert', mode: 'ro' },
-      ...(logsDir ? [{ source: logsDir, target: '/var/log/chekov', mode: 'rw' as const }] : []),
-    ])
-    .withEnvironment({
-      BASE_DOMAIN: DOMAIN,
-      DOCKER_SOCKET: '/var/run/docker.sock',
-      NGINX_CONFIG_PATH: '/etc/nginx/conf.d/generated.conf',
-      TLS_CERT: '/etc/nginx/certs/wildcard.crt',
-      TLS_KEY: '/etc/nginx/certs/wildcard.key',
-      LOCAL_CA_CERT: '/etc/nginx/mkcert/rootCA.pem',
-      LOCAL_CA_KEY: '/etc/nginx/mkcert/rootCA-key.pem',
-      DEBOUNCE_MS: '500',
-    })
-    .withExposedPorts({ container: 80, host: 80 }, { container: 443, host: 443 })
-    .withWaitStrategy(Wait.forHealthCheck())
-    .withStartupTimeout(120_000);
+  return new ChekovContainer({
+    image: CHEKOV_IMAGE,
+    name: 'grid-chekov-nginx',
+    network,
+    hostnames: ['chekov.media'],
+    baseDomain: DOMAIN,
+    mkcertRootCertDir: caRoot,
+    logsDir,
+  })
+    .withLabels({ [ROLE_LABEL]: 'Chekov reverse proxy' });
 }
