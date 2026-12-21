@@ -1,11 +1,12 @@
 /** Steps for the "Image metadata" section of the search page's info panel, for several selected images. */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { DataTable } from 'playwright-bdd';
 import type { ImageSource } from '../../setup/image-fixtures.ts';
 import { Given, Then, When, expect } from '../setup.ts';
 import type { SeedImage, TestContext } from '../setup.ts';
 import { infoPanel, seedForSelection, selectedImageIds } from '../utils/search-selection.ts';
 import { PLAIN_IMAGE } from '../utils/single-image.ts';
+import { escapeRegExp } from '../utils/text.ts';
 import {
   LOCATION_PARTS,
   enterValue,
@@ -16,7 +17,6 @@ import {
   fieldHeading,
   fieldNamed,
   imageMetadata,
-  listItem,
   metadataWith,
   saveButton,
   startEditing,
@@ -94,12 +94,11 @@ Given(
 );
 
 Given(
-  '{int} images are shown in search results and only one has the person {string}',
-  async ({ page, seedImage, testContext }, count: number, name: string) => {
-    const people = fieldNamed('people');
+  '{int} images are shown in search results and only one has the {metadataField} {string}',
+  async ({ page, seedImage, testContext }, count: number, field: MetadataField, value: string) => {
     await show(
       { page, seedImage, testContext },
-      nOf(count, (i) => ({ metadata: metadataWith(people, i === 0 ? [name] : undefined) })),
+      nOf(count, (i) => ({ metadata: metadataWith(field, i === 0 ? [value] : undefined) })),
     );
   },
 );
@@ -128,8 +127,29 @@ When(
   },
 );
 
+/**
+ * The info panel's list item of `value` in the list field `field`, e.g. a keyword or a person.
+ * Keywords have a section of their own, outside "Image metadata", so this searches the whole panel.
+ */
+const listedFieldValue = (page: Page, field: MetadataField, value: string) =>
+  infoPanel(page)
+    .locator('li')
+    .filter({ has: page.getByRole('link', { name: `Search images by ${value} ${field.searchName}`, exact: true }) });
+
+/**
+ * Expect an editable list item, e.g. a keyword or a person, to apply to the whole selection: a value only
+ * some images have offers to be applied to all. Its remove button shows it is editable, so the check means
+ * something. `elementName` is a regular expression source for the field's name, e.g. "keyword".
+ */
+async function expectApplyingToAll(item: Locator, elementName = String.raw`\w+`): Promise<void> {
+  await expect(item).toBeVisible();
+  await expect(item.getByRole('button', { name: new RegExp(`^Remove ${elementName}$`) })).toBeVisible();
+  await expect(item.getByTitle(new RegExp(`^Apply ${elementName} to all$`))).toHaveCount(0);
+}
+
+// For a list field, the info panel must also show the value as applying to the whole selection.
 Then(
-  'both images have the {metadataField} {string}',
+  'both images( still) have the {metadataField} {string}',
   async ({ page, testContext }, field: MetadataField, value: string) => {
     const [key] = field.keys;
     for (const id of selectedImageIds(testContext)) {
@@ -137,6 +157,27 @@ Then(
         if (field.list) expect(metadata[key]).toContain(value);
         else expect(metadata[key]).toBe(value);
       });
+    }
+    if (field.list) {
+      await expectApplyingToAll(listedFieldValue(page, field, value), escapeRegExp(field.searchName ?? ''));
+    }
+  },
+);
+
+// For a list field, the info panel must also stop listing the value.
+Then(
+  'neither image has the {metadataField} {string}',
+  async ({ page, testContext }, field: MetadataField, value: string) => {
+    const [key] = field.keys;
+    for (const id of selectedImageIds(testContext)) {
+      await expectStoredMetadata(page, id, `the ${field.name} of ${id}`, (metadata) => {
+        if (field.list) expect(metadata[key] ?? []).not.toContain(value);
+        else expect(metadata[key]).not.toBe(value);
+      });
+    }
+    if (field.list) {
+      await expectSectionShown(infoPanel(page));
+      await expect(listedFieldValue(page, field, value), `"${value}" in the info panel`).toHaveCount(0);
     }
   },
 );
@@ -149,16 +190,30 @@ Then('I am told there are {string} across the selection', async ({ page }, place
   await expect(imageMetadata(infoPanel(page)).getByPlaceholder(placeholder, { exact: true })).toBeVisible();
 });
 
+/**
+ * The info panel's list item of `value` in a list field, e.g. a person or a keyword, which holds
+ * its search link and its buttons. Keywords have a section of their own, outside "Image metadata".
+ */
+const listedValue = (page: Page, value: string) =>
+  infoPanel(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: new RegExp(`^Search images by ${escapeRegExp(value)} \\w+$`) }) });
+
 When(
   'I choose {string} for {string} in the info panel',
-  async ({ page }, title: string, name: string) => {
-    await listItem(infoPanel(page), fieldNamed('person'), name).getByTitle(title, { exact: true }).click();
+  async ({ page }, title: string, value: string) => {
+    await listedValue(page, value).getByTitle(title, { exact: true }).click();
   },
 );
 
-// Kahuna marks a person only some of the selected images have with this state class.
-Then('{string} is shown as applying to some of the selection', async ({ page }, name: string) => {
-  await expect(listItem(infoPanel(page), fieldNamed('person'), name)).toHaveClass(/\belement--partial\b/);
+// Kahuna marks a value only some of the selected images have with this state class. A viewer, who
+// has no "Apply … to all" button, is shown that only by its styling, so there is nothing more semantic to check.
+Then('{string} is shown as applying to some of the selection', async ({ page }, value: string) => {
+  await expect(listedValue(page, value)).toHaveClass(/\belement--partial\b/);
+});
+
+Then('{string} is shown as applying to all of the selection', async ({ page }, value: string) => {
+  await expectApplyingToAll(listedValue(page, value));
 });
 
 // The list editor's buttons are icons, described by their titles.

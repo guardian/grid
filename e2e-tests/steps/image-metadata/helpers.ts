@@ -58,6 +58,8 @@ const FIELDS: MetadataField[] = [
   { name: 'subjects', keys: ['subjects'], list: true, label: 'Subjects', searchName: 'subject' },
   { name: 'person', keys: ['peopleInImage'], list: true, searchName: 'person' },
   { name: 'people', keys: ['peopleInImage'], list: true, label: 'People', searchName: 'person' },
+  // Shown in a section of its own, beside "Image metadata" (see steps/keywords).
+  { name: 'keyword', keys: ['keywords'], list: true, searchName: 'keyword' },
   // Shown only in the single image view's "Additional metadata" section.
   { name: "supplier's reference", keys: ['suppliersReference'] },
   { name: 'source', keys: ['source'] },
