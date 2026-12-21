@@ -70,22 +70,33 @@ export interface ValueLinkProps {
   value: string;
   /** Display text; defaults to `value` when omitted. */
   label?: string;
+  suffix?: string;
   onSearch: (cqlKey: string, value: string, e: React.MouseEvent) => void;
   className?: string;
 }
 
-export function ValueLink({ cqlKey, value, label, onSearch, className }: ValueLinkProps) {
+const valueLinkUnderline = "underline decoration-[#999] underline-offset-2 group-hover/value-link:decoration-grid-accent";
+const graphemeSegmenter = new Intl.Segmenter();
+
+export function ValueLink({ cqlKey, value, label, suffix, onSearch, className }: ValueLinkProps) {
   const display = label ?? value;
+  const visibleLabel = cqlKey === "uploader" ? display.replace(/@.+/, "") : display;
+  const endingIndex = suffix ? graphemeSegmenter.segment(visibleLabel).containing(visibleLabel.length - 1)?.index ?? visibleLabel.length : visibleLabel.length;
   return (
     <button
       type="button"
-      className={`max-w-full wrap-anywhere select-text text-grid-text underline decoration-[#999] underline-offset-2 hover:text-grid-accent hover:decoration-grid-accent cursor-pointer bg-transparent border-none p-0 font-inherit text-left ${className ?? ""}`}
+      className={`group/value-link max-w-full wrap-anywhere select-text text-grid-text hover:text-grid-accent cursor-pointer bg-transparent border-none p-0 font-inherit text-left ${className ?? ""}`}
       onClick={(e) => onSearch(cqlKey, value, e)}
       data-cql-key={cqlKey}
       data-cql-value={value}
+      aria-label={visibleLabel !== display ? display : undefined}
       title={`${display}\nShift+click to add, ${ALT_CLICK} to exclude`}
     >
-      {display}
+      <span className={valueLinkUnderline}>{visibleLabel.slice(0, endingIndex)}</span>
+      {suffix && <span className="whitespace-nowrap">
+        <span className={valueLinkUnderline}>{visibleLabel.slice(endingIndex)}</span>
+        <span aria-hidden="true">{suffix}</span>
+      </span>}
     </button>
   );
 }
@@ -223,10 +234,7 @@ export function FieldValue({
       <span>
         {parts.map((p, i) => (
           <span key={p.cqlKey}>
-            <span className="inline-flex max-w-full items-baseline">
-              <ValueLink className="min-w-0" cqlKey={p.cqlKey} value={p.value} onSearch={onSearch} />
-              {i < parts.length - 1 && <span className="shrink-0">,</span>}
-            </span>
+            <ValueLink cqlKey={p.cqlKey} value={p.value} onSearch={onSearch} suffix={i < parts.length - 1 ? "," : undefined} />
             {i < parts.length - 1 && " "}
           </span>
         ))}

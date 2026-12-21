@@ -190,18 +190,19 @@ describe("Lease editor", () => {
 });
 
 describe("Location punctuation", () => {
-  it("groups trailing commas with values, outside links, with breakable spaces between groups", async () => {
+  it("shows trailing commas without adding them to search names or values", async () => {
     const [image] = await new MockDataSource(1).getByIds(["img-0"]);
+    const onSearch = vi.fn();
     const { container } = render(<FieldValue
       field={FIELD_REGISTRY.find(field => field.id === "location")!}
-      image={{ ...image, metadata: { ...image.metadata, subLocation: "Venue", city: "City", state: undefined, country: "Country" } }}
-      onSearch={vi.fn()}
+      image={{ ...image, metadata: { ...image.metadata, subLocation: "Community Stadium", city: "City", state: undefined, country: "Country" } }}
+      onSearch={onSearch}
     />);
-    expect(container.textContent).toBe("Venue, City, Country");
-    const groups = container.querySelectorAll(".inline-flex");
-    expect(Array.from(groups, group => group.textContent)).toEqual(["Venue,", "City,", "Country"]);
-    expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Venue", "City", "Country"]);
-    expect(groups[0].nextSibling?.textContent).toBe(" ");
+    expect(container.textContent).toBe("Community Stadium, City, Country");
+    const venue = screen.getByRole("button", { name: "Community Stadium" });
+    expect(venue.textContent).toBe("Community Stadium,");
+    fireEvent.click(venue);
+    expect(onSearch).toHaveBeenCalledWith("location", "Community Stadium", expect.anything());
   });
 });
 
@@ -218,5 +219,19 @@ describe("ValueLink", () => {
     const button = screen.getByRole("button", { name: "RGB" });
     expect(button.getAttribute("data-cql-key")).toBe("colourModel");
     expect(button.getAttribute("data-cql-value")).toBe("RGB");
+  });
+
+  it.each([
+    ["photo.desk@example.test", "photo.desk"],
+    ["machine-ingest", "machine-ingest"],
+  ])("shows uploader %s as %s without changing its identity", (value, display) => {
+    const onSearch = vi.fn();
+    render(<ValueLink cqlKey="uploader" value={value} onSearch={onSearch} />);
+
+    const button = screen.getByRole("button", { name: value });
+    expect(button.textContent).toBe(display);
+    expect(button.getAttribute("title")?.split("\n")[0]).toBe(value);
+    fireEvent.click(button);
+    expect(onSearch).toHaveBeenCalledWith("uploader", value, expect.anything());
   });
 });

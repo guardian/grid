@@ -633,14 +633,15 @@ test("detail toolbar labels collapse without crowding navigation or the locator"
 test("detail metadata wraps long values without horizontal panel scrolling", async ({ page }) => {
   await page.evaluate(() => { document.documentElement.requestFullscreen = () => Promise.reject(new Error("Fullscreen unavailable")); });
   const longValue = "VERYLONGWORDWITHOUTANYSPACES".repeat(8);
-  await page.evaluate(longValue => {
+  const locationName = "AAAAAAAAAAAA";
+  await page.evaluate(({ longValue, locationName }) => {
     const store = (window as any).__kupua_store__;
     store.setState({ results: store.getState().results.map((image: any) => ({
       ...image,
-      metadata: { ...image.metadata, title: longValue, credit: longValue },
+      metadata: { ...image.metadata, title: longValue, credit: longValue, subLocation: locationName, city: "Fixture City" },
       usageRights: { ...image.usageRights, restrictions: longValue },
     })) });
-  }, longValue);
+  }, { longValue, locationName });
   const point = await getFirstTouchableCellRect(page);
   await page.touchscreen.tap(point.x, point.y);
   const panel = page.getByRole("region", { name: "Image details", exact: true });
@@ -650,6 +651,28 @@ test("detail metadata wraps long values without horizontal panel scrolling", asy
   await expect(credit).toHaveCSS("user-select", "text");
   await expect(credit).toBeVisible();
   expect(await credit.evaluate(element => element.getBoundingClientRect().width <= element.parentElement!.getBoundingClientRect().width)).toBe(true);
+  const location = panel.locator('button[data-cql-key="location"]').filter({ hasText: locationName });
+  expect(await location.evaluate(button => {
+    const savedStyle = button.style.cssText;
+    button.style.cssText = "width:12.4ch;font:16px/20px monospace";
+    try {
+      const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+      const bounds = [];
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        const range = document.createRange();
+        for (let offset = 0; offset < node.textContent!.length; offset++) {
+          range.setStart(node, offset);
+          range.setEnd(node, offset + 1);
+          bounds.push(range.getBoundingClientRect());
+        }
+      }
+      const last = bounds.at(-2)!;
+      const comma = bounds.at(-1)!;
+      return last.top > bounds[0].top && last.top === comma.top && Math.abs(last.right - comma.left) < 1;
+    } finally {
+      button.style.cssText = savedStyle;
+    }
+  })).toBe(true);
   expect(await panel.evaluate(element => Array.from(element.querySelectorAll("dd")).every(value => value.scrollWidth <= value.clientWidth))).toBe(true);
   const restriction = panel.getByText("Restricted use:", { exact: true }).locator("..");
   expect(await restriction.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

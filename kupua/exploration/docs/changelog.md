@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 21 December 2026 - Polish Metadata Links
+
+Match Kahuna by hiding the email domain in the visible Uploader link while preserving the full identity for search and leaving other surfaces unchanged.
+
+Lay out Location separators in the same text flow as their search labels and keep each comma with the final character even when a long name breaks mid-word, without changing the search value.
+
 ### 20 December 2026 - Confirm Full Frame and Delete/Undelete By ID
 
 Full frame and Delete/Undelete now use the shared confirmation read, so small
