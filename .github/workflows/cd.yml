@@ -27,7 +27,7 @@ jobs:
           # - cropper
           # - image-loader
           # - kahuna
-          # - leases
+          - leases
           # - metadata-editor
           # - thrall
           # - usage
