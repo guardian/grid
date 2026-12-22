@@ -79,6 +79,8 @@ class KahunaConfig(resources: GridConfigResources) extends CommonConfig(resource
 
   val imageTypes: Seq[String] = configuration.getOptional[Seq[String]]("imageTypes").getOrElse(Seq.empty)
 
+  val hiddenIdentifiers: Seq[String] = configuration.getOptional[Seq[String]]("hiddenIdentifiers").getOrElse(Seq.empty)
+
   //BBC custom warning text
   val warningTextHeader: String = configuration.getOptional[String]("warningText.header")
     .getOrElse("This image can be used, but has warnings:")
