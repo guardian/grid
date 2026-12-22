@@ -33,7 +33,7 @@ trait ContentContainer extends GridLogging {
   def emitAsUsageGroup(
     usageRecorder: UsageGroupRecorder, usageGroupOps: UsageGroupOps
   )(implicit logMarker: LogMarker): Future[Unit] = {
-    Try(usageGroupOps.build(
+    usageGroupOps.build(
       content,
       status = this match {
         case PreviewContentItem(_,_,_) => PendingUsageStatus
@@ -41,14 +41,11 @@ trait ContentContainer extends GridLogging {
       },
       lastModified,
       isReindex
-    )) match {
-      case Failure(error) =>
-        logger.error(logMarker, s"Failed to build usage group for content ID ${content.id}", error)
-        Future.unit
-      case Success(None) =>
+    ) match {
+      case None =>
         logger.debug(logMarker, s"No fields in content of crier update for payload with content ID ${content.id}")
         Future.unit
-      case Success(Some(usageGroup)) =>
+      case Some(usageGroup) =>
         val groupingLogMarker = logMarker ++ Map("usageGroup" -> usageGroup.grouping)
         val recorded = usageRecorder.record(WithLogMarker(groupingLogMarker, usageGroup))
 
@@ -89,10 +86,13 @@ abstract class CrierEventProcessor(
     records.foreach { record =>
       ThriftDeserializer.deserialize(record.data).fold(
         error => logger.error("Failed to deserialize crier event", error),
-        event => processEvent(event).recover {
-          case NonFatal(error) =>
-            logger.error(s"Failed to process crier event ${event.payloadId}", error)
-        }
+        event => Try(processEvent(event)).fold(
+          error => logger.error(s"Failed to process crier event ${event.payloadId}", error),
+          _.recover {
+            case NonFatal(error) =>
+              logger.error(s"Failed to process crier event ${event.payloadId}", error)
+          }
+        )
       )
     }
     records.lastOption.foreach { lastRecord =>

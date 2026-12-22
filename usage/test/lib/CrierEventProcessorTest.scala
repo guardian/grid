@@ -155,4 +155,28 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     f.delivered.toList shouldBe List("good")
     verify(f.checkpointer).checkpoint("good", 0L)
   }
+
+  test("a synchronous retrievable update error does not block later records or checkpointing") {
+    val f = new Fixture
+    when(f.capi.usageQuery("bad")).thenThrow(new IllegalArgumentException("bad capi query"))
+    val retrievable = f.record("first", Event(
+      "bad",
+      EventType.RetrievableUpdate,
+      ItemType.Content,
+      modified.getMillis,
+      Some(EventPayload.RetrievableContent(RetrievableContent("bad", "https://capi/bad")))
+    ))
+    val inline = f.record("second", Event(
+      "inline",
+      EventType.Update,
+      ItemType.Content,
+      modified.getMillis,
+      Some(EventPayload.Content(Content.unsafeEmpty.copy(id = "inline")))
+    ))
+
+    f.observe { f.runRecords(Seq(retrievable, inline)) }
+
+    f.delivered.toList shouldBe List("inline")
+    verify(f.checkpointer).checkpoint("second", 0L)
+  }
 }
