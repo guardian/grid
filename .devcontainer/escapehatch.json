@@ -15,7 +15,6 @@
     "9014": { "label": "oidc" },
     "9016": { "label": "media-imgproxy" },
     "4566": { "label": "grid-localstack" },
-    "6080": { "label": "playwright-ui.media" },
     "9324": { "label": "playwright-report.media" },
     "playwright.test.*--ui": { "label": "playwright-ui", "onAutoForward": "silent" },
     "playwright.show-report": { "label": "playwright-report", "onAutoForward": "notify" },

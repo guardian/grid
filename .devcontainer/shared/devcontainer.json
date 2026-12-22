@@ -45,9 +45,6 @@
     "4566" : {
       "label" : "grid-localstack"
     },
-    "6080" : {
-      "label" : "playwright-ui.media"
-    },
     "9324" : {
       "label" : "playwright-report.media"
     },
