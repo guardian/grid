@@ -104,12 +104,16 @@ class UsageApi(
 
   }
 
-  private def recordUsageGroups(groups: Seq[WithLogMarker[UsageGroup]])(implicit logMarker: LogMarker): Future[Result] =
+  private def recordUsageGroups(groups: Seq[WithLogMarker[UsageGroup]]): Future[Result] =
     groups.toList
-      .foldLeftM(())((_, group) => usageRecorder.record(group))
+      .foldLeftM(())((_, group) =>
+        usageRecorder.record(group).recoverWith { case NonFatal(error) =>
+          logger.error(group.logMarker, s"Failed to record usage group ${group.value.grouping}", error)
+          Future.failed(error)
+        }
+      )
       .as(Accepted)
       .recover { case NonFatal(error) =>
-        logger.error(logMarker, "Failed to record usage group", error)
         respondError(
           InternalServerError,
           "usage-group-record-failed",
