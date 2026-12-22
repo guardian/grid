@@ -35,6 +35,11 @@ forwardPorts:
 
 runArgs:
   - "--shm-size=512m"
+  - "-p"
+  - "80"
+  - "-p"
+  - "9324"
+  - "--label=chekov.aliases.80=chekov.media,oidc.media,grid-dev-imagebucket.s3.localstack.media,grid-dev-imageoriginbucket.s3.localstack.media"
   - "--label=chekov.aliases.4566=localstack.media,grid-dev-imagebucket.s3,grid-dev-imageoriginbucket.s3"
   - "--label=chekov.aliases.9003=loader-projection.media"
 
