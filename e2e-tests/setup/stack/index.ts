@@ -1,12 +1,11 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import {
   createCleanupTaskRunner, createStackResourceTracker, createStartupTaskRunner, createTrackedContainerStarter,
-  formatDuration, parallel, sequence,
+  formatDuration, parallel, sequence, waitForHttpReady, withContainerExitWatch,
   type StackDiagnostics,
 } from '@guardian/end-to-end-testing';
-import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
+import { GenericContainer, Network } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
   assertGridS3Hosts, CHEKOV_HOSTS, GRID_S3_HOSTS, prepareChekov, registerChekovAliases, registerLocalstackAliases,
@@ -36,45 +35,6 @@ export interface StartStackOptions {
   seed?: boolean;
 }
 
-async function waitForHealthy(
-  port: number,
-  timeoutMs: number,
-  signal: AbortSignal,
-): Promise<void> {
-  const deadline = performance.now() + timeoutMs;
-  const url = `http://localhost:${port}/management/healthcheck`;
-
-  while (true) {
-    signal.throwIfAborted();
-
-    try {
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(2_000)]);
-      const response = await fetch(url, { signal: requestSignal });
-      await response.body?.cancel();
-      if (response.ok) return;
-    } catch {
-      // Connection errors are expected while the service boots. A shutdown ends the wait.
-      signal.throwIfAborted();
-    }
-    if (performance.now() >= deadline) {
-      throw new Error(`${url} did not pass its healthcheck within ${timeoutMs}ms`);
-    }
-    await delay(1_000, undefined, { signal });
-  }
-}
-
-/** Docker wait lets readiness checks report the actual exit instead of a later HTTP timeout. */
-async function watchGridExit(container: StartedTestContainer, startup: AbortController): Promise<void> {
-  try {
-    const client = await getContainerRuntimeClient();
-    const { StatusCode } = await client.container.getById(container.getId()).wait();
-
-    startup.abort(new Error(`Grid services container exited with status ${StatusCode} during startup.`));
-  } catch (error) {
-    startup.abort(error);
-  }
-}
-
 /** Results that earlier startup steps hand to later ones. */
 interface StartupContext {
   network: StartedNetwork;
@@ -100,6 +60,8 @@ export async function startStack(
   const startContainer = createTrackedContainerStarter(resources, diagnostics, signal);
   const interrupt = () => startup.abort(shutdownSignal?.reason);
   const { step, run } = createStartupTaskRunner<StartupContext>(diagnostics, startup);
+  const startupFinished = Promise.withResolvers<void>();
+  let gridExitWatch: Promise<void> | undefined;
   let removeConfigDirectory: (() => Promise<void>) | undefined;
   let cleanup: Promise<void> | undefined;
 
@@ -182,7 +144,21 @@ export async function startStack(
   }
 
   function createServiceHealthCheckTask(name: string) {
-    return step(`check:${name}`, () => waitForHealthy(SERVICE_CONFIGS[name].port, timeoutMs, signal));
+    const url = `http://localhost:${SERVICE_CONFIGS[name].port}/management/healthcheck`;
+    return step(`check:${name}`, () => waitForHttpReady(url, { timeoutMs, signal, redirect: 'follow' }));
+  }
+
+  function watchGridExit(grid: StartedTestContainer): Promise<void> {
+    return withContainerExitWatch(grid, { name: 'Grid services', signal }, async (watchSignal) => {
+      const abortStartup = () => startup.abort(watchSignal.reason);
+      watchSignal.addEventListener('abort', abortStartup, { once: true });
+      try {
+        watchSignal.throwIfAborted();
+        await startupFinished.promise;
+      } finally {
+        watchSignal.removeEventListener('abort', abortStartup);
+      }
+    }).catch((error: unknown) => startup.abort(error));
   }
 
   const otherServices = Object.keys(SERVICE_CONFIGS).filter((name) => name !== 'collections');
@@ -202,8 +178,7 @@ export async function startStack(
           step('start:grid', async ({ network }) => {
             const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...GRID_S3_HOSTS] : [];
             const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyHosts));
-
-            void watchGridExit(grid, startup);
+            gridExitWatch = watchGridExit(grid);
           }),
           sequence('LocalStack', [
             step('start:localstack', async (ctx) => {
@@ -278,7 +253,13 @@ export async function startStack(
     await diagnostics.recordStep('startup', async () => {
       if (diagnostics.live) console.log();
       // Each step fills in the context that later steps read.
-      await run(startupTasks, {} as StartupContext, shutdownSignal);
+      try {
+        await run(startupTasks, {} as StartupContext, shutdownSignal);
+      } finally {
+        startupFinished.resolve();
+        await gridExitWatch;
+      }
+      signal.throwIfAborted();
       if (diagnostics.live) console.log();
       diagnostics.log(`stack ready at https://media.${DOMAIN}`);
     }, { plainOnly: true });
