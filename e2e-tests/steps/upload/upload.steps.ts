@@ -115,7 +115,10 @@ Then('I should see my current uploads section', async ({ page }) => {
 });
 
 When('I choose {string}', async ({ page }, label: string) => {
-  await uploadPage(page).pastUploads.getByRole('link', { name: label }).click();
+  const link = uploadPage(page).pastUploads.getByRole('link', { name: label });
+  // Its href holds the signed-in user's email, which loads after the link renders.
+  await expect(link).toHaveAttribute('href', /uploadedBy=[^&]+/);
+  await link.click();
 });
 
 Then('I should be taken to a search filtered to images I uploaded', async ({ page }) => {
