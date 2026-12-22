@@ -25,8 +25,7 @@
     "test:stack": "tsc --project setup/tsconfig.json && node --import tsx --test 'setup/**/*.test.ts'",
     "debug": "E2E_DEBUG=1 npm test --",
     "help": "npm run",
-    "test:log": "bddgen && E2E_DEBUG=1 playwright test --ui-port 6080",
-    "debug:chekov": "sh ./setup/chekov-proxy.sh 6080"
+    "test:log": "bddgen && E2E_DEBUG=1 playwright test --ui-port 6080"
   },
   "engines": {
     "node": ">=22.22"
