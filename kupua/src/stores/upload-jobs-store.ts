@@ -36,7 +36,7 @@ export type UploadAttempt = {
   followupNeeds?: readonly FollowupNeed[];
   recoveredByVisibility?: true;
 };
-export type UploadBatch = { id: string; createdAt: number; restored?: boolean; attempts: readonly UploadAttempt[] };
+export type UploadBatch = { id: string; createdAt: number; restored?: boolean; submittedFileCount?: number; attempts: readonly UploadAttempt[] };
 export const activeUploadPhases = new Set<UploadPhase>(["waiting", "preparing", "transferring", "processing", "visibility"]);
 export const attentionUploadPhases = new Set<UploadPhase>(["failed", "blocked", "uncertain", "interrupted"]);
 export const useUploadJobsStore = create<{ batches: readonly UploadBatch[]; activityAttemptIds: ReadonlySet<string> }>(() => ({ batches: [], activityAttemptIds: new Set() }));
@@ -319,7 +319,7 @@ export function submitUploadFiles(submitted: readonly File[]): string | undefine
     const previous = state.batches.flatMap(batch => batch.attempts).filter(attempt => state.activityAttemptIds.has(attempt.id));
     const continuing = previous.some(uploadPending);
     const retained = previous.filter(attempt => continuing || uploadAttention(attempt));
-    return { batches: [...state.batches, { id, createdAt: Date.now(), attempts }],
+    return { batches: [...state.batches, { id, createdAt: Date.now(), submittedFileCount: submitted.length, attempts }],
       activityAttemptIds: new Set([...retained.map(attempt => attempt.id), ...attempts.map(attempt => attempt.id)]) };
   });
   ownLifecycle();
@@ -393,7 +393,9 @@ async function transferNext(): Promise<void> {
           if (presets && runFollowups) {
             const status = eligible ? { summary: "", pending: true, attention: false }
               : { summary: "Not saved. Open it to check.", pending: false, attention: true, notSent: true as const };
-            if (!visibility.hasDescription) followups.push({ kind: "description", label: "Description", ...status });
+            if (!visibility.hasDescription && !attemptById(id)?.alreadyInGrid) {
+              followups.push(submission.duplicateLookupUnavailable ? unresolvedDuplicateCaption : { kind: "description", label: "Description", ...status });
+            }
             if (presets.length) followups.push({ kind: "labels", label: "Preset labels", count: presets.length, ...status });
           }
           const followupNeeds = needsOf(followups, undefined).map(need => need.kind === "labels" ? { ...need, count: presets?.length } : need);
@@ -432,15 +434,25 @@ export function stopUploadTransfer(id: string): void {
   requests.get(id)?.abort("stop-transfer");
 }
 
+const unresolvedDuplicateCaption = { kind: "description", label: "Description", summary: "Not saved. Could not check whether this image already existed.",
+  pending: false, attention: true, notSent: true } as const;
+
 function startUploadFollowups(id: string, imageId: string, filename: string, hasDescription: true | undefined, presets: readonly string[], liveOnly?: true): void {
+  const attempt = attemptById(id);
+  const descriptionWanted = !hasDescription && !attempt?.alreadyInGrid;
+  if (!hasDescription && !descriptionWanted && !presets.length) return;
   followupStarted.set(id, Date.now());
   if (runFollowups) {
     const preserved: UploadFollowup = { label: "Filename description", summary: "Existing description preserved", pending: false, attention: false };
-    const report = (followups: readonly UploadFollowup[]) => updateFollowups(id, hasDescription ? [preserved, ...followups] : followups);
-    if (hasDescription && !presets.length) report([]);
-    else runFollowups(imageId, hasDescription ? undefined : filename, presets, report, ...(liveOnly ? [liveOnly] as const : []));
+    const unavailable = descriptionWanted && attempt?.submission?.duplicateLookupUnavailable;
+    const visibleFilename = descriptionWanted && !unavailable ? filename : undefined;
+    const report = (followups: readonly UploadFollowup[]) => updateFollowups(id, [
+      ...(hasDescription ? [preserved] : unavailable ? [unresolvedDuplicateCaption] : []), ...followups,
+    ]);
+    if (visibleFilename === undefined && !presets.length) report([]);
+    else runFollowups(imageId, visibleFilename, presets, report, ...(liveOnly ? [liveOnly] as const : []));
   } else {
-    const wanted: FollowupNeed[] = [...hasDescription ? [] : [{ kind: "description" as const, outcome: "not-sent" as const, cause: "editing-off" as const }],
+    const wanted: FollowupNeed[] = [...descriptionWanted ? [{ kind: "description" as const, outcome: "not-sent" as const, cause: "editing-off" as const }] : [],
       ...presets.length ? [{ kind: "labels" as const, outcome: "not-sent" as const, count: presets.length, cause: "editing-off" as const }] : []];
     update(id, { followups: [{ label: "Metadata", summary: "Not sent: editing disabled", pending: false, attention: false }], ...(wanted.length && { followupNeeds: wanted }) });
   }
@@ -512,8 +524,9 @@ async function observeAttempt(id: string): Promise<void> {
       const eligible = ownsFollowup && !interruptedSession && !isGridSessionInvalidated();
       const presets = eligible ? attemptById(id)?.presets : undefined;
       const descriptionExpected = runFollowups !== undefined || attempt.submission?.outcome !== "accepted";
-      const missingDescription = !eligible && descriptionExpected && attempt.presets !== undefined && !result.hasDescription
+      const missingDescription = !eligible && !attempt.alreadyInGrid && descriptionExpected && attempt.presets !== undefined && !result.hasDescription
         && !attempt.followupNeeds?.some(need => need.kind === "description");
+      const lookupUnavailable = attempt.submission?.duplicateLookupUnavailable;
       const labelsUnconfirmed = !ownsFollowup && (!attempt.submission || attempt.submission.outcome === "uncertain");
       const missingLabels = !!attempt.presets?.length && (labelsUnconfirmed || interruptedSession && !!runFollowups)
         && !attempt.followupNeeds?.some(need => need.kind === "labels") && !attempt.followups?.some(row => row.kind === "labels");
@@ -523,12 +536,12 @@ async function observeAttempt(id: string): Promise<void> {
       update(id, { phase: "complete", imageId: attempt.statusId, message: undefined, ...((presets || interruptedSession) && { presets: undefined }),
         ...((missingDescription || missingLabels) && {
           followups: [...attempt.followups ?? [],
-            ...missingDescription ? [{ kind: "description" as const, label: "Description",
+            ...missingDescription ? [lookupUnavailable && !interruptedSession ? unresolvedDuplicateCaption : { kind: "description" as const, label: "Description",
               summary: interruptedSession ? "Not saved. Open it to check." : "Not confirmed. Open it to check.", pending: false, attention: true }] : [],
             ...missingLabels ? [{ kind: "labels" as const, label: "Preset labels",
               summary: labelsUnconfirmed ? "Not confirmed. Open it to check." : "Not saved. Open it to check.", pending: false, attention: true }] : []],
           followupNeeds: [...attempt.followupNeeds ?? [],
-            ...missingDescription ? [{ kind: "description" as const, ...(interruptedSession ? lost : { outcome: "unconfirmed" as const }) }] : [],
+            ...missingDescription ? [{ kind: "description" as const, ...(interruptedSession ? lost : { outcome: lookupUnavailable ? "not-sent" as const : "unconfirmed" as const }) }] : [],
             ...missingLabels ? [{ kind: "labels" as const, ...(labelsUnconfirmed ? { outcome: "unconfirmed" as const } : lost), count: attempt.presets?.length }] : []],
         }),
       });

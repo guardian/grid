@@ -11,13 +11,124 @@ Rights work, stay in the [historical ledger](zz%20Archive/editing/2026-12-consol
 
 **Status: live local comparisons recorded.** View the
 [workflow timing and responsiveness chart](editing-kupua-kahuna-chart.html). Compare the
-latest committed hosted Kupua and local Kahuna on the same disposable Grid.
+builds named for each study. The Upload first-edit study compares two Kupua
+builds, not Kupua against Kahuna.
 
 ## Scope
 
 Local hosted Kupua versus Kahuna on disposable Grid. Compare equivalent work and keep readiness, write acknowledgement, settlement and independent correctness separate. A cutoff, blocked request or incorrect result is not a speed win.
 
+## Upload first edit and save
+
+22 December 2026, local hosted Kupua, foreground Chrome at 1355 × 915.
+Compare **A**, the retained 64-row initial window (`index-C5b3l4U-.js`), with
+**B**, the 200-row window (`index-C3RUE1_C.js`) with the same caption protections.
+Both builds use the same Search and editing rules. These are two observations
+per build and size, not a production estimate. The paired differences below
+compare the first A block with the first B block and the second B block with
+the second A block, matching by batch size.
+
+From synthetic selection of fresh captionless JPEGs, file 1 was the first
+correct visible writable submitted Description in every arm. After its own
+filename ACK, the recorder entered a new value and blurred the field without
+waiting for peers. Confirmation means the editor observed the matching write,
+not merely a successful PUT. All 128 images and 12 edits passed independent
+indexed and owning checks with the untouched control unchanged. No peer field
+was observed visible and writable; these are not whole-batch readiness times.
+No tests or builds ran during the arms.
+
+In run order, ms from selection. Requests exclude independent verification.
+
+| Window | Files | Editable | Commit | PUT ACK | Confirmed | Last filename ACK | Requests before commit / through settlement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 2 | 3185 | 3187 | 3259 | 3785 | 2796 | 46 / 53 |
+| A | 10 | 2897 | 2898 | 2984 | 3510 | 5859 | 118 / 202 |
+| A | 20 | 2930 | 2931 | 3056 | 3631 | 7378 | 175 / 378 |
+| B | 2 | 3169 | 3170 | 3287 | 3821 | 2453 | 45 / 54 |
+| B | 10 | 3339 | 3340 | 3470 | 4010 | 3749 | 138 / 183 |
+| B | 20 | 3200 | 3202 | 3327 | 3863 | 7339 | 189 / 377 |
+| B | 20 | 3177 | 3179 | 3422 | 3959 | 7382 | 190 / 370 |
+| B | 10 | 3329 | 3331 | 3451 | 3992 | 3801 | 138 / 183 |
+| B | 2 | 3323 | 3325 | 3398 | 3961 | 2476 | 45 / 53 |
+| A | 20 | 2921 | 2923 | 3040 | 3588 | 7473 | 172 / 370 |
+| A | 10 | 2948 | 2950 | 3040 | 3565 | 3866 | 117 / 198 |
+| A | 2 | 2896 | 2897 | 5445 | 5994 | 2483 | 46 / 58 |
+
+For 10 and 20 files, A reached the first field **256–442 ms earlier** and
+confirmed the save **232–500 ms earlier**. At two files the field was 16 ms
+later or 427 ms earlier; the confirmed save was 36 ms earlier or 2,033 ms later.
+The last arm spent 2,548 ms between commit and ACK. The 10-file result misses
+the no-extra-request target in both orders, despite fewer calls before commit.
+
+The 10-file Form requested more intermediate batch revisions. A requested
+seven submitted pages and seven scoped lower pages versus four of each for B.
+Through settlement, A requested 822 / 821 lower slots versus 778 for B and
+referenced staged IDs 245 / 236 times versus 210, excluding lower exclusions.
+All four referenced the same number of distinct staged IDs (10); returned
+lower hit counts were not retained. Each made 10 automatic writes and one
+manual write. [Request boundaries and procedure](browser-playbook/editing-comparisons-upload.md#hosted-first-manual-save).
+
+In the last two-file arm, 114 ms elapsed before manual PUT dispatch and
+2,434 ms in the fetch. [Backend logs](editing-gap-closure-evidence.md#first-manual-save-crossover-loader-context)
+show a matching 2,427 ms metadata handler; the chart retains the full delay.
+The first A ten-file arm's final automatic caption
+was a different delay: file 10 was readable by ID at 3,627 ms, next read at
+5,707 ms and written at 5,828–5,859 ms. Its final lower page ended later,
+at 6,324 ms. The observed gap alone does not identify the cause.
+
+Keep the [automatic-only repeat](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#study-upload-chart-kupua-only-retained-build-2026-12-22)
+separate: five small cohorts finished earlier and seven larger ones later
+than historical Kupua. The [loader comparison](editing-gap-closure-evidence.md#loader-log-correlation)
+shows substantial throughput variation. The fresh Upload pairs below supersede
+that repeat for the automatic caption chart; they do not compare manual save
+with Kahuna. Its upload jobs completion signal is not a confirmed manual edit.
+
 ## Upload Comparisons and Corpus Build
+
+### Fresh matched automatic caption pairs
+
+22 December 2026: 12 pairs on the same disposable local Grid, using hosted
+Kupua `index-C5b3l4U-.js` and local Kahuna. Fresh equal-length names and JPEG
+comments kept ingest keys and hashes distinct; pixels and byte sizes matched.
+Both apps verified all 1,154 indexed captions and the untouched control.
+These are automatic filename measurements, not manual-save or owning-store
+verification. The corpus grew from 9,651 to 11,959. Times below are seconds.
+
+| Files | First app | Last automatic ACK, Kupua / Kahuna | Loader log span, Kupua / Kahuna |
+| ---: | --- | ---: | ---: |
+| 2 | Kahuna | 2.569 / 1.365 | 0.456 / 0.840 |
+| 2 | Kupua | 2.499 / 1.413 | 0.439 / 0.449 |
+| 10 | Kahuna | 3.818 / 3.727 | 2.319 / 2.796 |
+| 20 | Kupua | 7.330 / 6.285 | 5.229 / 5.015 |
+| 20 | Kahuna | 9.397 / 6.263 | 7.343 / 5.353 |
+| 40 | Kahuna | 11.252 / 14.575 | 9.757 / 12.339 |
+| 40 | Kupua | 17.870 / 12.140 | 14.855 / 10.038 |
+| 60 | Kahuna | 17.887 / 17.871 | 15.401 / 14.460 |
+| 60 | Kupua | 16.348 / 17.553 | 14.374 / 13.413 |
+| 100 | Kahuna | 26.404 / 37.518 | 25.476 / 27.038 |
+| 300 | Kahuna | 77.538 / 172.845 | 71.104 / 68.388 |
+| 500 | Kupua | 129.982 / 611.075 | 121.490 / 113.074 |
+
+The loader span runs from the first backend processing attempt to the last
+logged success. All 24 arms matched their expected counts. At 300 and 500,
+Kahuna's loader spans were shorter even though its final ACKs were much later.
+At 500, its last loader success was at +115.689 s, its last observed loader
+completion at +334.430 s and its last ACK at +611.075 s. These are batch tails,
+not a same-file trace or attribution to a particular client operation.
+
+Kahuna led in all five 2–20-file observations, narrowly at ten. The two
+40-file orders split, with different loader spans; at 60 one pair was
+essentially tied. Kupua led all three 100+ observations. The ten-file pair's
+verification and traffic cutoffs differ; the 300-file Kahuna verifier timed
+out three times before passing. Both ACKs remain valid, with no readback ratio
+for those two rows. The chart's faint Upload dots show the original matched
+pairs, not the intervening Kupua-only repeat.
+
+[Full run records, limits and loader correlation](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#22-december-fresh-matched-upload-refresh)
+· [Controlled first-edit timings](#upload-first-edit-and-save).
+
+<details>
+<summary>Original Upload campaign: setup, historical timings and unpaired cases</summary>
 
 **Clean restart verified:** media-api, Thrall, loader, metadata-editor and
 Kahuna health checks returned 200. Elasticsearch and LocalStack were healthy,
@@ -67,6 +178,8 @@ corpus size before each arm because successful uploads grow the index.
 | Large JPEGs / 2 | Hosted Kupua, then Kahuna | 59,531,183 bytes each; 5,909 then 5,911 indexed | Kupua 1.691 / 7.828 s; Kahuna no storage ACK or loader completion | Kupua 8.006 / 8.521 s (Activity); Kahuna neither observed | Kupua 2/2 indexed at 9.637 s; control unchanged. Kahuna both identities absent from media-api; loader status `PREPARED` on both. Target owning metadata not measured. | Kupua 7 / 42 ms; Kahuna 0 / not measured | Kupua complete, guard restored. Kahuna prepared both files, then two admitted storage PUTs failed; no queue or Description writes. Not a completed timing pair. |
 | Large JPEGs / 10 | Not run | Not measured | Not measured | Not measured | Not measured | Not measured | Parked pending a bounded check of the two-file storage rejection. |
 | Large mixed format / 17, then 34 if qualified | Not run | Not measured | Not measured | Not measured | Not measured | Not measured | Historical 34-file work is linked below. Current non-JPEG admission and the two-file storage rejection are unresolved; no escalation. |
+
+</details>
 
 **Two large JPEGs (21 December).** Same disposable Grid and JPEG control,
 foreground Chrome at 1291 x 915 CSS pixels, DPR 2, synthetic file-input
@@ -119,7 +232,7 @@ is separate: use the same declared ready-peer count and trigger in both apps,
 record remaining uploads and automatic Description writes, and check only the
 captured peers, not images that arrive later. Verify that no automatic
 Description clobbers a manual edit. Keep these clocks separate from upload
-completion. The [arrow run card](browser-playbook/editing-comparisons.md#upload-description-arrows)
+completion. The [arrow run card](browser-playbook/editing-comparisons-upload.md#upload-description-arrows)
 uses one guard for upload, source save and arrow.
 
 | Files / phase | App / order | Source Save to ACK / arrow ready | Actual peers / source writes | Arrow first PUT / last ACK / app finish | Independent peer values / unrelated preservation | Longest frame gap / outcome |
@@ -217,7 +330,7 @@ work. Bound passive follow-up as well as the timed arm.
 The recorder supports explicit long write windows without extending per-read
 timeouts or expanding the exact write allowlist. A new 3,000-file synthetic
 repeat is upload-only, after the 1,000-file bracket; use the
-[upload run card](browser-playbook/editing-comparisons.md#reuse-the-upload-comparator)
+[upload run card](browser-playbook/editing-comparisons-upload.md#reuse-the-upload-comparator)
 for matched budgets and separate readback. The historical hosted run mixed
 embedded-caption and captionless files and had an unconfirmed tail. It is a
 failure-boundary witness, not a clean baseline for this new fixture.

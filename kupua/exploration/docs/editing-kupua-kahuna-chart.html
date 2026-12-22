@@ -27,6 +27,10 @@
   .rail { position:relative; height:21px; background:linear-gradient(to right,#e2efe9 0 50%,#f3e6e0 50% 100%); }
   .rail::before { content:''; position:absolute; left:50%; height:100%; border-left:1px solid #6e7b70; }
   .dot { position:absolute; top:50%; width:10px; height:10px; border-radius:50%; background:currentColor; transform:translate(-50%,-50%); }
+  #first-edit .rail { background:linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 16.666667% 100%; border-right:1px solid var(--line); }
+  #first-edit .rail::before { display:none; }
+  #first-edit .dot { top:70%; }
+  #first-edit .uncapped { top:30%; background:var(--paper); border:2px solid var(--muted); }
   .rail:has(.old-dot) .dot:not(.old-dot) { top:75%; }
   .old-dot { top:25%; border:0; padding:0; opacity:.32; cursor:pointer; }
   .old-dot::before { content:''; position:absolute; inset:-5px; }
@@ -61,6 +65,14 @@
     </div>
     <p>Largest gap between page update callbacks, from the first arrow click to the last arrow ACK. Not a measured click delay.</p>
   </section>
+  <section id="first-edit" aria-labelledby="first-edit-heading">
+    <h2 id="first-edit-heading">Upload · When can I edit the first photo?</h2>
+    <p>Hosted Kupua only, from file selection. Each pair ran in both orders. The first Description had to be correct, visible and writable in the submitted batch. The recorder then edited that same field and waited for the editor to confirm the save.</p>
+    <div class="legend"><span>Earlier is better · seconds</span><span>● 64-row window &nbsp; ○ 200-row window</span></div>
+    <div id="first-edit-plots"></div>
+    <p>All four 10- and 20-file comparisons reached the field 256–442 ms earlier. Two-file results were mixed, including one slow save. The 10-file runs made 15–19 more requests through settlement. This does not measure when all photos were ready.</p>
+    <a href="editing-kupua-kahuna-comparisons.md#upload-first-edit-and-save">Run order, request counts and verification</a>
+  </section>
   <section aria-labelledby="by-volume">
     <h2 id="by-volume">How the gap changes with volume</h2>
     <div class="settings">
@@ -70,7 +82,7 @@
     <div class="row" aria-hidden="true"><span></span><div class="axis"><span>⅛×</span><span>¼×</span><span>½×</span><span>1×</span><span>2×</span><span>4×</span><span>8×</span></div><span>Kupua / Kahuna</span></div>
     <div id="plots" aria-live="polite"></div>
     <p>Log scale centered on parity. Dots beyond the scale are pinned to its edge; the printed ratio is unchanged. Repeats are not averaged. A missing reference clock has no dot or ratio.</p>
-    <p>Label dots compare the current Kupua repeat with the historical Kahuna reference, not a new matched pair. Hover or focus a faint dot to see earlier timings where available.</p>
+    <p>Automatic filename dots use the fresh matched Upload pairs. Faint Upload dots show the original pairs, including the original Kahuna timings. Label dots still compare a Kupua-only repeat against historical Kahuna. Hover or focus a faint dot to see its earlier timings.</p>
   </section>
   <section aria-labelledby="trails">
     <h2 id="trails">Where Kupua trails</h2>
@@ -79,7 +91,8 @@
   </section>
   <section aria-labelledby="limits">
     <h2 id="limits">Incomplete observations</h2>
-    <p>Upload 300 original: Kahuna hit the recorder cutoff. A fresh paired repeat supplies the plotted ACKs. Upload 500 and settled Description arrow 500: Kahuna ACKed all writes but full timed verification was unavailable. Their ACKs are plotted; no verification ratio is shown. Competing arrows 500 is a separate run and verified in both apps.</p>
+    <p>The <a href="editing-kupua-kahuna-comparisons.md#upload-comparisons-and-corpus-build">fresh Upload pairs</a> measure the end of automatic captioning, not first editability. Corpus and loader conditions differed from the original campaign. The 10-file verification windows differed, and the 300-file Kahuna verifier timed out before succeeding; neither row has a readback ratio.</p>
+    <p>Earlier Upload 300: the original Kahuna arm hit the recorder cutoff; the earlier paired repeat supplies the faint ACK dot. Earlier Upload 500 and settled Description arrow 500: Kahuna ACKed all writes but full timed verification was unavailable. Competing arrows 500 is a separate run and verified in both apps.</p>
     <p>The 300-image Search Description overwrite pair and both 500-image orders keep their observed timings. Six Kahuna handlers reached or exceeded one second in each pair. Snapshot overlap is unknown; these are not clean client-speed rankings.</p>
     <p>The two-large-JPEG upload is not plotted: Kupua completed, but Kahuna's storage PUTs failed before loader completion. The large Search selection probes also have no paired timing: they used different target counts and trigger paths, and neither timed a Save.</p>
     <p>Selected paired evidence, not an overall score or a complete transcription. Readback is the first retained exact check, not the instant the index changed. Library readback uses the first exact indexed check; the later owning verification is reported in the campaign evidence. Library opposite-action readiness is a UI observation, not app settlement.</p>
@@ -87,6 +100,20 @@
   </section>
 </main>
 <script>
+  // Milliseconds from selection: 64-row then 200-row, for each milestone.
+  const firstEdits = [
+    [2, '64 first', [3185,3169], [3785,3821]], [2, '200 first', [2896,3323], [5994,3961]],
+    [10, '64 first', [2897,3339], [3510,4010]], [10, '200 first', [2948,3329], [3565,3992]],
+    [20, '64 first', [2930,3200], [3631,3863]], [20, '200 first', [2921,3177], [3588,3959]],
+  ];
+  document.querySelector('#first-edit-plots').innerHTML = ['First editable Description', 'Confirmed manual save'].map((title, i) =>
+    `<div class="workflow"><h3>${title}</h3><div class="row" aria-hidden="true"><span>Files · order</span><div class="axis"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6 s</span></div><span>64 / 200 · change</span></div>` +
+    firstEdits.map(row => {
+      const [current, prior] = row[i + 2];
+      const delta = current - prior;
+      return `<div class="row"><small>${row[0]} · ${row[1]}</small><div class="rail" aria-hidden="true"><span class="dot uncapped" style="left:${prior / 60}%"></span><span class="dot" style="left:${current / 60}%"></span></div><span class="values">${(current / 1000).toFixed(3)} / ${(prior / 1000).toFixed(3)} s · ${Math.abs(delta)} ms ${delta < 0 ? 'earlier' : 'later'}</span></div>`;
+    }).join('') + '</div>').join('');
+
   // Milestones are seconds in Kupua/Kahuna order; null means no comparable retained pair.
   const groups = [
     ['Upload · automatic filename Description', [
@@ -129,8 +156,19 @@
     ['Upload Form · upload + automatic Description + two manual arrows', [
       [100,'Kahuna first',[41.074,49.248],null,[42.973,71.234]], [500,'Kupua first',[164.095,826.689],null,[168.678,1353.398]]]]
   ];
-  // Current Kupua label repeats: ACK, settlement, exact indexed sample, first dispatch.
-  const labelRepeats = {
+  // Fresh paired runs in original chart order: ACK, app receipt, exact indexed sample.
+  const pairedRepeats = {
+    'Upload · automatic filename Description': [
+      [[2.569,1.365],[3.101,1.280],[3.163,2.202]], [[2.499,1.413],[3.024,1.324],[3.655,2.773]],
+      [[3.818,3.727],[4.336,3.680],[4.942,null]],
+      [[7.330,6.285],[7.852,6.039],[8.498,7.050]], [[9.397,6.263],[9.916,6.173],[10.653,7.655]],
+      [[11.252,14.575],[11.771,14.503],[11.920,15.542]], [[17.870,12.140],[18.388,11.839],[19.205,13.076]],
+      [[17.887,17.871],[18.406,17.655],[19.301,19.015]], [[16.348,17.553],[16.868,16.675],[17.797,17.965]],
+      [[26.404,37.518],[26.918,35.417],[27.261,38.920]],
+      [[77.538,172.845],[78.050,164.277],[78.963,null]], [[129.982,611.075],[130.493,591.041],[132.158,654.943]]],
+  };
+  // Current Kupua-only label repeats: ACK, settlement, exact indexed sample, first dispatch.
+  const kupuaRepeats = {
     'Search · add label': [
       [.285,.780,.693,.068], [.429,.779,2.120,.091], [.424,.752,.766,.060],
       [.698,.950,1.774,.130], [.718,1.310,2.149,.114], [1.588,2.218,3.383,.263],
@@ -153,23 +191,25 @@
     plots.innerHTML = groups.map(([name, rows]) => {
       const entries = rows.flatMap((row, rowIndex) => {
         const historical = row[index];
-        const repeat = labelRepeats[name]?.[rowIndex];
-        const kup = repeat ? repeat[index - 2] : historical?.[0];
-        const kah = historical?.[1];
-        return Number.isFinite(kup) ? [{ row, kup, kah, past: repeat && historical ? historical[0] : null }] : [];
+        const paired = pairedRepeats[name]?.[rowIndex];
+        const repeat = kupuaRepeats[name]?.[rowIndex];
+        const [kup, kah] = paired ? paired[index - 2] ?? [] : [repeat ? repeat[index - 2] : historical?.[0], historical?.[1]];
+        const past = (paired || repeat) && historical?.every(Number.isFinite) ? historical : null;
+        return Number.isFinite(kup) ? [{ row, kup, kah, past }] : [];
       });
       if (!entries.length) return '';
       return `<div class="workflow"><h3>${name}</h3>${entries.map(({ row, kup, kah, past }) => {
         const [size, order] = row;
         if (!Number.isFinite(kah)) {
-          return `<div class="row"><small>${size} · ${order}</small><div class="rail" aria-hidden="true"></div><span class="values current-values">${seconds(kup)} / <small>not recorded</small></span></div>`;
+          return `<div class="row"><small>${size} · ${order}</small><div class="rail" aria-hidden="true"></div><span class="values current-values">${seconds(kup)} / <small>no comparable timing</small></span></div>`;
         }
         const ratio = kup / kah;
         if (kup > kah) trailing.push({ name, size, order, delta: kup - kah });
-        const previousDelta = (past ?? kup) - kah;
+        const [oldKup, oldKah] = past ?? [kup, kah];
+        const previousDelta = oldKup - oldKah;
         if (previousDelta > 0) previousTrailing.push({ name, size, order, delta: previousDelta });
-        const oldDot = past === null ? '' : `<button type="button" class="dot old-dot ${past <= kah ? 'kup' : 'kah'}" style="left:${position(past / kah)}%" aria-label="Earlier ${name}, ${size}, ${order}: Kupua ${seconds(past)}, Kahuna ${seconds(kah)}, ${(past / kah).toFixed(2)} times"></button>`;
-        return `<div class="row"><small>${size} · ${order}</small><div class="rail">${oldDot}<span aria-hidden="true" class="dot ${ratio <= 1 ? 'kup' : 'kah'}" style="left:${position(ratio)}%"></span></div><span class="values current-values">${values(kup, kah)}</span>${past === null ? '' : `<span class="values previous-values">${values(past, kah)}</span>`}</div>`;
+        const oldDot = past === null ? '' : `<button type="button" class="dot old-dot ${oldKup <= oldKah ? 'kup' : 'kah'}" style="left:${position(oldKup / oldKah)}%" aria-label="Earlier ${name}, ${size}, ${order}: Kupua ${seconds(oldKup)}, Kahuna ${seconds(oldKah)}, ${(oldKup / oldKah).toFixed(2)} times"></button>`;
+        return `<div class="row"><small>${size} · ${order}</small><div class="rail">${oldDot}<span aria-hidden="true" class="dot ${ratio <= 1 ? 'kup' : 'kah'}" style="left:${position(ratio)}%"></span></div><span class="values current-values">${values(kup, kah)}</span>${past === null ? '' : `<span class="values previous-values">${values(oldKup, oldKah)}</span>`}</div>`;
       }).join('')}</div>`;
     }).join('');
     losses.innerHTML = rank(trailing);

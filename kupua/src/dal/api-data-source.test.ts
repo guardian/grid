@@ -179,6 +179,44 @@ describe("API query forwarding", () => {
     await expect(source.searchAfter(scope, null, null, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it.each([
+    { otherCount: 1_200, firstLength: 64 },
+    { otherCount: 150, firstLength: 200 },
+  ])("reads a first page of up to $firstLength rows with $otherCount other uploads", async ({ otherCount, firstLength }) => {
+    const batchIds = ["a".repeat(40), "b".repeat(40)];
+    const otherIds = Array.from({ length: otherCount }, (_, index) => `other-${index}`);
+    const calls = stubMediaApi({
+      "/images/count": body => ({ total: body.ids ? batchIds.length : otherCount }),
+      "/images/search-after": body => {
+        if (body.ids) return { data: batchIds.map(entity), total: batchIds.length };
+        const cursor = body.sortValues as SortValues | undefined;
+        const start = cursor ? Number(cursor[0]) + 1 : 0;
+        const page = otherIds.slice(start, start + Number(body.length));
+        return { data: page.map(entity), sortValues: page.map((id, index) => [start + index, id]), total: otherCount };
+      },
+    });
+    const source = new ApiDataSource();
+    const scope = { length: 200, recentUploadScope: {
+      key: "upload:page:submitted", uploadedBy: "uploader@example.invalid", combined: true,
+      batch: { key: "upload:submitted", revision: 1, ids: batchIds, submittedOrder: true },
+    } };
+    const first = await source.searchAfter({ ...scope, initialUploadPageLength: 64 }, null);
+    const lowerLength = firstLength - batchIds.length;
+    expect(first.uploadSections).toEqual({ batch: 2, other: otherCount });
+    expect(first.total).toBe(otherCount + batchIds.length);
+    expect(first.hits.map(image => image.id)).toEqual([...batchIds, ...otherIds.slice(0, lowerLength)]);
+    expect(calls.filter(call => !call.body.ids).map(call => [call.path, call.body.q])).toEqual([
+      ["/images/count", batchIds.map(id => `-id:"${id}"`).join(" ")],
+      ["/images/search-after", batchIds.map(id => `-id:"${id}"`).join(" ")],
+    ]);
+    expect(calls.at(-1)?.body.length).toBe(lowerLength);
+    if (firstLength === 64) {
+      const next = await source.searchAfter(scope, first.sortValues.at(-1)!);
+      expect(calls.at(-1)?.body).toMatchObject({ length: 200, sortValues: [61, "other-61"] });
+      expect(next.hits.map(image => image.id)).toEqual(otherIds.slice(62, 262));
+    }
+  });
+
   it("qualifies every other-upload read with the open batch exclusion, including pages beyond 50", async () => {
     const excludedIds = ["a".repeat(40), "b".repeat(40)];
     const calls = stubMediaApi({

@@ -8,6 +8,9 @@
     hosted: 'https://media.local.dev-gutools.co.uk',
   };
   const readNames = ['mget', 'search-after', 'window', 'rank', 'sort-profile', 'keys', 'count', 'aggregations'];
+  const firstSaveValue = 'Synthetic manual first upload save';
+  const firstSaveCounts = new Set([2, 10, 20]);
+  const firstSaveQuietMs = 500;
 
   function inspectRows(rows, files, descriptions = new Map(), bylines = new Map()) {
     const result = { returned: 0, exact: 0, raw: 0, source: 0, expected: files.size };
@@ -79,8 +82,9 @@
     return file.size > 0 && fileTypes.has(extension) && fileTypes.get(extension) === file.type;
   }
 
-  function createGuard({ files, mode, maxMs, overlapPrefix, onDescriptionAck }) {
+  function createGuard({ files, mode, maxMs, overlapPrefix, onDescriptionAck, firstManualSave = false }) {
     if (!['vite', 'hosted', 'kahuna'].includes(mode) || !files?.size || files.size > maxFiles ||
+        (firstManualSave && (mode !== 'hosted' || !firstSaveCounts.has(files.size) || overlapPrefix !== undefined)) ||
         !Number.isFinite(maxMs) || maxMs <= 0 || maxMs > maxWriteBudgetMs) throw Error('Invalid upload comparison budget');
     const bridge = window.__mixedFetchBridge;
     if (!bridge?.original || !bridge.relay) throw Error('Install the startup fetch relay first');
@@ -108,7 +112,10 @@
     const metadataOrigin = mode === 'vite' ? origins.vite : origins.metadata;
     const metadataPrefix = mode === 'vite' ? '/grid-local-metadata' : '';
     const readPaths = new Set(readNames.map(name => `${apiPrefix}/images/${name}`));
+    const stagedExclusions = firstManualSave ? new Set([...files.keys()].map(id => `-id:"${id}"`)) : undefined;
+    const ordinals = firstManualSave ? new Map([...files.keys()].map((id, index) => [id, index + 1])) : undefined;
     let installed = false, armed = false, controlled = false, startedAt, startEpoch;
+    let readPending = 0, lastRequestEnd = 0, sourceAck, filenameAck;
 
     const reject = () => { stats.trips++; throw Error('Upload comparison guard refused request'); };
     const parse = body => { try { return JSON.parse(body); } catch { return undefined; } };
@@ -124,10 +131,32 @@
         const owning = url.pathname.match(new RegExp(`^${metadataPrefix}/metadata/([a-f0-9]{40})(?:/metadata)?$`));
         if (armed && method === 'GET' && url.origin === api && image && files.has(image[1])) return { kind: 'image', ids: [image[1]], read: true };
         if (armed && method === 'GET' && url.origin === metadataOrigin && owning && files.has(owning[1])) return { kind: 'owning', ids: [owning[1]], read: true };
+        if (armed && firstManualSave) {
+          if (method === 'GET' && url.origin === api && image) return { kind: 'image', ids: [image[1]], read: true };
+          if (method === 'GET' && url.origin === metadataOrigin && owning) return { kind: 'owning', ids: [owning[1]], read: true };
+          return { kind: 'otherRead', ids: [], read: true };
+        }
         return undefined;
       }
       if (method === 'POST' && url.origin === api && readPaths.has(url.pathname) && !url.search) {
         const payload = parse(body);
+        if (armed && firstManualSave) {
+          const route = url.pathname.split('/').at(-1);
+          const ids = Array.isArray(payload?.ids) ? payload.ids.filter(id => typeof id === 'string') : [];
+          const length = Number.isInteger(payload?.length) && payload.length >= 0 ? payload.length : undefined;
+          if (['count', 'search-after', 'window'].includes(route)) {
+            if (ids.length && ids.every(id => files.has(id))) {
+              return { kind: route === 'count' ? 'submittedCount' : 'submittedPage', ids, length, read: true };
+            }
+            const terms = typeof payload?.q === 'string' && payload.q.trim().split(/\s+/).filter(Boolean);
+            if (!ids.length && typeof payload?.uploadedBy === 'string' && payload.uploadedBy && terms &&
+                terms.every(term => stagedExclusions.has(term))) {
+              return { kind: route === 'count' ? 'otherCount' : 'otherPage', ids, length, read: true,
+                scoped: terms.length > 0, exclusions: terms.length };
+            }
+          }
+          return { kind: route, ids, length, read: true };
+        }
         return armed && url.pathname === `${apiPrefix}/images/mget` && Array.isArray(payload?.ids)
           ? { kind: 'mget', ids: payload.ids, read: true } : undefined;
       }
@@ -171,6 +200,7 @@
     }
 
     function planDescription({ kind, ids, value, duringUpload }) {
+      if (firstManualSave) return false;
       const source = descriptionPlans.get('source');
       const ready = (route, id) => attempts.get(`${route}:${id}`) >= 200 && attempts.get(`${route}:${id}`) < 300;
       const loaderComplete = completedIds.size === files.size;
@@ -187,6 +217,20 @@
       descriptionPlans.set(kind, { ids: new Set(ids), value });
       manualPhase = kind;
       return true;
+    }
+
+    function planFirstSave(id) {
+      if (!firstManualSave || !armed || !ownsTransport() || stats.trips || stats.failed ||
+          performance.now() - startedAt > maxMs || descriptionPlans.has('source') ||
+          !acknowledged('description', id) || [...files.values()].some(file => file.name.replace(/\.[^.]+$/, '') === firstSaveValue)) return false;
+      descriptionPlans.set('source', { ids: new Set([id]), value: firstSaveValue });
+      manualPhase = 'source';
+      return true;
+    }
+
+    function acknowledged(kind, id) {
+      const status = attempts.get(`${kind}:${id}`);
+      return status >= 200 && status < 300;
     }
 
     function planByline({ kind, ids, value, pendingRange = [1, 2999] }) {
@@ -221,18 +265,26 @@
       requests.push(entry);
       if (progressByKind[entry.kind]) progressByKind[entry.kind].pending++;
       if (!entry.read) pending.add(entry);
+      else if (firstManualSave) readPending++;
       return entry;
     }
 
     function recordStatus(entry, body) {
       entry.completed = body?.data?.status === 'COMPLETED';
-      if (entry.completed) for (const id of entry.ids) completedIds.add(id);
+      if (entry.completed) {
+        if (firstManualSave) entry.completedObserved = performance.now() - startedAt;
+        for (const id of entry.ids) completedIds.add(id);
+      }
     }
 
     function finish(entry, status, body, finalUrl) {
       if (!entry || entry.end !== undefined) return;
       entry.end = performance.now() - startedAt;
       entry.status = status;
+      if (firstManualSave) {
+        lastRequestEnd = entry.end;
+        if (entry.read) readPending--;
+      }
       const progress = progressByKind[entry.kind];
       if (progress) {
         progress.pending--;
@@ -246,6 +298,10 @@
         if (status < 200 || status >= 300 || finalUrl && new URL(finalUrl, location.href).href !== new URL(entry.url, location.href).href) stats.failed = true;
         for (const id of entry.ids) attempts.set(`${entry.kind}:${id}`, status);
         if (entry.kind === 'arrow' && status >= 200 && status < 300) onDescriptionAck?.();
+        if (firstManualSave && status >= 200 && status < 300) {
+          if (entry.kind === 'source') sourceAck = entry.end;
+          if (entry.kind === 'description') filenameAck = { ms: entry.end, ordinal: ordinals.get(entry.ids[0]) };
+        }
       }
       if (entry.kind === 'prepare' && status === 200 && body) {
         for (const id of entry.ids) {
@@ -263,7 +319,7 @@
       if (resource instanceof Request && !['GET', 'HEAD'].includes(method)) return reject();
       const plan = classify(resource, method, options.body, options.headers);
       const entry = begin(plan);
-      if (entry) entry.url = String(resource);
+      if (entry && !entry.read) entry.url = String(resource);
       try {
         if (entry?.kind === 'storage' && heldIds.has(entry.ids[0])) {
           const remaining = 15000 - (performance.now() - startedAt);
@@ -285,7 +341,11 @@
           if (entry?.kind === 'status' && response.ok) void response.clone().json().then(body => recordStatus(entry, body), () => {});
         }
         return response;
-      } catch (error) { finish(entry, 0); throw error; }
+      } catch (error) {
+        if (firstManualSave && entry && (options.signal?.aborted || resource instanceof Request && resource.signal.aborted)) entry.aborted = true;
+        finish(entry, 0);
+        throw error;
+      }
     }
 
     function guardedOpen(method, url, ...rest) {
@@ -302,7 +362,7 @@
       const entry = begin(classify(state.url, state.method, body, state.headers));
       if (entry?.kind === 'storage' && heldIds.has(entry.ids[0])) { finish(entry, 0); return reject(); }
       if (entry) {
-        entry.url = String(state.url);
+        if (!entry.read) entry.url = String(state.url);
         const settle = () => {
           if (this.readyState !== 4 || entry.end !== undefined) return;
           let data;
@@ -320,8 +380,12 @@
 
     return {
       planDescription,
+      planFirstSave,
       planByline,
-      hasDescriptionAck(id) { const status = attempts.get(`description:${id}`); return status >= 200 && status < 300; },
+      hasDescriptionAck(id) { return acknowledged('description', id); },
+      elapsed() { return performance.now() - startedAt; },
+      active() { return ownsTransport() && !stats.trips && !stats.failed && performance.now() - startedAt <= maxMs; },
+      stop() { stats.failed = true; },
       install() {
         if (installed || bridge.dispatch || window.fetch !== appFetch || xhr.open !== original.open || xhr.send !== original.send || xhr.setRequestHeader !== original.setRequestHeader) throw Error('Transport already changed');
         bridge.dispatch = guardedFetch;
@@ -337,14 +401,42 @@
         if (passed) { stats.trips = 0; controlled = true; }
         return passed;
       },
-      arm() { if (!ownsTransport() || !controlled || armed || stats.trips || stats.failed) throw Error('Guard not ready'); startedAt = performance.now(); startEpoch = Date.now(); armed = true; },
+      arm() { if (!ownsTransport() || !controlled || armed || stats.trips || stats.failed) throw Error('Guard not ready'); startedAt = performance.now(); startEpoch = Date.now(); armed = true; return startedAt; },
+      firstSaveTimings() { return { sourceAck, filenameAck, readPending, lastRequestEnd }; },
+      firstSaveVolume(commitAt, settledAt) {
+        const summarize = until => {
+          if (until === undefined) return null;
+          const routes = new Map(), ids = new Set();
+          for (const entry of requests) {
+            if (entry.start >= until) continue;
+            const route = entry.scoped === undefined ? entry.kind : `${entry.kind}:${entry.scoped ? 'scoped' : 'unscoped'}`;
+            if (!routes.has(route)) routes.set(route, { requests: 0, idRefs: 0, ids: new Set(), pageSlots: 0, exclusionRefs: 0,
+              succeeded: 0, failed: 0, aborted: 0, pending: 0 });
+            const row = routes.get(route);
+            row.requests++;
+            row.idRefs += entry.ids.length;
+            row.pageSlots += entry.length ?? 0;
+            row.exclusionRefs += entry.exclusions ?? 0;
+            for (const id of entry.ids) { row.ids.add(id); ids.add(id); }
+            if (entry.end === undefined || entry.end >= until) row.pending++;
+            else if (entry.aborted) row.aborted++;
+            else if (entry.status >= 200 && entry.status < 300) row.succeeded++;
+            else row.failed++;
+          }
+          return { distinctIds: ids.size, routes: Object.fromEntries([...routes].map(([route, { ids, ...row }]) =>
+            [route, { ...row, distinctIds: ids.size, stagedOrdinals: [...ids].map(id => ordinals.get(id)).filter(Boolean).sort((a, b) => a - b) }])) };
+        };
+        return { beforeCommit: summarize(commitAt), throughSettlement: summarize(settledAt) };
+      },
       progress() {
         return { ...stats, pending: pending.size, elapsedMs: performance.now() - startedAt,
           byKind: { ...progressByKind, status: { ...progressByKind.status, completed: completedIds.size } } };
       },
-      snapshot() {
+      snapshot(firstId) {
         const byKind = {};
-        for (const kind of ['prepare', 'storage', 'queued', 'status', 'image', 'owning', 'mget', 'description', 'source', 'arrow', 'arrowSource', 'bylineSource', 'bylineArrow']) {
+        const kinds = ['prepare', 'storage', 'queued', 'status', 'image', 'owning', 'mget', 'description', 'source', 'arrow', 'arrowSource', 'bylineSource', 'bylineArrow'];
+        if (firstManualSave) kinds.push('submittedCount', 'submittedPage', 'otherCount', 'otherPage');
+        for (const kind of kinds) {
           const entries = requests.filter(entry => entry.kind === kind);
           const completed = new Map();
           for (const entry of entries.filter(entry => entry.completed)) {
@@ -367,8 +459,14 @@
         const tail = lastDescription ? requests.filter(entry => entry.ids.includes(lastDescription.ids[0]) && ['status', 'image', 'owning', 'mget', 'description'].includes(entry.kind))
           .map(entry => ({ kind: entry.kind, start: Math.round(entry.start), end: entry.end === undefined ? null : Math.round(entry.end),
             status: entry.status ?? null, ...(entry.kind === 'status' && { completed: entry.completed === true }) })) : null;
+        const trace = firstManualSave ? requests.filter(entry =>
+          ['otherCount', 'otherPage'].includes(entry.kind) || firstId && entry.ids.includes(firstId))
+          .map(entry => ({ kind: entry.kind, startMs: Math.round(entry.start), endMs: entry.end === undefined ? null : Math.round(entry.end),
+            status: entry.status ?? null, ...(entry.completedObserved !== undefined && { completedObservedMs: Math.round(entry.completedObserved) }),
+            ...(entry.scoped !== undefined && { batchScoped: entry.scoped }), ...(entry.length !== undefined && { length: entry.length }) })) : undefined;
         return { ...stats, pending: pending.size, heldStorage: requests.filter(entry => entry.held).length,
-          startEpoch, elapsedMs: startedAt === undefined ? null : Math.round(performance.now() - startedAt), byKind, tail };
+          startEpoch, elapsedMs: startedAt === undefined ? null : Math.round(performance.now() - startedAt), byKind, tail,
+          ...(firstManualSave && { firstSaveTrace: trace }) };
       },
       cleanup({ settled } = {}) {
         if (!settled || pending.size) return { restored: false, pending: pending.size };
@@ -409,14 +507,47 @@
       ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value);
   }
 
+  const sortedJSON = value => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
+
+  function submittedDescription(cell, id, files) {
+    const input = cell?.querySelector('[data-measured-field="metadata_description"] textarea');
+    const props = input?.[Object.keys(input).find(key => key.startsWith('__reactProps'))];
+    let fiber = input?.[Object.keys(input).find(key => key.startsWith('__reactFiber'))];
+    if (fiber?.memoizedProps !== props && fiber?.alternate?.memoizedProps === props) fiber = fiber.alternate;
+    if (!fiber || fiber.memoizedProps !== props) return;
+    let batch, editor;
+    for (; fiber && !(batch && editor); fiber = fiber.return) {
+      const provided = fiber.memoizedProps?.value;
+      if (provided?.key?.startsWith?.('upload:') && Array.isArray(provided.ids)) batch = provided;
+      for (let context = fiber.dependencies?.firstContext; context; context = context.next) {
+        const value = context.memoizedValue;
+        if (value?.key?.startsWith?.('upload:') && Array.isArray(value.ids)) batch = value;
+        if (typeof value?.getState === 'function' && typeof value.getState()?.latestSingle === 'function') editor = value;
+      }
+    }
+    if (!editor || !batch?.ids.includes(id) || !batch.ids.every(member => files.has(member))) return;
+    return { input, editor };
+  }
+
+  function writableInViewport(input) {
+    if (input.readOnly || input.matches(':disabled,[aria-disabled="true"]') ||
+        !input.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const rect = input.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+    return left < right && top < bottom && document.elementFromPoint((left + right) / 2, (top + bottom) / 2) === input;
+  }
+
   function createRecorder(options) {
     const { mode, count, controlId, emergencyMaxMs = options?.maxMs ?? 300000,
       reportAfterMs = Math.min(120000, emergencyMaxMs), bootstrap = false, descriptionArrows = false,
-      competingByline = false, overlapPrefix } = options ?? {};
+      competingByline = false, firstManualSave = false, overlapPrefix } = options ?? {};
     const bridge = window.__mixedFetchBridge;
     const permitted = options?.confirmedDisposableLocal === true && options?.confirmedCaptionless === true &&
       options?.confirmedNoPresets === true && options?.confirmedIdle === true;
-    if (!permitted || typeof bootstrap !== 'boolean' || typeof descriptionArrows !== 'boolean' || typeof competingByline !== 'boolean' ||
+    if (!permitted || typeof bootstrap !== 'boolean' || typeof descriptionArrows !== 'boolean' || typeof competingByline !== 'boolean' || typeof firstManualSave !== 'boolean' ||
+      (firstManualSave && (mode !== 'hosted' || !firstSaveCounts.has(count) || bootstrap || descriptionArrows || overlapPrefix !== undefined)) ||
       (competingByline && (!descriptionArrows || count < 3 || overlapPrefix !== undefined)) ||
       (descriptionArrows && (bootstrap || count < 2)) || !['vite', 'hosted', 'kahuna'].includes(mode) || !Number.isInteger(count) || count < 1 || count > maxFiles ||
       (overlapPrefix !== undefined && (!descriptionArrows || !Number.isInteger(overlapPrefix) || overlapPrefix < 2 || overlapPrefix >= count || emergencyMaxMs <= 15000)) ||
@@ -428,7 +559,7 @@
         mode === 'hosted' && (location.origin !== origins.hosted || new URL(window.__KUPUA_CONFIG__?.mediaApiUri ?? location.href).origin !== origins.api || window.angular) ||
         mode === 'kahuna' && (location.origin !== origins.hosted || !window.angular || window._clientConfig?.shouldUploadStraightToBucket !== true)) throw Error('Unexpected application or data mode');
     if (mode !== 'kahuna' && window.fetch === bridge.relay) throw Error('Application transport did not capture the startup relay');
-    const verificationMaxMs = verificationBudget(count, descriptionArrows);
+    const verificationMaxMs = verificationBudget(count, descriptionArrows || firstManualSave);
     const api = mode === 'vite' ? `${origins.vite}/api` : origins.api;
     const loader = mode === 'vite' ? `${origins.vite}/grid-local-loader` : origins.loader;
     const native = bridge.original;
@@ -440,21 +571,53 @@
     let bylineRecipients;
     let scheduledByline, triggerByline;
     let sourceId, peerCount;
-    let guard, prepared = false, started = false, busy = false, baseline, metrics, finalResult, reportingCheckpoint;
+    let guard, prepared = false, started = false, busy = false, baseline, controlRaw, controlSource, metrics, finalResult, reportingCheckpoint;
+    const first = { fields: new Map() };
+    const firstSummary = () => {
+      const { sourceAck, filenameAck } = guard?.firstSaveTimings() ?? {};
+      const relative = ms => ms === undefined ? null : Math.round(ms);
+      const epoch = ms => first.start === undefined || ms === undefined ? null : Math.round(performance.timeOrigin + first.start + ms);
+      const ordinal = id => id ? [...files.keys()].indexOf(id) + 1 : null;
+      const confirmed = first.observation === 'observed' ? first.receiptMs : undefined;
+      return {
+        submittedOrdinal: ordinal(first.id), fieldOrdinal: ordinal(first.id), sourceOrdinal: ordinal(first.commitAt === undefined ? undefined : first.id),
+        submittedRowMs: relative(first.fields.get(first.id)?.row), editableMs: relative(first.editableMs),
+        bothEditableMs: relative(first.bothEditableMs), commitMs: relative(first.commitAt),
+        putAckMs: relative(sourceAck), receiptMs: relative(first.receiptMs), confirmedSaveMs: relative(confirmed),
+        settlementMs: relative(first.settledAt),
+        lastFilenameAckMs: relative(filenameAck?.ms), lastFilenameAckOrdinal: filenameAck?.ordinal ?? null,
+        peerAcknowledgedAtCommit: first.peerAcknowledged === undefined ? null : first.peerAcknowledged > 0,
+        peersAcknowledgedAtCommit: first.peerAcknowledged ?? null,
+        peerFields: [...files.keys()].flatMap((id, index) => {
+          if (id === first.id) return [];
+          const item = first.fields.get(id);
+          return [{ ordinal: index + 1, submittedRowMs: relative(item?.row),
+            visibleEditableMs: relative(item?.editable), visibleAtCommit: first.visibleAtCommit?.has(id) ?? null }];
+        }),
+        epochs: { selection: epoch(0), editable: epoch(first.editableMs), commit: epoch(first.commitAt), putAck: epoch(sourceAck),
+          receipt: epoch(first.receiptMs), confirmedSave: epoch(confirmed), lastFilenameAck: epoch(filenameAck?.ms),
+          appFinish: epoch(metrics?.receiptMs ?? undefined), settlement: epoch(first.settledAt) },
+        receiptObservation: first.observation ?? null, stopped: first.stopped ?? null,
+      };
+    };
 
     const requestImagePage = (requested, verificationSignal, timeoutMs = readTimeoutMs) =>
       native.call(window, `${api}/images/mget`, { method: 'POST', credentials: 'include', redirect: 'error',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: requested }),
         signal: verificationSignal ? AbortSignal.any([verificationSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
       const readImages = ids => readImagePages(ids, imageReadSize, requested => requestImagePage(requested));
-    const exactOwning = async (id, expected, signal) => {
+    const readOwning = async (id, signal) => {
       const response = await native.call(window, `${origins.metadata}/metadata/${id}`, {
         credentials: 'include', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(readTimeoutMs)]),
       });
       const resource = response.ok ? (await response.json()).data?.metadata : null;
-      return resource?.uri === `${origins.metadata}/metadata/${id}/metadata` && resource.data &&
-        Object.keys(resource.data).length === (bylines.has(id) ? 2 : 1) && resource.data.description === expected &&
-        resource.data.byline === bylines.get(id);
+      return resource?.uri === `${origins.metadata}/metadata/${id}/metadata` && resource.data || undefined;
+    };
+    const exactOwning = async (id, expected, signal) => {
+      const data = await readOwning(id, signal);
+      return data &&
+        Object.keys(data).length === (bylines.has(id) ? 2 : 1) && data.description === expected &&
+        data.byline === bylines.get(id);
     };
     const mountedSource = (id, fieldName = 'description') => {
       const label = fieldName === 'description' ? 'Description' : 'Byline';
@@ -512,6 +675,69 @@
     };
     const arrowFrames = () => metrics?.arrow && { ...metrics.arrow, maxGapMs: Math.round(metrics.arrow.maxGapMs) };
     const matches = result => result.returned === count && result.exact === count && result.raw === count && result.source === count;
+    const filename = id => files.get(id).name.replace(/\.[^.]+$/, '');
+    const stopFirst = reason => {
+      first.stopped = reason;
+      guard.stop();
+    };
+    function observeFirst() {
+      const visible = new Map();
+      for (const cell of document.querySelectorAll('[data-measured-cell][data-image-id]')) {
+        const id = cell.dataset.imageId;
+        if (!files.has(id)) continue;
+        const mounted = submittedDescription(cell, id, files);
+        if (!mounted) continue;
+        let item = first.fields.get(id);
+        if (!item) first.fields.set(id, item = { row: guard.elapsed() });
+        const manualSource = id === first.id && first.commitAt !== undefined;
+        if (mounted.input.value !== (manualSource ? firstSaveValue : filename(id)) ||
+            !writableInViewport(mounted.input)) continue;
+        if (!manualSource) item.editable ??= guard.elapsed();
+        if (!first.id) { first.id = id; first.editableMs = item.editable; }
+        visible.set(id, mounted);
+      }
+      if (count === 2 && visible.size === count) first.bothEditableMs ??= guard.elapsed();
+      const source = visible.get(first.id);
+      if (first.commitAt === undefined && source && guard.hasDescriptionAck(first.id)) {
+        const { input, editor } = source;
+        if (!guard.planFirstSave(first.id)) return stopFirst('manual save guard refused');
+        try {
+          input.focus({ preventScroll: true });
+          if (document.activeElement !== input || !writableInViewport(input) || input.value !== filename(first.id)) {
+            return stopFirst('manual save could not focus the submitted field');
+          }
+          first.editor = editor;
+          first.previous = editor.getState().latestSingle(first.id, 'metadata_description')?.id ?? -1;
+          first.peerAcknowledged = [...files.keys()].filter(id => id !== first.id && guard.hasDescriptionAck(id)).length;
+          first.visibleAtCommit = new Set(visible.keys());
+          descriptions.set(first.id, firstSaveValue);
+          first.commitAt = guard.elapsed();
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, firstSaveValue);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.blur();
+        } catch { stopFirst('manual save could not be dispatched'); }
+      }
+      if (first.editor && first.receiptMs === undefined) {
+        const save = first.editor.getState().latestSingle(first.id, 'metadata_description');
+        if (!save || save.id <= first.previous) return;
+        const { fieldId, action, value, targetIds } = save.intent ?? {};
+        if (fieldId !== 'metadata_description' || action !== 'overwrite' || value !== firstSaveValue ||
+            targetIds?.length !== 1 || targetIds[0] !== first.id || (first.receiptId !== undefined && first.receiptId !== save.id)) {
+          return stopFirst('manual save receipt mismatch');
+        }
+        first.receiptId = save.id;
+        if (save.state !== 'finished') return;
+        const [item] = save.items;
+        if (save.message || save.excluded || save.items.length !== 1 || item?.imageId !== first.id ||
+            item.state !== 'accepted-awaiting-visibility' || item.result?.outcome !== 'acknowledged' ||
+            !['observed', 'deadline', 'unavailable'].includes(item.observation) || guard.progress().byKind.source.ok !== 1) {
+          return stopFirst('manual save not acknowledged by the editor');
+        }
+        first.receiptMs = guard.elapsed();
+        first.observation = item.observation;
+      }
+    }
+
     const verify = async (verificationSignal = AbortSignal.timeout(verificationMaxMs)) => {
       const startedMs = Math.round(performance.now() - metrics.start);
       if (bootstrap) {
@@ -531,7 +757,14 @@
       const control = rows.find(row => row?.data?.id === controlId);
       const targets = rows.filter(row => row?.data?.id !== controlId);
       const checked = inspectRows(targets, files, descriptions, bylines);
-      if (descriptions.size && matches(checked)) {
+      if (firstManualSave && matches(checked)) {
+        const [owning, ...exact] = await Promise.all([readOwning(controlId, verificationSignal),
+          ...targets.map(row => exactOwning(row.data.id, descriptions.get(row.data.id) ?? filename(row.data.id), verificationSignal))]);
+        checked.owningExact = exact.filter(Boolean).length;
+        checked.controlOwningUnchanged = sortedJSON(owning) === controlRaw;
+        checked.controlSourceUnchanged = control?.data?.source?.size === controlSource &&
+          control?.data?.source?.mimeType === 'image/jpeg';
+      } else if (descriptions.size && matches(checked)) {
         checked.unrelatedPreserved = targets.filter(row => unchanged.has(row.data.id) &&
           withoutDescription(row, competingByline) === unchanged.get(row.data.id)).length;
         checked.owningExact = 0;
@@ -548,6 +781,8 @@
       (!withinWriteWindow || state.elapsedMs <= emergencyMaxMs) && metrics.seen &&
       metrics.receiptMs !== null && !metrics.hidden && state.byKind.prepare.ok === (mode === 'kahuna' ? 1 : count) &&
       state.byKind.storage.ok === count && state.byKind.queued.ok === count && state.byKind.description.ok === count &&
+      (!firstManualSave || first.receiptMs !== undefined && state.byKind.source.ok === 1 &&
+        (!withinWriteWindow || guard.active() && document.hasFocus() && !guard.firstSaveTimings().readPending)) &&
       (!descriptionArrows || peerCount !== undefined && state.byKind.source.ok === 1 && state.byKind.arrow.ok === peerCount) &&
       (!competingByline || bylineRecipients !== undefined && state.byKind.bylineSource.ok === 1 && state.byKind.bylineArrow.ok === bylineRecipients) &&
       state.byKind.status.completed === count && !state.byKind.status.pending && !state.byKind.status.failed &&
@@ -586,6 +821,11 @@
               controlRaw: control.userMetadata?.data?.metadata?.data };
             const positive = inspectRows(controlRows, new Map([[controlId, controlFile]]));
             if (typeof description !== 'string' || !description || !controlFile.size || positive.exact !== 1 || positive.raw !== 1 || positive.source !== 1) return { ready: false, reason: 'control does not exercise verifier' };
+            if (firstManualSave) {
+              controlRaw = sortedJSON(await readOwning(controlId, AbortSignal.timeout(readTimeoutMs)));
+              if (!controlRaw || controlRaw !== sortedJSON(controlFile.controlRaw)) return { ready: false, reason: 'owning control unavailable or stale' };
+              controlSource = controlFile.size;
+            }
           }
           const absent = await readImages([...files.keys()]);
           if (absent.length) return { ready: false, reason: 'image already indexed', found: absent.length };
@@ -599,7 +839,7 @@
             if (again.length !== 1 || again[0]?.data?.id !== controlId || controlSignature(again[0]) !== baseline) return { ready: false, reason: 'control changed' };
           }
           if (!await containConnections()) return { ready: false, reason: 'connection containment' };
-          guard = createGuard({ files, mode, maxMs: emergencyMaxMs, overlapPrefix,
+          guard = createGuard({ files, mode, maxMs: emergencyMaxMs, overlapPrefix, firstManualSave,
             onDescriptionAck: () => { if (triggerByline) queueMicrotask(triggerByline); } });
           guard.install();
           if (!await guard.control()) { guard.cleanup({ settled: true }); return { ready: false, reason: 'guard control' }; }
@@ -612,13 +852,21 @@
         if (!prepared || started || busy || document.visibilityState !== 'visible') return { started: false };
         const targets = [...document.querySelectorAll('input[type=file]')].filter(element => element !== input && !element.disabled);
         if (targets.length !== 1) return { started: false, reason: 'upload input unavailable' };
-        try { guard.arm(); } catch { return { started: false, reason: 'guard not ready' }; }
+        if (!firstManualSave) {
+          try { guard.arm(); } catch { return { started: false, reason: 'guard not ready' }; }
+        } else if (!document.hasFocus()) return { started: false, reason: 'foreground required' };
         const transfer = new DataTransfer();
         for (const file of files.values()) transfer.items.add(file);
         const names = new Set([...files.values()].map(file => file.name));
         targets[0].files = transfer.files;
-        metrics = { start: performance.now(), active: true, seen: false, receiptMs: null, hidden: false, last: null, gaps100: 0, maxGap: 0, uploaded: null, errors: null };
-        metrics.visibility = () => { if (document.visibilityState !== 'visible') metrics.hidden = true; };
+        metrics = { start: firstManualSave ? undefined : performance.now(), active: true, seen: false,
+          receiptMs: null, hidden: false, last: null, gaps100: 0, maxGap: 0, uploaded: null, errors: null };
+        metrics.visibility = () => {
+          if (document.visibilityState !== 'visible') {
+            metrics.hidden = true;
+            if (firstManualSave) stopFirst('foreground lost');
+          }
+        };
         addEventListener('visibilitychange', metrics.visibility);
         const frame = now => {
           if (!metrics.active) return;
@@ -653,10 +901,26 @@
             const completed = label.match(/(?:^|[:,]\s+)([\d,]+) just uploaded\b/i)?.[1];
             if (metrics.seen && completed === count.toLocaleString()) metrics.receiptMs ??= Math.round(performance.now() - metrics.start);
           }
-          if ((!descriptionArrows && metrics.receiptMs !== null) || performance.now() - metrics.start > emergencyMaxMs) stopMonitor();
+          if (firstManualSave) {
+            if (!guard.active()) first.stopped ??= 'guard inactive or write deadline';
+            else if (!document.hasFocus()) stopFirst('foreground lost');
+            else try {
+              observeFirst();
+              const elapsed = guard.elapsed(), { lastRequestEnd } = guard.firstSaveTimings();
+              if (settled(guard.progress()) &&
+                  elapsed - Math.max(lastRequestEnd, first.receiptMs, metrics.receiptMs) >= firstSaveQuietMs) first.settledAt = elapsed;
+            } catch { stopFirst('submitted field or receipt observer failed'); }
+          }
+          if (firstManualSave && first.settledAt !== undefined) return;
+          if (firstManualSave ? first.stopped
+            : !descriptionArrows && metrics.receiptMs !== null || performance.now() - metrics.start > emergencyMaxMs) stopMonitor();
           else metrics.frame = requestAnimationFrame(frame);
         };
         metrics.frame = requestAnimationFrame(frame);
+        if (firstManualSave) {
+          try { metrics.start = first.start = guard.arm(); }
+          catch { stopMonitor(); return { started: false, reason: 'guard not ready' }; }
+        }
         started = true;
         targets[0].dispatchEvent(new Event('change', { bubbles: true }));
         return { started: true, startEpoch: guard.snapshot().startEpoch };
@@ -664,6 +928,7 @@
       async runAndReport() {
         if (bootstrap) return { complete: false, reason: 'use untimed bootstrap controls' };
         if (descriptionArrows) return { complete: false, reason: 'use supervised run, descriptionAction and finish' };
+        if (firstManualSave) return { complete: false, reason: 'use supervised run and finish' };
         const launch = this.run();
         if (!launch.started) return { complete: false, ...launch };
         let state = guard.progress();
@@ -800,14 +1065,15 @@
         return { scheduled: true };
       },
       snapshot() {
-        const state = guard?.snapshot();
+        const state = guard?.snapshot(first.id);
         return { prepared, started, busy, receiptMs: metrics?.receiptMs ?? null, seen: metrics?.seen ?? false,
           uploaded: metrics?.uploaded ?? null, errors: metrics?.errors ?? null, hidden: metrics?.hidden ?? false, guard: state,
-          reportingCheckpoint, descriptionActions: { ...arrowTrace }, bylineTrigger: scheduledByline, arrowFrames: arrowFrames() };
+          reportingCheckpoint, descriptionActions: { ...arrowTrace }, bylineTrigger: scheduledByline, arrowFrames: arrowFrames(),
+          ...(firstManualSave && { firstManualSave: firstSummary() }) };
       },
       async observeAfterStop() {
         if (!started || busy || finalResult) return { observed: false, reason: 'not ready' };
-        const state = guard.snapshot();
+        const state = guard.snapshot(first.id);
         if (!state.trips && !state.failed && !state.overflow && state.elapsedMs <= emergencyMaxMs) {
           return { observed: false, reason: 'arm still open' };
         }
@@ -819,8 +1085,9 @@
       },
       async finish() {
         if (!started || busy || finalResult) return { complete: false, reason: 'not ready' };
-        let state = guard.snapshot();
-        if (!settled(state)) return { complete: false, reason: 'unsettled or failed', state };
+        if (firstManualSave && (document.visibilityState !== 'visible' || !document.hasFocus())) stopFirst('foreground lost');
+        let state = guard.snapshot(first.id);
+        if (!settled(state) || firstManualSave && first.settledAt === undefined) return { complete: false, reason: 'unsettled or failed', state };
         busy = true;
         try {
           const attempts = [];
@@ -834,7 +1101,11 @@
             } catch (error) {
               const readback = error.readback;
               attempts.push({ startedMs, returnedMs: Math.round(performance.now() - metrics.start), readback });
-              state = guard.snapshot();
+              if (firstManualSave) {
+                stopFirst('independent verification failed');
+                return { complete: false, reason: 'readback failed', readback, verification: attempts };
+              }
+              state = guard.snapshot(first.id);
               if (!settled(state, false)) return { complete: false, reason: 'unsettled or failed', state, verification: attempts };
               if (verificationSignal.aborted) return { complete: false, reason: 'verification deadline', verification: attempts };
               const transient = readback?.kind === 'timeout' || (readback?.kind === 'http' && [502, 503, 504].includes(readback.status));
@@ -844,9 +1115,11 @@
             }
             const { controlUnchanged } = checked;
             attempts.push(checked);
-            state = guard.snapshot();
+            if (firstManualSave && (document.visibilityState !== 'visible' || !document.hasFocus())) stopFirst('foreground lost');
+            state = guard.snapshot(first.id);
             if (!settled(state, false)) return { complete: false, reason: 'unsettled or failed', state, verification: attempts };
-            if (matches(checked) && (!sourceId || checked.owningExact === count && checked.unrelatedPreserved === unchanged.size) &&
+            if (matches(checked) && (!firstManualSave || checked.owningExact === count && checked.controlOwningUnchanged && checked.controlSourceUnchanged) &&
+              (!sourceId || checked.owningExact === count && checked.unrelatedPreserved === unchanged.size) &&
               (bootstrap ? checked.owning : controlUnchanged)) {
               const cleanup = guard.cleanup({ settled: true });
               if (!cleanup.restored) return { complete: false, reason: 'cleanup failed', cleanup };
@@ -860,14 +1133,28 @@
               finalResult = { mode, count, bytes: [...files.values()].reduce((total, file) => total + file.size, 0),
                 receiptKind: mode === 'kahuna' ? 'kahuna-jobs' : 'kupua-activity', receiptMs: metrics.receiptMs,
                 gaps100: metrics.gaps100, maxGap: Math.round(metrics.maxGap), state, verification: attempts, cleanup,
-                ...(sourceId && { descriptionActions: { ...arrowTrace }, arrowFrames: arrowFrames() }) };
+                ...(sourceId && { descriptionActions: { ...arrowTrace }, arrowFrames: arrowFrames() }),
+                ...(firstManualSave && { firstManualSave: {
+                  ...firstSummary(), requestVolume: guard.firstSaveVolume(first.commitAt, first.settledAt),
+                } }) };
               return { complete: true, result: finalResult };
             }
-            if (!bootstrap && !controlUnchanged) return { complete: false, reason: 'control changed', verification: attempts };
+            if (!bootstrap && (!controlUnchanged || firstManualSave &&
+              (checked.controlOwningUnchanged === false || checked.controlSourceUnchanged === false))) {
+              if (firstManualSave) stopFirst('control verification mismatch');
+              return { complete: false, reason: 'control changed', verification: attempts };
+            }
+            if (firstManualSave) {
+              stopFirst('target verification mismatch');
+              return { complete: false, reason: 'readback mismatch', verification: attempts };
+            }
             if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500));
           }
           return { complete: false, reason: 'readback mismatch', verification: attempts };
-        } catch (error) { return { complete: false, reason: 'readback failed', readback: error.readback }; }
+        } catch (error) {
+          if (firstManualSave) stopFirst('independent verification failed');
+          return { complete: false, reason: 'readback failed', readback: error.readback };
+        }
         finally { busy = false; }
       },
       cleanup({ settled = false } = {}) {
@@ -909,8 +1196,9 @@
     const arm = createRecorder({ ...options, controlId });
     const transfer = new DataTransfer();
     for (let index = 0; index < options.count; index++) {
-      const tag = new TextEncoder().encode(`${String(runNumber).padStart(4, '0')}-${options.mode === 'kahuna' ? 'K' : 'P'}-${String(index).padStart(4, '0')}`);
-      const name = `campaign-synthetic-${String(index + 1).padStart(4, '0')}.jpg`;
+      const armTag = `${String(runNumber).padStart(4, '0')}-${options.mode === 'kahuna' ? 'K' : 'P'}`;
+      const tag = new TextEncoder().encode(`${armTag}-${String(index).padStart(4, '0')}`);
+      const name = `campaign-synthetic-${options.uniqueFilenames === true ? `${armTag}-` : ''}${String(index + 1).padStart(4, '0')}.jpg`;
       transfer.items.add(new File([bytes.subarray(0, 2), new Uint8Array([255, 254, 0, tag.length + 2]), tag, bytes.subarray(2)], name, { type: 'image/jpeg' }));
     }
     document.querySelector('#upload-comparison-files').files = transfer.files;

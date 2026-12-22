@@ -1684,76 +1684,128 @@ test.describe("U3 isolated uploads", () => {
     expect(escaped).toEqual([]);
   });
 
-  test("an ordinary signed duplicate transfers and stays visible in its batch and Activity", async ({ page }) => {
-    const bytes = Buffer.from("ordinary duplicate fixture");
-    const id = createHash("sha1").update(bytes).digest("hex");
-    const name = "signed-duplicate.jpg";
-    const storage = new URL("https://kupua-fixture.s3.eu-west-1.amazonaws.com/synthetic/duplicate.jpg");
-    storage.search = new URLSearchParams({ "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Signature": "synthetic",
-      "X-Amz-Credential": "synthetic", "X-Amz-Date": "20261212T000000Z", "X-Amz-Expires": "3600" }).toString();
-    let transfers = 0;
-    let queued = 0;
-    await page.addInitScript(() => localStorage.setItem("kupua-allow-uploads", "true"));
+  test("signed uploads preserve captions and distinguish new files and duplicates in Form and Activity", async ({ page }) => {
+    const storageOrigin = "https://kupua-fixture.s3.eu-west-1.amazonaws.com";
+    const files = [
+      { name: "a-new_file.jpg", description: "a-new file" },
+      { name: "b-embedded.jpg", description: "Camera caption" },
+      { name: "c-duplicate.jpg", description: "", originalName: "original-blank.jpg" },
+      { name: "d-duplicate.jpg", description: "Exact saved caption", originalName: "original-described.jpg" },
+    ].map(file => {
+      const buffer = Buffer.from(`signed mixed batch ${file.name}`);
+      const id = createHash("sha1").update(buffer).digest("hex");
+      const storage = new URL(`/synthetic/${id}.jpg`, storageOrigin);
+      storage.search = new URLSearchParams({ "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Signature": "synthetic",
+        "X-Amz-Credential": "synthetic", "X-Amz-Date": "20261212T000000Z", "X-Amz-Expires": "3600" }).toString();
+      return { ...file, id, storage, input: { name: file.name, mimeType: "image/jpeg", buffer } };
+    });
+    const [fresh, embedded, blank, described] = files;
+    const overrides = { description: described.description, credit: "Original desk credit" };
+    const transfers: string[] = [];
+    const queued: string[] = [];
+    const prepared: string[] = [];
+    const control = `${origin}/__upload-control`;
+    await page.setViewportSize({ width: 1440, height: 2100 });
+    await page.addInitScript(() => {
+      localStorage.setItem("kupua-allow-uploads", "true");
+      localStorage.setItem("kupua-allow-editing", "true");
+    });
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.route(`${origin}/__continuation?density=table`, async route => {
       const response = await route.fetch();
       const html = await response.text();
       expect(html).toContain('"transport":"direct"');
       const headers = response.headers();
-      headers["content-security-policy"] = headers["content-security-policy"].replace("connect-src 'self'", `connect-src 'self' ${storage.origin}`);
+      headers["content-security-policy"] = headers["content-security-policy"].replace("connect-src 'self'", `connect-src 'self' ${storageOrigin}`);
       return route.fulfill({ response, headers, body: html.replace('"transport":"direct"', '"transport":"signed"') });
     });
     await page.route(`${origin}/grid-loader/`, route => route.fulfill({ json: { links: [
       { rel: "prepare", href: "https://loader.example.test/prepare" },
       { rel: "uploadStatus", href: "https://loader.example.test/uploadStatus/{id}" },
     ] } }));
-    await page.route((url: URL) => url.href === storage.href, async route => {
+    await page.route((url: URL) => files.some(file => url.href === file.storage.href), async route => {
       if (route.request().method() !== "OPTIONS") {
+        const file = files.find(file => file.storage.href === route.request().url())!;
         expect(route.request().method()).toBe("PUT");
-        expect(route.request().postDataBuffer()).toEqual(bytes);
-        transfers++;
+        expect(route.request().postDataBuffer()).toEqual(file.input.buffer);
+        transfers.push(file.id);
+        if (!file.originalName) {
+          const added = await page.request.post(control, { data: { members: [{ id: file.id, name: file.name }] } });
+          expect(added.ok()).toBe(true);
+        }
       }
       await route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "PUT",
         "Access-Control-Allow-Headers": "content-type,x-amz-meta-media-id" } });
     });
-    await page.route(`${origin}/grid-loader/uploadStatus/${id}`, route => {
+    await page.route(`${origin}/grid-loader/uploadStatus/*`, route => {
       if (route.request().method() === "GET") return route.continue();
       expect(route.request().postDataJSON()).toEqual({ status: "QUEUED" });
-      queued++;
+      queued.push(route.request().url().split("/").at(-1)!);
       return route.fulfill({ status: 200 });
     });
-    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, status: "COMPLETED", visible: true, searchable: true,
-      members: [{ id, name }] } });
+    await page.request.post(control, { data: { reset: true, editing: true, status: "COMPLETED", visible: true, searchable: true,
+      embeddedDescription: { filename: embedded.name, value: embedded.description },
+      members: [{ id: blank.id, name: blank.originalName }, { id: described.id, name: described.originalName, overrides }] } });
+    const seeded = await page.request.get(`${origin}/api/images/${described.id}`);
+    expect(await seeded.json()).toMatchObject({ data: { originalMetadata: { description: "" }, uploadedBy: "synthetic-fixture" } });
     await page.goto(`${origin}/__continuation?density=table`);
     await new KupuaHelpers(page).waitForResults();
-    const lookup = page.waitForResponse(response => response.url() === `${origin}/api/images/${id}`);
+    const lookups = new Map(files.map(file => [file.id, page.waitForResponse(response => response.url() === `${origin}/api/images/${file.id}`)]));
     await page.route(`${origin}/grid-loader/prepare`, async route => {
-      expect(route.request().postDataJSON()).toEqual({ [id]: name });
-      const response = await lookup;
-      expect(response.ok()).toBe(true);
-      await response.finished();
-      return route.fulfill({ json: { [id]: storage.href } });
+      const id = Object.keys(route.request().postDataJSON())[0];
+      const file = files.find(file => file.id === id)!;
+      expect(route.request().postDataJSON()).toEqual({ [id]: file.name });
+      prepared.push(id);
+      const response = await lookups.get(id)!;
+      expect(response.status()).toBe(file.originalName ? 200 : 404);
+      // A miss is known from headers; the app cancels that body rather than reading it to completion.
+      if (response.ok()) await response.finished();
+      return route.fulfill({ json: { [id]: file.storage.href } });
     });
-    await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/jpeg", buffer: bytes });
-    const row = page.locator(`[data-measured-cell][data-image-id="${id}"]`);
-    const notice = row.locator('[title^="Originally uploaded on "]');
-    await expect(notice).toContainText("Already in Grid");
-    const attribution = /^Originally uploaded on .+\nby synthetic-fixture\.$/;
-    await expect(notice).toHaveAttribute("title", attribution);
-    const activity = page.getByRole("button", { name: "Activity: 1 file handled", exact: true });
+    const copy = { ...fresh.input, name: "z-identical-copy.jpg" };
+    await page.locator('input[type="file"]').setInputFiles([...files.map(file => file.input), copy]);
+    const form = page.getByRole("region", { name: "Image results form", exact: true });
+    const row = (id: string) => form.locator(`[data-measured-cell][data-image-id="${id}"]`);
+    const notice = (id: string) => row(id).locator('[title^="Originally uploaded on "]');
+    const attribution = /^Originally uploaded on (31 Oct|1 Nov) 2026, \d{2}:\d{2}\nby synthetic-fixture\.$/;
+    const activity = page.getByRole("button", { name: "Activity: 4 files handled", exact: true });
+    await expect(activity).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Upload batch" }).locator("option:checked")).toContainText("4 images");
+    for (const file of files) {
+      await expect(row(file.id)).toHaveCount(1);
+      await expect.poll(() => row(file.id).evaluate(cell => {
+        const other = cell.closest("[role=region]")?.querySelector('[data-upload-section="other"]')?.parentElement;
+        return !!other && cell.parentElement!.offsetTop < other.offsetTop;
+      })).toBe(true);
+      const description = row(file.id).getByRole("textbox", { name: "Description", exact: true });
+      await expect(description).toHaveValue(file.description);
+      await expect(description).toBeEditable();
+      if (file.originalName) {
+        await expect(notice(file.id)).toContainText("Already in Grid");
+        await expect(notice(file.id)).toHaveAttribute("title", attribution);
+      }
+    }
+    const results = async () => (await (await page.request.get(control)).json());
+    const automatic = { id: fresh.id, method: "PUT", data: { description: fresh.description, domainMetadata: { desk: { reference: "retained" } } } };
+    expect((await results()).metadataWrites).toEqual([automatic]);
+    expect((await results()).metadata[described.id]).toEqual(overrides);
+    const originalAttribution = await notice(described.id).getAttribute("title");
     await activity.click();
     const panel = page.getByRole("region", { name: "Activity", exact: true });
-    await expect(panel.getByText("1 already in Grid", { exact: true })).toBeVisible();
+    await expect(panel.getByText("2 uploaded · 2 already in Grid", { exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "Show files", exact: true }).click();
-    const file = panel.locator(".activity-batch-files li").filter({ hasText: name });
-    await expect(file.getByText("Already in Grid", { exact: true })).toBeVisible();
-    await file.getByRole("button", { name: "Open image", exact: true }).click();
-    await expect(page.locator(`[data-detail-image-id="${id}"]`)).toBeVisible();
+    const fileRow = (name: string) => panel.locator(".activity-batch-files li").filter({ hasText: name });
+    for (const file of [blank, described]) await expect(fileRow(file.name).getByText("Already in Grid", { exact: true })).toBeVisible();
+    await expect(fileRow(copy.name)).toHaveCount(0);
+    await fileRow(described.name).getByRole("button", { name: "Open image", exact: true }).click();
+    await expect(page.locator(`[data-detail-image-id="${described.id}"]`)).toBeVisible();
     await page.goBack();
     await page.reload();
-    await expect(notice).toHaveAttribute("title", attribution);
+    await expect(notice(described.id)).toHaveAttribute("title", originalAttribution!);
     expect(await page.evaluate(() => Object.values(sessionStorage).join("").includes("synthetic-fixture"))).toBe(false);
-    expect({ transfers, queued }).toEqual({ transfers: 1, queued: 1 });
+    const ids = files.map(file => file.id);
+    expect({ prepared, transfers, queued }).toEqual({ prepared: ids, transfers: ids, queued: ids });
+    expect((await results()).metadataWrites).toEqual([automatic]);
   });
 
   test("a deleted duplicate joins its batch and can be restored from the Form", async ({ page }) => {
@@ -1767,7 +1819,7 @@ test.describe("U3 isolated uploads", () => {
       localStorage.setItem("kupua-allow-uploads", "true");
       localStorage.setItem("kupua-allow-editing", "true");
     });
-    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, status: "COMPLETED", visible: true, searchable: false } });
+    await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true, status: "COMPLETED", visible: true, searchable: false } });
     await page.route(`${origin}/api`, async route => {
       const response = await route.fetch();
       const body = await response.json();
@@ -1812,7 +1864,13 @@ test.describe("U3 isolated uploads", () => {
     await expect(row.getByRole("button", { name: "View image", exact: true })).toHaveCSS("height", "24px");
     await expect(row.getByRole("group", { name: "Image status" }).locator(":scope > span")).toHaveCSS("height", "24px");
     await expect(page.getByRole("combobox", { name: "Upload batch" }).locator("option:checked")).toContainText("1 image");
-    await expect(page.getByRole("button", { name: "Activity: 1 file handled", exact: true })).toBeVisible();
+    const activity = page.getByRole("button", { name: "Activity: 1 file handled", exact: true });
+    await activity.click();
+    const panel = page.getByRole("region", { name: "Activity", exact: true });
+    const file = panel.locator(".activity-batch-files li").filter({ hasText: "deleted.jpg" });
+    await panel.getByRole("button", { name: "Show files", exact: true }).click();
+    await expect(file.getByText("Previously deleted", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     const sort = page.getByRole("button", { name: "Sort by: Filename" });
     await sort.click();
     const uploaded = page.getByRole("option", { name: "Uploaded" });
@@ -1833,8 +1891,12 @@ test.describe("U3 isolated uploads", () => {
     await expect(row).toBeVisible();
     await sort.click();
     await expect(uploaded).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await activity.click();
+    await panel.getByRole("button", { name: "Show files", exact: true }).click();
+    await expect(file.getByText("Already in Grid", { exact: true })).toBeVisible();
     expect(restoreWrites).toBe(1);
-    expect((await (await page.request.get(`${origin}/__upload-control`)).json()).writes).toBe(1);
+    expect(await (await page.request.get(`${origin}/__upload-control`)).json()).toMatchObject({ writes: 1, metadataWrites: [] });
   });
 
   test("U4 accepted jobs resume status reads after reload without resubmitting, and quota recovery only retries local storage", async ({ page }) => {
@@ -5274,7 +5336,7 @@ async function exerciseBulkEditor(page: Page, setReadbackHold: (hold: (() => Pro
   } finally { release(); setReadbackHold(undefined); }
 }
 
-async function exerciseRecoveryEditor(page: Page, holdProjection: (hold: boolean) => void) {
+async function exerciseRecoveryEditor(page: Page, holdProjection: (hold: boolean) => void, checkWrites: () => void) {
   const ids = ["fixture", "other"];
   const label = "recovery fixture label";
   await page.evaluate(ids => (window as CommandWindow).editorFixture.select(ids), ids);
@@ -5297,11 +5359,13 @@ async function exerciseRecoveryEditor(page: Page, holdProjection: (hold: boolean
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["fixture"]));
     await expect(page.getByRole("button", { name: "Remove recovery fixture label", exact: true })).toBeEnabled();
     await page.evaluate(ids => (window as CommandWindow).editorFixture.select(ids), ids);
+    checkWrites();
     await add();
     await expect.poll(() => appLabelReceipts(page, label)).toMatchObject([
       { items: [{ observation: "deadline" }, { observation: "observed" }] },
       { items: [{ observation: "observed" }, { observation: "observed" }] },
     ]);
+    checkWrites();
   } finally { holdProjection(false); }
 }
 
@@ -5451,13 +5515,13 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
     const result = await page.evaluate((command) => (window as CommandWindow).commandFixture.executeGridCommand(command), labelCommand(metadataOrigin));
     expect(result.outcome).toBe("acknowledged");
     const metadataTransport = fixedRoutes ? "direct-test" : metadataPrefix;
-    expect(proxyPaths).toEqual([`${authPrefix}/session`, `${metadataTransport}/metadata/fixture`, `${metadataTransport}/metadata/fixture/labels`]);
-    if (fixedRoutes) expect(directCredentials).toEqual([true, true]);
+    expect(proxyPaths).toEqual([`${authPrefix}/session`, `${metadataTransport}/metadata/fixture/labels`]);
+    if (fixedRoutes) expect(directCredentials).toEqual([true]);
     expect(received).toEqual([
       { method: "GET", path: "/", body: "" }, { method: "GET", path: "/session", body: "" },
-      { method: "GET", path: "/metadata/fixture", body: "" },
       { method: "POST", path: "/metadata/fixture/labels", body: JSON.stringify({ data: ["added fixture label"] }) },
     ]);
+    const afterAdd = received.length;
     const refused = await page.evaluate(async ({ metadataPrefix, authPrefix }) => Promise.all([
       [`${metadataPrefix}/metadata/fixture/labels`, "DELETE"],
       [`${metadataPrefix}/metadata/fixture/labels/extra`, "POST"],
@@ -5467,9 +5531,8 @@ test(`local commands use ${fixedRoutes ? "direct TEST metadata and proxied local
     expect(refused).toEqual([403, 403, 403, 403, 404]);
     const removal = { operation: "remove-label", imageId: "fixture", label: "fixture label", resource: labelCommand(metadataOrigin).resource };
     expect((await page.evaluate(command => (window as CommandWindow).commandFixture.executeGridCommand(command), removal)).outcome).toBe("acknowledged");
-    expect(received.slice(4)).toEqual([{ method: "GET", path: "/metadata/fixture", body: "" },
+    expect(received.slice(afterAdd)).toEqual([{ method: "GET", path: "/metadata/fixture", body: "" },
       { method: "DELETE", path: "/metadata/fixture/labels/fixture+label", body: "" }]);
-    expect(received).toHaveLength(6);
     if (!fixedRoutes) labelsById.get("fixture")!.push("existing desk label");
     await discardOnNavigation(page, () => page.goto(`${localOrigin}/__connected`));
     await page.waitForFunction(() => Boolean((window as CommandWindow).editorFixture));
@@ -6074,10 +6137,14 @@ test("built hosted commands fail closed, use direct service origins and stop aft
     ]);
     expect(connectedLabels).toEqual(["news"]);
     expect(otherLabels.get("other")).toEqual(["news"]);
-    const beforeRecovery = requests.length;
-    await exerciseRecoveryEditor(page, hold => { heldProjection = hold ? imageEntity("fixture") : undefined; });
-    expect(requests.slice(beforeRecovery).filter(request => request.origin === metadataOrigin && request.method === "POST")
-      .map(request => request.path)).toEqual(["/metadata/fixture/labels", "/metadata/other/labels"]);
+    let beforeAdd = requests.length;
+    await exerciseRecoveryEditor(page, hold => { heldProjection = hold ? imageEntity("fixture") : undefined; }, () => {
+      expect(requests.slice(beforeAdd).filter(request => request.origin === metadataOrigin && request.method === "POST")
+        .map(request => request.path)).toEqual(["/metadata/fixture/labels", "/metadata/other/labels"]);
+      expect(connectedLabels).toEqual(["news", "recovery fixture label"]);
+      expect(otherLabels.get("other")).toEqual(connectedLabels);
+      beforeAdd = requests.length;
+    });
     await page.screenshot({ path: testInfo.outputPath("bulk-labels-hosted.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     const compact = await context.newCDPSession(page);

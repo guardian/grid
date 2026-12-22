@@ -2,6 +2,369 @@
 
 Current direction is in the [workplan](editing-gap-closure-workplan.md). Matched app timings and the dashboard are in [Comparisons](editing-kupua-kahuna-comparisons.md). These diagnostics are not additional parity pairs.
 
+## Hosted first manual save pilot
+
+22 December 2026, one foreground Chrome DevTools MCP arm on disposable local
+Grid, hosted Kupua `index-C3RUE1_C.js` (working tree based on `6de93a5e2`).
+The [first-save recorder](browser-playbook/editing-comparisons-upload.md#hosted-first-manual-save)
+selected two fresh captionless JPEGs and edited one submitted Description by
+input and blur. No arrows. Milliseconds from synthetic selection:
+
+| Submitted Search headers | Lower page headers | First correct writable field | Manual PUT ACK | Matching editor receipt |
+| ---: | ---: | ---: | ---: | ---: |
+| 2315 | 2967 | 3001 | 3113 | 3642 |
+
+The lower page arrived 652 ms after submitted Search and 34 ms before the
+field. This is a timing lead, not a saving: the trace does not isolate other
+work or show what would happen without that wait. The peer had already ACKed
+by commit. Both fields were not observed writable together; whole-batch
+readiness is unknown. The isolated fixture, not this run, demonstrated that
+the driver can save before the peer ACK.
+
+Indexed and owning checks matched both images and the untouched control.
+No guard trips; relay, guard and staging cleanup verified. No Kahuna comparison,
+embedded captions or production incidence inference.
+
+### Controlled lower-page delay
+
+Same hosted two-file setup, fresh identities per arm. In the held arm only,
+delay delivery of each batch-scoped `My other uploads` page after headers by
+750 ms (751.5 ms observed). Counts, submitted reads, writes and verification
+were not held. Times in ms from selection, rounded.
+
+| Milestone | Natural | Held |
+| --- | ---: | ---: |
+| First submitted headers | 2292 | 2285 |
+| Lower page excluding one file, headers / release | 2806 / 2806 | 2862 / 3614 |
+| Lower page excluding two files, headers / release | 3347 / 3347 | 4095 / 4846 |
+| First correct writable Description / commit | 3383 | 3646 |
+| Manual PUT ACK / confirmed receipt | 3492 / 4024 | 3723 / 4251 |
+
+The lower page can gate editing. Naturally the first field followed the
+two-file release by 36 ms. Under hold it followed the one-file release by
+32 ms and the save was confirmed before the two-file release. The 263 ms
+readiness shift is not a savings estimate: different page revisions preceded
+readiness. Neither held page aborted. Some overlapping reads reported status
+zero; cause unknown. The peer ACK preceded both commits. Both arms passed
+indexed and owning checks for both files and the unchanged control. No guard
+trips or replay; hooks restored and owned tabs closed.
+
+### Which submitted revision reaches the Form?
+
+Repeated the two-file diagnostic with only the lower page excluding both files
+held. Times in ms from selection. Page times are start / headers / release.
+
+| Event | Natural | Selective hold |
+| --- | ---: | ---: |
+| One-file submitted headers | 2275 | 2299 |
+| One-file lower count | 2259 / 2272 / 2272 | 2279 / 2292 / 2292 |
+| One-file lower page | 2275 / 2700 / 2700 | 2304 / 2794 / 2794 |
+| One-file group signal aborted | 2714 | 2810 |
+| Two-file submitted headers | 2729 | 2834 |
+| Two-file lower count | 2715 / 2728 / 2728 | 2811 / 2826 / 2826 |
+| Two-file lower page | 2731 / 3142 / 3142 | 2834 / 3341 / 4094 |
+| First submitted row / writable field | 3176 / 3177 | 4134 / 4136 |
+| Manual PUT ACK / confirmed receipt | 3240 / 3771 | 4240 / 4770 |
+
+In both arms the route already knew about both files while the first lower
+page was pending. The first sampled buffer and submitted rows contained both
+files. A one-file count appeared without a row; frame samples cannot exclude
+a brief intervening store commit. This fits the [membership deferral](../../src/hooks/useUrlSearchSync.ts)
+while loading. The field followed the two-file release by 35 / 42 ms. The
+753 ms hold delayed publication, but the 959 ms difference includes natural
+variation. Lower counts took 13-15 ms and overlapped submitted Search: merging
+counts alone would not remove the 411-507 ms lower page waits. Both peers
+had ACKed by commit. Both arms passed indexed and owning verification and
+control checks. No replay or guard trips; hooks restored and owned tabs closed.
+
+### Lower page size diagnostic
+
+Four sequential local hosted reads kept the same lower scope and exclusions,
+changing only length. Both pairs returned the requested counts and identical
+ordered eight-hit prefixes. Times in ms; decode measured separately.
+
+| Order | Headers, 8 / 198 | JSON decode, 8 / 198 |
+| --- | ---: | ---: |
+| 8 then 198 | 56.3 / 441.6 | 0.3 / 2.2 |
+| 198 then 8 | 30.8 / 508.2 | 0.2 / 1.9 |
+
+Approximate payloads were 73 KB versus 1.79 MB. This isolates a cheaper read,
+not a faster manual save. Check automatic extension, counts, re-fetches and
+scrolling before adopting a smaller first page. Probe removed, Form restored.
+
+The forward extension threshold starts at 50 rows, so eight risks an immediate
+refill. For a 64-row combined page with two submitted images, the same probe
+returned identical ordered 62-hit prefixes across all four reads. Headers for
+62 / 198 hits took 184.0 / 372.4 ms in that order and 160.0 / 470.6 ms with
+order reversed. Decode took 0.6 / 2.1 and 0.6 / 2.0 ms respectively. Bodies
+were 561,064 / 1,791,320 bytes. The probe was removed and the Form restored.
+
+### 64-row initial window trial
+
+Hosted Kupua, two fresh captionless JPEGs per arm, foreground 1355 x 915,
+synthetic selection through a single manual Description save. Acceptance:
+repeatable gains of at least 200 ms to both first correct editable field and
+confirmed save, no additional automatic requests or IDs through settlement,
+no regressions to peers, scrolling, correctness or recovery.
+
+Excluded one attempted baseline: the app uploaded two files but the guard
+saw no writes. The relay self-check did not prove mounted interception. No
+manual edit or replay. Independent reads found both filename captions; the
+control's pre-arm snapshot was unavailable. Subsequent baselines checked a
+mounted fetch and real app read before selection and both Prepare requests.
+
+| Build / arm | Lower lengths requested | First field (ms) | Manual ACK (ms) | Confirmed (ms) | App fetches |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `index-C3RUE1_C.js` 1 | 199, 198 | 3422 | 3534 | 4068 | 54 |
+| `index-C3RUE1_C.js` 2 | 199, 198 | 3797 | 3914 | 4443 | 53 |
+| `index-C5b3l4U-.js` 1 | 63, 62 | 2954 | 3064 | 3597 | 54 |
+| `index-C5b3l4U-.js` 2 | 63, 62 | 2833 | 2912 | 3463 | 54 |
+
+For both baselines the first visible revision contained both files. The peer
+had ACKed and mounted writable but was offscreen. No lower row was visible.
+The one-file lower body was not observed; request lengths are not hit counts.
+The extra fetch in arm 1 was an image GET. Each arm also loaded nine image
+resources. Both uploads and the unchanged control passed indexed and owning
+verification outside the timed window.
+
+The two candidate runs followed the baselines, not interleaved. In run order
+the first field improved by 468 / 964 ms and confirmed save by 471 / 980 ms.
+Even the slower candidate beat the faster baseline by more than 200 ms at
+both milestones. No refill before settlement. Both candidates matched the
+54-fetch baseline, one repeat first-image GET above the 53-fetch baseline.
+No new distinct IDs. Both candidate peers had ACKed and mounted writable but
+were offscreen, as were the lower rows. Both files and controls verified.
+
+After measurement, scrolling through the first refill requested and returned
+136 lower hits excluding both submitted IDs. Count stayed at 7,887. Two
+visible anchors moved 0 px; top and visible order restored without another
+request. No duplicates, focus changes or writes observed on that traversal.
+
+Retained traces placed the single variable request **after manual commit**,
+before the owning read. Both candidates and baseline 1 made two successful
+first-image GETs there; baseline 2 made one. No extra automatic upload work
+was observed before commit. The initiator was recorded only as fetch, so
+causation and strict request parity through settlement remain unproven.
+Passive range tests also show that a viewport ending at index 15 can trigger
+refill without scrolling; ending at 4 did not. The first refill limits the
+window to 200 rows but still incurs section counts. These two-file results
+do not establish performance for larger batches or embedded captions.
+
+### Current versus stock: 100-file crossover
+
+Four sequential 100-file hosted arms on the same disposable Grid, growing from
+9,043 to 9,443 images. A = retained `index-C5b3l4U-.js`; B = clean `6de93a5e2`
+`index-BZJqzuZR.js`, not a reconstruction of the historical chart environment.
+Mounted bytes verified per arm; original bundle restored. Seconds from selection.
+
+| Arm | Storage / queued ACK | Observed COMPLETED | Filename ACK / finish | Status / by-ID GETs | Indexed exact | One-minute load before / after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 8.293 / 8.311 | 26.285 | 26.466 / 26.995 | 282 / 606 | 27.771 | 6.59 / 9.89 |
+| B1 | 8.050 / 8.072 | 34.132 | 34.304 / 34.824 | 354 / 626 | 35.657 | 11.38 / 16.72 |
+| B2 | 10.928 / 10.961 | 31.931 | 32.107 / 32.625 | 331 / 612 | 34.396 | 12.75 / 18.50 |
+| A2 | 9.220 / 9.250 | 30.708 | 32.814 / 33.334 | 303 / 618 | 34.186 | 13.63 / 16.39 |
+
+All 400 indexed results verified, control unchanged, no pending writes. B2's
+first sample had 99 exact. Current was 7.838 s earlier in the first pair and
+0.707 s later in reverse order. No repeatable stock advantage. A2's last
+caption target was readable by ID at 30.599 s, 2.215 s before ACK. Do not
+attribute host variation to a particular process from load averages alone.
+
+Browser selection / observed Activity finish (epoch ms) for log correlation:
+
+| Arm | Selection | Finish |
+| --- | ---: | ---: |
+| A1 | 1797914940410 | 1797914967405 |
+| B1 | 1797915023873 | 1797915058697 |
+| B2 | 1797915104917 | 1797915137542 |
+| A2 | 1797915196233 | 1797915229567 |
+| Prior retained 300 | 1797913370306 | 1797913465393 |
+| Prior retained 500 | 1797913513986 | 1797913670596 |
+
+Selection is the guard wall clock just before dispatch. Finish adds the
+rounded monotonic interval to the first Activity receipt. Setup and frame
+sampling delays and browser-to-service clock offset were not independently measured.
+
+### Loader log correlation
+
+Local CET logs contained exactly the expected number of serial synthetic jobs
+in each window. [Method](browser-playbook/editing-comparisons-setup.md#backend-logs-and-clock-correlation).
+All values are ms. Span is first processing attempt to last logged success;
+gaps are elapsed intervals between jobs, not necessarily idle CPU.
+
+| Arm | Span | Processing sum | Between jobs | Per-job p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 24899 | 22129 | 2770 | 202 / 318 |
+| B1 | 32419 | 29173 | 3246 | 225 / 493 |
+| B2 | 30091 | 26614 | 3477 | 227 / 452 |
+| A2 | 30317 | 27496 | 2821 | 217 / 408 |
+| Retained 300 | 91628 | 81925 | 9703 | 235 / 444 |
+| Retained 500 | 154523 | 139032 | 15491 | 236 / 401 |
+
+On the same current build, 5,367 of the 5,418 ms loader-span difference
+between A1 and A2 occurred inside processing intervals. Earlier contiguous
+300/500 groups at 02:31/02:32 CET spanned 77,067/129,362 ms; an earlier 500
+group at 01:27 spanned 189,560 ms. Those groups lack browser mappings and
+are provisional. The later 500 span alone exceeds the old 130.380 s chart
+ACK. This supports substantial throughput variation, not attribution to any
+specific host process or proof that client traffic cannot affect the loader.
+
+Each job had one ordered set of [header and image processing markers](../../../image-loader/app/model/Uploader.scala)
+and an [import end](../../../image-loader/app/controllers/ImageLoaderController.scala).
+Summed changes in elapsed ms, not exclusive operation times:
+
+| Interval | A2 minus A1 | Later minus provisional earlier 500 |
+| --- | ---: | ---: |
+| Headers read to image operations end | +1702 | +14771 |
+| Image operations end to import end | +3505 | +6878 |
+| Remaining processing intervals | +160 | +2474 |
+| Total | +5367 | +24123 |
+
+One A2 job spent 3,365 ms between image operations end and import end (A1
+maximum 54 ms). That single stall dominates the 100-file difference in this
+interval. The 500-file comparison instead places most additional time before
+image operations end. These intervals include asynchronous work and scheduling;
+they do not isolate one service, image operation or host process.
+
+### First manual save crossover: loader context
+
+Same order as the [first-edit comparison](editing-kupua-kahuna-comparisons.md#upload-first-edit-and-save).
+All twelve selection-to-Activity windows contained exactly the expected number
+of processing pairs. Times in ms; first success is the earliest loader marker
+in the cohort, not proof of the edited image's readiness. Activity may precede
+manual confirmation. No time was subtracted from the visible results.
+
+| Window / files | Selection epoch | Activity finish epoch | First success | Span | p50 / p95 | One-minute load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A / 2 | 1797916538556 | 1797916541882 | 700 | 604 | 229 / 354 | 10.82 |
+| A / 10 | 1797916601092 | 1797916607472 | 443 | 2672 | 236 / 321 | 11.27 |
+| A / 20 | 1797916630229 | 1797916638125 | 348 | 5281 | 243 / 317 | 12.81 |
+| B / 2 | 1797916695749 | 1797916698721 | 337 | 482 | 220 / 241 | 11.61 |
+| B / 10 | 1797916733760 | 1797916738029 | 388 | 2459 | 207 / 293 | 9.26 |
+| B / 20 | 1797916760957 | 1797916768817 | 381 | 4999 | 216 / 282 | 13.72 |
+| B / 20 | 1797916798660 | 1797916806561 | 375 | 5250 | 225 / 377 | 12.37 |
+| B / 10 | 1797916836792 | 1797916841109 | 387 | 2341 | 201 / 276 | 12.88 |
+| B / 2 | 1797916864136 | 1797916867131 | 322 | 452 | 211 / 220 | 18.26 |
+| A / 20 | 1797916911782 | 1797916919770 | 457 | 5393 | 217 / 334 | 17.81 |
+| A / 10 | 1797916942789 | 1797916947180 | 428 | 2200 | 185 / 292 | 17.21 |
+| A / 2 | 1797916968938 | 1797916974452 | 351 | 442 | 178 / 243 | 14.73 |
+
+The final manual PUT's 2,434 ms fetch coincides with a 2,427 ms metadata
+handler ending at +5,443 ms, 2 ms before the browser ACK. The two earlier
+matching handlers took 34 and 22 ms. Strong timing association, not independent
+clock calibration or attribution to a particular step inside the handler.
+
+### Which ten-photo refreshes actually publish?
+
+One guarded natural hosted arm at 1355 × 915 on the current 64-row build
+with a temporary publication probe. Times in ms from selection. The probe
+joined decoded pages to exact membership and store generation; the Form was
+sampled separately. This was an attribution run, not a benchmark pair.
+
+| Generation / revision | Submitted ordinals | Lower slots / decoded hits | Lower start / decoded | Store commit | Observed Form effect |
+| --- | --- | ---: | ---: | ---: | --- |
+| 3 / 1 | None | 200 / 200 | 44 / 1315 | 1315 | No submitted row |
+| 4 / 2 | 1 | 63 / 63 | 2724 / 3075 | 3076 | Row 1 visible at about 3110, writable at 3576 |
+| 5 / 3 | 1–2 | 198 / 198 | 4939 / 5829 | 5830 | Row 2 mounted offscreen |
+| 6 / 8 | 1–7 | 193 / 193 | 5891 / 6710 | 6711 | Rows 3–6 mounted offscreen |
+| 7 / 11 | 1–10 | 190 / 190 | 6791 / 7560 | 7561 | All ten positioned; no additional visible field sampled |
+
+No decoded page was discarded or deferred. Intermediate membership changes
+were coalesced before requesting their own page. Two subsequent attempts
+canceled an upper/lower count pair each, not pages. The three lower pages
+after manual confirmation decoded 581 hits. They accompanied real submitted
+membership updates, so dropping entire refreshes would drop useful work.
+
+File 1 filename ACK / manual commit / manual PUT ACK / confirmed receipt:
+3031 / 3579 / 3767 / 4307. No peer filename ACK before commit. Last filename
+ACK, Activity finish and recorder settlement were 6267 / 6794 / 8261.
+App requests before commit / through settlement: 94 / 197, excluding
+verification. All ten images, the manual save and control independently
+verified in indexed and owning reads. No holds or added timed requests;
+frame sampling overhead was not measured and one callback gap exceeded
+100 ms. Original hosted bundle restored byte-for-byte.
+
+**After-focus cap: not retained.** The existing cap can stop applying when
+editing begins and the Form retains its anchor. The trial preserved the cap
+for a safely above-boundary viewport, but crossing the boundary during a read
+could repeat both counts and fetch up to 264 combined rows. A failed scrubber
+seek could also publish a shortened fallback without revalidating its anchor.
+A same-generation lower-only continuation could reuse the bounds and fetch
+just the 136-row remainder, but would still add a page request and require
+ownership checks at several fallback publication points. This did not meet
+the request budget or justify changes to scroll recovery. Keep the original
+initial cap and ordinary post-focus paging. No timing claim for this trial.
+
+### Ten-photo app traffic: Kahuna and Kupua
+
+One matched automatic-caption pair on verified disposable local Grid, Kahuna
+then hosted Kupua `index-C5b3l4U-.js`, foreground 1355 × 915. Each used 10 fresh
+captionless JPEGs with identical pixels and 146,560 total bytes. No manual save.
+Mounted guards and app-read checks passed; both sets verified exact indexed
+captions and unchanged control. Through each app's observed settlement:
+
+| Captured app traffic | Kahuna | Kupua |
+| --- | ---: | ---: |
+| Total | 178 (168 XHR, 10 fetch) | 205 (all fetch) |
+| Prepare (10 file IDs) | 1 | 10 |
+| Storage / queue / automatic Description | 10 / 10 / 10 | 10 / 10 / 10 |
+| Status | 35 | 20 |
+| Staged image by ID | 60 | 61 |
+| Older image by ID | 50 | 0 |
+| Owning metadata / mget | 0 / 0 | 10 / 11 |
+| Submitted count / page | 0 / 0 | 20 / 8 |
+| Lower count / page | 0 / 1 (legacy) | 18 / 9 |
+| Keys / other local GET | 0 / 1 | 7 / 1 |
+
+Kahuna requested 50 lower slots; Kupua requested 665, including one unscoped
+200-slot page. These are requested slots, not decoded hits or bytes. Kupua
+canceled 10 counts, one mget and one keys read; no page canceled. Distinct
+explicit image IDs: 60 versus 10. Counts exclude startup, qualification,
+independent verification (one mget each) and media resources. The resource
+buffers overflowed and cannot support a media traffic comparison. Kahuna jobs
+and Kupua Activity settle differently. This pair describes request mix, not
+speed, total bandwidth or a representative production workload.
+
+The retained timeline puts five canceled count pairs immediately after
+successful submitted/lower pages, scoped to the same memberships: `1`,
+`1–2`, `1–4`, `1–6,9` and `1–7,9–10`. Both counts in each pair aborted
+before a keys request as the next revision started. No rank or window read
+was seen. Timing, scope and the [background map path](../../src/stores/search-store.ts)
+strongly suggest superseded map starts, but caller identity was not captured
+and abort does not prove backend work stopped. Seven keys calls fit four
+attempts: empty batch, six members (one half canceled), eight members and
+all ten. The first likely completed map containing submitted rows followed
+the eight-member keys body at 4298 ms; the full-ten map was not observed
+directly. This makes background scheduling a better lead than reducing
+foreground reads; preserve immediate user-driven seek and scrub behavior.
+
+**Bounds reuse not taken forward.** The map recounts to detect failures and
+skip empty sections; it neither gets a joint snapshot with keys nor validates
+the map against those counts. Same-generation successful bounds could remove
+those counts but would start full keys scans sooner, including on revisions
+now superseded before keys start. A request-count reduction is not enough to
+justify that trade. Delaying speculative starts is a separate option with
+scrubber label and fallback-request implications; neither change was tested.
+
+### Exact lower count from a page
+
+Two read-only order-reversed pairs used the same local scope, two explicit
+exclusions and 62 slots. Separate count plus page and a single page with
+`countAll: true` returned the same exact total (9,649) and ordered IDs and
+sort tuples. All responses succeeded. The fused page retained its envelope
+and no-PIT behavior, and coupled count availability to page success.
+
+| Pair order | Separate count headers (ms) | Separate page headers (ms) | Fused page headers (ms) | Separate / fused serial wall time (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Separate, then fused | 39.5 | 220.6 | 204.9 | 261.8 / 211.5 |
+| Fused, then separate | 25.5 | 277.2 | 175.4 | 304.1 / 179.4 |
+
+Fusion removes a request, not a demonstrated Form wait. In the retained
+matching revision the lower count (2569–2585 ms) fully overlapped the upper
+Search (2568–2595 ms). The ordinary count also determines whether to cap the
+page or eagerly fill a small result set and survives a lower page failure.
+No product change: the serial probe doesn't justify changing those paths.
+
 ## Edit optimization experiments
 
 These diagnostics investigate the gaps in the matched comparison tables.
@@ -498,7 +861,7 @@ may belong to different files: do not subtract them to infer a per-file cause.
 **What the evidence establishes**
 - On hosted `59d8ced3b`, two natural 10-image adds reached first POST at **160 and 65 ms**, within 1 ms of decoding that image’s owning metadata. Holding the owning response for 200 ms moved decode and POST together to **302 ms**. At 500, admission took 5 ms; the first 100-ID read ran from 16 to 353 ms, owning read/decode from 365 to 417 ms, and POST went at 417 ms **while the next 100-ID read was pending**. The 353 ms marker is response arrival, not decode or handler time. All four arms verified indexed targets and control. This corroborates the historical 107/168/169 ms trace; it does not identify what made the grouped response expensive. [Hosted trace](editing-gap-closure-evidence.md#label-startup-trace) · [Historical trace](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#L3682)
 - **Starting sooner is not finishing sooner.** At 300, Kahuna/Kupua label add started at 8/446 ms but last ACK was 7.638/5.705 s; removal was 6/368 ms and 5.241/5.434 s. At 500, Kahuna won last ACK in both add orders and on removal, with no matched handler reaching 1 s. Both apps verified the labels and controls. Description at 500 reversed the finish: Kupua started at 603 ms versus 26 ms but finished ACKs at 11.881 versus 17.063 s; six Kahuna handlers exceeded 1 s. The 60 s snapshot mitigation does not establish their cause. [300 labels](editing-kupua-kahuna-comparisons.md#search-labels-at-300) · [500 labels](editing-kupua-kahuna-comparisons.md#search-labels-at-500) · [Reverse add](editing-kupua-kahuna-comparisons.md#search-labels-at-500) · [Description](editing-kupua-kahuna-comparisons.md#description-overwrite-anchors)
-- **Upload is a separate result.** With 498 Description peers outstanding at the Byline trigger, only 16 were in flight in Kupua versus 498 in Kahuna. Both verified 500/500. The 50 ms versus 14.852 s maximum frame gap is neither click delay nor proof of when the next control was usable. It does not explain Search. Kahuna’s separate Credit-during-ingest filename loss is not a fault in these matched label runs. [Upload comparison](editing-kupua-kahuna-comparisons.md#upload-comparisons-and-corpus-build) · [Readiness measurement](browser-playbook/editing-comparisons.md#L290)
+- **Upload is a separate result.** With 498 Description peers outstanding at the Byline trigger, only 16 were in flight in Kupua versus 498 in Kahuna. Both verified 500/500. The 50 ms versus 14.852 s maximum frame gap is neither click delay nor proof of when the next control was usable. It does not explain Search. Kahuna’s separate Credit-during-ingest filename loss is not a fault in these matched label runs. [Upload comparison](editing-kupua-kahuna-comparisons.md#upload-comparisons-and-corpus-build) · [Readiness measurement](browser-playbook/editing-comparisons-setup.md#measuring-control-readiness)
 
 **Ranked directions**
 1. **Make the same grouped label check cheaper.** Trace which parts of the current image response are needed to accept a fresh, visible image, recognize deletion or unavailability, and reject a read overtaken by a newer one. Test a narrower response only if it can return the *same decision*, including “cannot tell,” for every captured ID. Keep the owning read for current membership, no-op suppression and validated write links. The opportunity is larger for 100 bodies than ten; no saving is established at either size. Reject if the expensive work is shared by both response shapes, an incomplete response looks like absence, or the narrower body can replace a richer current image. [Grouped reader](../../src/dal/grid-api-search-adapter.ts#L206) · [Freshness decision](../../src/stores/metadata-editor-store.ts#L1084) · [Owning membership](../../src/lib/grid-commands.ts#L691)
@@ -507,9 +870,9 @@ may belong to different files: do not subtract them to infer a per-file cause.
 
 **Reject a smaller first group as a tuning change.** For a multi-image list add, an unavailable member of today’s first 100 can prevent *any* member of that group being sent. Moving that member into group two could leave the first few images edited instead. Earlier completed groups already stand; this is a group fence, not a promise of all-500 atomicity. A smaller group also does nothing for ten if all ten still fit, and changing group boundaries can change confirmation-round traffic. That is different product behavior, not a faster equivalent. Extra Rights retries, early City reads and fewer progress updates address other phases; the 125-target cutoff sweep supplies no reason to reopen 20/50/100. [List-add gate](../../src/stores/metadata-editor-store.ts#L1166) · [Unavailable-target witness](../../src/lib/metadata-edit-execution.test.ts#L2397) · [Round rules](00%20Architecture%20and%20philosophy/mutation-architecture.md#L111) · [Historical decisions](editing-gap-closure-evidence.md#label-startup-trace)
 
-**Highest-information next experiment:** an isolated, paired **same-group equivalence fixture** for direction 1, not another Kahuna campaign. Use the current editor and transport guard; vary only the proposed freshness response. Use ten targets and 101 targets, so one case crosses the real boundary. Match captured IDs, initial owning/indexed values, permissions, read budget and injected delays. Put an unavailable image at position 100, then 101: the candidate must match baseline writes *and* unsent receipts in both cases. Separately mark group request/headers/decode/eligibility, first owning decode, first dispatch, last ACK, settlement and independent readback. A fixture can disprove equivalence; it cannot prove hosted speed. [Store rollover](../../src/stores/metadata-editor-store.ts#L1070) · [Comparison protocol](browser-playbook/editing-comparisons.md#L240)
+**Highest-information next experiment:** an isolated, paired **same-group equivalence fixture** for direction 1, not another Kahuna campaign. Use the current editor and transport guard; vary only the proposed freshness response. Use ten targets and 101 targets, so one case crosses the real boundary. Match captured IDs, initial owning/indexed values, permissions, read budget and injected delays. Put an unavailable image at position 100, then 101: the candidate must match baseline writes *and* unsent receipts in both cases. Separately mark group request/headers/decode/eligibility, first owning decode, first dispatch, last ACK, settlement and independent readback. A fixture can disprove equivalence; it cannot prove hosted speed. [Store rollover](../../src/stores/metadata-editor-store.ts#L1070) · [Comparison protocol](browser-playbook/editing-comparisons-setup.md#measurement-and-evidence-contract)
 
-Acceptance means the exact intended requests, **zero extra recipients**, matching no-ops, and unchanged unrelated raw/effective fields and excluded controls on independent owning and indexed reads. Exercise stale/deleted bodies and withdrawn grants; same-image same-field reversals and different-field merges across partially overlapping and disjoint sets; Upload source, ready peers and late arrivals; Stop or 401/419 between read and send; and rejection, partial steps or a lost response after send. Preserve acknowledged work, leave unsent work unsent, never replay ambiguity, and keep the guard until outstanding writes settle. Count usable controls by an actual enabled action, not frame gaps. **One changed recipient, receipt, permission decision or lost field rejects the candidate.** Seek separate approval for a production/API candidate, live timing or any performance-policy change. Nothing was edited or run. [Grant-withdrawal fixture](../../src/lib/grid-commands.test.ts#L738) · [Mixed outcomes](../../src/lib/metadata-edit-execution.test.ts#L2429) · [Upload late arrivals](editing-kupua-kahuna-comparisons.md#upload-comparisons-and-corpus-build) · [Cutoff and verification](browser-playbook/editing-comparisons.md#L249)
+Acceptance means the exact intended requests, **zero extra recipients**, matching no-ops, and unchanged unrelated raw/effective fields and excluded controls on independent owning and indexed reads. Exercise stale/deleted bodies and withdrawn grants; same-image same-field reversals and different-field merges across partially overlapping and disjoint sets; Upload source, ready peers and late arrivals; Stop or 401/419 between read and send; and rejection, partial steps or a lost response after send. Preserve acknowledged work, leave unsent work unsent, never replay ambiguity, and keep the guard until outstanding writes settle. Count usable controls by an actual enabled action, not frame gaps. **One changed recipient, receipt, permission decision or lost field rejects the candidate.** Seek separate approval for a production/API candidate, live timing or any performance-policy change. Nothing was edited or run. [Grant-withdrawal fixture](../../src/lib/grid-commands.test.ts#L738) · [Mixed outcomes](../../src/lib/metadata-edit-execution.test.ts#L2429) · [Upload late arrivals](editing-kupua-kahuna-comparisons.md#upload-comparisons-and-corpus-build) · [Cutoff and verification](browser-playbook/editing-comparisons-setup.md#cutoff-and-verification)
 
 ## Claude Opus (Verbatim)
 

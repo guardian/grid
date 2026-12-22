@@ -5,7 +5,7 @@ import { markUploadDuplicatesRestored, reconcileRestoredDuplicates } from "./upl
 import { captureImageRead, noteLifecycleIntent, stampImageRead } from "@/lib/image-read-freshness";
 import type { Image } from "@/types/image";
 import { observeGridUpload, observeUploadedImage, submitGridUpload } from "@/lib/upload-commands";
-import { BATCH_STORAGE_BUDGET, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
+import { BATCH_STORAGE_BUDGET, BATCH_STORAGE_PREFIX, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { invalidateGridSession, resetGridSessionForTests, restoreGridSession } from "@/lib/grid-api-instance";
 import { uploadBatchFacts } from "@/lib/just-uploaded";
 
@@ -79,6 +79,7 @@ describe("route-independent upload jobs", () => {
     submitUploadFiles([file("c.jpg", "same bytes")]);
     await vi.waitFor(() => expect(useUploadJobsStore.getState().batches.map(batch => batch.attempts.map(attempt => [attempt.name, attempt.phase])))
       .toEqual([[ ["a.jpg", "failed"] ], [ ["c.jpg", "failed"] ]]));
+    expect(useUploadJobsStore.getState().batches.find(batch => batch.id === batchId)?.submittedFileCount).toBe(26);
     expect(prepared).toEqual(["a.jpg", "c.jpg"]);
     expect(persist.mock.calls.filter(([key]) => key.endsWith(`:${batchId}`))).toHaveLength(3);
   });
@@ -116,7 +117,8 @@ describe("route-independent upload jobs", () => {
     const first = { id: "first", name: 'caf\u00e9 "caption".jpg', size: 42, phase: "uncertain", statusId, imageId,
       message: "", notificationDismissed: false, processingComplete: true, presets: ["News"], serverError: "Loader diagnostic",
       followupNeeds: [{ kind: "labels", outcome: "not-sent", count: 1, cause: "session-lost", lostAt: 4 }],
-      submission: { outcome: "uncertain", stage: "queued", queued: "uncertain", failureKind: "session", lostAt: 0, httpStatus: 401 },
+      submission: { outcome: "uncertain", stage: "queued", queued: "uncertain", failureKind: "session", lostAt: 0, httpStatus: 401,
+        duplicateLookupUnavailable: true },
     } as const;
     const second = { id: "second", name: first.name, size: first.size, phase: "waiting" } as const;
     try {
@@ -148,7 +150,7 @@ describe("route-independent upload jobs", () => {
     expect(submitGridUpload).toHaveBeenCalledTimes(2);
   });
 
-  it.each([false, true])("continues a waiting batch with normal metadata after a held signed transfer (has Description: %s)", async hasDescription => {
+  it.each(["new", "described", "duplicate", "unknown"])("continues a waiting batch after a held %s signed transfer", async caption => {
     vi.useFakeTimers();
     trackDescriptorWrites();
     const firstId = "a".repeat(40);
@@ -157,20 +159,21 @@ describe("route-independent upload jobs", () => {
     configureUploadFollowups(followups);
     useUploadPresets.setState({ labels: ["News"] });
     vi.mocked(submitGridUpload).mockImplementationOnce(async (_file, progress, signal, recovery) => {
-      progress("transfer", firstId);
+      progress("transfer", firstId, caption === "duplicate" ? { uploadTime: "2026-12-01T00:00:00Z", uploadedBy: "original-uploader" } : undefined);
       recovery?.dispatched(firstId);
       await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
-      return { outcome: "uncertain", stage: "transfer", imageId: firstId };
+      return { outcome: "uncertain", stage: "transfer", imageId: firstId,
+        ...(caption === "unknown" && { duplicateLookupUnavailable: true }) };
     }).mockResolvedValueOnce({ outcome: "failed", stage: "transfer", imageId: nextId });
     vi.mocked(observeUploadedImage).mockResolvedValueOnce({ outcome: "missing" })
-      .mockResolvedValueOnce({ outcome: "unavailable" }).mockResolvedValue({ outcome: "visible", ...(hasDescription && { hasDescription: true }) });
+      .mockResolvedValueOnce({ outcome: "unavailable" }).mockResolvedValue({ outcome: "visible", ...(caption === "described" && { hasDescription: true }) });
     try {
       const batchId = submitUploadFiles([file("a.jpg")]);
       submitUploadFiles([file("b.jpg")]);
-      const completedPending: boolean[] = [];
+      const firstCompletedPendingKinds: (string | undefined)[][] = [];
       const unsubscribe = useUploadJobsStore.subscribe(state => {
         const attempt = state.batches.find(batch => batch.id === batchId)?.attempts[0];
-        if (attempt?.phase === "complete") completedPending.push(attempt.followups?.some(row => row.pending) === true);
+        if (attempt?.phase === "complete") firstCompletedPendingKinds.push(attempt.followups?.filter(row => row.pending).map(row => row.kind) ?? []);
       });
       try {
       await vi.advanceTimersByTimeAsync(30_000);
@@ -179,9 +182,9 @@ describe("route-independent upload jobs", () => {
       await vi.advanceTimersByTimeAsync(15_000);
       const [first] = useUploadJobsStore.getState().batches[0].attempts;
       expect(first).toMatchObject({ phase: "complete", imageId: firstId, submission: { outcome: "uncertain" } });
-      expect(completedPending[0]).toBe(true);
-      expect(followups).toHaveBeenCalledExactlyOnceWith(firstId, hasDescription ? undefined : "a.jpg", ["News"], expect.any(Function), true);
-      expect(uploadAttention(first)).toBe(false);
+      expect(firstCompletedPendingKinds[0]).toEqual(caption === "new" ? ["description", "labels"] : ["labels"]);
+      expect(followups).toHaveBeenCalledExactlyOnceWith(firstId, caption === "new" ? "a.jpg" : undefined, ["News"], expect.any(Function), true);
+      expect(uploadAttention(first)).toBe(caption === "unknown");
       expect(loadUploadBatches()[0].attempts[0]).toMatchObject({ recoveredByVisibility: true, submission: { outcome: "uncertain" } });
       expect(vi.mocked(submitGridUpload).mock.calls.map(([input]) => input.name)).toEqual(["a.jpg", "b.jpg"]);
       } finally { unsubscribe(); }
@@ -268,6 +271,69 @@ describe("route-independent upload jobs", () => {
     void reconcileRestoredDuplicates([imageId], async () => [restoredBody()]);
     await vi.advanceTimersByTimeAsync(0);
     expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe("restored-duplicate");
+  });
+
+  it.each(["known duplicate", "unavailable lookup"])("keeps a captionless %s out of filename saves without losing presets", async scenario => {
+    vi.useFakeTimers();
+    const imageId = "e".repeat(40);
+    const existing = scenario === "known duplicate";
+    vi.mocked(submitGridUpload).mockImplementation(async (_file, progress) => {
+      if (existing) progress("transfer", imageId, { uploadTime: "2026-12-01T00:00:00Z", uploadedBy: "original-uploader" });
+      return { outcome: "accepted", stage: "queued", imageId, queued: "acknowledged",
+        ...(!existing && { duplicateLookupUnavailable: true as const }) };
+    });
+    vi.mocked(observeGridUpload).mockResolvedValue({ outcome: "status", status: "COMPLETED" });
+    vi.mocked(observeUploadedImage).mockResolvedValueOnce({ outcome: "missing" }).mockResolvedValue({ outcome: "visible" });
+    const followups = vi.fn<NonNullable<Parameters<typeof configureUploadFollowups>[0]>>(
+      (_imageId, _filename, _labels, report) => report([{ label: "Preset: News", summary: "Saved", pending: false, attention: false }]));
+    configureUploadFollowups(followups);
+    useUploadPresets.setState({ labels: ["News"] });
+    submitUploadFiles([file("different-name.jpg")]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(followups).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    const attempt = useUploadJobsStore.getState().batches[0].attempts[0];
+    expect(attempt.imageId).toBe(imageId);
+    expect(!!attempt.alreadyInGrid).toBe(existing);
+    expect(followups).toHaveBeenCalledExactlyOnceWith(imageId, undefined, ["News"], expect.any(Function));
+    expect(uploadAttention(attempt)).toBe(!existing);
+    expect(attempt.followupNeeds).toEqual(existing ? undefined : [{ kind: "description", outcome: "not-sent" }]);
+  });
+
+  it.each(["claimed", "pending", "not sent", "uncertain", "confirmed"])("restores a legacy caption (%s) as ordinary follow-up state without replay", async status => {
+    vi.useFakeTimers();
+    const { stored } = trackDescriptorWrites();
+    const imageId = "e".repeat(40);
+    const id = "local-caption";
+    const key = BATCH_STORAGE_PREFIX + id;
+    const pending = status === "pending";
+    const receipt = status === "claimed" ? undefined : {
+      kind: "description", label: "Filename description", summary: "", pending, attention: status !== "confirmed" && !pending,
+      ...(status === "not sent" && { notSent: true }),
+    };
+    stored.set(key, JSON.stringify({ version: 2, id, createdAt: Date.now(), revision: 1, messages: [],
+      attempts: [["attempt", "legacy.jpg", 1, "interrupted", { s: imageId, processingComplete: true, presets: [],
+        r: { o: "accepted", t: "queued", i: true, q: "acknowledged" }, earlyCaption: { receipt } }]],
+    }));
+    vi.mocked(observeUploadedImage).mockResolvedValue({ outcome: "visible" });
+    const followups = vi.fn();
+    configureUploadFollowups(followups);
+    const loaded = loadUploadBatches();
+    expect(uploadAttention(loaded[0].attempts[0])).toBe(true); // The transfer was interrupted.
+    expect(loaded[0].attempts[0].followups?.some(row => row.attention)).toBe(status === "confirmed" ? undefined : true);
+    useUploadJobsStore.setState({ batches: loaded });
+    checkUploadAttempt("attempt");
+    await vi.advanceTimersByTimeAsync(1);
+    const batch = useUploadJobsStore.getState().batches[0];
+    expect(batch.attempts[0]).toMatchObject({ phase: "complete", imageId });
+    expect(batch.attempts[0]).not.toHaveProperty("earlyCaption");
+    expect(uploadAttention(batch.attempts[0])).toBe(status !== "confirmed");
+    const needs = status === "confirmed" ? undefined : [{ kind: "description", outcome: status === "not sent" ? "not-sent" : "unconfirmed" }];
+    expect(batch.attempts[0].followupNeeds).toEqual(needs);
+    expect(followups).not.toHaveBeenCalled();
+    expect(submitGridUpload).not.toHaveBeenCalled();
+    expect(stored.get(key)).not.toContain("earlyCaption");
+    expect(loadUploadBatches()[0].attempts[0].followupNeeds).toEqual(needs);
   });
 
   it("captures submission presets once and retains separate uncertain follow-up activity without replay", async () => {

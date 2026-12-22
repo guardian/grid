@@ -181,25 +181,37 @@ describe("Grid upload transport", () => {
     const result = await pending;
     expect(lookup).toHaveBeenCalledExactlyOnceWith(`/api/images/${digest}`, expect.objectContaining({ credentials: "include" }));
     expect(result).toMatchObject({ outcome: "accepted", queued: "acknowledged" });
+    expect(Object.hasOwn(result, "duplicateLookupUnavailable")).toBe(timing !== "early");
     expect(progress.mock.calls.filter(([stage]) => stage === "transfer")).toHaveLength(1);
   });
 
-  it.each([404, 200, 503])("arms recovery only for a missing image (baseline %s) and closes it before QUEUED", async status => {
+  it.each([
+    [404, 404, "missing"], [404, 200, "existing"], [200, 404, "existing"],
+    [503, 404, "missing"], [404, 503, "missing"], [404, "invalid", "unknown"], ["reading", 404, "unknown"],
+  ] as const)("combines the signed lookup (%s) and recovery baseline (%s) before dispatch", async (first, baseline, expected) => {
     signedConfig();
+    const existing = { uploadTime: "2026-12-01T12:00:00Z", uploadedBy: "original-uploader" };
+    const read = (status: number | "invalid" | "reading") => status === "reading" ? new Response(new ReadableStream())
+      : status === 200 ? Response.json({ data: { id: digest, ...existing } })
+      : status === "invalid" ? Response.json({}) : new Response(null, { status });
     const recovery = { shouldCheck: () => true, dispatched: vi.fn(), settled: vi.fn() };
     const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session()).mockResolvedValueOnce(loader())
-      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(read(first))
       .mockResolvedValueOnce(Response.json({ [digest]: storageTarget.href }))
-      .mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValueOnce(read(baseline))
       .mockResolvedValueOnce(new Response(null, { status: 200 })).mockImplementationOnce(async () => {
         expect(recovery.settled).toHaveBeenCalledTimes(1);
         return Response.json({ data: { status: "QUEUED" } });
       });
     vi.stubGlobal("fetch", transport);
     const { submitGridUpload } = await import("./upload-commands");
-    expect(await submitGridUpload(file, vi.fn(), new AbortController().signal, recovery)).toMatchObject({ outcome: "accepted", queued: "acknowledged" });
+    const progress = vi.fn();
+    const result = await submitGridUpload(file, progress, new AbortController().signal, recovery);
+    expect(result).toMatchObject({ outcome: "accepted", queued: "acknowledged" });
+    expect(progress).toHaveBeenCalledWith("transfer", digest, expected === "existing" ? existing : undefined);
+    expect(!!result.duplicateLookupUnavailable).toBe(expected === "unknown");
     expect(transport.mock.calls[5][0]).toBe(`/api/images/${digest}`);
-    expect(recovery.dispatched.mock.calls).toEqual(status === 404 ? [[digest]] : []);
+    expect(recovery.dispatched.mock.calls).toEqual(baseline === 404 && expected === "missing" ? [[digest]] : []);
   });
 
   it.each([

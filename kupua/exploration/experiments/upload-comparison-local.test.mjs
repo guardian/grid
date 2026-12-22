@@ -11,7 +11,7 @@ const metadata = 'https://media-metadata.local.dev-gutools.co.uk';
 const storage = 'https://localstack.media.local.dev-gutools.co.uk';
 const signed = `${storage}/synthetic?X-Amz-Signature=fixture`;
 
-function fixture({ fetchImpl, mode = 'hosted', finalUrl, clock = performance, cohort, maxMs = 60000 } = {}) {
+function fixture({ fetchImpl, mode = 'hosted', finalUrl, clock = performance, cohort, maxMs = 60000, firstManualSave } = {}) {
   const forwarded = [];
   const file = { name: 'sample.jpg', size: 3, type: 'image/jpeg' };
   const native = fetchImpl ?? (async (url, options) => {
@@ -40,10 +40,42 @@ function fixture({ fetchImpl, mode = 'hosted', finalUrl, clock = performance, co
   const context = { window: { fetch: appFetch, __mixedFetchBridge: bridge }, XMLHttpRequest: XHR, URL, Headers, Request, Response, performance: clock,
     location: { href: `${pageOrigin}/upload`, origin: pageOrigin } };
   runInNewContext(source, context);
-  const guard = context.window.__createUploadComparisonGuard({ mode, files: cohort ?? new Map([[imageId, file]]), maxMs });
+  const guard = context.window.__createUploadComparisonGuard({ mode, files: cohort ?? new Map([[imageId, file]]), maxMs, firstManualSave });
   guard.install();
   return { context, guard, bridge, file, forwarded, native, appFetch };
 }
+
+test('first manual save refuses a staged peer or a replay of the admitted source', async () => {
+  const file = { name: 'sample.jpg' }, peer = { name: 'peer.jpg' };
+  const cohort = new Map([[imageId, file], [otherId, peer]]);
+  for (const refusedId of [otherId, imageId]) {
+    const { guard, bridge } = fixture({ cohort, firstManualSave: true, fetchImpl: async (url, options) => {
+      if (url === `${loader}/prepare`) {
+        const [id] = Object.keys(JSON.parse(options.body));
+        return Response.json({ [id]: `${signed}&ordinal=${id === imageId ? 1 : 2}` });
+      }
+      return Response.json({});
+    } });
+    assert.equal(await guard.control(), true);
+    guard.arm();
+    for (const [index, [id, staged]] of [...cohort].entries()) {
+      await bridge.relay(`${loader}/prepare`, { method: 'POST', body: JSON.stringify({ [id]: staged.name }) });
+      await bridge.relay(`${signed}&ordinal=${index + 1}`, { method: 'PUT', body: staged, headers: { 'x-amz-meta-media-id': id } });
+    }
+    const put = (id, description) => bridge.relay(`${metadata}/metadata/${id}/metadata`, {
+      method: 'PUT', body: JSON.stringify({ data: { description } }),
+    });
+    const value = 'Synthetic manual first upload save';
+    assert.equal(guard.planFirstSave(imageId), false);
+    await put(imageId, 'sample');
+    assert.equal(guard.planFirstSave(imageId), true);
+    await put(imageId, value);
+    await assert.rejects(put(refusedId, value), /refused request/);
+    assert.equal(guard.snapshot().byKind.source.ok, 1);
+    assert.equal(guard.snapshot().trips, 1);
+    assert.equal(guard.cleanup({ settled: true }).restored, true);
+  }
+});
 
 test('verifies 3000 targets and a control in bounded pages with sanitized failure evidence', async () => {
   const { context } = fixture();

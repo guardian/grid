@@ -1,6 +1,6 @@
 import type { ImageDataSource, SearchParams, SearchAfterResult, SortValues, UploadSections } from "./types";
 import type { PositionMap } from "./position-map";
-import { PAGE_SIZE } from "@/constants/tuning";
+import { PAGE_SIZE, SCROLL_MODE_THRESHOLD } from "@/constants/tuning";
 
 export function otherUploadParams(scope: NonNullable<SearchParams["recentUploadScope"]>, ids?: string): SearchParams {
   return { nonFree: "true", orderBy: "-uploadTime", ids,
@@ -59,7 +59,16 @@ export class UploadPageReader {
       && new Set(scope.ids).size === scope.ids.length
       ? this.readFirstBatch(batch, signal) : undefined;
     const bounds = await this.bounds(params, signal, firstBatch);
-    return this.readPage(params, cursor, bounds, signal, reverse, firstBatch ? { page: await firstBatch.catch(() => undefined) } : undefined);
+    const prepared = firstBatch ? { page: await firstBatch.catch(() => undefined) } : undefined;
+    const cap = params.initialUploadPageLength;
+    const length = params.length ?? PAGE_SIZE;
+    // A shorter page must not add eager scroll-mode fill or change failed batch reads.
+    const capped = cap !== undefined && cap < length && params.recentUploadScope?.combined && !params.orderBy
+      && !bounds.batchError && !bounds.otherError && bounds.batch > 0 && bounds.batch <= cap
+      && prepared?.page?.hits.length === bounds.batch && bounds.batch + bounds.other > SCROLL_MODE_THRESHOLD;
+    const page = await this.readPage(capped ? { ...params, length: cap } : params, cursor, bounds, signal, reverse, prepared);
+    if (capped && page.hits.length === cap && !bounds.otherError) page.initialUploadPageCapped = true;
+    return page;
   }
 
   private async readPage(params: SearchParams, cursor: SortValues | null, bounds: UploadSections, signal?: AbortSignal, reverse = false, firstBatch?: { page?: SearchAfterResult }): Promise<SearchAfterResult> {

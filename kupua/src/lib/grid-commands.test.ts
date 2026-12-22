@@ -1040,9 +1040,15 @@ describe("Grid command admission", () => {
     expect(overrides.subjects).toEqual(["sport", "legacy", "news"]);
     await edit("metadata_subjects", [], "overwrite");
     expect(overrides.subjects).toEqual([]);
-    await edit("metadata_description", "submitted.jpg", "if-empty");
-    expect(overrides.description).toBe("submitted.jpg");
     const writes = () => transport.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+    const beforeCaption = writes();
+    await expect(edit("metadata_description", "submitted.jpg", "if-empty")).resolves.toMatchObject({ outcome: "unchanged", expected: { description: "" } });
+    expect(writes()).toBe(beforeCaption);
+    original.description = "";
+    delete overrides.description;
+    expect((await edit("metadata_description", "submitted.jpg", "if-empty")).outcome).toBe("acknowledged");
+    expect(writes()).toBe(beforeCaption + 1);
+    expect(overrides.description).toBe("submitted.jpg");
     const before = writes();
     expect((await edit("metadata_subjects", "not in vocabulary", "add")).outcome).toBe("blocked");
     expect((await edit("metadata_description", "duplicate.jpg", "if-empty")).outcome).toBe("unchanged");
@@ -1053,6 +1059,32 @@ describe("Grid command admission", () => {
     expect(writes()).toBe(before + 1);
     expect(overrides.credit).toBe("Keep credit");
     expect(overrides.domainMetadata).toEqual({ desk: { reference: "keep" } });
+  });
+
+  it.each([
+    ["embedded", "Embedded", undefined, false, "unchanged"],
+    ["override over empty original", "", "Saved", false, "unchanged"],
+    ["stored blank over empty original", "", "", false, "unchanged"],
+    ["override equal to original", "Embedded", "Embedded", false, "unchanged"],
+    ["deleted after preflight with edits link intact", "", undefined, true, "blocked"],
+  ] as const)("does not PUT a filename description: %s", async (_case, original, stored, deleted, outcome) => {
+    const transport = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return new Response();
+      if (url === "/api") return root();
+      if (url === "/grid-auth/session") return session();
+      if (url === "/api/images/fixture") return Response.json({ data: { id: "fixture", originalMetadata: { description: original },
+        ...(deleted && { softDeletedMetadata: { deleteTime: "2026-12-22T00:00:00Z", deletedBy: "fixture" } }),
+      }, links: command.resource.links });
+      return Response.json({ data: { metadata: { uri: `${metadataOrigin}/metadata/fixture/metadata`,
+        data: { credit: "Keep credit", ...(stored !== undefined && { description: stored }) },
+      } } });
+    });
+    vi.stubGlobal("fetch", transport);
+    const { executeGridCommand } = await import("./grid-commands");
+    const result = await executeGridCommand({ operation: "edit-metadata", imageId: "fixture", resource: command.resource,
+      fieldId: "metadata_description", action: "if-empty", value: "Filename" });
+    expect(result).toMatchObject({ outcome, ...(outcome === "unchanged" && { expected: { description: stored ?? original } }) });
+    expect(transport.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
 
   it("changes one metadata field using fresh originals and overrides without replacing unrelated values", async () => {

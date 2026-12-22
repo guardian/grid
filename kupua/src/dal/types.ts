@@ -76,6 +76,8 @@ export interface SearchParams {
   // --- Pagination (not in URL, managed internally) ---
   offset?: number;
   length?: number;
+  /** Optional cap for the initial, top-of-Form combined Upload search only. */
+  initialUploadPageLength?: number;
   /**
    * Fetch hint: when true, forces ES to return an exact total hit count
    * (track_total_hits: true). Should only be passed by the initial search()
@@ -163,6 +165,7 @@ export interface CountWithTickersResult {
 export interface SearchAfterResult {
   uploadSections?: UploadSections;
   uploadOffset?: number;
+  initialUploadPageCapped?: true;
   hits: Image[];
   total: number;
   took?: number;

@@ -226,6 +226,14 @@ witnesses prove attempt retention, not concurrent server isolation. The
 [mutation architecture](../../../exploration/docs/00%20Architecture%20and%20philosophy/mutation-architecture.md)
 owns Activity and automatic metadata follow-up behavior.
 
+The initial-window trial limits the combined page to 64 rows when following
+a fresh 1-20 file submission at the top of the default Upload Form. It requires
+a successful ordered batch read and both section bounds above the combined
+scroll-mode threshold in total. Only the lower page shrinks; totals and ID
+exclusions are unchanged. The first forward refill tops up to the usual 200
+rows. A tall viewport can trigger that refill without a scroll. Restored batches
+do not carry the original submission size and use ordinary paging.
+
 [`local-batch-storage.ts`](../../lib/local-batch-storage.ts) persists tab-session
 descriptors: submitted names/sizes, attempt and batch IDs, canonical/status IDs,
 membership revision and lightweight outcomes. It retains no bytes, capabilities,
@@ -254,11 +262,23 @@ sent work can only be checked.
 In signed mode the first file in upload order owns a hash within its submission.
 Later identical picks do not prepare, transfer or run follow-ups. For each admitted
 hash, a bounded authenticated singleton GET runs alongside preparation, separately
-from the conditional recovery read. Only an exact ordinary match validated by PUT
-dispatch counts; missing, inaccessible, failed or late evidence is unknown. The
-lookup never delays, retries or skips the transfer or changes follow-ups or authority.
-The per-tab descriptor stores a match flag, not uploader attribution. Direct uploads
-do not use this check or the signed hash gate.
+from the conditional recovery read. Either read can establish an exact ordinary
+match by PUT dispatch. A match suppresses the automatic filename Description,
+not preset labels. A 404 from either read permits the normal if-empty check
+unless either returned 200, even if its body is not yet verified. Only a recovery
+404 without a conflicting 200 arms transfer recovery. A miss cannot rule out a
+concurrent identical upload.
+
+The lookup racing preparation never delays, retries or skips the transfer or
+grants edit authority. A slow lookup can still be pending at PUT dispatch even
+for a new photo, especially for a single upload or the last file, which normally
+has no recovery read. With no match or clean miss by dispatch, Kupua leaves a
+missing Description alone. When editing is enabled, Activity explains that
+the filename Description was not saved because the prior image check could not
+be completed. The upload itself can still succeed and the user can edit the
+Description normally. The per-tab descriptor stores match or lookup-unavailable
+flags, not uploader attribution. Direct uploads do not use this check or the
+signed hash gate.
 
 A saved descriptor may no longer reflect the user's edits.
 Descriptor failures show a warning toast, unavailable requested history has its own

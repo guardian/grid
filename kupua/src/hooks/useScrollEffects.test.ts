@@ -63,6 +63,7 @@ import { registerScrollGeometry, getScrollGeometry, getLayoutGeometry, getFixedR
 import { scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { buildMeasuredLayout } from "@/lib/windowed-measured-layout";
 import { recordUploadFormInteraction, useUploadLayoutStore } from "@/stores/upload-layout-store";
+import { useUploadJobsStore } from "@/stores/upload-jobs-store";
 import { BrowsingContext, type RecentUploadScope } from "@/lib/browsing-context";
 import { registerScrollContainer } from "@/lib/scroll-container-ref";
 
@@ -189,6 +190,35 @@ it("ignores unvalidated route extras without blocking initial search or later qu
     view.rerender();
   });
   expect(search).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  { fileCount: 2, density: "form", orderBy: undefined, expectedCap: 64 },
+  { fileCount: 21, density: "form", orderBy: undefined, expectedCap: undefined },
+  { fileCount: 2, density: "table", orderBy: undefined, expectedCap: undefined },
+  { fileCount: 2, density: "form", orderBy: "-__submittedFilename", expectedCap: undefined },
+] as const)("requests cap $expectedCap for an initial $density page with $fileCount submitted files ($orderBy)", ({ fileCount, density, orderBy, expectedCap }) => {
+  const batch = "local-submitted";
+  const scope: RecentUploadScope = { key: `upload:page:${batch}`, uploadedBy: "uploader@example.invalid", combined: true,
+    batch: { key: `upload:${batch}`, revision: 1, ids: ["image-0"], submittedOrder: true } };
+  const search = vi.spyOn(useSearchStore.getState(), "search").mockResolvedValue(undefined);
+  const previousBatches = useUploadJobsStore.getState().batches;
+  const previousHistory = window.history.state;
+  routeParams = Object.assign({ orderBy }, { batch });
+  window.history.replaceState({ kupuaKey: "upload-submitted", _uploadSubmitted: true }, "");
+  useUploadJobsStore.setState({ batches: [{ id: batch, createdAt: Date.now(), submittedFileCount: fileCount, attempts: [] }] });
+  useUiPrefsStore.setState({ densityContext: "upload", density });
+  const wrapper = ({ children }: PropsWithChildren) => createElement(BrowsingContext.Provider,
+    { value: { path: "/upload", recentUploadScope: scope } }, children);
+  const view = renderHook(() => useUrlSearchSync(), { wrapper });
+  try {
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.calls[0][1]?.initialUploadPageLength).toBe(expectedCap);
+  } finally {
+    view.unmount();
+    useUploadJobsStore.setState({ batches: previousBatches });
+    window.history.replaceState(previousHistory, "");
+  }
 });
 
 it("retains the displayed upload scope until a deferred refresh is retried", async () => {

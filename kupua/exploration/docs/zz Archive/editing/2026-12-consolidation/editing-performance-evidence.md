@@ -8,6 +8,958 @@
 
 # Editing Performance: Evidence Ledger
 
+## Studies Added 22 December 2026
+
+### 22 December fresh matched upload refresh
+
+**Loader correlation, all 24 arms:** Selection-to-cutoff windows matched
+the expected job counts. Span is first processing attempt to last success;
+rates are files per span second, not total app throughput. Raw browser
+observations are unchanged. Times below are seconds.
+
+| Files / first app | Kahuna span / rate | Kupua span / rate |
+| --- | ---: | ---: |
+| 2 / Kahuna | 0.840 / 2.38 | 0.456 / 4.39 |
+| 2 / Kupua | 0.449 / 4.45 | 0.439 / 4.56 |
+| 10 / Kahuna | 2.796 / 3.58 | 2.319 / 4.31 |
+| 20 / Kupua | 5.015 / 3.99 | 5.229 / 3.82 |
+| 20 / Kahuna | 5.353 / 3.74 | 7.343 / 2.72 |
+| 40 / Kahuna | 12.339 / 3.24 | 9.757 / 4.10 |
+| 40 / Kupua | 10.038 / 3.98 | 14.855 / 2.69 |
+| 60 / Kahuna | 14.460 / 4.15 | 15.401 / 3.90 |
+| 60 / Kupua | 13.413 / 4.47 | 14.374 / 4.17 |
+| 100 / Kahuna | 27.038 / 3.70 | 25.476 / 3.93 |
+| 300 / Kahuna | 68.388 / 4.39 | 71.104 / 4.22 |
+| 500 / Kupua | 113.074 / 4.42 | 121.490 / 4.12 |
+
+Last loader success from selection at 300 was Kahuna 70.180 / Kupua 71.210;
+at 500, Kahuna 115.689 / Kupua 121.608. The large Kahuna ACK gaps are not
+explained by slower loader spans in these pairs. These are batch boundaries,
+not delays of the same photo. No arms were excluded. The ten-file pair's
+traffic and readback cutoffs are unequal; do not compare them as if matched.
+
+**Five-hundred-file chart row, hosted first.** Same pinned fixture, driver,
+control, fresh-name and automatic-cutoff procedure as below; 7,328,000 bytes
+per arm. Matched 300 s passive checkpoint and 1,800 s emergency write bound;
+verification has its separate count-scaled budget.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Hosted Kupua | 10,959 | 1797951148578 / 1797951279148 | 39.696 / 129.817 / 129.982 / 130.493 s (Activity) | First sample 500/500 exact at 132.158 s; control unchanged. | 42 ms maximum; none over 100 ms. |
+| Kahuna | 11,459 | 1797951424388 / 1797952039247 | 10.577 / 334.430 / 611.075 / 591.041 s (jobs) | First sample 500/500 exact at 654.943 s; control unchanged. | 15,169 ms maximum; 2,048 over 100 ms. |
+
+Verifier intervals were 130.575–132.158 s hosted and 614.865–654.943 s
+Kahuna. Both passed current grants, mounted guarded fetch/app-read and first
+Prepare checks; guards restored with zero trips, failures or pending writes.
+Indexed exactness is not owning verification. Kahuna's passive checkpoint
+occurred at 307.447 s: 500 storage ACKs, 406 observed COMPLETED and 381
+Description ACKs; it did not stop the arm.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+hosted fetch other loader 1, count 1,404, image 3,005, Prepare 500,
+search-after 398, storage 500, queue 500, status 1,480, keys 59, mget 500,
+owning 500 and Description PUT 500. There were 464 aborted counts, 26 aborted
+keys, 999 image non-successes and one search-after pending at cutoff. Kahuna
+XHR other loader 1, Prepare 1, search 1, queue 500, status 1,939, image 2,344
+and Description PUT 500; fetch storage 500. Thirty image reads were pending
+at cutoff and additional app image reads continued during verification.
+Queue is separated from the observer's combined status route using guard
+counts. Resource buffers were full in both arms; media-resource traffic is
+incomplete and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 19.03/12.10/10.67 and 11.29/13.37/11.75 hosted, then
+11.29/13.37/11.75 and 9.24/9.74/10.71 Kahuna. CPU snapshots were 52.53% and
+65.39% idle before the pair, and 55.84% and 66.83% idle at midpoint; no
+test-port listeners or obvious competing build/test. Same Grid JVM; corpus
+11,959 after the pair. Loader-log correlation remains outstanding.
+
+**Three-hundred-file chart row, Kahuna first.** Same pinned fixture, driver,
+control, fresh-name and automatic-cutoff procedure as below; 4,396,800 bytes
+per arm. Matched 300 s passive checkpoint and 1,800 s emergency write bound;
+verification has its separate count-scaled budget.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Kahuna | 10,359 | 1797950654158 / 1797950828050 | 5.265 / 75.124 / 172.845 / 164.277 s (jobs) | Three timed-out readbacks; first complete sample 300/300 exact at 212.616 s; control unchanged. | 5,017 ms maximum; 750 over 100 ms. |
+| Hosted Kupua | 10,659 | 1797950952783 / 1797951030932 | 22.750 / 77.371 / 77.538 / 78.050 s (Activity) | First sample 300/300 exact at 78.963 s; control unchanged. | 33 ms maximum; none over 100 ms. |
+
+Kahuna verifier attempts were 173.924–181.520, 184.707–192.402 and
+195.583–203.668 s (each timed out on its first page), followed by successful
+207.006–212.616 s. Hosted verification was 78.153–78.963 s. Both passed
+current grants, mounted guarded fetch/app-read and first Prepare checks;
+guards restored with zero trips, failures or pending writes. Indexed exactness
+is not owning verification.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+Kahuna XHR other loader 1, Prepare 1, search 1, queue 300, status 1,512,
+image 1,164 and Description PUT 300; fetch storage 300. Thirty image reads
+were pending at cutoff; additional app image reads continued during
+verification. Hosted fetch other loader 1, count 799, image 1,805, Prepare 300,
+search-after 273, storage 300, queue 300, status 876, keys 25, mget 301,
+owning 300 and Description PUT 300. There were 286 aborted counts, three
+aborted keys, one aborted mget and 601 image non-successes. Queue is
+separated from the observer's combined status route using guard counts.
+Resource buffers were full in both arms; media-resource traffic is incomplete
+and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 9.20/9.77/10.02 and 5.73/8.44/9.46 Kahuna, then
+5.73/8.44/9.46 and 17.16/11.15/10.31 hosted. CPU snapshots were 63.23% and
+71.79% idle before the pair, and 65.53% and 63.3% idle at midpoint; no
+test-port listeners or obvious competing build/test. Same Grid JVM; corpus
+10,959 after the pair. Loader-log correlation remains outstanding.
+
+**Hundred-file chart row, Kahuna first.** Same pinned fixture, driver,
+control, fresh-name and automatic-cutoff procedure as below; 1,465,600 bytes
+per arm.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Kahuna | 10,159 | 1797950336420 / 1797950374673 | 2.072 / 31.970 / 37.518 / 35.417 s (jobs) | First sample 100/100 exact at 38.920 s; control unchanged. | 742 ms maximum; 226 over 100 ms. |
+| Hosted Kupua | 10,259 | 1797950475304 / 1797950502289 | 7.703 / 26.216 / 26.404 / 26.918 s (Activity) | First sample 100/100 exact at 27.261 s; control unchanged. | 50 ms maximum; none over 100 ms. |
+
+Verifier intervals were 38.254–38.920 s Kahuna, then 26.987–27.261 s hosted.
+Both passed current grants, mounted guarded fetch/app-read and first Prepare
+checks; guards restored with zero trips, failures or pending writes. Indexed
+exactness is not owning verification.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+Kahuna XHR other loader 1, Prepare 1, search 1, queue 100, status 594, image
+550 and Description PUT 100; fetch storage 100. Twelve image reads were pending
+at cutoff. Hosted fetch other loader 1, count 250, image 606, Prepare 100,
+search-after 95, storage 100, queue 100, status 280, keys 12, mget 101,
+owning 100 and Description PUT 100. There were 86 aborted counts, one aborted
+keys, one aborted mget, 199 image non-successes and one keys pending at cutoff.
+Queue is separated from the observer's combined status route using guard
+counts. Resource buffers were full in both arms; media-resource traffic is
+incomplete and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 10.79/9.76/10.13 and 10.97/10.07/10.18 Kahuna, then
+10.97/10.07/10.18 and 10.69/10.08/10.14 hosted. Before the pair CPU snapshots
+were 65.16% and 69.15% idle; no test-port listeners or obvious competing
+build/test. Same Grid JVM; corpus 10,359 after the pair. Loader-log correlation
+remains outstanding.
+
+**Sixty-file repeat, hosted first.** Same pinned fixture, driver, control,
+fresh-name and automatic-cutoff procedure as below; 879,360 bytes per arm.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Hosted Kupua | 10,039 | 1797950052747 / 1797950069633 | 4.898 / 16.166 / 16.348 / 16.868 s (Activity) | First sample 58/60 exact at 17.091 s; 60/60 at 17.797 s; control unchanged. | 42 ms maximum; none over 100 ms. |
+| Kahuna | 10,099 | 1797950185130 / 1797950202765 | 1.205 / 16.037 / 17.553 / 16.675 s (jobs) | First sample 60/60 exact at 17.965 s; control unchanged. | 467 ms maximum; 112 over 100 ms. |
+
+Verifier intervals were 16.887–17.091 and 17.594–17.797 s hosted, then
+17.637–17.965 s Kahuna. Both passed current grants, mounted guarded
+fetch/app-read and first Prepare checks; guards restored with zero trips,
+failures or pending writes. Indexed exactness is not owning verification.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+hosted fetch other loader 1, count 146, image 379, Prepare 60, search-after
+49, storage 60, queue 60, status 143, keys 11, mget 61, owning 60 and
+Description PUT 60. There were 40 aborted counts, one aborted mget, 124 image
+non-successes and one search-after pending at cutoff. Kahuna XHR other loader
+1, Prepare 1, search 1, queue 60, status 353, image 346 and Description PUT
+60; fetch storage 60. Three image reads were pending at cutoff. Queue is
+separated from the observer's combined status route using guard counts.
+Resource buffers were full in both arms; media-resource traffic is incomplete
+and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 12.17/11.21/10.75 and 8.32/10.10/10.37 hosted, then
+8.32/10.10/10.37 and 8.23/9.21/9.96 Kahuna. Before the pair CPU snapshots
+were 65.46% and 71.63% idle; no test-port listeners or obvious competing
+build/test. Mode-toggle search tabs opened during earlier arms received new
+item notifications; they were closed between the two arms. Same Grid JVM;
+corpus 10,159 after the pair. Loader-log correlation remains outstanding.
+
+**Sixty-file chart row, Kahuna first.** Same pinned fixture, driver, control,
+fresh-name and automatic-cutoff procedure as below; 879,360 bytes per arm.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Kahuna | 9,919 | 1797949769226 / 1797949787709 | 1.283 / 16.984 / 17.871 / 17.655 s (jobs) | First sample 60/60 exact at 19.015 s; control unchanged. | 509 ms maximum; 119 over 100 ms. |
+| Hosted Kupua | 9,979 | 1797949891711 / 1797949910141 | 5.345 / 15.599 / 17.887 / 18.406 s (Activity) | First sample 57/60 exact at 18.573 s; 60/60 at 19.301 s; control unchanged. | 43 ms maximum; none over 100 ms. |
+
+Verifier intervals were 18.483–19.015 s Kahuna, then 18.431–18.573 and
+19.075–19.301 s hosted. Both passed current grants, mounted guarded
+fetch/app-read and first Prepare checks; guards restored with zero trips,
+failures or pending writes. Indexed exactness is not owning verification.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+Kahuna XHR other loader 1, Prepare 1, search 1, queue 60, status 369, image
+348 and Description PUT 60; fetch storage 60. Fifteen image reads were pending
+at cutoff. Hosted fetch other loader 1, count 143, image 369, Prepare 60,
+search-after 50, storage 60, queue 60, status 164, keys 5, mget 61, owning 60
+and Description PUT 60. There were 44 aborted counts, one aborted mget, 121
+image non-successes and one search-after pending at cutoff. Queue is
+separated from the observer's combined status route using guard counts.
+Resource buffers were full in both arms; media-resource traffic is incomplete
+and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 6.50/10.31/10.46 and 7.44/9.61/10.17 Kahuna, then
+7.44/9.61/10.17 and 14.38/11.52/10.84 hosted. Before the pair CPU snapshots
+were 65.23% and 73.54% idle; no test-port listeners or obvious competing
+build/test. Same Grid JVM; corpus 10,039 after the pair. Loader-log correlation
+remains outstanding.
+
+**Forty-file repeat, hosted first.** Same pinned fixture, driver, control,
+fresh-name and automatic-cutoff procedure as below; 586,240 bytes per arm.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Hosted Kupua | 9,839 | 1797949352731 / 1797949371142 | 3.612 / 15.601 / 17.870 / 18.388 s (Activity) | First sample 39/40 exact at 18.535 s; 40/40 at 19.205 s; control unchanged. | 58 ms maximum; none over 100 ms. |
+| Kahuna | 9,879 | 1797949460675 / 1797949472838 | 1.398 / 11.372 / 12.140 / 11.839 s (jobs) | First sample 36/40 exact at 12.444 s; 40/40 at 13.076 s; control unchanged. | 567 ms maximum; 72 over 100 ms. |
+
+Verifier intervals were 18.412–18.535 and 19.036–19.205 s hosted, then
+12.164–12.444 and 12.947–13.076 s Kahuna. Both passed current grants,
+mounted guarded fetch/app-read and first Prepare checks; guards restored with
+zero trips, failures or pending writes. Indexed exactness is not owning verification.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+hosted fetch other loader 1, count 104, image 256, Prepare 40, search-after
+37, storage 40, queue 40, status 114, keys 13, mget 41, owning 40 and
+Description PUT 40. There were 24 aborted counts, one aborted keys, one
+aborted mget, 82 image non-successes and one keys pending at cutoff. Kahuna
+XHR other loader 1, Prepare 1, search 1, queue 40, status 229, image 247 and
+Description PUT 40; fetch storage 40. Three image reads were pending at
+cutoff. Queue is separated from the observer's combined status route using
+guard counts. Resource buffers were full in both arms; media-resource traffic
+is incomplete and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 10.49/9.42/9.11 and 27.23/16.47/12.00 hosted, then
+27.23/16.47/12.00 and 11.04/13.66/11.42 Kahuna. Midpoint bounded CPU
+samples were 51.59% and 69.39% idle with no test-port listeners or obvious
+competing build/test. Same Grid JVM; corpus 9,919 after the pair.
+Loader-log correlation remains outstanding.
+
+**Forty-file chart row, Kahuna first.** Same pinned fixture, driver, control,
+fresh-name and automatic-cutoff procedure as below; 586,240 bytes per arm.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Kahuna | 9,759 | 1797949104867 / 1797949119454 | 1.369 / 14.402 / 14.575 / 14.503 s (jobs) | First sample 39/40 exact at 14.904 s; 40/40 at 15.542 s; control unchanged. | 533 ms maximum; 74 over 100 ms. |
+| Hosted Kupua | 9,799 | 1797949199323 / 1797949211183 | 3.605 / 11.070 / 11.252 / 11.771 s (Activity) | First sample 40/40 exact at 11.920 s; control unchanged. | 67 ms maximum; none over 100 ms. |
+
+Kahuna verifier return times were 14.904 and 15.542 s; precise starts were
+not retained in the handoff. The hosted verifier ran at 11.845–11.920 s.
+Both passed current grants, mounted guarded
+fetch/app-read and first Prepare checks; guards restored with zero trips,
+failures or pending writes. Indexed exactness is not owning verification.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+Kahuna XHR other loader 1, Prepare 1, search 1, queue 40, status 246, image
+275 and Description PUT 40; fetch storage 40. The retained handoff noted five
+non-successes without a route breakdown and one image pending at cutoff.
+Hosted fetch other loader 1, count
+103, image 247, Prepare 40, search-after 39, storage 40, queue 40, status 94,
+keys 3, mget 41, owning 40 and Description PUT 40. Hosted had 32 aborted
+counts, one aborted mget, 81 image non-successes and one search-after pending
+at cutoff. Queue is separated from the observer's combined status route using
+guard counts. Resource buffers were full in both arms; media-resource traffic
+is incomplete and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 5.25/7.07/8.36 and 12.34/8.74/8.84 Kahuna, then
+12.34/8.74/8.84 and 10.85/9.36/9.08 hosted. Same Grid JVM; corpus 9,839
+after the pair. Loader-log correlation remains outstanding.
+
+**Twenty-file repeat, Kahuna first.** Same driver, fixture, fresh-name and
+automatic-cutoff procedure as the preceding twenty-file row below; 293,120
+bytes per arm.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Kahuna | 9,719 | 1797948892010 / 1797948898417 | 1.025 / 6.084 / 6.263 / 6.173 s (jobs) | First two samples 18/20 exact at 6.508 and 7.086 s; 20/20 at 7.655 s; control unchanged. | 547 ms maximum; 18 over 100 ms. |
+| Hosted Kupua | 9,739 | 1797948988062 / 1797948998060 | 1.505 / 9.195 / 9.397 / 9.916 s (Activity) | First sample 19/20 exact at 10.056 s; 20/20 at 10.653 s; control unchanged. | 42 ms maximum; none over 100 ms. |
+
+Verifier intervals were 6.407–6.508, 7.013–7.086 and 7.587–7.655 s
+Kahuna, then 9.999–10.056 and 10.557–10.653 s hosted. Both passed current
+grants, mounted guarded fetch/app-read and first Prepare checks; guards restored
+with zero trips, failures or pending writes. Indexed exactness is not owning
+verification.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+Kahuna XHR other loader 1, Prepare 1, search 1, queue 20, status 89, image
+152 and Description PUT 20; fetch storage 20. One image read was a
+non-success. Hosted fetch other loader 1, count 78, image 125, Prepare 20,
+search-after 35, storage 20, queue 20, status 61, keys 11, mget 21, owning 20
+and Description PUT 20. Hosted had 24 aborted counts, one aborted keys, one
+aborted mget and 40 image non-successes. Queue is separated from the observer's
+combined status route using guard counts. Resource buffers were full in both
+arms; media-resource traffic is incomplete and excluded. Frame gaps are
+callbacks through receipt. Load before/after was 7.07/7.96/8.93 and
+5.78/7.31/8.59 Kahuna, then 5.78/7.31/8.59 and 6.67/7.47/8.54 hosted.
+Same Grid JVM; corpus 9,759 after the pair. Loader-log correlation remains
+outstanding.
+
+**Twenty-file chart row, hosted first.** Same pinned fixture, distinct fresh
+filenames/comments, 293,120 bytes per arm and automatic cutoff procedure as
+the two-file rows below. A digest-pinned ignored-cache driver consolidated the
+same mount, fresh grants, guarded fetch/app-read, staging and passive
+`runAndReport()` supervision; it did not alter the comparator, application or
+timing boundary. Its syntax, exports and foreground refusal were checked before
+this pair.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Hosted Kupua | 9,679 | 1797948687246 / 1797948695111 | 1.504 / 7.143 / 7.330 / 7.852 s (Activity) | First sample 19/20 exact at 7.922 s; 20/20 at 8.498 s; control unchanged. | 34 ms maximum; none over 100 ms. |
+| Kahuna | 9,699 | 1797948782945 / 1797948789252 | 1.091 / 5.875 / 6.285 / 6.039 s (jobs) | First sample 18/20 exact at 6.458 s; 20/20 at 7.050 s; control unchanged. | 544 ms maximum; 23 over 100 ms. |
+
+Verifier intervals were 7.866–7.922 and 8.424–8.498 s hosted, then
+6.308–6.458 and 6.959–7.050 s Kahuna. Both first Prepare requests were
+observed under the guard, which restored with zero trips, failures or pending
+writes. Exactness is indexed effective/raw Description and source size/MIME;
+target owning reads were not independently verified.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+hosted fetch other loader 1, count 70, image 124, Prepare 20, search-after 31,
+storage 20, queue 20, status 44, keys 7, mget 21, owning 20 and Description
+PUT 20. It had 24 aborted counts, one aborted keys, one aborted mget and 41
+image non-successes. Kahuna XHR other loader 1, Prepare 1, search 1, queue 20,
+status 84, image 154 and Description PUT 20; fetch storage 20. Two Kahuna
+image reads were non-successes and one was still pending at cutoff. Queue is
+separated from the observer's combined status route using guard counts.
+Resource timing buffers were full in both arms; media resources are incomplete
+and excluded. Frame gaps are callbacks through receipt.
+
+Load before/after was 8.65/9.81/9.74 and 6.35/8.84/9.38 hosted, then
+6.35/8.84/9.38 and 6.02/7.90/8.95 Kahuna. Same Grid JVM; corpus 9,719
+after the pair. Loader-log correlation remains outstanding.
+
+**Two-file repeat, hosted first.** Same procedure and recorder boundary as the
+preceding two-file row below; fresh identities and equal 29,312-byte arms.
+
+| Arm | Starting corpus | Selection / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | ---: | --- | --- | --- | --- |
+| Hosted Kupua | 9,675 | 1797948412387 / 1797948415483 | 0.152 / 2.305 / 2.499 / 3.024 s (Activity) | First sample 1/2 exact at 3.124 s; 2/2 at 3.655 s; control unchanged. | 33 ms maximum; none over 100 ms. |
+| Kahuna | 9,677 | 1797948501998 / 1797948503487 | 0.115 / 1.236 / 1.413 / 1.324 s (jobs) | First two samples 0/2 exact at 1.522 and 2.229 s; 2/2 at 2.773 s; control unchanged. | 516 ms maximum; four over 100 ms. |
+
+Verifier intervals were 3.096–3.124 and 3.625–3.655 s hosted, then
+1.489–1.522, 2.067–2.229 and 2.731–2.773 s Kahuna. Both arms had current
+grants, mounted guarded fetch and real app-read checks, observed the first
+Prepare through guard and observer, and restored the guard without trips,
+failures or pending writes. Indexed exactness is not owning verification.
+Hosted app counts to automatic cutoff: other loader 1, count 10, image 11,
+Prepare 2, search-after 5, storage 2, queue 2, status 4, keys 3, mget 3,
+owning 2 and Description PUT 2; two counts and one mget aborted, three image
+reads were non-successes. Kahuna: other loader 1, Prepare 1, search 1,
+storage 2, queue 2, status 4, image 56 and Description PUT 2. Queue counts
+are separated from the observer's combined status route using guard counts.
+Resource timing buffers held 100 and 249 entries respectively at cutoff;
+media-resource traffic is excluded. Frame gaps are callbacks through receipt.
+Load before/after was 7.57/7.68/9.04 and 13.64/9.71/9.67 hosted, then
+13.64/9.71/9.67 and 8.64/9.22/9.49 Kahuna. Same Grid JVM; corpus 9,679
+after the pair. Loader-log correlation remains outstanding.
+
+**Two-file chart row, Kahuna first.** Both arms used the pinned fixture,
+fresh distinct fixed-width filenames and comments, the same control and
+qualification procedure described below. Automatic `runAndReport()` was
+started once per arm; a passive wrapper captured its `finish()` boundary and
+switched the observer to verifier phase, without changing app transport or
+write timing. The ignored local relay helper was extended to two hours and
+given an automatic digest-checked popup delivery page; it only delivers the
+same recorder code and does not change the timed boundary.
+
+| Arm | Corpus / bytes | Selection epoch / cutoff epoch (ms UTC) | Storage ACK / observed COMPLETED / automatic Description ACK / app receipt | Indexed verifier / control | Frame gaps |
+| --- | --- | --- | --- | --- | --- |
+| Kahuna | 9,671 / 29,312 | 1797948109391 / 1797948110858 | 0.104 / 1.198 / 1.365 / 1.280 s (jobs) | First sample 1/2 returned, 0 exact at 1.482 s; 2/2 exact at 2.202 s; control unchanged. | 500 ms maximum; four over 100 ms. |
+| Hosted Kupua | 9,673 / 29,312 | 1797948252516 / 1797948255660 | 0.147 / 2.301 / 2.569 / 3.101 s (Activity) | First sample 2/2 exact at 3.163 s; control unchanged. | 50 ms maximum; none over 100 ms. |
+
+Both arms had current upload and edit grants, passed mounted guarded fetch and
+real app-read checks, showed first Prepare through guard and observer, and
+finished with zero trips, failures or pending writes and restored guard.
+Verifier intervals were 1.467–1.482 and 2.032–2.202 s for Kahuna and
+3.145–3.163 s for hosted. Exact means indexed effective/raw Description and
+source size/MIME, not an independent owning read.
+
+Selection-to-automatic-cutoff app counts, excluding preflight and verifier:
+Kahuna XHR other loader 1, Prepare 1, search 1, status 4, queue 2, image 56,
+Description PUT 2; fetch storage 2. Hosted fetch other loader 1, count 10,
+search-after 5, image 11, Prepare 2, storage 2, queue 2, status 4, keys 3,
+mget 3, owning 2 and Description PUT 2. Queue POSTs were separated from the
+observer's combined status count using guard counts. Hosted had two aborted
+counts, one aborted mget and three image non-successes. Kahuna's media resource
+buffer was full and is incomplete; hosted's was not full. Media resources are
+not included in these counts. Frame gaps are callbacks through app receipt.
+Load before/after was 5.71/8.10/9.77 and 5.31/7.35/9.32 for Kahuna, then
+6.91/7.31/9.16 and 10.49/8.08/9.26 for hosted. Same Grid JVM; corpus 9,675
+after the pair. Loader-log correlation remains outstanding.
+
+**Qualification pair; observation-cutoff drift.** Fresh Kahuna
+then hosted Kupua, ten files each, on the retained disposable local Grid.
+Foreground, unthrottled Chrome 159, 1355 × 915; synthetic input change, not
+picker time. The same pinned `canvas-jpeg-v1` pixels and 14,656 bytes per file
+were used in both arms. Distinct fixed-width synthetic filenames and JPEG
+comments identified each arm and ordinal. Neither arm used presets, manual
+edits or arrows. Each staged identity was absent from the indexed API and
+loader, and both arms checked the same verifier-positive, untouched control.
+Current upload and control-edit grants were present. Mounted Kahuna and hosted
+Kupua were checked separately; the hosted `index-C5b3l4U-.js` bytes matched the
+local generated artifact. Mounted app reads and harmless fetches crossed the
+installed guard and observer before selection. Both first Prepare requests were
+observed under the guard, with no trips, failures or pending writes at cleanup.
+
+| Arm | Starting corpus | Selection epoch (ms UTC) | Storage ACK / observed loader COMPLETED / automatic Description ACK / app receipt | Indexed verifier and control | Frame gaps |
+| --- | ---: | ---: | --- | --- | --- |
+| Kahuna, first | 9,651 | 1797947621944 | 0.252 / 3.439 / 3.727 / 3.680 s (matching jobs) | First sample 10/10 exact raw/effective Description and source at 22.398 s; control unchanged. | 534 ms maximum; six over 100 ms. |
+| Hosted Kupua, second | 9,661 | 1797947839033 | 0.781 / 3.637 / 3.818 / 4.336 s (Activity) | First sample 8/10 exact at 4.387 s; second 10/10 at 4.942 s; control unchanged. | 34 ms maximum; none over 100 ms. |
+
+The Kahuna observer cutoff was epoch 1797947644261, **22.317 s after
+selection**; the first verifier ran 22.318–22.398 s. Tool-call delay extended
+the observation window well beyond the jobs receipt and last Description ACK.
+The hosted cutoff was epoch 1797947843384, **4.351 s after selection**;
+verifier attempts ran 4.351–4.387 and 4.889–4.942 s. The ACK, loader and
+receipt timestamps are retained; the unequal observer windows and delayed
+Kahuna readback preclude comparing route counts or index-convergence timing as
+matched windows. The hosted first sample's temporary 8/10 is not a failed
+final verification. Target owning-store verification was not independently
+performed; the indexed check is not an owning read.
+
+App observer counts, excluding preflight and verifier, over those explicitly
+unequal selection-to-cutoff windows: Kahuna XHR other loader 1, Prepare 1,
+search 1, status 35, queue 10, image 107 and Description PUT 10, plus 10
+fetch storage PUTs. Of Kahuna image reads, the guard classified 57 as staged;
+the remaining 50 were other images. Hosted fetch other loader 1, count 36,
+image 59, Prepare 10, search-after 17, storage 10, queue 10, status 20,
+keys 3, mget 11, owning reads 10 and Description PUT 10. The observer groups
+queue POSTs with status; queue is separated here using the guard's counts.
+Kahuna's one image non-success and hosted's 19 image non-successes include
+expected not-yet-indexed reads. Hosted had 14 aborted counts and one aborted
+mget. Resource timing buffers were full in both arms: media-resource traffic
+is incomplete and excluded. Frame gaps are callbacks through the app receipt,
+not paint measurements.
+
+Load averages before/after were 8.47/8.79/10.85 and 9.72/8.95/10.58 for
+Kahuna, then 9.40/9.05/10.47 and 10.94/9.80/10.63 for hosted. The Grid JVM
+remained the same process, local ES and LocalStack were healthy, and the corpus
+rose to 9,671 after the pair. No test/build listener or concurrent campaign
+was observed. Loader-log correlation remains outstanding. Neither arm was
+replayed; subsequent arms use the automatic cutoff described above.
+
+<a id="study-upload-chart-kupua-only-retained-build-2026-12-22"></a>
+### Upload Chart Cohorts: Retained Hosted Build, Automatic Filename ACK
+
+Hosted Kupua only, on `index-C5b3l4U-.js`; no manual Description edits or arrows. Unthrottled foreground Chrome 158 at 1355 × 915 on the retained disposable local Grid. The 12 cohorts follow the preceding Kupua-only repeat order. The Elasticsearch corpus count is sampled before each arm and grows as successful uploads accumulate; Kahuna results are historical, not matched reruns.
+
+The pinned 1,200 × 1,200 `canvas-jpeg-v1` JPEG base was verified byte-for-byte. Fresh fixed-width JPEG comments preserve the historical 14,646/14,656-byte file sizes without changing compressed pixels. Filenames use the recorder's `campaign-synthetic-NNNN.jpg` pattern; exact historical names were not independently checked. Each fresh tab proved the mounted guard with a harmless fetch and a real app read, then confirmed the first Prepare in both guard and observer. The recorder verifies staged identity absence in media-api and loader, exact indexed raw and effective filename Description and source size/MIME, and the same unchanged bootstrap control. Independent target owning reads are not part of this repeat. Timing excludes staging and the picker; indexed verification is sampled separately after application completion. Frame gaps are callback gaps, not paint measurements.
+
+| Files per app | App order | Bytes per app / starting corpus | Last storage ACK / first-observed COMPLETED tail | Last automatic Description ACK / app finish | Independent indexed and owning Description matches | Status GETs / longest frame gap | Outcome / significant oddities |
+| ---: | --- | --- | --- | --- | --- | --- | --- |
+| 2 (old Kahuna first) | Kupua only | 29,292; 7,889 indexed | 0.166 / 2.429 s | 2.597 / 3.136 s | Indexed 2/2 exact at 3.271 s; control unchanged | 4 / 43 ms | First check passed; guard restored. |
+| 2 repeat (old Kupua first) | Kupua only | 29,292; 7,891 indexed | 0.218 / 2.363 s | 2.541 / 3.062 s | Indexed 2/2 exact at 3.697 s; control unchanged | 4 / 41 ms | First sample 0/2 exact; converged; guard restored. |
+| 10 (old Kahuna first) | Kupua only | 146,560; 7,893 indexed | 1.077 / 3.572 s | 5.827 / 6.349 s | Indexed 10/10 exact at 6.457 s; control unchanged | 20 / 39 ms | First check passed; guard restored. |
+| 20 (old Kupua first) | Kupua only | 293,120; 7,903 indexed | 1.459 / 7.210 s | 7.405 / 7.924 s | Indexed 20/20 exact at 8.127 s; control unchanged | 42 / 47 ms | First check passed; guard restored. |
+| 20 repeat (old Kahuna first) | Kupua only | 293,120; 7,923 indexed | 1.930 / 7.247 s | 7.431 / 7.952 s | Indexed 20/20 exact at 8.624 s; control unchanged | 46 / 44 ms | First sample 18/20 exact; converged; guard restored. |
+| 40 (old Kahuna first) | Kupua only | 586,240; 7,943 indexed | 2.938 / 10.775 s | 13.008 / 13.527 s | Indexed 40/40 exact at 14.155 s; control unchanged | 99 / 36 ms | First check passed; guard restored. |
+| 40 repeat (old Kupua first) | Kupua only | 586,240; 7,983 indexed | 3.168 / 14.824 s | 15.022 / 15.542 s | Indexed 40/40 exact at 16.261 s; control unchanged | 114 / 41 ms | First check passed; guard restored. |
+| 60 (old Kahuna first) | Kupua only | 879,360; 8,023 indexed | 5.103 / 19.616 s | 19.806 / 20.345 s | Indexed 60/60 exact at 21.157 s; control unchanged | 188 / 36 ms | First check passed; guard restored. |
+| 60 repeat (old Kupua first) | Kupua only | 879,360; 8,083 indexed | 5.254 / 17.837 s | 18.005 / 18.541 s | Indexed 60/60 exact at 19.545 s; control unchanged | 171 / 45 ms | First check passed; guard restored. |
+| 100 (old Kahuna first) | Kupua only | 1,465,600; 8,143 indexed | 7.783 / 30.506 s | 30.676 / 31.193 s | Indexed 100/100 exact at 31.771 s; control unchanged | 324 / 40 ms | First check passed; guard restored. |
+| 300 (old Kahuna first) | Kupua only | 4,396,800; 8,243 indexed | 27.404 / 92.344 s | 94.574 / 95.087 s | Indexed 300/300 exact at 96.121 s; control unchanged | 1,116 / 53 ms | First check passed; guard restored. |
+| 500 (old Kupua first) | Kupua only | 7,328,000; 8,543 indexed | 47.188 / 155.850 s | 156.085 / 156.610 s | Indexed 500/500 exact at 159.089 s; control unchanged | 1,857 / 37 ms | First check passed; 352 Description ACKs at the 120.113 s passive checkpoint; guard restored. |
+
+App fetch counts from selection through observed settlement, in row order (preflight, verifier, and image resources excluded): `other / count / image-by-ID / prepare / search-after / storage / queue / status / keys / mget / owning / filename PUT`.
+
+1. `1 / 10 / 11 / 2 / 5 / 2 / 2 / 4 / 3 / 3 / 2 / 2`
+2. `1 / 10 / 11 / 2 / 5 / 2 / 2 / 4 / 3 / 3 / 2 / 2`
+3. `1 / 39 / 62 / 10 / 17 / 10 / 10 / 20 / 7 / 11 / 10 / 10`
+4. `1 / 75 / 125 / 20 / 33 / 20 / 20 / 42 / 7 / 21 / 20 / 20`
+5. `1 / 73 / 123 / 20 / 33 / 20 / 20 / 46 / 9 / 21 / 20 / 20`
+6. `1 / 99 / 247 / 40 / 35 / 40 / 40 / 99 / 7 / 40 / 40 / 40`
+7. `1 / 110 / 263 / 40 / 37 / 40 / 40 / 114 / 9 / 40 / 40 / 40`
+8. `1 / 145 / 364 / 60 / 53 / 60 / 60 / 188 / 9 / 60 / 60 / 60`
+9. `1 / 144 / 367 / 60 / 51 / 60 / 60 / 171 / 9 / 60 / 60 / 60`
+10. `1 / 240 / 618 / 100 / 83 / 100 / 100 / 324 / 11 / 101 / 100 / 100`
+11. `1 / 693 / 1822 / 300 / 198 / 300 / 300 / 1116 / 31 / 300 / 300 / 300`
+12. `1 / 1205 / 3053 / 500 / 288 / 500 / 500 / 1857 / 21 / 500 / 500 / 500`
+
+All 1,154 uploads passed exact indexed verification; the control was unchanged and the guard restored with no pending writes in every arm. No frame callback gap exceeded 100 ms.
+
+<a id="study-upload-chart-kupua-only-repeat-2026-12-22"></a>
+### Upload Chart Cohorts: Kupua-Only Repeats
+
+The 12 chart rows of the [hosted comparison](../../../editing-kupua-kahuna-comparisons.md#upload-comparisons-and-corpus-build), in chart order. Only hosted Kupua was rerun. Labels such as "old Kahuna first" locate the historical row, not a current app order. All new runs used the enabled early-caption candidate (`index-BoGy6W6j.js`), unthrottled foreground Chrome and the retained disposable Grid. Counts are the observed local corpus immediately before each arm; do not compare them as though the old and new runs shared the same starting corpus.
+
+Original 1,200 x 1,200 `canvas-jpeg-v1` base: 14,641 bytes, SHA-256 `03167e8a57d79c3128e59920e3e0fbdd12a3b82c6a3caeb2c19f7572188b2e3b`. The original two-file inputs used a one-byte JPEG comment; the other cohorts used eleven-byte comments. New files preserve original cohort filename patterns and exact historical per-file lengths. ExifTool wrote only a fresh fixed-width JPEG comment. For every new file, removing that one comment reproduced the pinned base byte-for-byte, including all compressed pixel data. The recorder checked each staged identity absent in media-api and loader and verified the same untouched bootstrap control. Owning-store target readback was not independently measured; "exact" reports indexed effective and raw Description and source size/MIME. The chart compares these new Kupua ACKs against unchanged *historical* Kahuna ACKs; it is not a fresh matched bake-off.
+
+| Files per app | App order | Bytes per app / starting corpus | Last storage ACK / first-observed COMPLETED tail | Last automatic Description ACK / app finish | Independent indexed and owning Description matches | Status GETs / longest frame gap | Outcome / significant oddities |
+| ---: | --- | --- | --- | --- | --- | --- | --- |
+| 2 (old Kahuna first) | Kupua only | 29,292; 6,715 indexed | 0.243 / 2.400 s | 4.649 / 5.194 s | Indexed 2/2 exact at 5.816 s; control unchanged | 4 / 33 ms | First sample 0/2 exact; converged; guard restored. |
+| 2 repeat (old Kupua first) | Kupua only | 29,292; 6,717 indexed | 0.253 / 2.386 s | 2.552 / 3.073 s | Indexed 2/2 exact at 3.163 s; control unchanged | 4 / 41 ms | First check passed; guard restored. |
+| 10 (old Kahuna first) | Kupua only | 146,560; 6,719 indexed | 0.902 / 3.510 s | 3.731 / 5.547 s | Indexed 10/10 exact at 5.621 s; control unchanged | 20 / 50 ms | First check passed; guard restored. |
+| 20 (old Kupua first) | Kupua only | 293,120; 6,729 indexed | 1.450 / 5.115 s | 7.296 / 7.815 s | Indexed 20/20 exact at 7.884 s; control unchanged | 40 / 41 ms | First check passed; guard restored. |
+| 20 repeat (old Kahuna first) | Kupua only | 293,120; 6,749 indexed | 1.299 / 7.041 s | 9.299 / 9.814 s | Indexed 20/20 exact at 9.954 s; control unchanged | 50 / 42 ms | First check passed; guard restored. |
+| 40 (old Kahuna first) | Kupua only | 586,240; 6,769 indexed | 3.018 / 10.780 s | 10.949 / 11.480 s | Indexed 40/40 exact at 12.263 s; control unchanged | 94 / 33 ms | First sample 38/40 exact; converged; guard restored. |
+| 40 repeat (old Kupua first) | Kupua only | 586,240; 6,809 indexed | 2.723 / 10.742 s | 10.908 / 11.432 s | Indexed 40/40 exact at 11.541 s; control unchanged | 86 / 42 ms | First check passed; guard restored. |
+| 60 (old Kahuna first) | Kupua only | 879,360; 6,849 indexed | 4.134 / 15.773 s | 17.998 / 18.523 s | Indexed 60/60 exact at 19.428 s; control unchanged | 176 / 34 ms | First sample 59/60 exact; converged; guard restored. |
+| 60 repeat (old Kupua first) | Kupua only | 879,360; 6,909 indexed | 5.626 / 16.296 s | 18.518 / 19.037 s | Indexed 60/60 exact at 19.193 s; control unchanged | 169 / 41 ms | First check passed; guard restored. |
+| 100 (old Kahuna first) | Kupua only | 1,465,600; 6,969 indexed | 7.537 / 25.782 s | 27.960 / 28.481 s | Indexed 100/100 exact at 28.884 s; control unchanged | 285 / 33 ms | First check passed; guard restored. |
+| 300 (old Kahuna first) | Kupua only | 4,396,800; 7,069 indexed | 23.634 / 77.895 s | 80.147 / 80.663 s | Indexed 300/300 exact at 81.384 s; control unchanged | 875 / 59 ms | First check passed; guard restored. |
+| 500 (old Kupua first) | Kupua only | 7,328,000; 7,369 indexed | 42.709 / 130.075 s | 132.312 / 132.829 s | Indexed 500/500 exact at 134.590 s; control unchanged | 1,475 / 59 ms | First check passed; 434 Description ACKs at the 120.055 s passive checkpoint; guard restored. |
+
+All 1,154 new uploads had exact final indexed captions and the original control was unchanged. Last ACK was earlier than historical Kupua in six rows and later in six. The largest observed improvements were the 10-file row (6.077 to 3.731 s) and the first 40-file row (12.941 to 10.949 s). The two-file and 20-file repeats split direction. The 500-file row, outside the early-caption batch cap, was 1.932 s later than its historical Kupua row. These are build/run comparisons over a different corpus, not isolated effects of the candidate.
+
+<a id="study-upload-early-caption-candidate-2026-12-22"></a>
+### Early Filename Caption Candidate
+
+Hosted Chrome DevTools MCP, disposable local Grid, fresh synthetic JPEGs and no
+presets. All completed arms below verified exact indexed effective/raw captions,
+source size/MIME, untouched control and guard cleanup. Times are ms from probe
+launch; Activity receipt is not first editable input. Unobserved fields are
+censored. Probe counts include matched verifier/UI reads, not just the upload
+observer, and are not a precise peer-lateness attribution.
+
+| Arm | Files / network | Loader tail | Filename ACK tail | Activity | Status / by-ID / count / mget / owning / PUT |
+| --- | --- | ---: | ---: | ---: | --- |
+| 6895 stock | 2 small, unthrottled | 2,300 | 2,480 | 3,033 | 4 / 11 / 3 / 4 / 2 / 2 |
+| 6896 stock | 2 x 1.67 MB, Fast 4G | 23,766 | 24,857 | 25,535 | 3 / 12 / 5 / 5 / 2 / 2 |
+| 6897 candidate | 2 x 1.67 MB, Fast 4G | 23,727 | 24,811 | 25,490 | 3 / 10 / 4 / 4 / 2 / 2 |
+| 6898 candidate | 2 x 1.67 MB, Fast 4G | 23,688 | 24,782 | 24,961 | 3 / 12 / 5 / 3 / 2 / 2 |
+| 6899 candidate | 10 small, unthrottled | 3,577 | 3,759 | 4,283 | 20 / 59 / 14 / 13 / 10 / 10 |
+| 6900 candidate | 20 small, unthrottled | 7,281 | 9,494 | 10,010 | 52 / 130 / 34 / 17 / 20 / 20 |
+| 6901 candidate guard | 500 small, unthrottled | 190,812 | 190,971 | 191,491 | 2,487 / 3,046 / 779 / 551 / 500 / 500 |
+| 6902 stock | 20 small, unthrottled | 5,142 | 8,071 | 8,623 | 40 / 124 / 35 / 22 / 20 / 20 |
+| 6903 stock | 10 small, unthrottled | 3,541 | 3,733 | 4,247 | 20 / 59 / 14 / 12 / 10 / 10 |
+| 6904 stock | 2 x 1.67 MB, Fast 4G | 23,720 | 24,799 | 25,481 | 4 / 11 / 4 / 4 / 2 / 2 |
+| 6905 candidate | 2 small, unthrottled | 2,288 | 2,459 | 2,972 | 4 / 11 / 4 / 6 / 2 / 2 |
+
+In 6896 file 1 was readable by ID at 11,207, counted zero at 11,392 and
+positive at 13,766, and ACKed at 14,529. In 6898 file 1 was readable by ID at
+11,157, naturally counted zero at 11,347, ACKed at 12,067 and counted positive
+at 13,719. The exact mounted Description was editable at 14,678 in 6898;
+there is no matched stock field timestamp. The candidate accelerated this
+file's ACK by about 2.46 s without accelerating the batch tail: file 2 did not
+miss in either arm and set the last ACK. The other candidate Fast 4G arm,
+6897, never hit the early gate. The scoped one-zero injection armed for 6898
+did not fire because the first count already returned zero.
+
+The reverse Fast 4G control, 6904, also had no Search miss. File 1 reached an
+editable field at 15,109, but its first `COMPLETED` arrived at 13,181, roughly
+2.19 s later than in 6898; it is not a matched field-readiness comparison.
+Neither member of the unthrottled 2- or 10-file stock/candidate pairs missed.
+In the candidate 2-file run, both fields were observed editable at 3,207;
+independent exact readback completed at 4,055.
+
+Both 20-file arms had five natural misses. All five candidate captions ACKed
+1.86-1.99 s before their next observed positive counts. On stock all five
+waited for Search; for the two ordinals that missed in both arms (18 and 19),
+zero-to-ACK was 72/71 ms candidate and 3,127/2,979 ms stock. This is a bounded
+per-file comparison, not a randomized estimate. Candidate file 20 set the
+tail on the ordinary path; it first had a qualifying by-ID response 2.07 s
+after loader completion. The candidate tail was slower than stock, with
+12 more status and six more by-ID reads, but five fewer mget requests; those
+arms did not match loader timing or the tail's gate. One mounted field was
+editable before the observer's next positive count; mounted Form fields can
+also come from the lower recent-uploads section and are not batch-membership
+witnesses. The 500-file guard saw no early ACK, exactly 500 caption PUTs, and
+all 500 exact caption/source readbacks with unchanged control. It had no
+paired stock arm and its elapsed time is not an adoption criterion.
+
+The observed gain is earlier caption ACK on Search misses, not proven faster
+batch completion, earlier editability in a matched pair, or controlled peer
+neutrality. Stock and candidate order varied across cohorts; there was no
+full replicated crossover at each size. Existing-caption preservation was
+checked in command and upload-store tests, not with a seeded hosted duplicate
+in these arms. A competing cross-tab whole-map save after the owning read
+remains an existing race.
+
+Candidate unit suite: 4,497 passed with two workers. Full E2E: 609 passed,
+three failed, one flaky and one skipped. The three failing label-command
+assertions (two paths expecting an owning GET, one hosted recovery POST
+count) reproduced at the same assertions with the touched modules loaded
+from stock HEAD. The existing Upload Form, restored duplicate and reload
+journeys passed. No shared Grid code or service settings were changed.
+
+#### Cold Review Disposition
+
+Two independent GPT-6.2 Sol reviews challenged ownership and adoption. Loader
+status is shared by content hash: a pre-transfer 404 and later `COMPLETED`
+cannot prove which concurrent attempt produced the image. The experiment now
+requires the submitted filename to match `uploadInfo.filename` both when it
+admits the caption and at the command's fresh read. This rejects a different
+stored filename, not concurrent same-name ownership. The command also refuses
+a fresh deletion marker, all bounded early preflight rereads stay by ID, and
+the receipt regression now covers Search completing before uncertainty arrives.
+
+The local candidate is now default-off. The earlier browser results above were
+from the enabled candidate before the review fixes. Off by default also keeps
+the extra filename/link checks and separate receipt writes out of the ordinary
+path. When enabled, the shared editor budget and synchronous descriptor writes
+remain potential peer costs. Do not infer their absence from unchanged polling
+or from the unpaired 500-file guard. The next useful comparison, if commissioned,
+is two reversed stock/candidate pairs with one qualified tail miss and one
+ordinary peer. Measure the exact editable submitted-batch Description, the
+peer's due-to-start lateness, app-only reads and descriptor write time. An
+earlier ACK alone is not an editing speedup.
+
+After review: hosted build passed, all 4,502 unit tests passed with two workers,
+and all 23 isolated Upload browser tests passed. The full post-review browser
+run stopped without final totals; the earlier complete run is reported above.
+
+<a id="study-upload-caption-gates-2026-12-22"></a>
+### Last Caption: Search Visibility Versus Editor Preflight
+
+Three passive controls on the same disposable local hosted build, with fresh
+pinned captionless JPEG identities and no presets. No schedule, response or
+write was changed. The temporary trace joined decoded app responses and the
+actual last successful filename PUT in memory, with verifier reads excluded.
+Times are ms from probe launch. Loader completion is the decoded `COMPLETED`
+status, not the backend transition. By-ID success means exact ID, edit link
+present and no deletion marker. The editor's first singleton `mget` returned
+the exact image and edit link in each arm; the separate image and owning reads
+then preceded the PUT. Guarded recorder verification and cleanup passed in
+all three arms, including exact indexed effective/raw captions and controls.
+
+| Arm / last file ordinal | Loader `COMPLETED` | First qualifying by-ID | Search zero / positive | Editor mget start / decoded | Command image / owning decoded | Description PUT / ACK |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6892 / 2, unthrottled | 2,365 | 2,417 | none / 2,464 | 2,472 / 2,482 | 2,492 / 2,503 | 2,504 / 2,532 |
+| 6893 / 10, unthrottled | 3,518 | 3,567 | none / 3,616 | 3,625 / 3,635 | 3,647 / 3,657 | 3,657 / 3,685 |
+| 6894 / 2, Fast 4G | 1,775 | 1,951 | 2,126 / 4,469 | 4,478 / 4,661 | 4,834 / 5,007 | 5,007 / 5,184 |
+
+No upload observer missed in the unthrottled controls. The ten-file tail
+status retry started 706 ms beyond its nominal 2 s wait after `QUEUED`, but
+the trace does not establish when the loader actually became ready. In Fast
+4G both initial counts were zero. For the last file, exact by-ID was already
+usable 2,518 ms before the matching Search count and 2,710 ms before the
+matching editor preflight. The preflight made no second attempt in any arm:
+two Search-dependent gates, not two observed index-refresh waits. No early
+preflight was sampled. The lead is an opportunity in the miss case, not a
+measured saving or representative incidence.
+
+**Candidate boundary:** the count currently gates batch membership and
+automatic follow-up admission as well as completion. It is not the server
+write permission check, but Search filters can exclude an image a singleton
+can read. A controlled early-caption candidate would deliberately change the
+start condition; keep normal Search publication and completion, current edit
+authority and the owning-map merge, and do not advance preset labels by
+default. First prove that a late or absent Search hit cannot cause an early
+publication or a second caption write, and preserve duplicate, session,
+Stop, and manual-edit precedence. No product candidate or concurrency change
+was run. The temporary probe and owned tab were removed.
+
+<a id="study-upload-fixed-status-ramp-2026-12-22"></a>
+### Fixed Loader-Status Ramp: Batch, File Size and Network Crossovers
+
+This tests the full fixed ramp, not the earlier single 900 ms probe or the
+separate Search-miss retry. After the unchanged initial loader check, the
+first three nonterminal status replies schedule the next check after 250,
+500, and 1,000 ms respectively. The normal 2 s schedule then applies. The
+temporary hosted-browser hook changed only those live status deadlines; it
+did not change recovery deadlines, the serial slot, start pacing, visibility
+reads, authority, or any write. The 16-unchanged-check backoff was not reached.
+
+Foreground Chrome DevTools MCP, local hosted entry `index-BZJqzuZR.js`, local
+disposable index and the existing guarded recorder. Fresh document and file
+identities each arm, no presets. The small fixture is the pinned 14,656-byte
+JPEG; the 1,668,756-byte and 15,018,435-byte groups use deterministic 1,200 and
+3,600 px noise JPEGs with fixed-length unique comments. These are equal-size
+within a pair, not representative production file distributions. Each of the
+18 completed arms independently verified all 104 target captions in indexed
+effective and raw projections, expected source size/MIME, unchanged control,
+and clean recorder teardown. No independent owning-map read in the timed arms.
+
+Times are seconds from the recorder launch, control / ramp within each row.
+The run order was reversed in the repeated small 2-, small 10- and mid-size
+Fast 4G pairs. The pairs use fresh separate uploads, not identical backend
+processing or index refresh phases.
+
+| JPEG / network / files | Runs control / ramp | Storage ACK | Loader tail | Last Description ACK | Status GETs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 15 kB / unthrottled / 2 | 6873 / 6872 | 0.139 / 0.157 | 2.294 / 1.037 | 2.464 / 2.597 | 4 / 5 |
+| 15 kB / unthrottled / 2 | 6884 / 6885 | 0.133 / 0.124 | 2.283 / 0.528 | 2.463 / 2.687 | 4 / 4 |
+| 15 kB / unthrottled / 10 | 6874 / 6875 | 0.773 / 0.895 | 3.565 / 3.677 | 5.865 / 4.799 | 20 / 31 |
+| 15 kB / unthrottled / 10 | 6891 / 6890 | 0.765 / 0.821 | 3.551 / 3.505 | 3.722 / 4.579 | 20 / 30 |
+| 15 kB / unthrottled / 20 | 6883 / 6882 | 1.490 / 1.564 | 7.134 / 5.433 | 7.300 / 7.351 | 48 / 59 |
+| 15 MB / unthrottled / 2 | 6877 / 6876 | 0.716 / 0.957 | 2.836 / 2.903 | 5.117 / 5.163 | 4 / 8 |
+| 15 kB / Fast 4G / 2 | 6878 / 6879 | 1.409 / 1.417 | 1.762 / 1.771 | 4.572 / 4.579 | 2 / 2 |
+| 1.67 MB / Fast 4G / 2 | 6887 / 6886 | 21.191 / 21.168 | 23.723 / 21.959 | 24.802 / 23.035 | 3 / 4 |
+| 1.67 MB / Fast 4G / 2 | 6888 / 6889 | 21.201 / 21.209 | 23.732 / 21.566 | 24.810 / 24.829 | 4 / 2 |
+
+- **Two tiny files:** initial loader knowledge advanced 1.257/1.755 s but
+  last ACK was 0.133/0.224 s later. In both ramp arms the last-ACK target
+  had an early `COMPLETED` without a decoded Search count at that check;
+  only the later check supplied a positive count. Exact by-ID status wasn't
+  yet tracked in these arms, so don't call those confirmed Search misses.
+- **Ten and twenty:** the first ten-file control's last target waited on a
+  real Search zero; the reverse-order ramp's last target instead got a by-ID
+  404 and started its normal recheck 2.001 s after that reply. At 20 files
+  the ramp moved the loader tail up 1.701 s but not the caption tail. Six files
+  in each arm had a decoded Search zero. One nominal +250 ms ramp check
+  actually started 1.192 s after its due time. The serial slot limits
+  concurrency, not aggregate reads or wait. This is observed queueing,
+  not a like-for-like estimate of peer delay.
+- **Large JPEGs:** both ramp files remained queued through all three fast
+  intervals; the arm doubled status GETs and both files then missed Search.
+  The last-ACK difference was small, not proof that slow or large uploads
+  are unaffected. 30 MB TIFFs and web-scale loads were not exercised.
+- **Fast 4G:** tiny files needed no ramp. At 1.67 MB, the first matched pair
+  advanced the last file's loader and last caption by about 1.77 s: its +250 ms
+  poll found `COMPLETED` and both visibility predicates passed. In reverse
+  order neither ramp file needed a second status poll; the last target's
+  early by-ID 404 recovered on the ordinary visibility check and eliminated
+  the gain. This establishes a reachable good case, not a repeatable gain.
+- **Fast 3G excluded (6880):** stock control stopped after one storage ACK
+  and an HTTP 400, consistent with the earlier queue-update exclusion. No
+  fast reschedule, replay or candidate run. One staging refusal (6881) in
+  that interrupted tab sent nothing. Background tabs, deployed traffic,
+  large cohorts beyond 20 and other size/network combinations remain untested.
+
+The exact caption input was sampled by fresh mounted image identity and required
+visible layout and an enabled, non-read-only field with the expected caption.
+In the first unthrottled two-file pair, the actual last-ACK target became
+editable at 3.330 / 3.125 s; the reverse ramp tail was not observed mounted.
+The positive mid-size pair's last target wasn't observed mounted either, so
+its ACK gain is not a measured whole-batch editability gain. Ten- and twenty-
+file runs did not mount all fields; do not infer all-file UI readiness.
+
+**Recommendation:** do not ship the fixed ramp as a default. It can remove
+most of the poll wait when processing and visibility line up, but the common
+tiny two-file arms did not gain at the caption tail, the ten-file result
+reversed, and the large-file path amplified reads. Don't tune more timings
+on the same fixture. Reopen only with representative evidence that the last
+file commonly waits on the loader poll *and* passes visibility early, plus a
+bounded test of impact on ordinary checks. No elapsed-time policy, storage
+overlap, or post-loader read changes were tested or selected here.
+
+<a id="study-upload-visibility-peer-delay-2026-12-22"></a>
+### Visibility Retry: Natural Miss Frequency and Peer Delay
+
+Same local hosted build and guarded captionless JPEG fixture as below. Four
+fresh unthrottled control batches ran without injected counts, delays or
+schedule changes. The probe matched observer-decoded singleton counts and PUT
+acknowledgements by image in memory, then selected the actual last ACK. Times
+are milliseconds from recorder launch, rounded independently.
+
+| Arm | Files | Observer counts / zeros | Last ACK file ordinal | Its positive count | Its caption ACK |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6868 | 2 | 2 / 0 | 2 | 2396 | 2465 |
+| 6869 | 10 | 10 / 0 | 10 | 3705 | 3775 |
+| 6870 | 2 | 2 / 0 | 2 | 2404 | 2490 |
+| 6871 | 10 | 10 / 0 | 10 | 3665 | 3758 |
+
+No image missed in this sample (0/24), and no batch's last caption waited on
+a Search miss (0/4). This is not an estimate for ordinary production networks:
+one local backend and one small fixture, with results potentially correlated
+within batches. Keep separate from the earlier unthrottled candidate with two
+natural misses and the two Fast 4G controls that did have a tail miss.
+
+**Controlled collision, separate from the frequency sample.** In two fresh
+two-file arms, substitute zero for each file's first positive count. Set the
+peer's ordinary check 700 ms after file one's miss in both arms to control the
+collision. Only the candidate starts file one's full retry at +650 ms and
+holds delivery of its decoded positive count for 400 ms. No fabricated
+positive results or altered acceptance rules.
+
+| Arm | Peer due | Peer request start | Peer lateness | Peer caption ACK | Last caption ACK |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6866, no early retry | 2979 | 2980 | 1 | 3165 | 4451 (file 1) |
+| 6867, slow early retry | 2959 | 3391 | 432 | 3534 | 3534 (file 2) |
+
+The early read started at 2911, before the peer was due, and its count was
+delivered at 3371. The unchanged peer deadline did not protect its request or
+caption. The batch still finished sooner in this controlled pair because file
+one avoided the ordinary wait; that does not cancel the peer regression or
+quantify its incidence. Earliest-due ordering can put already-due normal work
+first if it is selected before speculation starts; it cannot protect work
+that becomes due while the sole observer is occupied. This pair tested the
+latter case, not a priority tie or a naturally occurring collision.
+
+All six arms independently verified exact indexed effective/raw captions and
+the untouched control; recorder cleanup completed with no pending requests.
+The temporary probe and owned tab were removed. No app or backend changes.
+
+**Decision:** keep the ordinary schedule. A confirmed Search miss can benefit
+from an early retry, but the unthrottled sample does not justify enabling it
+by default, and preserving deadlines is not enough to protect other files.
+Any further candidate should show that ordinary checks keep starting on time
+when a speculative response is slow, without changing the visibility predicate.
+
+<a id="study-upload-visibility-retry-fallback-2026-12-22"></a>
+### Visibility Retry: Second Miss and Unthrottled Ten-File Runs
+
+Same hosted bundle, guarded browser recorder, pinned captionless JPEG fixture,
+local backend and 650 ms full-read candidate as the [two-file study below](#study-upload-early-visibility-retry-2026-12-21).
+Each arm had fresh identities and a fresh Upload document. No production code
+or service configuration changed. The temporary browser probe was removed.
+
+**Forced second miss, two files, unthrottled.** The observer received zero in
+place of the actual positive scoped counts at 2.247 s and 2.971 s for file 1
+only. The original retry was due at 4.247 s and started at 4.249 s. The real
+positive count decoded at 4.312 s; file 1's Description PUT started at 4.365 s
+and acknowledged at 4.397 s. The peer completed independently. Both final raw
+and effective indexed captions, source properties and the untouched control
+verified. The fault neither altered server state nor fabricated a positive
+result. This checks fallback under one controlled miss, not the worst-case
+delay when a slow early read or other due files occupy the serial observer.
+
+**Unthrottled ten-file comparison.** Normal responses, no forced miss.
+Seconds from input change; `verified` is the first exact independent sample,
+not the instant of indexing. All four arms acknowledged all ten captions and
+verified raw/effective indexed values, source properties and the control. The
+virtualized Form did not mount all ten target fields, so there is no all-file
+editability timestamp. Target owning maps were not independently read.
+
+| Order | Arm | Last storage ACK | Loader tail | Last filename ACK | Activity | Verified | Observer by-ID / count / status GET | Initial zero / early hit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Control | 0.807 | 3.526 | 3.697 | 4.215 | 4.884 | 10 / 10 / 20 | 0 / n/a |
+| 2 | Early | 0.818 | 3.557 | 4.451 | 4.970 | 5.067 | 12 / 12 / 20 | 2 / 2 |
+| 3 | Early | 0.861 | 3.612 | 3.798 | 4.316 | 4.394 | 10 / 10 / 20 | 0 / 0 |
+| 4 | Control | 0.890 | 3.551 | 3.721 | 4.244 | 4.382 | 10 / 10 / 20 | 0 / n/a |
+
+In arm 2, files 9 and 10 counted zero at 3.500 and 3.654 s. Both early
+checks passed; the last-caption file's early by-ID read started at 4.305 s
+versus its original due time of about 5.655 s. The other three arms had no
+visibility miss. Hence the candidate demonstrably advanced checking a real tail
+file, but the across-arm results do not establish a repeatable end-to-end gain
+at ten. The slower candidate arm alone likewise does not show a regression
+caused by the extra checks. Status request count was unchanged.
+
+**Six files, Fast 4G: excluded control.** Three storage PUTs succeeded; the
+third `QUEUED` POST returned HTTP 400 before a caption write. Two earlier
+targets had already counted zero. The loader log had a processing success
+marker 16 ms before the rejected handler finished, but the marker was not
+joined to that exact file or its preceding status. The recorder stopped,
+checked the control, and the owned tab was closed with no resend. No candidate
+was run and no valid six-file timing is inferred.
+
+**Decision:** retain the visibility retry as an option for actual Search
+misses, not a general unthrottled speedup or a product default. No cadence
+sweep: the key follow-up is whether missing Search visibility commonly limits
+the last caption under ordinary network conditions. If that warrants further
+testing, compare the existing fallback with one early attempt when another
+file's ordinary poll is already due, and measure actual delay to that peer,
+not just unchanged due time. Treat `QUEUED` rejection under throttling as a
+separate transport/recovery question. All completed arm guards were restored.
+
+## Studies Added 21 December 2026
+
+<a id="study-upload-early-visibility-retry-2026-12-21"></a>
+### Hosted Upload: Retry the Full Visibility Check After a Search Miss
+
+Follow-up to the [loader retry study](#study-upload-early-status-retry-2026-12-21).
+Three guarded two-file arms, control / candidate / control, used fresh pinned
+captionless JPEGs (29,312 bytes per arm), the same verified hosted entry and
+disposable local Grid, no presets and Chrome Fast 4G. The trace distinguished
+the actual upload observer from ordinary page reads by its compiled call
+site, joined the singleton request body to the staged file in browser memory,
+and recorded the count decoded by the observer. The candidate scheduled one
+full by-ID plus scoped count retry per file at 650 ms, only after loader
+`COMPLETED`, a readable exact image and a decoded zero count. It retained the
+normal two-second due time on a miss and did not alter loader polling or any
+acceptance predicate. The miss fallback was not exercised in this live bracket.
+
+Seconds from file-input change (browser trace aligned at submission):
+
+| Arm | Last storage ACK | Loader tail | Last filename ACK | Last correct editable Description | Activity | Independent verification | Observer by-ID / count / status GET |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 1.417 | 1.784 | 4.588 | Not qualified | 5.279 | 6.210 | 3 / 3 / 2 |
+| Early visibility | 1.422 | 1.779 | 3.904 | 4.199 | 4.095 | 4.956 | 4 / 4 / 2 |
+| Control | 1.429 | 1.786 | 4.637 | 5.328 | 5.328 | 5.577 | 3 / 3 / 2 |
+
+In both controls, file 1 was readable by ID but counted zero at 1.508/1.529 s;
+its next full check began at 3.509/3.531 s and counted one at 3.863/3.885 s.
+In the candidate, both first counts were zero (1.506/2.139 s), then both
+early full retries counted one (2.510/3.142 s). The last positive visibility
+sample moved 0.721/0.743 s earlier and the last filename ACK moved 0.684/0.733 s
+earlier than controls. Identical storage and loader-tail timing to within 12 ms
+helps isolate the wait, but this is one candidate batch, not a distribution.
+The candidate had one more by-ID and one more count than either control;
+it also had two initial misses to the controls' one. Every early opportunity
+substituted for a later check on these files; an early miss can add both reads.
+
+The first control's UI sample matched older rows with the same caption and was
+discarded. The other arms waited for mounted, non-disabled, non-read-only
+Description fields with matching staged image IDs and exact captions. This
+is DOM-observed editability, not paint or a timed user edit. All six target
+uploads independently verified indexed raw/effective captions, source properties
+and the unchanged control. Target owning maps were not independently read.
+The guard and temporary timing hook were restored and the owned tab closed.
+
+**Decision:** this isolates a real improvement in this two-file scenario;
+it does not overturn the no-go for earlier loader polling. No product change
+selected. Before adopting the visibility retry, verify a second miss preserves
+the normal due time and correctness under the shared serial observer, then
+check a representative unthrottled or larger cohort and the cost of misses.
+Do not simplify the visibility predicate or infer a production speedup.
+
+<a id="study-upload-early-status-retry-2026-12-21"></a>
+### Hosted Upload: One Early Status Retry
+
+**Question:** can Kupua shorten the wait for an editable upload and its
+automatic filename Description by checking loader status once more before the
+normal two-second retry? The [earlier phase model](#upload-tail-retry-phase-check-14-december)
+showed why replacing the normal retry can hurt later arrivals. This test
+kept its original due time on a miss, not a guarantee of the same actual
+dispatch time when the serial observer is busy.
+
+**Method.** Foreground Chrome MCP and hosted Kupua on disposable local Grid,
+with loopback ES and local storage. Served entry `index-BZJqzuZR.js` matched
+the local artifact by SHA-256. Use the [guarded upload comparator](../../../browser-playbook/editing-comparisons.md#reuse-the-upload-comparator),
+fresh captionless JPEGs, no presets, one untouched control, and a fresh Upload
+document for each arm. Small files used the pinned canvas fixture (14,656 bytes
+each); large files were deterministic 3,600 x 3,600 canvas JPEGs (12,512,344
+bytes each) with only an equal-length comment changed across identities. Native
+picker time is excluded. A temporary in-memory hook at the compiled observer's
+retry scheduling write allowed one opportunity at 900 ms after each first
+nonterminal status response, for at most the files in that arm. A miss retained
+the existing due time; the same status, by-ID, Search visibility, and editor
+predicates applied. The hook did not change write or read concurrency. This is
+one control-first pair per condition, not a randomized comparison or a test of
+an elapsed-time ramp. The disposable corpus grew between arms.
+
+Times in seconds from file-input change. `Verified` is the end of the first
+independent indexed sample with all exact effective and raw Descriptions,
+source sizes/MIME and the unchanged control; it is not the instant the index
+became current. Target owning maps were not independently read. No timed
+verifier reads. Completed arms each had all expected writes acknowledged and
+restored the guard; all candidate hooks were removed and the owned tabs closed.
+
+| Cohort / network | Arm | Storage ACK | First-observed COMPLETED tail | Description ACK | Activity | Verified | Status GETs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 small / unthrottled | Control | 0.570 | 2.707 | 2.875 | 3.393 | 3.488 | 4 |
+| 2 small / unthrottled | Early | 0.235 | 1.277 | 2.446 | 2.968 | 3.599 | 4 |
+| 10 small / unthrottled | Control | 0.905 | 3.573 | 3.734 | 4.251 | 4.300 | 20 |
+| 10 small / unthrottled | Early | 0.893 | 3.257 | 5.214 | 5.737 | 6.363 | 25 |
+| 2 large / unthrottled | Control | 0.609 | 2.714 | 4.983 | 5.496 | 6.048 | 4 |
+| 2 large / unthrottled | Early | 0.585 | 2.637 | 4.909 | 5.427 | 5.480 | 6 |
+| 2 small / Fast 4G | Control | 1.495 | 1.846 | 5.085 | 5.777 | 6.646 | 2 |
+| 2 small / Fast 4G | Early | 1.438 | 1.798 | 4.599 | 4.790 | 5.708 | 2 |
+
+- **Two small, unthrottled:** both early status reads found `COMPLETED`, but
+  both visibility checks missed. The last processing marker was at 0.665 s
+  in the candidate vs 1.475 s in control, so the full observed status lead
+  cannot be attributed to polling. There was no verified completion gain.
+- **Ten small:** eight of ten scheduled early opportunities missed: five still
+  saw `QUEUED`, three saw `COMPLETED` but missed visibility. The last processing
+  markers were close (2.802/2.784 s); a 316 ms earlier observed loader tail did
+  not carry through to the last Description ACK. This single pair does not
+  identify what caused the later finish. The archived service windows accounted
+  for all 32 caption PUTs across the eight completed arms, all HTTP 200, with
+  handler durations at most 57 ms; no slow caption handler was observed.
+- **Two large:** both early reads still saw `QUEUED`. The extra reads did not
+  bypass a normal retry. Usual app milestones moved less than 80 ms while the
+  independent verifier needed one fewer sample. This is not a demonstrated gain.
+- **Fast 4G:** both arms saw `COMPLETED` on their first status read for both
+  files; the candidate never fired. Its last Description-ACK target returned a
+  successful by-ID response at 1.335 s and another at 3.692 s, before editor
+  preflight and the write. HTTP 200 does not mean searchable; the recorder did
+  not isolate the contents or ownership of intervening count responses.
+- **Fast 3G excluded:** the first storage PUT succeeded, but the `QUEUED` POST
+  returned HTTP 400, tripping the guard before the second file was sent. The
+  loader's successful processing marker in that window preceded the browser's
+  queue invocation (2.255 vs 2.538 s). This is consistent with the loader's
+  conditional transition from `PREPARED`, not proof of the rejected item's
+  preceding state. The stopped indexed sample matched neither caption; no
+  resend, candidate arm, or Fast 3G timing verdict. Large files were not tested
+  under throttling, and no tier larger than ten was rerun.
+
+**Decision: do not ship Step 1.** Earlier status knowledge was real in some
+arms but did not establish faster correct completion. Do not extrapolate
+request counts to service capacity or the local network presets to production.
+The next useful test is a same-target trace of the exact by-ID and scoped
+Search visibility predicates on the last-caption target. Separate the wait
+for Search membership from editor admission and the write; test a cheaper
+equivalent visibility read only if that wait is actionable. Keep searchable
+membership, caption preservation, current authority and no replay. No app or
+backend change. Both existing analytical retry tests passed.
+
 ## Studies Added 20 December 2026
 
 <a id="study-hosted-rights-by-id-refresh-2026-12-20"></a>

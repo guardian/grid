@@ -304,7 +304,10 @@ export function gridMutationPlugin(publication: boolean | "readback" | "continua
               if (typeof body.visible === "boolean") uploadVisible = body.visible;
               if (typeof body.searchable === "boolean") uploadSearchable = body.searchable;
               if (Array.isArray(body.members)) {
-                for (const member of body.members) uploaded.set(member.id, { name: member.name, ordinal: uploaded.size });
+                for (const member of body.members) {
+                  uploaded.set(member.id, { name: member.name, ordinal: uploaded.size });
+                  if (member.overrides) metadataOverrides.set(member.id, member.overrides);
+                }
               }
             }
             return send({ writes: uploadWrites, statusReads: uploadStatusReads, visibilityReads: uploadVisibilityReads, imageId: uploadId,

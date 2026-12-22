@@ -1374,18 +1374,23 @@ test("upload comparison waits beyond Kahuna's uploaded counter for metadata", as
 });
 
 for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["kahuna", true, false],
-  ["hosted", false, false], ["hosted", false, true], ["kahuna", false, true]] as const) test(`upload comparison drives the mounted ${mode} Description arrow ${competingByline ? "with competing Byline" : duringUpload ? "during ingest" : "after ingest"}`, async ({ page }) => {
+  ["hosted", false, false], ["hosted", false, true], ["kahuna", false, true], ["hosted", false, 2], ["hosted", false, 20]] as const) test(
+  `upload comparison drives the mounted ${mode} ${typeof competingByline === "number" ? `first manual save (${competingByline} files)` :
+    `Description arrow ${competingByline ? "with competing Byline" : duringUpload ? "during ingest" : "after ingest"}`}`, async ({ page }) => {
   const app = "https://media.local.dev-gutools.co.uk";
   const api = "https://api.media.local.dev-gutools.co.uk";
   const loader = "https://loader.media.local.dev-gutools.co.uk";
   const metadata = "https://media-metadata.local.dev-gutools.co.uk";
   const storage = "https://localstack.media.local.dev-gutools.co.uk";
   const controlId = "b".repeat(40);
-  const value = "Synthetic arrow mounted overlap";
+  const firstManualSave = typeof competingByline === "number";
+  const count = firstManualSave ? competingByline : 3;
+  const value = firstManualSave ? "Synthetic manual first upload save" : "Synthetic arrow mounted overlap";
   const byline = "Synthetic byline mounted overlap";
   const descriptions = new Map([[controlId, "control"]]);
   const bylines = new Map<string, string>();
   let releaseDescription: (() => void) | undefined;
+  let releaseLower: (() => void) | undefined;
   const queued = new Set<string>();
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -1395,6 +1400,7 @@ for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     if (url.href === `${app}/upload`) return route.fulfill({ contentType: "text/html", body: `<!doctype html><input type="file" multiple><ui-upload-jobs></ui-upload-jobs><button aria-label="Activity: idle"></button><script>
       const kahuna = ${mode === "kahuna"};
+      const firstManualSave = ${firstManualSave};
       window._clientConfig = { shouldUploadStraightToBucket: true };
       window.__KUPUA_CONFIG__ = { mediaApiUri: '${api}' };
       window.fetch = function (...args) { return window.__mixedFetchBridge.relay.apply(this, args); };
@@ -1418,26 +1424,48 @@ for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["
         const ids = await Promise.all(files.map(async file => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', await file.arrayBuffer())),
           byte => byte.toString(16).padStart(2, '0')).join('')));
         controller.jobs = files.map(file => ({ name: file.name, status: 'uploading' })); controller.remaining = files.length;
-        activity.setAttribute('aria-label', 'Activity: 0 of 3 uploads confirmed');
+        activity.setAttribute('aria-label', 'Activity: 0 of ' + files.length + ' uploads confirmed');
         const prepared = kahuna && await request('POST', '${loader}/prepare', Object.fromEntries(ids.map((id, index) => [id, files[index].name])));
         for (const [index, id] of ids.entries()) {
           const file = files[index];
-          if (${duringUpload} && index === 2) await new Promise(resolve => { window.releaseLate = resolve; });
+          if ((${duringUpload} && index === 2) || (firstManualSave && index === 1)) await new Promise(resolve => { window.releaseLate = resolve; });
           const capability = prepared || await request('POST', '${loader}/prepare', { [id]: file.name });
           await fetch(capability[id], { method: 'PUT', body: file, headers: { 'x-amz-meta-media-id': id } });
           await request('POST', '${loader}/uploadStatus/' + id, { status: 'QUEUED' });
           await request('GET', '${loader}/uploadStatus/' + id);
           const description = file.name.slice(0, -4);
           await save(id, description);
+          if (firstManualSave && index === 0) {
+            const impostor = document.createElement('div');
+            impostor.dataset.measuredCell = ''; impostor.dataset.imageId = id;
+            impostor.innerHTML = '<div data-measured-field="metadata_description"><textarea>' + description + '</textarea></div>';
+            document.body.append(impostor);
+            const read = (route, data) => fetch('${api}/images/' + route, { method: 'POST',
+              headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+            const other = { uploadedBy: 'fixture', q: ids.map(key => '-id:"' + key + '"').join(' ') };
+            await Promise.all([read('search-after', { ids }), read('count', other)]);
+            await read('search-after', other);
+            impostor.remove();
+          }
           const card = document.createElement(kahuna ? 'ui-required-metadata-editor' : 'div');
           card.editor = { withBatch: true, userCanEdit: true, image: { data: { id } } };
           card.dataset.measuredCell = ''; card.dataset.imageId = id;
+          if (firstManualSave && files.length > 2 && index > 0) card.style.cssText = 'position:absolute;top:2000px';
           const input = document.createElement('textarea'); input.name = 'description'; input.value = description;
           const arrow = document.createElement('button'); arrow.setAttribute('ng-click', "ctrl.batchApplyMetadata('description')");
           arrow.textContent = 'Apply';
           arrow.setAttribute('aria-label', 'Apply Description to peers');
           const author = document.createElement('input'); author.name = 'byline';
-          input.onblur = async () => { arrow.disabled = true; await save(id, input.value, author.value); arrow.disabled = false; };
+          let receipt;
+          input.onblur = async () => {
+            arrow.disabled = true;
+            if (firstManualSave) receipt = { id: 1, state: 'saving', intent: {
+              fieldId: 'metadata_description', action: 'overwrite', value: input.value, targetIds: [id] } };
+            await save(id, input.value, author.value);
+            if (firstManualSave) receipt = { ...receipt, state: 'finished', items: [{ imageId: id,
+              state: 'accepted-awaiting-visibility', observation: 'observed', result: { outcome: 'acknowledged' } }] };
+            arrow.disabled = false;
+          };
           arrow.onclick = () => Promise.all(editors.filter(editor => kahuna || editor.id !== id)
             .map(editor => { editor.input.value = input.value; return save(editor.id, input.value, editor.author.value); }));
           const field = document.createElement('div'); field.dataset.measuredField = 'metadata_description';
@@ -1445,6 +1473,12 @@ for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["
           const props = arrow.__reactPropsFixture = {};
           arrow.__reactFiberFixture = { memoizedProps: props, dependencies: { firstContext: { memoizedValue: { key: 'upload:fixture',
             get ids() { return editors.map(editor => editor.id); } } } } };
+          if (firstManualSave) {
+            input.__reactPropsFixture = {};
+            input.__reactFiberFixture = { memoizedProps: input.__reactPropsFixture, dependencies: { firstContext: {
+              memoizedValue: { getState: () => ({ latestSingle: () => receipt }) }
+            }}, return: { memoizedProps: { value: arrow.__reactFiberFixture.dependencies.firstContext.memoizedValue } } };
+          }
           const bylineField = document.createElement('div'); bylineField.dataset.measuredField = 'metadata_byline';
           const bylineTool = document.createElement('div'); bylineTool.className = 'metadata-batch-tool';
           const bylineArrow = document.createElement('button'); bylineArrow.setAttribute('ng-click', "ctrl.batchApplyMetadata('byline')");
@@ -1457,7 +1491,7 @@ for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["
           bylineTool.append(bylineArrow); bylineField.append(author, bylineTool); card.append(bylineField);
           document.querySelector('ui-upload-jobs').append(card);
           controller.jobs[index].status = 'uploaded'; controller.remaining--;
-          if (!controller.remaining) activity.setAttribute('aria-label', 'Activity: 3 just uploaded');
+          if (!controller.remaining) activity.setAttribute('aria-label', 'Activity: ' + files.length + ' just uploaded');
         }
       });</script>` });
     if (url.origin === api && url.pathname === "/") return json({ links: [{ rel: "loader", href: `${loader}/` }, { rel: "edits", href: `${metadata}/` }] });
@@ -1467,6 +1501,12 @@ for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["
       source: { size: 3, mimeType: "image/jpeg" } } });
     if (url.origin === api && url.pathname === "/images/mget") {
       return json({ data: (request.postDataJSON().ids as string[]).filter(id => descriptions.has(id)).map(row) });
+    }
+    if (firstManualSave && url.origin === api && ["/images/count", "/images/search-after"].includes(url.pathname)) {
+      if (url.pathname.endsWith("search-after") && request.postDataJSON().uploadedBy) {
+        await new Promise<void>(resolve => { releaseLower = resolve; });
+      }
+      return json({ data: [] });
     }
     const id = url.pathname.split("/")[2];
     if (url.origin === loader && url.pathname === "/prepare") {
@@ -1480,7 +1520,8 @@ for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["
     if (url.origin === metadata && id) {
       if (request.method() === "PUT") {
         const data = request.postDataJSON().data;
-        const hold = competingByline && descriptions.get(id) === "late" && data.description === value && !data.byline;
+        const hold = (competingByline === true && descriptions.get(id) === "late" || firstManualSave) &&
+          data.description === value && !data.byline;
         descriptions.set(id, data.description);
         if (data.byline) bylines.set(id, data.byline); else bylines.delete(id);
         if (hold) await new Promise<void>(resolve => { releaseDescription = resolve; });
@@ -1493,14 +1534,63 @@ for (const [mode, duringUpload, competingByline] of [["hosted", true, false], ["
   await page.addInitScript({ path: resolve("exploration/experiments/mixed-fetch-bootstrap.js") });
   await page.goto(`${app}/upload`);
   await page.addScriptTag({ path: resolve("exploration/experiments/upload-comparison-local.js") });
-  await page.evaluate(({ controlId, mode, competingByline }) => {
-    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode, count: 3, controlId, descriptionArrows: true, competingByline,
+  await page.evaluate(({ controlId, mode, competingByline, firstManualSave, count }) => {
+    (window as any).uploadComparison = (window as any).__createUploadComparison({ mode, count, controlId,
+      descriptionArrows: !firstManualSave, competingByline: competingByline === true, firstManualSave,
       confirmedDisposableLocal: true, confirmedCaptionless: true, confirmedNoPresets: true, confirmedIdle: true });
-  }, { controlId, mode, competingByline });
-  await page.locator("#upload-comparison-files").setInputFiles(["one", "two", "late"].map(name =>
+  }, { controlId, mode, competingByline, firstManualSave, count });
+  const names = Array.from({ length: count }, (_, index) => ["one", "two", "late"][index] ?? `f${String(index + 1).padStart(2, "0")}`);
+  await page.locator("#upload-comparison-files").setInputFiles(names.map(name =>
     ({ name: `${name}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(name.slice(0, 3)) })));
   expect(await page.evaluate(() => (window as any).uploadComparison.prepare())).toMatchObject({ ready: true });
   expect(await page.evaluate(() => (window as any).uploadComparison.run())).toMatchObject({ started: true });
+  if (firstManualSave) {
+    const snapshot = () => page.evaluate(() => (window as any).uploadComparison.snapshot());
+    try {
+      await expect.poll(() => snapshot()).toMatchObject({ firstManualSave: { editableMs: null, commitMs: null },
+        guard: { byKind: { otherPage: { pending: 1 }, otherCount: { ok: 1 }, submittedPage: { requestedIds: count } } } });
+    } finally { releaseLower?.(); }
+    try {
+      await expect.poll(() => snapshot()).toMatchObject({ firstManualSave: { fieldOrdinal: 1, sourceOrdinal: 1, editableMs: expect.any(Number),
+        commitMs: expect.any(Number), peersAcknowledgedAtCommit: 0, putAckMs: null, confirmedSaveMs: null }, guard: { byKind: {
+        description: { ok: 1 }, source: { pending: 1 }, arrow: { count: 0 },
+      } } });
+      expect(await page.evaluate(() => (window as any).uploadComparison.finish())).toMatchObject({ complete: false });
+    } finally { releaseDescription?.(); }
+    await expect.poll(() => snapshot()).toMatchObject({
+      firstManualSave: { putAckMs: expect.any(Number), confirmedSaveMs: expect.any(Number), receiptObservation: "observed",
+        lastFilenameAckOrdinal: 1, settlementMs: null },
+    });
+    await page.evaluate(() => (window as any).releaseLate());
+    await expect.poll(() => snapshot()).toMatchObject({ receiptMs: expect.any(Number), firstManualSave: { settlementMs: expect.any(Number) } });
+    const finished = await page.evaluate(() => (window as any).uploadComparison.finish());
+    expect(finished).toMatchObject({ complete: true, result: {
+      firstManualSave: {
+        lastFilenameAckOrdinal: count, bothEditableMs: count === 2 ? expect.any(Number) : null,
+        requestVolume: {
+          beforeCommit: { routes: { submittedPage: { requests: 1, idRefs: count, distinctIds: count }, description: { requests: 1 } } },
+          throughSettlement: { routes: { source: { requests: 1, stagedOrdinals: [1] }, description: { requests: count } } },
+        },
+      },
+      verification: [{ exact: count, raw: count, source: count, owningExact: count, controlUnchanged: true,
+        controlOwningUnchanged: true, controlSourceUnchanged: true }],
+      cleanup: { restored: true },
+    } });
+    const first = finished.result.firstManualSave;
+    expect(first.requestVolume.beforeCommit.routes.source).toBeUndefined();
+    expect(first.requestVolume.throughSettlement.routes.owning).toBeUndefined();
+    expect(first.requestVolume.throughSettlement.routes.mget).toBeUndefined();
+    expect(first.epochs.editable - first.epochs.selection).toBeCloseTo(first.editableMs, -1);
+    expect(first.commitMs).toBeLessThanOrEqual(first.putAckMs);
+    expect(first.putAckMs).toBeLessThanOrEqual(first.confirmedSaveMs);
+    expect(first.confirmedSaveMs).toBeLessThan(first.lastFilenameAckMs);
+    expect(first.peerFields).toHaveLength(count - 1);
+    expect(first.peerFields[0]).toMatchObject({ ordinal: 2, visibleAtCommit: false,
+      visibleEditableMs: count === 2 ? expect.any(Number) : null });
+    expect(first.peerFields.every((field: { visibleEditableMs: number | null }) => count === 2 || field.visibleEditableMs === null)).toBe(true);
+    expect([...descriptions.values()].sort()).toEqual([value, ...names.slice(1), "control"].sort());
+    return;
+  }
   const readyCount = duringUpload ? 2 : 3;
   await expect(page.locator("[data-measured-cell]")).toHaveCount(readyCount);
   if (!duringUpload) {

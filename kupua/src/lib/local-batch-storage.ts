@@ -36,10 +36,12 @@ const storedAttempt = z.tuple([
   attemptSchema.shape.id, attemptSchema.shape.name, attemptSchema.shape.size, attemptSchema.shape.phase,
   attemptSchema.omit({ id: true, name: true, size: true, phase: true }).extend({
     s: imageId.optional(), i: idRef, m: z.number().int().nonnegative().optional(),
+    earlyCaption: z.unknown().optional(),
     r: z.object({
       o: z.enum(["accepted", "blocked", "failed", "uncertain"]), t: z.enum(["preparation", "transfer", "queued"]), i: idRef,
       q: z.enum(["acknowledged", "blocked", "rejected", "uncertain"]).optional(),
       f: z.enum(["server", "failed", "size", "session"]).optional(), l: z.number().optional(), b: z.number().optional(), h: z.number().optional(),
+      u: z.literal(true).optional(),
     }).optional(),
   }),
 ]);
@@ -59,6 +61,7 @@ const restoreSchema = descriptorSchema.refine(({ attempts, messages }) => attemp
 type StoredAttempt = z.input<typeof storedAttempt>;
 type Descriptor = z.output<typeof descriptorSchema>;
 const interruptedPhases = new Set(["waiting", "preparing", "transferring", "processing", "visibility"]);
+const legacyCaption = z.object({ receipt: z.object({ pending: z.boolean(), attention: z.boolean(), notSent: z.literal(true).optional() }) });
 const encodeIdRef = (statusId: string | undefined, id: string | undefined) => id !== undefined && id === statusId ? true : id;
 
 function encodeBatch(batch: UploadBatch, revision: number): z.input<typeof descriptorSchema> {
@@ -93,6 +96,7 @@ function encodeBatch(batch: UploadBatch, revision: number): z.input<typeof descr
       if (submission.lostAt !== undefined) receipt.l = submission.lostAt;
       if (submission.maxFileBytes !== undefined) receipt.b = submission.maxFileBytes;
       if (submission.httpStatus !== undefined) receipt.h = submission.httpStatus;
+      if (submission.duplicateLookupUnavailable) receipt.u = true;
       details.r = receipt;
     }
     return [id, name, size, interrupted || interruptedPhases.has(phase) ? "interrupted" : phase, details];
@@ -109,16 +113,27 @@ function restoredFollowups(needs: UploadAttempt["followupNeeds"]): UploadFollowu
 
 function restoreBatch({ id, createdAt, revision, attempts, messages }: Descriptor): UploadBatch & { revision: number } {
   return { id, createdAt, revision, restored: true, attempts: attempts.map(([id, name, size, phase, extra]) => {
-    const { s: statusId, i, m, r, metadataNeedsAttention, ...details } = extra;
+    const { s: statusId, i, m, r, metadataNeedsAttention, earlyCaption, ...details } = extra;
     const resolve = (ref: z.output<typeof idRef>) => ref === true ? statusId : ref;
     const interrupted = phase === "interrupted" || interruptedPhases.has(phase);
+    let followupNeeds = details.followupNeeds;
+    if (earlyCaption !== undefined) {
+      // Import retired receipts into the ordinary recovery state; never restore a caption intent.
+      const receipt = legacyCaption.safeParse(earlyCaption).data?.receipt;
+      const remaining = (followupNeeds ?? []).filter(need => need.kind !== "description");
+      if (!receipt || receipt.pending || receipt.notSent || receipt.attention) {
+        remaining.push({ kind: "description", outcome: receipt?.notSent && !receipt.pending ? "not-sent" : "unconfirmed" });
+      }
+      followupNeeds = remaining.length ? remaining : undefined;
+    }
     return { id, name, size, ...details, phase: interrupted ? "interrupted" : phase,
+      ...(earlyCaption !== undefined && { presets: details.presets?.length ? details.presets : undefined, followupNeeds }),
       statusId, imageId: resolve(i), message: interrupted
         ? "This page was interrupted. Nothing was resumed or resubmitted. Check status explicitly when an identity is known."
         : m === undefined ? undefined : messages[m],
       submission: r && { outcome: r.o, stage: r.t, imageId: resolve(r.i), queued: r.q, failureKind: r.f,
-        lostAt: r.l, maxFileBytes: r.b, httpStatus: r.h },
-      ...(metadataNeedsAttention && { followups: restoredFollowups(details.followupNeeds) }),
+        lostAt: r.l, maxFileBytes: r.b, httpStatus: r.h, ...(r.u && { duplicateLookupUnavailable: r.u }) },
+      ...((earlyCaption === undefined ? metadataNeedsAttention : followupNeeds?.length) && { followups: restoredFollowups(followupNeeds) }),
     };
   }) };
 }

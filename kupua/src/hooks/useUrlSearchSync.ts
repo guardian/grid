@@ -47,6 +47,8 @@ import { useSelectionStore } from "@/stores/selection-store";
 import { claimTraceInteraction, consumeTraceInteraction } from "@/lib/perceived-trace";
 import { traceActionsForNavigation } from "@/lib/orchestration/perceived-navigation";
 import { useUploadLayoutStore } from "@/stores/upload-layout-store";
+import { useUploadJobsStore } from "@/stores/upload-jobs-store";
+import { useUiPrefsStore } from "@/stores/ui-prefs-store";
 import { getScrollContainer } from "@/lib/scroll-container-ref";
 
 // Track the kupuaKey of the entry we're currently "on". Updated at the
@@ -413,7 +415,19 @@ export function useUrlSearchSync() {
       return;
     }
 
-    search(null, { continuity, ...arrivalState, discardOffsetHint: isRankedSearch(prev) && !isRankedSearch(searchOnly),
+    let initialUploadPageLength: number | undefined;
+    const submitted = recentUploadScope?.batch;
+    if (path === "/upload" && routeSearch.batch && recentUploadScope?.combined && recentUploadScope.uploadedBy
+        && submitted?.submittedOrder && submitted.ids.length && !submitted.deletedDuplicateIds?.size
+        && !searchOnly.orderBy && !routeSearch.image && !routeSearch.section && !isSortOnly
+        && useUiPrefsStore.getState().density === "form" && useUploadLayoutStore.getState().followingBatch === routeSearch.batch
+        && !continuity.targetId && continuity.placement.kind === "start"
+        && (contextChanged || !getScrollContainer()?.scrollTop)) {
+      // Visible membership arrives incrementally and can lose duplicate copies.
+      const fileCount = useUploadJobsStore.getState().batches.find(batch => batch.id === routeSearch.batch)?.submittedFileCount ?? 0;
+      if (fileCount >= 1 && fileCount <= 20) initialUploadPageLength = 64;
+    }
+    search(null, { continuity, ...arrivalState, initialUploadPageLength, discardOffsetHint: isRankedSearch(prev) && !isRankedSearch(searchOnly),
       onUploadRefreshDeferred: membershipOnly && path === "/upload" && recentUploadScope?.combined && previousParams.recentUploadScope
         ? (retry = true) => {
           const retainedScope = previousParams.recentUploadScope;

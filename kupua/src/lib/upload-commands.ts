@@ -15,6 +15,7 @@ export type UploadSubmission = {
   stage: UploadStage;
   imageId?: string;
   queued?: UploadWriteOutcome;
+  duplicateLookupUnavailable?: true;
   reason?: string;
   failureKind?: UploadFailureKind;
   /** When the session was lost, for a `session` failure; set by the upload store, which knows the page's loss. */
@@ -102,19 +103,28 @@ async function write(target: string, init: RequestInit, signal: AbortSignal, onS
   finally { onStorageSettled?.(); }
 }
 
-async function readExistingImage(imageId: string, signal: AbortSignal): Promise<AlreadyInGrid | undefined> {
+type DuplicateEvidence = { found?: true; missing?: true; match?: AlreadyInGrid };
+
+async function readExistingImage(imageId: string, signal: AbortSignal, evidence: DuplicateEvidence): Promise<boolean> {
   try {
     const response = await fetch(mediaApiUrl(`/images/${imageId}`), { credentials: "include", redirect: "error", signal });
+    if (signal.aborted) return false;
     if (response.status !== 200) {
+      if (response.status === 401 || response.status === 419) invalidateGridSession();
       void response.body?.cancel().catch(() => {});
-      return undefined;
+      if (response.status !== 404) return false;
+      evidence.missing = true;
+      return true;
     }
+    // A 200 rules out a clean miss even if its body is still loading at PUT dispatch.
+    evidence.found = true;
     const resource = existingImageSchema.safeParse(await response.json());
     if (!signal.aborted && resource.success && resource.data.data.id === imageId) {
       const { uploadTime, uploadedBy } = resource.data.data;
-      return { uploadTime, uploadedBy };
+      evidence.match = { uploadTime, uploadedBy };
     }
-  } catch { return undefined; }
+  } catch { return false; }
+  return false;
 }
 
 export async function submitGridUpload(file: File, progress: (stage: UploadStage, imageId?: string, alreadyInGrid?: AlreadyInGrid) => void,
@@ -162,8 +172,8 @@ export async function submitGridUpload(file: File, progress: (stage: UploadStage
     progress(stage, imageId);
     lookup = new AbortController();
     const lookupSignal = AbortSignal.any([signal, lookup.signal, AbortSignal.timeout(2_000)]);
-    let observedMatch: AlreadyInGrid | undefined;
-    void readExistingImage(imageId, lookupSignal).then(match => { observedMatch = match; });
+    const evidence: DuplicateEvidence = {};
+    void readExistingImage(imageId, lookupSignal, evidence);
     dispatched = true;
     const prepared = await fetch(prepare, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ [imageId]: file.name }), credentials: "include", redirect: "error",
@@ -175,31 +185,26 @@ export async function submitGridUpload(file: File, progress: (stage: UploadStage
     const capability = z.record(z.string(), z.string()).safeParse(body);
     const target = capability.success ? capability.data[imageId] : undefined;
     if (!signedStorageTarget(target)) return { outcome: "failed", stage, imageId, reason: "Preparation returned an invalid storage target. No bytes sent.", failureKind: "server" };
-    let wasMissing = false;
-    if (recovery?.shouldCheck()) {
-      try {
-        const baseline = await fetch(mediaApiUrl(`/images/${imageId}`), { credentials: "include", redirect: "error",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]) });
-        if (baseline.status === 401 || baseline.status === 419) invalidateGridSession();
-        wasMissing = baseline.status === 404;
-        void baseline.body?.cancel().catch(() => {});
-      } catch { /* An unavailable baseline cannot arm recovery. */ }
-    }
+    const baselineMissing = recovery?.shouldCheck()
+      && await readExistingImage(imageId, AbortSignal.any([signal, AbortSignal.timeout(2_000)]), evidence);
     stage = "transfer";
     const statusId = imageId;
+    let duplicateLookupUnavailable: true | undefined;
     const transferred = await write(target, { method: "PUT", body: file, headers: { "x-amz-meta-media-id": imageId } }, signal, () => {
       lookup?.abort();
-      progress("transfer", statusId, observedMatch);
-      if (wasMissing) recovery?.dispatched(statusId);
+      if (!evidence.match && (evidence.found || !evidence.missing)) duplicateLookupUnavailable = true;
+      progress("transfer", statusId, evidence.match);
+      if (baselineMissing && !evidence.found) recovery?.dispatched(statusId);
     }, recovery?.settled);
+    const lookupReceipt = duplicateLookupUnavailable ? { duplicateLookupUnavailable } : {};
     if (transferred.outcome !== "acknowledged") return { outcome: transferred.outcome === "blocked" ? "blocked" : transferred.outcome === "rejected" ? "failed" : "uncertain", stage, imageId,
-      ...(transferred.httpStatus ? { httpStatus: transferred.httpStatus } : {}), reason: transferred.reason, failureKind: "server" };
+      ...lookupReceipt, ...(transferred.httpStatus ? { httpStatus: transferred.httpStatus } : {}), reason: transferred.reason, failureKind: "server" };
     stage = "queued";
     progress(stage, imageId);
     const path = `/uploadStatus/${imageId}`;
     const queuedTarget = gridServiceUrl("loader", `${service.origin}${path}`, path, service.origin)!;
     const queued = await write(queuedTarget, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "QUEUED" }) }, signal);
-    return { outcome: "accepted", stage, imageId, queued: queued.outcome,
+    return { outcome: "accepted", stage, imageId, queued: queued.outcome, ...lookupReceipt,
       ...(queued.httpStatus ? { httpStatus: queued.httpStatus } : {}), ...(queued.reason ? { reason: queued.reason } : {}) };
   } catch {
     return { outcome: dispatched ? "uncertain" : "failed", stage, imageId, reason: "Upload did not finish normally. No automatic retry was made." };

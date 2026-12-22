@@ -82,6 +82,7 @@ import { acceptEnrichedImage, attachedEnrichment, attachEnrichment } from "@/sto
 import { useSelectionStore } from "@/stores/selection-store";
 
 interface SearchOptions {
+  initialUploadPageLength?: number;
   activeFormPlacement?: () => SearchContinuity | undefined;
   onUploadRefreshDeferred?: (retry?: boolean) => void;
   continuity?: SearchContinuity;
@@ -660,6 +661,9 @@ let _findFocusAbortController = new AbortController();
  * a slower earlier search from overwriting a faster newer one.
  */
 let _searchGeneration = 0;
+
+// Bound the first extension of a shortened Upload page to the ordinary initial window.
+const cappedUploadPageEnds = new WeakSet<SortValues>();
 
 export function getSearchGeneration(): number { return _searchGeneration; }
 
@@ -2758,7 +2762,8 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
               return null as string | null;
             });
       const pageRequest = dataSource.searchAfter(
-          { ...requestParams, length: PAGE_SIZE, trackTotalHits: true },
+          { ...requestParams, length: PAGE_SIZE, trackTotalHits: true,
+            ...(options?.initialUploadPageLength !== undefined && { initialUploadPageLength: options.initialUploadPageLength }) },
           null, // no cursor — first page
           null, // no PIT — index-prefixed /{index}/_search
           signal, // cancel this request if a newer search() supersedes it
@@ -2929,6 +2934,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
         // setEnrichment replaces all — fresh search is the only commit that uses set (not upsert).
         if (result.enrichment) useEnrichmentStore.getState().setEnrichment(result.enrichment);
         if (_acceptedRefillSearchGeneration === myGeneration) cancelWindowReads(get, set);
+        if (result.initialUploadPageCapped && endCursor) cappedUploadPageEnds.add(endCursor);
         set({
           results: result.hits,
           bufferOffset: result.uploadOffset ?? 0,
@@ -3095,6 +3101,8 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
 
     const signal = _rangeAbortController.signal;
     const orderingRevision = getOrderingRevision();
+    const length = bufferOffset === 0 && globalEnd < PAGE_SIZE && cappedUploadPageEnds.has(endCursor)
+      ? PAGE_SIZE - globalEnd : PAGE_SIZE;
     set({ _extendForwardInFlight: true });
 
     try {
@@ -3103,7 +3111,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
       const effectivePitId = get()._pitGeneration === _pitGeneration ? pitId : null;
 
       const result = await createExpiryAwareSearchAfter(dataSource, get, set)(
-        { ...params, length: PAGE_SIZE },
+        { ...params, length },
         endCursor,
         effectivePitId,
         signal,

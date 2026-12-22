@@ -706,6 +706,51 @@ it("keeps the freshest retained owner and the incoming AI ordinal when rejecting
   }
 });
 
+it("tops a capped Upload page up to the ordinary initial window before resuming normal paging", async () => {
+  const batchIds = ["a".repeat(40), "b".repeat(40)];
+  const otherTotal = 1_200;
+  const image = (id: string) => ({ data: { id, uploadTime: "2026-11-01T00:00:00Z" } });
+  const otherId = (index: number) => `other-${index}`;
+  useApiMode(2, { routes: {
+    "/images/count": body => ({ total: body.ids ? batchIds.length : otherTotal }),
+    "/images/search-after": body => {
+      if (body.ids) return { data: batchIds.map(image), total: batchIds.length };
+      const boundary = body.sortValues as SortValues | undefined;
+      const start = boundary ? Number(boundary[0]) + 1 : 0;
+      const indices = Array.from({ length: Math.min(otherTotal - start, Number(body.length)) }, (_, index) => start + index);
+      return { data: indices.map(index => image(otherId(index))), total: otherTotal, sortValues: indices.map(index => [index, otherId(index)]) };
+    },
+    "/images/keys": () => ({ keys: [], after: null }),
+  } });
+  state().setParams({ orderBy: undefined, recentUploadScope: {
+    key: "upload:page:submitted", uploadedBy: "fixture", combined: true,
+    batch: { key: "upload:submitted", revision: 1, ids: batchIds, submittedOrder: true },
+  } });
+  const view = renderHook(() => useDataWindow("form"));
+  const lowerReads = () => bodiesFor("/images/search-after").filter(body => !body.ids);
+  try {
+    await act(async () => { await state().search(null, { initialUploadPageLength: 64 }); });
+    expect(state()).toMatchObject({ total: 1202, bufferOffset: 0, uploadSections: { batch: 2, other: 1200 } });
+    expect(state().results).toHaveLength(64);
+    expect(state().params).not.toHaveProperty("initialUploadPageLength");
+    await waitPastCooldown();
+    act(() => view.result.current.reportVisibleRange(0, 4, false));
+    expect(lowerReads().map(body => body.length)).toEqual([62]);
+    await act(async () => {
+      view.result.current.reportVisibleRange(0, 15, false);
+      await waitFor(() => state().results.length === 200, "automatic Upload top-up");
+    });
+    expect(lowerReads()[1]).toMatchObject({ length: 136, sortValues: [61, "other-61"] });
+    await waitPastCooldown();
+    await act(async () => { await state().extendForward(); });
+    expect(lowerReads()[2]).toMatchObject({ length: 200, sortValues: [197, "other-197"] });
+    expect(state().results.map(row => row?.id))
+      .toEqual([...batchIds, ...Array.from({ length: 398 }, (_, index) => otherId(index))]);
+  } finally {
+    view.unmount();
+  }
+});
+
 it("recovers the leading upload row when a held filename page loses it to a confirmed no-op", async () => {
   useApiMode(2);
   const image = {

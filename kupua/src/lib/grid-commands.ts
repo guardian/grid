@@ -87,7 +87,8 @@ const rightsResourceSchema = z.object({ data: z.object({ usageRights: z.object({
 const metadataResourceSchema = z.object({ data: z.object({ metadata: z.object({
   uri: z.string(), data: z.record(z.string(), z.unknown()),
 }) }) });
-const originalResourceSchema = z.object({ data: z.object({ id: z.string(), originalMetadata: z.record(z.string(), z.unknown()) }),
+const originalResourceSchema = z.object({ data: z.object({ id: z.string(), originalMetadata: z.record(z.string(), z.unknown()),
+  softDeletedMetadata: z.unknown().optional() }),
   links: z.array(z.object({ rel: z.string(), href: z.string() })),
 });
 const labelsResourceSchema = z.object({ data: z.object({ labels: z.object({ uri: z.string() }) }) });
@@ -156,9 +157,12 @@ function metadataChange(command: MetadataCommand, original: Record<string, unkno
       if (current !== undefined && typeof current !== "string") return;
       if (command.action !== "overwrite" && (field !== "description" || !["prepend", "append", "if-empty"].includes(command.action))) return;
       if (field === "dateTaken" && (!command.value || !Number.isFinite(Date.parse(command.value)))) return;
+      // A stored blank is an override too; do not normalize away a stored caption on a no-op.
+      if (command.action === "if-empty" && (typeof overrides[field] === "string" || current)) {
+        return { expected: { [field]: current ?? "" }, replacement: overrides, unchanged: true };
+      }
       expected[field] = command.action === "prepend" ? `${command.value} ${current ?? ""}`
-        : command.action === "append" ? `${current ?? ""} ${command.value}`
-        : command.action === "if-empty" && current ? current : command.value;
+        : command.action === "append" ? `${current ?? ""} ${command.value}` : command.value;
     }
   }
   const sameValue = (field: string, left: unknown, right: unknown) => {
@@ -561,6 +565,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       if (!full.ok) return failure(full, false);
       const image = originalResourceSchema.safeParse(await full.json());
       if (!image.success || image.data.data.id !== command.imageId
+        || command.action === "if-empty" && image.data.data.softDeletedMetadata != null
         || gridServiceUrl("metadata", findLink(image.data, "edits")?.href, path, origin) !== editsUrl) {
         return { outcome: "blocked", reason: "unavailable" };
       }

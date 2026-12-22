@@ -24,6 +24,21 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 22 December 2026 - Edit the first uploaded photo sooner
+
+The Upload Form fetches fewer older photos before showing a small fresh batch.
+In [local hosted comparisons](editing-kupua-kahuna-comparisons.md#upload-first-edit-and-save)
+with 10 and 20 photos, the first Description was editable 256–442 ms earlier
+and the first manual save was confirmed 232–500 ms earlier. Two-photo results
+were mixed, and ten-photo batches made more requests before settling.
+
+Signed re-uploads preserve blank and saved captions without suppressing ordinary
+preset labels. Both pre-transfer reads inform duplicate detection. Upload keeps
+one Search-gated filename path, blocks fresh deletions and never replays an
+interrupted caption. The recorder now separates field readiness, manual save
+and loader processing. Label recovery checks distinguish deliberate repeat adds
+from automatic replay.
+
 ### 21 December 2026 - Direct additive metadata commands
 
 Send explicit label additions without reading current membership. Skip the separate collection membership lookup for explicit filing while retaining the current filing action and tree checks. Confirm the filed paths and dates without requiring unrelated memberships to stay unchanged. Keep owning reads where the command depends on current contents, including collection fill-missing and removal. Repeat adds can refresh the corresponding dates; recipient checks and uncertain-write handling are unchanged.
