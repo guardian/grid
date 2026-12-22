@@ -21,7 +21,9 @@ object GridConfigLoader extends StrictLogging {
       s"/etc/gu/grid-prod.properties",
       s"/etc/grid/common.conf",
       s"/etc/gu/$appName.properties",
-      s"/etc/grid/$appName.conf"
+      s"/etc/grid/$appName.conf",
+      // Matches s3://grid-conf/<stage>/ mounted directly at /etc/grid on ECS.
+      s"/etc/grid/$appName/$appName.conf"
     )
 
     val baseConfig = Configuration.from(Map(

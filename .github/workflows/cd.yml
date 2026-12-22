@@ -27,7 +27,7 @@ jobs:
           # - cropper
           # - image-loader
           # - kahuna
-          # - leases
+          - leases
           # - metadata-editor
           # - thrall
           # - usage
@@ -100,7 +100,7 @@ jobs:
         run: sbt "${{ matrix.service }}/Docker/publishLocal"
 
       - name: Publish image to ECR
-        uses: guardian/actions-ecr/push@v1.1.0
+        uses: guardian/actions-ecr/push@v2.1.0
         with:
           app: ${{ matrix.service }}
           roleArn: ${{ secrets.GU_ARTIFACTS_ROLE_ARN }}
