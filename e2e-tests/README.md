@@ -142,9 +142,12 @@ first-retry traces and videos, or `npm run test:video` to record all tests.
 Serve either report from this directory:
 
 ```bash
-npm run test:report           # Playwright: http://localhost:9323
+npm run test:report           # Playwright: http://localhost:9324
 npm run test:report:cucumber  # Cucumber: http://localhost:9324
 ```
+
+Both commands use port 9324, so run only one at a time. To open the report from the
+host through Chekov, see [Accessing the stack from the host](#accessing-the-stack-from-the-host).
 
 Each run writes timed startup and cleanup messages to `target/logs/<timestamp>/stack.log`.
 A fresh stack also saves Docker build output in `builds/` and container output in
@@ -300,3 +303,39 @@ permissions, Elasticsearch fixtures or seeded collections. After changing any of
 
 Uploads and edits persist in a reused stack. Stop it before running the tests if
 you need fresh data.
+
+### Accessing the stack from the host
+
+The devcontainer publishes the e2e stack's Chekov (port 80) and the Playwright report
+(port 9324), and labels them so that a [Chekov](https://github.com/guardian/chekov)
+proxy on the host can route to them. Chekov on the host is needed only if you want to
+access the app running in the e2e stack, or the Playwright report, directly from the
+host. Rebuild the devcontainer after pulling these settings.
+
+1. In the devcontainer, start the stack with `mise run dev:local`.
+2. On the host, stop dev-nginx if it is running: `sudo nginx -s stop`.
+3. On the host, install and run Chekov. Mount your mkcert CA directory
+   (`mkcert -CAROOT`; the path below is the macOS default):
+
+   ```bash
+   docker pull ghcr.io/guardian/chekov/nginx:latest
+
+   docker run -d --name chekov --restart unless-stopped \
+     -p 80:80 -p 443:443 \
+     -v /var/run/docker.sock:/var/run/docker.sock:ro \
+     -v "$HOME/Library/Application Support/mkcert:/etc/nginx/mkcert:ro" \
+     'ghcr.io/guardian/chekov/nginx:latest'
+   ```
+
+| URL (from the host)                                     | Purpose                                                                 |
+| ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `https://chekov.local.dev-gutools.co.uk`                | Chekov running on the host.                                             |
+| `https://chekov.media.local.dev-gutools.co.uk`          | Chekov running in the e2e stack.                                        |
+| `https://media.local.dev-gutools.co.uk`                 | Grid running in the e2e stack. Sign in as `grid-e2e-account@guardian.co.uk` with any password. |
+| `https://playwright-report.media.local.dev-gutools.co.uk` | Playwright report. Run `mise run test:report` in the devcontainer first. |
+| `http://localhost:9324`                                 | Playwright report via the forwarded port.                               |
+| `http://localhost:6080`                                 | Playwright UI. Run `mise run test:ui` in the devcontainer first.        |
+
+Playwright UI must be opened via `localhost` and its forwarded port rather than a
+Chekov hostname, because of a change in Playwright (see
+[#5378](https://github.com/guardian/grid/pull/5378)).
