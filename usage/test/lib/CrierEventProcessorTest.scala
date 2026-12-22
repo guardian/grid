@@ -9,27 +9,25 @@ import com.gu.thrift.serializer.ThriftSerializer
 import model.{UsageGroup, UsageGroupOps}
 import org.joda.time.DateTime
 import org.mockito.ArgumentMatchers.{any, argThat, eq => eqTo}
-import org.mockito.Mockito.{doAnswer, doThrow, never, times, verify, when}
+import org.mockito.Mockito.{doAnswer, doThrow, times, verify, when}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.mockito.MockitoSugar
-import software.amazon.kinesis.lifecycle.events.{ProcessRecordsInput, ShardEndedInput, ShutdownRequestedInput}
+import software.amazon.kinesis.lifecycle.events.ProcessRecordsInput
 import software.amazon.kinesis.processor.RecordProcessorCheckpointer
 import software.amazon.kinesis.retrieval.KinesisClientRecord
 
 import java.time.Instant
-import java.util.concurrent.{CountDownLatch, TimeUnit}
-import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
+import java.util.concurrent.atomic.AtomicInteger
 import scala.collection.mutable.ListBuffer
-import scala.concurrent.duration._
-import scala.concurrent.{Await, ExecutionContext, Future, Promise}
+import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSugar {
   private val modified = DateTime.parse("2026-11-01T12:00:00Z")
 
-  private class Fixture(isStopping: () => Boolean = () => false) {
+  private class Fixture {
     val ops = mock[UsageGroupOps]
     val capi = mock[UsageContentApiClient]
     val checkpointer = mock[RecordProcessorCheckpointer]
@@ -39,7 +37,7 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
       onDelivery()
       delivered += group.value.grouping
     })
-    val processor = new CrierEventProcessor(mock[UsageConfig], ops, recorder, isStopping) {
+    val processor = new CrierEventProcessor(mock[UsageConfig], ops, recorder) {
       override val contentApiClient: UsageContentApiClient = capi
       override def getContentItem(content: Content, time: DateTime): ContentContainer = LiveContentItem(content, time)
     }
@@ -101,89 +99,25 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     verify(f.checkpointer, times(2)).checkpoint("record", 0L)
   }
 
-  test("a batch does not checkpoint while its usage group is still being delivered") {
-    val f = new Fixture
-    val entered = new CountDownLatch(1)
-    val release = new CountDownLatch(1)
-    f.onDelivery = () => {
-      entered.countDown()
-      require(release.await(5, TimeUnit.SECONDS), "delivery was not released")
-    }
-
-    f.observe {
-      val processing = Future(f.run("record"))(ExecutionContext.global)
-      try {
-        entered.await(5, TimeUnit.SECONDS) shouldBe true
-        processing.isCompleted shouldBe false
-        verify(f.checkpointer, never()).checkpoint("record", 0L)
-      } finally {
-        release.countDown()
-        Await.result(processing, 5.seconds)
-      }
-      verify(f.checkpointer).checkpoint("record", 0L)
-    }
-  }
-
-  test("a failed delivery retries in place before another batch is processed") {
-    val f = new Fixture
-    val attempts = new AtomicInteger()
-    val retryStarted = new CountDownLatch(1)
-    val release = new CountDownLatch(1)
-    f.onDelivery = () => {
-      if (attempts.incrementAndGet() == 1) {
-        throw new IllegalStateException("delivery failed")
-      }
-      retryStarted.countDown()
-      require(release.await(5, TimeUnit.SECONDS), "retry was not released")
-    }
-
-    f.observe {
-      val processing = Future(f.run("first"))(ExecutionContext.global)
-      try {
-        retryStarted.await(5, TimeUnit.SECONDS) shouldBe true
-        processing.isCompleted shouldBe false
-        verify(f.checkpointer, never()).checkpoint("first", 0L)
-      } finally {
-        release.countDown()
-        Await.result(processing, 5.seconds)
-      }
-      f.run("second")
-      f.delivered.toList shouldBe List("first", "second")
-      attempts.get() shouldBe 3
-      verify(f.checkpointer).checkpoint("first", 0L)
-      verify(f.checkpointer).checkpoint("second", 0L)
-    }
-  }
-
-  test("a failed final batch retries before the shard-end checkpoint") {
+  test("a failed delivery does not block later records or checkpointing") {
     val f = new Fixture
     val attempts = new AtomicInteger()
     f.onDelivery = () =>
       if (attempts.incrementAndGet() == 1) throw new IllegalStateException("delivery failed")
-    doAnswer(_ => {
-      f.delivered.toList shouldBe List("record")
-      null
-    }).when(f.checkpointer).checkpoint()
 
-    f.observe {
-      f.run("record")
-      f.processor.shardEnded(ShardEndedInput.builder().checkpointer(f.checkpointer).build())
-      attempts.get() shouldBe 2
-      verify(f.checkpointer).checkpoint("record", 0L)
-      verify(f.checkpointer).checkpoint()
-    }
+    f.observe { f.run("first", "second") }
+
+    attempts.get() shouldBe 2
+    f.delivered.toList shouldBe List("second")
+    verify(f.checkpointer).checkpoint("second", 0L)
   }
 
-  test("a retrievable update completes before later records and before checkpointing") {
+  test("a retrievable update does not block later records or checkpointing") {
     val f = new Fixture
     val query = ItemQuery("retrievable")
-    val queryStarted = new CountDownLatch(1)
     val response = Promise[ItemResponse]()
     when(f.capi.usageQuery("retrievable")).thenReturn(query)
-    when(f.capi.getResponse(eqTo(query))(any(), any[ExecutionContext])).thenAnswer { _ =>
-      queryStarted.countDown()
-      response.future
-    }
+    when(f.capi.getResponse(eqTo(query))(any(), any[ExecutionContext])).thenReturn(response.future)
     val retrievable = f.record("first", Event(
       "retrievable",
       EventType.RetrievableUpdate,
@@ -200,19 +134,10 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
     ))
 
     f.observe {
-      val processing = Future(f.runRecords(Seq(retrievable, inline)))(ExecutionContext.global)
-      try {
-        queryStarted.await(5, TimeUnit.SECONDS) shouldBe true
-        processing.isCompleted shouldBe false
-        f.delivered.toList shouldBe empty
-        verify(f.checkpointer, never()).checkpoint("second", 0L)
-        response.trySuccess(ItemResponse.unsafeEmpty.copy(content = Some(Content.unsafeEmpty.copy(id = "retrievable"))))
-        Await.result(processing, 5.seconds)
-        f.delivered.toList shouldBe List("retrievable", "inline")
-        verify(f.checkpointer).checkpoint("second", 0L)
-      } finally {
-        response.trySuccess(ItemResponse.unsafeEmpty.copy(content = None))
-      }
+      f.runRecords(Seq(retrievable, inline))
+      f.delivered.toList shouldBe List("inline")
+      verify(f.checkpointer).checkpoint("second", 0L)
+      response.trySuccess(ItemResponse.unsafeEmpty.copy(content = Some(Content.unsafeEmpty.copy(id = "retrievable"))))
     }
   }
 
@@ -229,26 +154,5 @@ class CrierEventProcessorTest extends AnyFunSuite with Matchers with MockitoSuga
 
     f.delivered.toList shouldBe List("good")
     verify(f.checkpointer).checkpoint("good", 0L)
-  }
-
-  test("a retrying delivery aborts on shutdown without checkpointing") {
-    val stopping = new AtomicBoolean(false)
-    val f = new Fixture(() => stopping.get())
-    val failedOnce = new CountDownLatch(1)
-    f.onDelivery = () => {
-      failedOnce.countDown()
-      throw new IllegalStateException("delivery failed")
-    }
-
-    f.observe {
-      val processing = Future(f.run("record"))(ExecutionContext.global)
-      failedOnce.await(5, TimeUnit.SECONDS) shouldBe true
-      stopping.set(true)
-      Await.result(processing, 5.seconds)
-      f.processor.shutdownRequested(ShutdownRequestedInput.builder().checkpointer(f.checkpointer).build())
-    }
-
-    verify(f.checkpointer, never()).checkpoint("record", 0L)
-    verify(f.checkpointer, never()).checkpoint()
   }
 }

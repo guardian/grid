@@ -14,13 +14,10 @@ import software.amazon.kinesis.exceptions.ShutdownException
 import software.amazon.kinesis.leases.exceptions.InvalidStateException
 import software.amazon.kinesis.lifecycle.events._
 import software.amazon.kinesis.processor.ShardRecordProcessor
-import software.amazon.kinesis.retrieval.KinesisClientRecord
 
 import java.util.UUID
-import scala.annotation.tailrec
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.duration._
-import scala.concurrent.{Await, Future}
+import scala.concurrent.Future
 import scala.jdk.CollectionConverters._
 import scala.util.{Failure, Success, Try}
 import scala.util.control.NonFatal
@@ -76,8 +73,7 @@ case class PreviewContentItem(content: Content, lastModified: DateTime, isReinde
 abstract class CrierEventProcessor(
   config: UsageConfig,
   usageGroupOps: UsageGroupOps,
-  usageRecorder: UsageGroupRecorder,
-  isStopping: () => Boolean = () => false
+  usageRecorder: UsageGroupRecorder
 ) extends ShardRecordProcessor with GridLogging {
 
   implicit val codec: ThriftStructCodec[Event] = Event
@@ -90,41 +86,18 @@ abstract class CrierEventProcessor(
 
   override def processRecords(processRecordsInput: ProcessRecordsInput): Unit = {
     val records = processRecordsInput.records.asScala
-
-    @tailrec
-    def deliverWithRetry(event: Event, retryDelayMs: Long): Unit =
-      if (!isStopping()) {
-        Try(Await.result(processEvent(event), 30.seconds)) match {
-          case Success(_) => ()
-          case Failure(error) if NonFatal(error) =>
-            logger.error(s"Failed to process crier event ${event.payloadId}; retrying", error)
-            if (!isStopping()) {
-              Thread.sleep(retryDelayMs)
-              deliverWithRetry(event, (retryDelayMs * 2).min(5000L))
-            }
-          case Failure(fatal) => throw fatal
-        }
-      }
-
-    def processRecord(record: KinesisClientRecord): Unit =
+    records.foreach { record =>
       ThriftDeserializer.deserialize(record.data).fold(
         error => logger.error("Failed to deserialize crier event", error),
-        event => deliverWithRetry(event, 100L)
-      )
-
-    @tailrec
-    def processBatch(remaining: List[KinesisClientRecord]): Unit = remaining match {
-      case _ if isStopping() => ()
-      case Nil =>
-        records.lastOption.foreach { lastRecord =>
-          processRecordsInput.checkpointer.checkpoint(lastRecord.sequenceNumber(), lastRecord.subSequenceNumber())
+        event => processEvent(event).recover {
+          case NonFatal(error) =>
+            logger.error(s"Failed to process crier event ${event.payloadId}", error)
         }
-      case head :: tail =>
-        processRecord(head)
-        processBatch(tail)
+      )
     }
-
-    processBatch(records.toList)
+    records.lastOption.foreach { lastRecord =>
+      processRecordsInput.checkpointer.checkpoint(lastRecord.sequenceNumber(), lastRecord.subSequenceNumber())
+    }
   }
 
   override def leaseLost(leaseLostInput: LeaseLostInput): Unit = {
@@ -142,14 +115,12 @@ abstract class CrierEventProcessor(
   }
 
   override def shutdownRequested(shutdownRequestedInput: ShutdownRequestedInput): Unit = {
-    if (!isStopping()) {
-      try {
-        shutdownRequestedInput.checkpointer.checkpoint()
-        logger.debug("Shutdown requested, so stopping processing Crier")
-      } catch {
-        case _: ShutdownException | _: InvalidStateException =>
-          ()
-      }
+    try {
+      shutdownRequestedInput.checkpointer.checkpoint()
+      logger.debug("Shutdown requested, so stopping processing Crier")
+    } catch {
+      case _: ShutdownException | _: InvalidStateException =>
+        ()
     }
   }
 
@@ -214,9 +185,8 @@ abstract class CrierEventProcessor(
 private class CrierLiveEventProcessor(
   config: UsageConfig,
   usageGroupOps: UsageGroupOps,
-  usageRecorder: UsageGroupRecorder,
-  isStopping: () => Boolean = () => false
-) extends CrierEventProcessor(config, usageGroupOps, usageRecorder, isStopping) {
+  usageRecorder: UsageGroupRecorder
+) extends CrierEventProcessor(config, usageGroupOps, usageRecorder) {
 
   def getContentItem(content: Content, date: DateTime): ContentContainer = LiveContentItem(content, date)
 
@@ -226,9 +196,8 @@ private class CrierLiveEventProcessor(
 private class CrierPreviewEventProcessor(
   config: UsageConfig,
   usageGroupOps: UsageGroupOps,
-  usageRecorder: UsageGroupRecorder,
-  isStopping: () => Boolean = () => false
-) extends CrierEventProcessor(config, usageGroupOps, usageRecorder, isStopping) {
+  usageRecorder: UsageGroupRecorder
+) extends CrierEventProcessor(config, usageGroupOps, usageRecorder) {
 
   def getContentItem(content: Content, date: DateTime): ContentContainer = PreviewContentItem(content, date)
 

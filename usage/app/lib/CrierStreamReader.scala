@@ -100,16 +100,15 @@ class CrierStreamReader(
   }
 
   private val started = new AtomicBoolean(false)
-  private val stopping = new AtomicBoolean(false)
 
   private val LiveEventProcessorFactory = new ShardRecordProcessorFactory {
     override def shardRecordProcessor(): ShardRecordProcessor =
-      new CrierLiveEventProcessor(config, usageGroupOps, usageRecorder, () => stopping.get())
+      new CrierLiveEventProcessor(config, usageGroupOps, usageRecorder)
   }
 
   private val PreviewEventProcessorFactory = new ShardRecordProcessorFactory {
     override def shardRecordProcessor(): ShardRecordProcessor =
-      new CrierPreviewEventProcessor(config, usageGroupOps, usageRecorder, () => stopping.get())
+      new CrierPreviewEventProcessor(config, usageGroupOps, usageRecorder)
   }
 
   private lazy val liveConfig = config.liveKinesisReaderConfig
@@ -147,8 +146,6 @@ class CrierStreamReader(
       val _ = startedSchedulers
     }
 
-  def stop(): Future[Unit] = {
-    stopping.set(true)
+  def stop(): Future[Unit] =
     if (started.get()) shutdownFuture else Future.unit
-  }
 }
