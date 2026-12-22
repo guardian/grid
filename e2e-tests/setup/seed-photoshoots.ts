@@ -54,11 +54,22 @@ async function searchedPhotoshoot(mediaId: string): Promise<string | undefined> 
 
 /** Give `mediaId` the photoshoot `title`, and wait for media-api to find it by it in searches. */
 export async function seedPhotoshoot(mediaId: string, title: string): Promise<void> {
-  const response = await fetch(`${METADATA_EDITOR_URL}/metadata/${mediaId}/photoshoot`, {
-    method: 'PUT',
-    headers: { ...HEADERS, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: { title } }),
-  });
+  // The metadata editor answers 500 when its Kinesis put to LocalStack fails, as it occasionally
+  // does under load. Setting the photoshoot again is harmless, so retry.
+  const response = await pollUntil(
+    () =>
+      fetch(`${METADATA_EDITOR_URL}/metadata/${mediaId}/photoshoot`, {
+        method: 'PUT',
+        headers: { ...HEADERS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: { title } }),
+      }),
+    (response) => response.status < 500,
+    {
+      timeoutMs: 10_000,
+      intervalMs: 500,
+      failure: (response) => `Setting the photoshoot of ${mediaId} failed for 10s: HTTP ${response.status}`,
+    },
+  );
   if (!response.ok) {
     throw new Error(`Setting the photoshoot of ${mediaId} failed: HTTP ${response.status} ${await response.text()}`);
   }
