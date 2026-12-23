@@ -94,7 +94,7 @@ Global / concurrentRestrictions := Seq(
 val awsSdkVersion = "1.12.797"
 val awsSdkV2Version = "2.54.13"
 val elastic4sVersion = "8.19.1"
-val awsKclVersion = "3.5.4"
+val awsKclVersion = "3.6.0"
 val okHttpVersion = "3.12.1"
 
 val bbcBuildProcess: Boolean = System.getenv().asScala.get("BUILD_ORG").contains("bbc")
@@ -212,7 +212,7 @@ lazy val mediaApi = playProject("media-api", 9001, extraApkPackages = imageTooli
       "com.gu" %% "content-api-client-aws" % "1.0.1",
       "software.amazon.awssdk" % "sts" % awsSdkV2Version,
       "org.parboiled" %% "parboiled" % "2.1.7",
-      "org.http4s" %% "http4s-core" % "0.23.17",
+      "org.http4s" %% "http4s-core" % "0.23.35",
       "com.github.blemale" %% "scaffeine" % "5.3.0"
     )
   )
