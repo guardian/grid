@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { create } from "zustand";
 import { ImageGrid, type ImageGridProps } from "./ImageGrid";
 import { imageRatio } from "@/lib/result-geometry";
@@ -31,12 +31,21 @@ const thumbnailHeight = (image: Image, width: number) => Math.min(256, Math.min(
 export function MeasuredGrid(props: Pick<ImageGridProps, "handleRange">) {
   const fields = useFormFields(state => state.fields);
   const context = useBrowsingContext();
-  const scope = context.path === "/upload" ? context.recentUploadScope?.batch ?? context.imageScope : undefined;
+  const upload = context.path === "/upload";
+  const scope = upload ? context.recentUploadScope?.batch ?? context.imageScope : undefined;
+  // Keep visibility for this Form session, not just for the mounted virtual rows.
+  const seenUploadCopyright = useRef<Set<string>>(null);
+  if (!seenUploadCopyright.current) seenUploadCopyright.current = new Set();
+  const copyrightVisibility = seenUploadCopyright.current;
+  useEffect(() => {
+    if (!upload) copyrightVisibility.clear();
+  }, [upload, copyrightVisibility]);
   const cells = useMemo<MeasuredCells>(() => ({
     key: [...fields].sort().join(","), thumbnailHeight,
     estimate: (_image, width) => (width < 680 ? 256 : 0) + 600,
     render: (image, thumbnail, enterDetail) => <FormBatchContext value={scope?.ids.includes(image.id) ? scope : undefined}>
-      <ImageMetadata image={image} formFields={fields} openUploadImage={context.path === "/upload" ? enterDetail : undefined} renderForm={(metadata, status) => <div className="form-density-item">
+      <ImageMetadata image={image} formFields={fields} openUploadImage={upload ? enterDetail : undefined}
+        seenUploadCopyright={upload ? copyrightVisibility : undefined} renderForm={(metadata, status) => <div className="form-density-item">
       <div data-measured-field="image" className="min-w-0 self-start">
         {thumbnail}
         {status}
@@ -47,6 +56,6 @@ export function MeasuredGrid(props: Pick<ImageGridProps, "handleRange">) {
         {metadata}
       </div>
     </div>} /></FormBatchContext>,
-  }), [fields, scope, context.path]);
+  }), [fields, scope, upload, copyrightVisibility]);
   return <ImageGrid {...props} measuredCells={cells} />;
 }

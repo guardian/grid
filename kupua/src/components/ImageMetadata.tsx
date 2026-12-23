@@ -225,6 +225,7 @@ interface ImageMetadataProps {
   renderForm?: (metadata: ReactNode, status?: ReactNode) => ReactNode;
   openUploadImage?: (id: string) => void;
   formFields?: ReadonlySet<string>;
+  seenUploadCopyright?: Set<string>;
   labelEditing?: MetadataEditContext;
   resolveLabelEditing?: () => MetadataEditContext;
   editingPending?: boolean;
@@ -232,9 +233,13 @@ interface ImageMetadataProps {
   overlay?: EnrichmentFields;
 }
 
-export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditing, editingPending, formFields, renderForm, openUploadImage }: ImageMetadataProps) {
+export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditing, editingPending, formFields, renderForm, openUploadImage, seenUploadCopyright }: ImageMetadataProps) {
   const { recentUploadScope } = useBrowsingContext();
   const batchKey = openUploadImage ? recentUploadScope?.batch?.key : undefined;
+  const showSuppliedCopyright = !!image.metadata?.copyright && !!formFields?.has("metadata_copyright");
+  useEffect(() => {
+    if (showSuppliedCopyright) seenUploadCopyright?.add(image.id);
+  }, [seenUploadCopyright, showSuppliedCopyright, image.id]);
   const alreadyInGrid = useUploadJobsStore(state => {
     const batch = batchKey && state.batches.find(item => `upload:${item.id}` === batchKey);
     return batch ? uploadBatchFacts(batch).ordinaryMatches.get(image.id) : undefined;
@@ -491,6 +496,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
               </Layout> : null;
 
             if (formFields) {
+              if (field.id === "metadata_copyright" && !hasValue && !seenUploadCopyright?.has(image.id)) return null;
               if (field.id === "location") return <div key={field.id} data-measured-field={field.id} className="metadata-form-field" role="group" aria-label="Location">
                 <div className="text-xs text-grid-text-dim">Location</div>
                 <div className="metadata-form-location">
@@ -511,7 +517,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
                   hideWhenDisabled={!readOnly} disabled={field.id === "labels" ? !!image.__availability : !pillEditable || !!enriched?.metadataStale || !!image.__availability} />
               </div>;
               const control = METADATA_EDIT_CONTROLS.get(field.id);
-              if (control && (field.id !== "metadata_copyright" || hasValue)) {
+              if (control) {
                 return <MetadataFormField key={field.id} imageId={image.id} field={field} value={typeof raw === "string" ? raw : ""}
                   editable={(canEditMetadata || retainedGrant) && !enriched?.metadataStale && !image.__availability}
                   retainPresentation={pendingFormPresentation} editorialGuidance

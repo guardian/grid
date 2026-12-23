@@ -1700,7 +1700,7 @@ test.describe("U3 isolated uploads", () => {
       return { ...file, id, storage, input: { name: file.name, mimeType: "image/jpeg", buffer } };
     });
     const [fresh, embedded, blank, described] = files;
-    const overrides = { description: described.description, credit: "Original desk credit" };
+    const overrides = { description: described.description, credit: "Original desk credit", copyright: "Saved desk copyright" };
     const transfers: string[] = [];
     const queued: string[] = [];
     const prepared: string[] = [];
@@ -1746,6 +1746,7 @@ test.describe("U3 isolated uploads", () => {
     await page.request.post(control, { data: { reset: true, editing: true, status: "COMPLETED", visible: true, searchable: true,
       embeddedDescription: { filename: embedded.name, value: embedded.description },
       members: [{ id: blank.id, name: blank.originalName }, { id: described.id, name: described.originalName, overrides }] } });
+    await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 24 } });
     const seeded = await page.request.get(`${origin}/api/images/${described.id}`);
     expect(await seeded.json()).toMatchObject({ data: { originalMetadata: { description: "" }, uploadedBy: "synthetic-fixture" } });
     await page.goto(`${origin}/__continuation?density=table`);
@@ -1806,6 +1807,27 @@ test.describe("U3 isolated uploads", () => {
     const ids = files.map(file => file.id);
     expect({ prepared, transfers, queued }).toEqual({ prepared: ids, transfers: ids, queued: ids });
     expect((await results()).metadataWrites).toEqual([automatic]);
+
+    const copyright = row(described.id).getByRole("textbox", { name: "Copyright", exact: true });
+    await expect(copyright).toHaveValue(overrides.copyright);
+    await expect(row(blank.id).getByRole("textbox", { name: "Copyright", exact: true })).toHaveCount(0);
+    await copyright.fill("");
+    await copyright.press("Tab");
+    await expect.poll(() => page.evaluate(id => (window as CommandWindow).__kupua_store__.getState()
+      .results.find(image => image?.id === id)?.metadata?.copyright, described.id)).toBe("");
+    await expect(copyright).toBeEditable();
+    await form.evaluate(element => {
+      // A focused form row is intentionally pinned by the virtualizer.
+      (document.activeElement as HTMLElement | null)?.blur();
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect(row(described.id)).toHaveCount(0);
+    await form.evaluate(element => { element.scrollTop = 0; });
+    await expect(copyright).toBeEditable();
+    await expect(copyright).toHaveValue("");
+    await copyright.fill("Replacement desk copyright");
+    await copyright.press("Tab");
+    await expect.poll(async () => (await results()).metadata[described.id]?.copyright).toBe("Replacement desk copyright");
   });
 
   test("a deleted duplicate joins its batch and can be restored from the Form", async ({ page }) => {

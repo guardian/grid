@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 23 December 2026 - Keep cleared Upload Copyright editable
+
+Keep a visible Copyright input available for the rest of its Upload Form session after an editor clears it, including after virtual scrolling unmounts and restores the image row. Fields that have not had a Copyright value remain hidden. The focused Upload browser check now clears the value, scrolls away and back, and verifies that a replacement is saved. Details and metadata save behavior are unchanged.
+
 ### 22 December 2026 - Edit the first uploaded photo sooner
 
 The Upload Form fetches fewer older photos before showing a small fresh batch.
