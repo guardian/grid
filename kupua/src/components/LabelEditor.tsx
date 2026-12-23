@@ -15,7 +15,8 @@ import { FieldAddButton } from "./FieldAddButton";
 import { addToast } from "@/stores/toast-store";
 import { MetadataEditorContext, panelSaveAdmitted, useMetadataCommit, usePendingPanelIntent, usePendingPillIntents } from "./MetadataEditing";
 import { useSelectionStore } from "@/stores/selection-store";
-import { addressableLabel, labelEntryToken, parseLabelEntry, replaceLabelToken } from "@/lib/grid-mutation-policy";
+import { addressableLabel, pillEntryToken, parsePillEntry, replacePillToken } from "@/lib/grid-mutation-policy";
+import { pillEntryPlaceholder } from "@/lib/metadata-pill-fields";
 
 
 export function LabelEditor({ context, values, onSearch, resolveContext, retainReading = false, retainedTotal, displayedImageId, denied = false }: {
@@ -59,7 +60,7 @@ export function LabelEditor({ context, values, onSearch, resolveContext, retainR
   const valuesId = useId();
   const suggestionsId = useId();
   const cursor = Math.min(caret, value.length);
-  const token = labelEntryToken(value, cursor);
+  const token = pillEntryToken(value, cursor);
   const prefix = token.prefix;
   const suggestionOwner = JSON.stringify([key, value, cursor]);
   const currentSuggestions = suggestionState?.owner === suggestionOwner ? suggestionState : null;
@@ -115,7 +116,7 @@ export function LabelEditor({ context, values, onSearch, resolveContext, retainR
     setAdding(false);
   };
   const commit = () => {
-    const labels = parseLabelEntry(value);
+    const labels = parsePillEntry(value);
     if (!labels.length || !labels.every(addressableLabel)) { setInvalid(true); return; }
     const current = resolveContext?.() ?? context;
     if (addDisabled || !labels.length || (current.pending && !ownWork) || labelTargetKey(current.targetIds) !== key) return;
@@ -126,7 +127,7 @@ export function LabelEditor({ context, values, onSearch, resolveContext, retainR
     }
   };
   const selectSuggestion = (suggestion: TypeaheadSuggestion) => {
-    const { value: nextValue, caret: nextCaret } = replaceLabelToken(value, token, suggestion.value);
+    const { value: nextValue, caret: nextCaret } = replacePillToken(value, token, suggestion.value);
     replacementCaret.current = nextCaret;
     setValue(nextValue);
     setCaret(nextCaret);
@@ -160,7 +161,7 @@ export function LabelEditor({ context, values, onSearch, resolveContext, retainR
     }}>
       <div className="flex flex-col gap-1.25">
       <input ref={inputRef} role="combobox" aria-label="Add label" aria-invalid={invalid || undefined} value={value}
-        placeholder="label1, label2, label3…" required
+        placeholder={pillEntryPlaceholder("label")} required
         aria-autocomplete="list" aria-expanded={suggestionsVisible} aria-controls={suggestionsVisible ? suggestionsId : undefined}
         aria-busy={showSuggestions && currentSuggestions?.status === "pending"}
         aria-activedescendant={suggestionsVisible && activeSuggestion >= 0 && suggestions[activeSuggestion] ? `${suggestionsId}-${activeSuggestion}` : undefined}

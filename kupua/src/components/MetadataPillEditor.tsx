@@ -9,12 +9,14 @@ import { MetadataSuggestionInput } from "./MetadataSuggestionInput";
 import type { MetadataEditIntent } from "./MetadataTextEditor";
 import { MetadataSaveFeedback, panelSaveAdmitted, useMetadataCommit, usePendingPillIntents, SubjectSaveStatus } from "./MetadataEditing";
 import { labelTargetKey } from "@/lib/target-key";
-import { addressableLabel, parseLabelEntry } from "@/lib/grid-mutation-policy";
+import { addressableLabel, parsePillEntry } from "@/lib/grid-mutation-policy";
 
-import { SUBJECTS, pillCommandField } from "@/lib/metadata-pill-fields";
+import { SUBJECTS, pillCommandField, pillEntryPlaceholder } from "@/lib/metadata-pill-fields";
 import type { collectionEligibility } from "@/lib/collection-eligibility";
 
 export const PILL_EDIT_FIELDS = new Set(["keywords", "collections", "people", "subjects"]);
+
+type PillEditIntent = Omit<MetadataEditIntent, "value"> & { value: string | string[] };
 
 export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepare, collectionPaths, collectionGrants, collectionPending = false, available: dataAvailable = true, editable: granted = true, retainReading = false, retainPresentation = false, retainedTotal, readOnly, form = false }: {
   form?: boolean;
@@ -22,7 +24,7 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
   targetIds: readonly string[];
   values: readonly { value: string; count: number }[];
   onSearch: (key: string, value: string, event: React.MouseEvent) => void;
-  onPrepare?: (intent: MetadataEditIntent) => void;
+  onPrepare?: (intent: PillEditIntent) => void;
   collectionPaths?: ReadonlyMap<string, readonly string[]>;
   collectionGrants?: ReturnType<typeof collectionEligibility>;
   collectionPending?: boolean;
@@ -64,17 +66,13 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
   const noun = collection ? "collection" : field.id === "people" ? "person"
     : field.id === "subjects" ? "subject" : field.id === "labels" ? "label" : "keyword";
   const hasAll = (value: string) => values.some(item => item.value === value.trim() && item.count === targetIds.length);
+  const additions = pillEntryPlaceholder(field.cqlKey!) ? parsePillEntry(draft).filter(value => !hasAll(value)) : undefined;
   const closeChooser = () => { setAdding(false); setChanges({}); addRef.current?.focus(); };
   const submitEntry = () => {
-    if (!form || field.id !== "labels") { prepare("add", draft); return; }
-    const labels = parseLabelEntry(draft);
-    if (!labels.length || !labels.every(addressableLabel)) { setNotice("Enter a label other than . or .."); return; }
-    const additions = labels.filter(label => !hasAll(label));
-    if (!canAdd || !additions.length) return;
-    const save = commit({ fieldId: "labels", action: "add", value: additions, targetIds }, addRef.current);
-    if (save?.state !== "finished") {
-      setDraft(""); setAdding(false); setNotice(save ? "" : "Not saved: Add labels prepared for this image.");
-    }
+    if (!additions) { prepare("add", draft, true); return; }
+    if (field.id === "labels" && !additions.every(addressableLabel)) { setNotice("Enter a label other than . or .."); return; }
+    if (!canAdd || !additions.length || !targetIds.length) return;
+    submit({ fieldId: field.id, action: "add", value: additions.length === 1 && field.id !== "labels" ? additions[0] : additions, targetIds }, true);
   };
   const canCommit = dirty && canAdd && (available || Object.values(changes).every(Boolean));
   const commitChooser = () => {
@@ -85,7 +83,7 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
     setLastSubjectSave(save?.id);
     if (panelSaveAdmitted(save, "Not saved: Subjects edit unavailable.")) closeChooser();
   };
-  const prepare = (action: "add" | "remove", value: string) => {
+  const prepare = (action: "add" | "remove", value: string, closeEntry = false) => {
     if (field.id === "labels" && !addressableLabel(action === "add" ? value.trim() : value)) {
       setNotice("This label cannot be addressed by Grid. No change was sent."); return;
     }
@@ -94,13 +92,16 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
     const normalized = action === "remove" ? value : value.trim();
     const recipients = collectionGrants?.affectedIds(action, normalized) ?? [...targetIds];
     if (!recipients.length) return;
-    const intent: MetadataEditIntent = { fieldId: field.id, action, value: normalized, targetIds: recipients };
+    submit({ fieldId: field.id, action, value: normalized, targetIds: recipients }, closeEntry);
+  };
+  const submit = (intent: PillEditIntent, closeEntry: boolean) => {
     const submitted = onPrepare ? (onPrepare(intent), undefined) : commit(intent, addRef.current);
     if (bounded) setLastSubjectSave(submitted?.id);
-    const message = `Not saved: ${action === "add" ? "Add" : "Remove"} ${noun} prepared for ${intent.targetIds.length} ${intent.targetIds.length === 1 ? "image" : "images"}.`;
+    const name = Array.isArray(intent.value) ? field.label.toLowerCase() : noun;
+    const message = `Not saved: ${intent.action === "add" ? "Add" : "Remove"} ${name} prepared for ${intent.targetIds.length} ${intent.targetIds.length === 1 ? "image" : "images"}.`;
     if (form) setNotice(submitted === undefined ? message : "");
     const admitted = form ? submitted?.state !== "finished" : panelSaveAdmitted(submitted, message) || !submitted;
-    if (admitted && action === "add" && value === draft) { setAdding(false); setDraft(""); }
+    if (admitted && closeEntry) { setAdding(false); setDraft(""); }
   };
   const previouslyVisible = lastSettledVisible.current?.target === panelTargetKey && lastSettledVisible.current.visible;
   if (!adding && collectionPending && lastSettledVisible.current?.target === panelTargetKey && !previouslyVisible) return readOnly ?? null;
@@ -166,7 +167,7 @@ export function MetadataPillEditor({ field, targetIds, values, onSearch, onPrepa
       <div className="metadata-edit-footer justify-end">
         {draft.trim() && <DetailsTargetCount count={targetIds.length} />}
         <PillActionButton action="cancel" label={`Cancel new ${noun}`} onClick={() => { setAdding(false); setNotice(""); }} />
-        <PillActionButton action="confirm" label={`Commit new ${noun}`} disabled={!canAdd || !draft.trim() || (form && field.id === "labels" ? parseLabelEntry(draft).every(hasAll) : hasAll(draft))} onClick={submitEntry} />
+        <PillActionButton action="confirm" label={`Commit new ${noun}`} disabled={!canAdd || (additions ? !additions.length : !draft.trim() || hasAll(draft))} onClick={submitEntry} />
       </div>
     </form>}
     {notice && <p role="status" className="mt-1 text-xs text-grid-text-muted">{notice}</p>}

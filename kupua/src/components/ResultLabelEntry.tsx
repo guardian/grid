@@ -8,7 +8,7 @@ import { useSelectionStore } from "@/stores/selection-store";
 import { useSearchStore } from "@/stores/search-store";
 import { getImageAvailability } from "@/lib/image-read-freshness";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
-import { addressableLabel, parseLabelEntry } from "@/lib/grid-mutation-policy";
+import { addressableLabel, parsePillEntry } from "@/lib/grid-mutation-policy";
 
 /** Labels need only a signed-in session: the row's image must be resident and not deleted or unavailable. */
 export function canAddResultLabel(id: string) {
@@ -51,7 +51,7 @@ export function ResultLabelEntry({ anchor, id, close }: { anchor: HTMLElement; i
   }, [anchor, id, close, selected]);
   const done = () => { useLabelDrafts.getState().setDraft([id], ""); close(); if (anchor.isConnected && anchor.dataset.resultLabelAdd === id) anchor.focus({ preventScroll: true }); };
   const save = () => {
-    const labels = parseLabelEntry(value);
+    const labels = parsePillEntry(value);
     if (!labels.length || !labels.every(addressableLabel)) { setError("Enter a label other than . or .."); return; }
     const save = canAddResultLabel(id) && anchor.dataset.resultLabelAdd === id && anchor.isConnected && window.matchMedia("(hover: hover) and (pointer: fine)").matches
       ? commit({ fieldId: "labels", action: "add", value: labels.length === 1 ? labels[0] : labels, targetIds: [id] }, anchor) : undefined;
@@ -61,7 +61,7 @@ export function ResultLabelEntry({ anchor, id, close }: { anchor: HTMLElement; i
   return createPortal(<form ref={form} role="dialog" aria-label="Add labels to image" data-suggestion-scope data-suggestion-width className="result-label-entry" onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => {
     event.stopPropagation(); if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); done(); }
   }} onClick={event => event.stopPropagation()}>
-    <MetadataSuggestionInput label="New labels" fieldKey="label" value={value} placeholder="label1, label2, label3…" onChange={next => { setError(""); useLabelDrafts.getState().setDraft([id], next); }} />
+    <MetadataSuggestionInput label="New labels" fieldKey="label" value={value} onChange={next => { setError(""); useLabelDrafts.getState().setDraft([id], next); }} />
     <PillActionButton action="cancel" label="Cancel label entry" onClick={done} />
     <PillActionButton action="confirm" label="Save labels" disabled={!value.trim()} onClick={save} />
     {error && <span role="status" className="col-span-full text-xs text-grid-error">{error}</span>}

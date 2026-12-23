@@ -98,13 +98,13 @@ describe("Grid command admission", () => {
   });
 
   it("preserves a literal catalog label when completing the middle of a comma list", async () => {
-    const { labelEntryToken, replaceLabelToken, parseLabelEntry } = await import("./grid-mutation-policy");
+    const { pillEntryToken, replacePillToken, parsePillEntry } = await import("./grid-mutation-policy");
     const input = "Sport, Pa, Finals, Sport";
-    const token = labelEntryToken(input, 9);
+    const token = pillEntryToken(input, 9);
     expect(token.prefix).toBe("Pa");
-    const chosen = replaceLabelToken(input, token, "Paris, France");
-    expect(parseLabelEntry(chosen.value)).toEqual(["Sport", "Paris, France", "Finals"]);
-    expect(labelEntryToken(chosen.value, chosen.caret).prefix).toBe("Paris, France");
+    const chosen = replacePillToken(input, token, "Paris, France");
+    expect(parsePillEntry(chosen.value)).toEqual(["Sport", "Paris, France", "Finals"]);
+    expect(pillEntryToken(chosen.value, chosen.caret).prefix).toBe("Paris, France");
   });
   it("admits only the archive flag PUT on the image's exact metadata path", async () => {
     const { isArchiveRequest } = await import("./grid-mutation-policy");

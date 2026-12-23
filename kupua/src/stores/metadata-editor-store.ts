@@ -72,6 +72,8 @@ export function metadataIntent(fieldId: string, action: string, value: string | 
     }
     if (fieldId === "subjects" && action === "add" && (value.length || removed?.length) && [...value, ...(removed ?? [])].every(subject => SUBJECTS.includes(subject)))
       return { fieldId: "metadata_subjects", action, value, removed, targetIds };
+    if (action === "add" && (fieldId === "keywords" || fieldId === "people") && value.length && value.every(item => item.trim()))
+      return { fieldId: fieldId === "keywords" ? "metadata_keywords" : "metadata_peopleInImage", action, value, targetIds };
     if (action !== "overwrite" || value.some(item => !item.trim())) return;
     if (fieldId === "labels") return { fieldId, action: value.length ? "add" : "overwrite", value, targetIds };
     if (fieldId !== "people" && fieldId !== "keywords" && fieldId !== "subjects") return;
@@ -1303,7 +1305,7 @@ export function createMetadataEditorStore(
           if (final.excluded || final.items.length !== final.intent.targetIds.length || !final.items.every(item => item.observation === "observed" && (item.state === "unchanged" || item.state === "accepted-awaiting-visibility"))) continue;
           const history = removedPills ??= new Map(state.removedPills);
           if (applied && history.get(applied.key) === applied.captured) history.delete(applied.key);
-          if (source && (final.intent.fieldId === "metadata_subjects" || final.intent.fieldId === "labels") && Array.isArray(final.intent.value)) {
+          if (source && Array.isArray(final.intent.value)) {
             const values = new Set(history.get(source));
             for (const removed of final.intent.removed ?? []) values.add(removed);
             for (const added of final.intent.value) values.delete(added);

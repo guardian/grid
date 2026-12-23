@@ -905,16 +905,21 @@ test.describe("U3 isolated uploads", () => {
     await expect(page.locator(`[data-detail-image-id="${ids[0]}"]`).getByText("Fixture paid-image notice", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Back to uploads", exact: true }).click();
     await first.getByRole("button", { name: "Add person", exact: true }).click();
-    await first.getByRole("textbox", { name: "New person", exact: true }).fill("Illustrator, Jr.");
+    const peopleEntry = first.getByRole("textbox", { name: "New person", exact: true });
+    await expect(peopleEntry).toHaveAttribute("placeholder", "person1, person2, person3…");
+    await peopleEntry.fill("Illustrator\\, Jr., Second person");
     await first.getByRole("button", { name: "Commit new person" }).click();
     await expect(first.getByText("Illustrator, Jr.", { exact: true })).toBeVisible();
+    await expect(first.getByText("Second person", { exact: true })).toBeVisible();
     await fieldArrow("people").click();
-    await expect.poll(async () => (await (await page.request.get(`${origin}/api/images/${ids[1]}`)).json()).data.metadata.peopleInImage).toEqual(["Illustrator, Jr."]);
+    await expect.poll(async () => (await (await page.request.get(`${origin}/api/images/${ids[1]}`)).json()).data.metadata.peopleInImage).toEqual(["Illustrator, Jr.", "Second person"]);
     await expect(fieldArrow("people")).toHaveAttribute("title", /^Add people to /);
     const peer = form.locator(`[data-measured-cell][data-image-id="${ids[1]}"]`);
     for (const [card, noun, value] of [[peer, "keyword", "Peer only"], [first, "keyword", "Source keyword"], [first, "label", "Batch label"]] as const) {
       await card.getByRole("button", { name: `Add ${noun}`, exact: true }).click();
-      await card.getByLabel(`New ${noun}`, { exact: true }).fill(noun === "label" ? `${value}, Finals, ${value}` : value);
+      const entry = card.getByLabel(`New ${noun}`, { exact: true });
+      await expect(entry).toHaveAttribute("placeholder", `${noun}1, ${noun}2, ${noun}3…`);
+      await entry.fill(noun === "label" ? `${value}, Finals, ${value}` : value);
       await card.getByRole("button", { name: `Commit new ${noun}` }).click();
       await expect(card.getByRole("button", { name: `Remove ${value}`, exact: true })).toBeVisible();
     }
@@ -954,6 +959,8 @@ test.describe("U3 isolated uploads", () => {
     await expect.poll(async () => (await peerMetadata()).subjects).toEqual(["sport"]);
     await first.getByRole("button", { name: "Remove Finals", exact: true }).click();
     await expect(first.getByRole("button", { name: "Remove Finals", exact: true })).toHaveCount(0);
+    await first.getByRole("button", { name: "Remove Second person", exact: true }).click();
+    await expect(first.getByRole("button", { name: "Remove Second person", exact: true })).toHaveCount(0);
     for (const [field, value, property] of [["keywords", "Football", "keywords"], ["people", "Illustrator, Jr.", "peopleInImage"], ["labels", "Batch label", "labels"], ["subjects", "sport", "subjects"]]) {
       await first.getByRole("button", { name: `Remove ${value}`, exact: true }).click();
       await expect(fieldArrow(field)).toHaveAttribute("title", /^Clear /);

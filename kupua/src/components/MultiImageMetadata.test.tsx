@@ -1082,6 +1082,32 @@ describe("metadata field preparation", () => {
     expect(input.value).toBe("Archive");
   });
 
+  it("suggests the keyword under the caret and adds only missing keywords to the selection", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.spyOn(typeahead, "buildTypeaheadFields").mockReturnValue([{ fieldName: "keyword", resolver: ["shared", "Paris, France"] }]);
+    const editor = createMetadataEditorStore();
+    const submit = vi.fn();
+    editor.setState({ connected: true, submit });
+    try {
+      render(<MetadataEditorContext value={editor}><MultiImageMetadata images={images} total={2} reconciledView={recomputeAll(images, RECONCILE_FIELDS)} /></MetadataEditorContext>);
+      fireEvent.click(screen.getByRole("button", { name: "Add keyword" }));
+      const input = screen.getByRole<HTMLInputElement>("combobox", { name: "New keyword" });
+      expect(input.placeholder).toBe("keyword1, keyword2, keyword3…");
+      fireEvent.change(input, { target: { value: "shared" } });
+      fireEvent.click(await screen.findByRole("option", { name: "shared" }));
+      fireEvent.change(input, { target: { value: "shared," } });
+      expect(input.selectionStart).toBe("shared,".length);
+      const draft = "shared, Pa, Finals, Finals";
+      fireEvent.change(input, { target: { value: draft } });
+      input.setSelectionRange(draft.indexOf("Pa") + 2, draft.indexOf("Pa") + 2);
+      fireEvent.select(input);
+      fireEvent.click(await screen.findByRole("option", { name: "Paris, France" }));
+      fireEvent.click(screen.getByRole("button", { name: "Commit new keyword" }));
+      expect(submit).toHaveBeenCalledOnce();
+      expect(submit.mock.calls[0][0]).toMatchObject({ fieldId: "metadata_keywords", action: "add", value: ["Paris, France", "Finals"], targetIds: images.map(image => image.id) });
+    } finally { editor.getState().dispose(); }
+  });
+
   it("keeps inactive form fields from taking focus or requesting suggestions on arrival", async () => {
     vi.useFakeTimers();
     try {

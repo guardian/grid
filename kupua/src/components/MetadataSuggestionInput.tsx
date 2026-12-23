@@ -4,7 +4,8 @@ import { buildTypeaheadFields, type TypeaheadSuggestion } from "@/lib/typeahead-
 import { SuggestionDropdown } from "./SuggestionDropdown";
 import { useCollectionStore } from "@/stores/collection-store";
 import { useTypeaheadSuggestions } from "@/hooks/useTypeaheadSuggestions";
-import { labelEntryToken, replaceLabelToken } from "@/lib/grid-mutation-policy";
+import { pillEntryToken, replacePillToken } from "@/lib/grid-mutation-policy";
+import { pillEntryPlaceholder } from "@/lib/metadata-pill-fields";
 
 export function MetadataSuggestionInput({ label, fieldKey, value, onChange, placeholder, autoFocus = true, required = false, readOnly = false }: {
   label: string; fieldKey: string; value: string; onChange: (value: string, chosen?: boolean) => void; placeholder?: string;
@@ -22,7 +23,8 @@ export function MetadataSuggestionInput({ label, fieldKey, value, onChange, plac
   const [dismissed, setDismissed] = useState<(TypeaheadSuggestion & { caret?: number }) | null>(null);
   const [caret, setCaret] = useState(value.length);
   const nextCaret = useRef<number | null>(null);
-  const token = fieldKey === "label" ? labelEntryToken(value, Math.min(caret, value.length)) : undefined;
+  const entryHint = pillEntryPlaceholder(fieldKey);
+  const token = entryHint && resolver ? pillEntryToken(value, Math.min(caret, value.length)) : undefined;
   const dismissedHere = dismissed?.value === value && (!token || dismissed.caret === caret);
   const items = useTypeaheadSuggestions(resolver, token?.prefix ?? value, focused && !readOnly && !dismissedHere);
   const displayValue = fieldKey === "collection" && dismissed?.value === value ? dismissed.label ?? value : value;
@@ -33,10 +35,10 @@ export function MetadataSuggestionInput({ label, fieldKey, value, onChange, plac
   useEffect(() => { setActive(-1); }, [items]);
   useLayoutEffect(() => {
     if (nextCaret.current !== null) { ref.current?.setSelectionRange(nextCaret.current, nextCaret.current); nextCaret.current = null; }
-  }, [value, caret]);
+  }, [value, caret, dismissed]);
   const choose = (item: TypeaheadSuggestion) => {
     if (token) {
-      const replacement = replaceLabelToken(value, token, item.value);
+      const replacement = replacePillToken(value, token, item.value);
       nextCaret.current = replacement.caret;
       setCaret(replacement.caret);
       onChange(replacement.value, true);
@@ -49,12 +51,12 @@ export function MetadataSuggestionInput({ label, fieldKey, value, onChange, plac
     setActive(-1);
   };
   return <>
-    <input ref={ref} autoFocus={autoFocus} required={required} readOnly={readOnly} aria-label={label} value={displayValue} placeholder={placeholder} autoComplete="off"
+    <input ref={ref} autoFocus={autoFocus} required={required} readOnly={readOnly} aria-label={label} value={displayValue} placeholder={placeholder ?? entryHint} autoComplete="off"
       role={resolver ? "combobox" : undefined} aria-autocomplete={resolver ? "list" : undefined} aria-expanded={resolver ? suggestionsVisible : undefined}
       aria-controls={suggestionsVisible ? id : undefined} aria-activedescendant={suggestionsVisible && active >= 0 && items[active] ? `${id}-${active}` : undefined}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      onSelect={fieldKey === "label" ? event => setCaret(event.currentTarget.selectionStart ?? value.length) : undefined}
-      onChange={event => { setDismissed(null); if (fieldKey === "label") setCaret(event.target.selectionStart ?? event.target.value.length); onChange(event.target.value); }}
+      onSelect={token ? event => setCaret(event.currentTarget.selectionStart ?? value.length) : undefined}
+      onChange={event => { setDismissed(null); if (token) setCaret(event.target.selectionStart ?? event.target.value.length); onChange(event.target.value); }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape" && items.length) {
