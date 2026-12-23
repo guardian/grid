@@ -100,8 +100,36 @@ jobs:
         run: sbt "${{ matrix.service }}/Docker/publishLocal"
 
       - name: Publish image to ECR
+        id: push
         uses: guardian/actions-ecr/push@v2.1.0
         with:
           app: ${{ matrix.service }}
           roleArn: ${{ secrets.GU_ARTIFACTS_ROLE_ARN }}
           githubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deploy image digest via Riff-Raff
+        if: matrix.service == 'leases'
+        uses: guardian/actions-riff-raff@v4
+        with:
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          commentingStage: TEST
+          projectName: media-service::grid::leases-image-digest
+          roleArn: ${{ secrets.GU_RIFF_RAFF_ROLE_ARN }}
+          config: |
+            stacks:
+              - media-service
+            regions:
+              - eu-west-1
+            allowedStages:
+              - TEST
+              - PROD
+            deployments:
+              leases-image-digest:
+                type: image-digest-cloudformation-parameter
+                app: leases
+                parameters:
+                  imageDigest:
+                    Leases: ${{ steps.push.outputs.imageDigest }}
+                  cloudFormationStackByTags: false
+                  cloudFormationStackName: media-service
+                  prependStackToCloudFormationStackName: false
