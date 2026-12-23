@@ -115,6 +115,7 @@ describe("Grid command admission", () => {
     const { metadataIntent } = await import("../stores/metadata-editor-store");
     const targets = ["first", "second"];
     for (const action of ["add", "remove"]) expect(metadataIntent("collections", action, "desk/news", targets)).toEqual({ fieldId: "collections", action, value: ["desk/news"], targetIds: targets });
+    expect(metadataIntent("collections", "add", ["desk/news"], targets)).toEqual({ fieldId: "collections", action: "add", fillMissing: true, value: ["desk/news"], targetIds: targets });
     expect(metadataIntent("collections", "overwrite", ["desk/news", "front"], targets)).toEqual({ fieldId: "collections", action: "add", fillMissing: true, value: ["desk/news", "front"], targetIds: targets });
     expect(metadataIntent("collections", "overwrite", [], targets)).toEqual({ fieldId: "collections", action: "overwrite", value: [], targetIds: targets });
   });
@@ -271,6 +272,18 @@ describe("Grid command admission", () => {
     const uncertain = status === 429 || status === "network";
     expect(result).toMatchObject({ outcome: uncertain ? "unknown" : "partial", ...(status !== "network" && { status }),
       expected: { labels: uncertain ? [] : ["second"] }, labelSteps: { acknowledged: 1, rejected: uncertain ? 0 : 1, notSent: 1, uncertain: uncertain ? 1 : 0 } });
+  });
+  it("posts an existing label when a batch apply also carries an already absent removal", async () => {
+    const uri = `${metadataOrigin}/metadata/fixture/labels`;
+    const transport = vi.fn().mockResolvedValueOnce(root()).mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(Response.json({ data: { labels: { uri, data: [{ uri: `${uri}/news`, data: "news" }] } } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", transport);
+    const { executeGridCommand } = await import("./grid-commands");
+    const result = await executeGridCommand({ operation: "edit-label-list", imageId: command.imageId, resource: command.resource,
+      clear: false, add: ["news"], remove: ["absent"] });
+    expect(result).toEqual({ outcome: "acknowledged", expected: { labels: ["news"] } });
+    expect(transport.mock.calls.filter(([, init]) => init?.method && init.method !== "GET").map(([, init]) => [init.method, JSON.parse(init.body)])).toEqual([["POST", { data: ["news"] }]]);
   });
   it.each(["network", "429"])("requires explicit syndication replacement and retains the expected leases after an uncertain POST (%s)", async failure => {
     const origin = "https://leases.example.test", path = "/leases/media/fixture";
@@ -1041,6 +1054,16 @@ describe("Grid command admission", () => {
     await edit("metadata_subjects", [], "overwrite");
     expect(overrides.subjects).toEqual([]);
     const writes = () => transport.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+    await edit("metadata_subjects", ["sport"], "add");
+    const beforeReapply = writes();
+    const held = structuredClone(overrides);
+    for (const [field, value] of [["metadata_keywords", ["Original"]], ["metadata_peopleInImage", ["A person"]], ["metadata_subjects", ["sport"]]] as const) {
+      expect((await edit(field, value, "add")).outcome).toBe("acknowledged");
+      expect(overrides).toEqual(held);
+    }
+    expect(writes()).toBe(beforeReapply + 3);
+    expect((await edit("metadata_subjects", [], "add")).outcome).toBe("unchanged");
+    expect(writes()).toBe(beforeReapply + 3);
     const beforeCaption = writes();
     await expect(edit("metadata_description", "submitted.jpg", "if-empty")).resolves.toMatchObject({ outcome: "unchanged", expected: { description: "" } });
     expect(writes()).toBe(beforeCaption);

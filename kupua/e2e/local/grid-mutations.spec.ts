@@ -581,6 +581,14 @@ test.describe("U3 isolated uploads", () => {
     const batchCollections = () => collectionIds(page, origin, ids);
     await addCollection(first, "news");
     await expect(collectionField.getByText("news", { exact: true })).toBeVisible();
+    await expect.poll(batchCollections).toEqual([["news"], [], []]);
+    await expect(fieldArrow("collections")).toBeEnabled();
+    const collectionWritesBeforeReapply = (await results()).collectionWrites.length;
+    await addCollection(first, "news");
+    await expect(first.getByLabel("New collection", { exact: true })).toHaveCount(0);
+    await expect(fieldArrow("collections")).toBeEnabled();
+    await expect(fieldArrow("collections")).toHaveAttribute("title", /^Add collections to /);
+    expect((await results()).collectionWrites).toHaveLength(collectionWritesBeforeReapply);
     await addCollection(form.locator(`[data-measured-cell][data-image-id="${ids[1]}"]`), "sport");
     await expect.poll(batchCollections).toEqual([["news"], ["sport"], []]);
     await fieldArrow("collections").click();
@@ -915,6 +923,7 @@ test.describe("U3 isolated uploads", () => {
     await expect.poll(async () => (await (await page.request.get(`${origin}/api/images/${ids[1]}`)).json()).data.metadata.peopleInImage).toEqual(["Illustrator, Jr.", "Second person"]);
     await expect(fieldArrow("people")).toHaveAttribute("title", /^Add people to /);
     const peer = form.locator(`[data-measured-cell][data-image-id="${ids[1]}"]`);
+    const pillRecipients = [...ids.slice(1), laterId].sort();
     for (const [card, noun, value] of [[peer, "keyword", "Peer only"], [first, "keyword", "Source keyword"], [first, "label", "Batch label"]] as const) {
       await card.getByRole("button", { name: `Add ${noun}`, exact: true }).click();
       const entry = card.getByLabel(`New ${noun}`, { exact: true });
@@ -928,12 +937,28 @@ test.describe("U3 isolated uploads", () => {
     await expect(fieldArrow("labels")).toHaveAttribute("title", /^Add labels to /);
     await first.getByRole("button", { name: "Remove submitted preset", exact: true }).click();
     await expect(fieldArrow("labels")).toHaveAttribute("title", /also removes “submitted preset”/);
+    const labelWritesBeforeReapply = (await results()).metadataWrites.length;
     await fieldArrow("labels").click();
     await expect.poll(async () => (await results()).labels[ids[1]]).toEqual(["Batch label", "Finals"]);
+    await expect(fieldArrow("labels")).toHaveAttribute("title", /^Add labels to /);
+    const reapplyLabelWrites = (await results()).metadataWrites.slice(labelWritesBeforeReapply);
+    expect(reapplyLabelWrites).toHaveLength(2 * pillRecipients.length);
+    for (const id of pillRecipients) {
+      expect(reapplyLabelWrites.filter(write => write.id === id).map(({ method, data }) => [method, data])).toEqual([
+        ["DELETE", undefined], ["POST", ["Batch label", "Finals"]],
+      ]);
+    }
     const peerMetadata = async () => (await (await page.request.get(`${origin}/api/images/${ids[1]}`)).json()).data.metadata;
     await fieldArrow("keywords").click();
     await expect.poll(async () => (await peerMetadata()).keywords).toEqual(["Peer only", "Source keyword"]);
     await expect(fieldArrow("keywords")).toHaveAttribute("title", /^Add keywords to /);
+    const keywordWritesBeforeReapply = (await results()).metadataWrites.length;
+    await fieldArrow("keywords").click();
+    await expect.poll(async () => (await results()).metadataWrites.slice(keywordWritesBeforeReapply).map(write => [write.id, write.method]).sort())
+      .toEqual(pillRecipients.map(id => [id, "PUT"]));
+    await expect(fieldArrow("keywords")).toBeEnabled();
+    await expect(fieldArrow("keywords")).toHaveAttribute("title", /^Add keywords to /);
+    expect((await peerMetadata()).keywords).toEqual(["Peer only", "Source keyword"]);
     await first.getByRole("button", { name: "Add keyword", exact: true }).click();
     await first.getByLabel("New keyword", { exact: true }).fill("Football");
     await first.getByRole("button", { name: "Commit new keyword" }).click();

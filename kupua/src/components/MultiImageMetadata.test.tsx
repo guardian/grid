@@ -1082,7 +1082,7 @@ describe("metadata field preparation", () => {
     expect(input.value).toBe("Archive");
   });
 
-  it("suggests the keyword under the caret and adds only missing keywords to the selection", async () => {
+  it("suggests the keyword under the caret and submits existing keywords with new ones", async () => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     vi.spyOn(typeahead, "buildTypeaheadFields").mockReturnValue([{ fieldName: "keyword", resolver: ["shared", "Paris, France"] }]);
     const editor = createMetadataEditorStore();
@@ -1104,7 +1104,12 @@ describe("metadata field preparation", () => {
       fireEvent.click(await screen.findByRole("option", { name: "Paris, France" }));
       fireEvent.click(screen.getByRole("button", { name: "Commit new keyword" }));
       expect(submit).toHaveBeenCalledOnce();
-      expect(submit.mock.calls[0][0]).toMatchObject({ fieldId: "metadata_keywords", action: "add", value: ["Paris, France", "Finals"], targetIds: images.map(image => image.id) });
+      const targetIds = images.map(image => image.id);
+      expect(submit.mock.calls[0][0]).toMatchObject({ fieldId: "metadata_keywords", action: "add", value: ["shared", "Paris, France", "Finals"], targetIds });
+      fireEvent.click(screen.getByRole("button", { name: "Add keyword" }));
+      fireEvent.change(screen.getByRole("combobox", { name: "New keyword" }), { target: { value: "shared" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit new keyword" }));
+      expect(submit.mock.calls[1][0]).toMatchObject({ fieldId: "metadata_keywords", action: "add", value: "shared", targetIds });
     } finally { editor.getState().dispose(); }
   });
 
@@ -1735,7 +1740,7 @@ describe("metadata field preparation", () => {
     expect(useToastStore.getState().queue.at(-1)?.message).toBe("Not saved: Add collection prepared for 1 image.");
     fireEvent.click(screen.getByRole("button", { name: "Add keyword" }));
     fireEvent.change(screen.getByRole("combobox", { name: "New keyword" }), { target: { value: "shared" } });
-    expect(screen.getByRole("button", { name: "Commit new keyword" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Commit new keyword" }).hasAttribute("disabled")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Cancel new keyword" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add keyword" }));
   });

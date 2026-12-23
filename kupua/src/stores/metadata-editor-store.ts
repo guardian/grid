@@ -60,7 +60,7 @@ export interface MetadataSave {
 export function metadataIntent(fieldId: string, action: string, value: string | string[] | Record<string, string | undefined> | LeaseChange, targetIds: readonly string[], removed?: string[]): MetadataIntent | undefined {
   if (fieldId === "archived") return action === "overwrite" && (value === "archive" || value === "unarchive") ? { fieldId, action, value, targetIds } : undefined;
   if (fieldId === "collections") {
-    if (action === "overwrite" && Array.isArray(value) && value.every(path => path.length > 0)) return { fieldId, action: value.length ? "add" : "overwrite", ...(value.length && { fillMissing: true as const }), value: [...new Set(value)], targetIds };
+    if (Array.isArray(value) && (action === "overwrite" || action === "add" && value.length) && value.every(path => path.length > 0)) return { fieldId, action: value.length ? "add" : "overwrite", ...(value.length && { fillMissing: true as const }), value: [...new Set(value)], targetIds };
     if ((action === "add" || action === "remove") && typeof value === "string" && value.length) return { fieldId, action, value: [value], targetIds };
     return;
   }

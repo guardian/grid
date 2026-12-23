@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 23 December 2026 - Allow reapplying existing metadata pills
+
+Text pill editors accept already-present values without extra duplicate feedback. Explicit additions of Labels, Keywords, People and Subjects (including Upload arrows to peers) write even when the values are already present, so Last modified can reflect the edit. Metadata still merges from fresh reads; collection fill does not re-file an existing membership.
+
 ### 23 December 2026 - Extend comma-separated metadata entry
 
 Keywords and People accept multiple additions in Details and Upload. Upload now shows the same comma-separated examples as Details, including for Labels. Keywords reuse Labels' caret-aware suggestion entry and preserve literal commas in chosen values. People autocomplete remains deferred because Grid does not index whole names for prefix lookup.

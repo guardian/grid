@@ -134,6 +134,7 @@ export function metadataWriteFingerprint(value: unknown): string | undefined {
 
 function metadataChange(command: MetadataCommand, original: Record<string, unknown>, overrides: Record<string, unknown>) {
   const expected: Record<string, string | string[]> = {};
+  let addsPills = false;
   if (command.fieldId === "location") {
     if (command.action !== "overwrite" || typeof command.value === "string" || Array.isArray(command.value) || !Object.keys(command.value).length) return;
     Object.assign(expected, command.value);
@@ -148,6 +149,7 @@ function metadataChange(command: MetadataCommand, original: Record<string, unkno
       const existing = z.array(z.string()).safeParse(current ?? []);
       if (!existing.success) return;
       if (field === "subjects" && command.action !== "remove" && (values.some(subject => !SUBJECTS.includes(subject)) || command.action === "overwrite" && (typeof command.value === "string" || values.length > 0))) return;
+      addsPills = command.action === "add" && values.length > 0;
       const removed = new Set(command.removed);
       expected[field] = field === "subjects" && command.action === "add" ? [...existing.data.filter(value => !removed.has(value)), ...new Set(values.filter(value => !existing.data.includes(value)))]
         : command.action === "add" ? [...new Set([...existing.data.filter(value => !removed.has(value)), ...values])]
@@ -177,7 +179,7 @@ function metadataChange(command: MetadataCommand, original: Record<string, unkno
     if (sameValue(field, value, original[field])) delete replacement[field];
     else replacement[field] = value;
   }
-  return { expected, replacement, unchanged: JSON.stringify(replacement) === JSON.stringify(overrides) };
+  return { expected, replacement, unchanged: !addsPills && JSON.stringify(replacement) === JSON.stringify(overrides) };
 }
 
 let keepaliveBytes = 0;
@@ -671,7 +673,7 @@ export async function executeGridCommand(input: unknown, observeRights?: Observe
       });
       if (deletions.some(step => !addressableLabel(step.label))) return { outcome: "blocked", reason: "unaddressable-label" };
       if (deletions.some(step => !step.url)) return { outcome: "blocked", reason: "unavailable" };
-      const additions = [...add].filter(value => !current.has(value));
+      const additions = [...add];
       expected = { labels: command.clear ? [] : [...new Set([...current].filter(value => !remove.has(value)).concat([...add]))] };
       const steps = [...new Map(deletions.map(step => [step.url!, step.label])).entries()].map(([url, label]) =>
         ({ url, label: label as string | undefined, method: "DELETE", body: undefined as string | undefined }));

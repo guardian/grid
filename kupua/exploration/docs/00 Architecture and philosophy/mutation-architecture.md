@@ -192,12 +192,15 @@ before the owning read is preserved when you edit Description. The check is
 not a lock: a change after the read can still be overwritten by Grid's whole-map
 write. Same-tab ordering does not cover another tab or user.
 
-Explicit label adds instead ask Grid to add the specified members without
-touching unrelated labels. Re-adding an existing member sends a write and can
-advance the indexed Last modified date. Explicit collection re-filing also
-records a new filing date used by Added to collection. Neither timestamp is an
-edit history. Success feedback does not separately count already-present
-members; failed, unsent and uncertain writes still retain their own outcomes.
+Explicit label adds ask Grid to add the specified members without touching
+unrelated labels. Explicit additions of Labels, Keywords, People and Subjects,
+including Upload copies to peers, send a write even if all requested values
+are already present and can advance the indexed Last modified date. Keywords,
+People and Subjects still merge from fresh original and override reads.
+Collection fill skips existing membership; explicit re-filing records a new
+filing date used by Added to collection. Neither timestamp is an edit history.
+Success feedback does not separately count already-present members; failed,
+unsent and uncertain writes still retain their own outcomes.
 
 Bulk metadata saves reconstruct an exceptional terminal receipt from execution outcomes and send records. A sent target without a known outcome stays uncertain; deliberately stopped targets stay out of persistent Activity failures. Recovery retains recorded outcomes without resending them. A newer edit can supersede older unsent work, but does not erase a restored rejection merely by being submitted.
 
