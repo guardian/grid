@@ -734,6 +734,11 @@ test.describe("U3 isolated uploads", () => {
     const laterId = Object.keys((await results()).labels).find(id => !ids.includes(id))!;
     expect((await results()).labels[laterId]).toEqual(["submitted preset"]);
     expect((await (await page.request.get(`${origin}/api/images/${laterId}`)).json()).data.metadata.description).toBe("Embedded caption");
+    const singleton = form.locator(`[data-measured-cell][data-image-id="${laterId}"]`);
+    const singletonDescription = singleton.getByRole("textbox", { name: "Description", exact: true });
+    await expect(singletonDescription).toHaveValue("Embedded caption");
+    await expect(singletonDescription).toBeEditable();
+    await expect(singleton.locator(".metadata-batch-tool > button")).toHaveCount(0);
     await page.getByRole("combobox", { name: "Upload batch", exact: true }).selectOption(batch);
     await page.evaluate(async ({ batch, laterId }) => {
       const path = "/src/stores/upload-jobs-store.ts";

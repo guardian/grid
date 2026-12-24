@@ -199,7 +199,7 @@ export function MetadataBatchArrow({ imageId, fieldId, label, value, disabled, h
   const [dismissed, setDismissed] = useState<number>();
   const showBusy = useDelayedBusy(save && save.state !== "finished" ? save.id : undefined);
   const showSourceBusy = useDelayedBusy(source?.state === "Saving…" ? source.id : undefined);
-  if (!batch || !store.getState().connected) return source ? <div className="metadata-batch-tool"><FieldSignal key={source.id} label={label} state={source.state} detail={source.detail} onDismiss={source.dismiss}/></div> : null;
+  if (!batch || batch.ids.length < 2 || !store.getState().connected) return source ? <div className="metadata-batch-tool"><FieldSignal key={source.id} label={label} state={source.state} detail={source.detail} onDismiss={source.dismiss} retry={source.retry}/></div> : null;
   const peerCount = batch.ids.length - 1;
   const candidate = metadataIntent(fieldId, "overwrite", value, batch.ids);
   const valid = Boolean(candidate && !(candidate.fieldId === "metadata_subjects" && candidate.action === "add" && Array.isArray(candidate.value) && !candidate.value.length && !removed?.length));

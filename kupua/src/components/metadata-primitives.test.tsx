@@ -64,6 +64,21 @@ it.each([
   expect(renderHook(() => useSubmittedField(() => {}, 1), { wrapper }).result.current.state).toBe(expected);
 });
 
+it("omits single-upload batch arrows without hiding source save feedback", () => {
+  const store = createMetadataEditorStore();
+  store.setState({ connected: true });
+  const retry = vi.fn();
+  render(<MetadataEditorContext value={store}><FormBatchContext value={{ key: "batch", ids: ["source"] }}>
+    <MetadataBatchArrow imageId="source" fieldId="labels" label="Labels" value={[]} disabled={false} />
+    <MetadataBatchArrow imageId="source" fieldId="metadata_credit" label="Credit" value="Desk" disabled={false}
+      source={{ id: 1, state: "Not confirmed", retry: { disabled: false, run: retry } }} />
+  </FormBatchContext></MetadataEditorContext>);
+  expect(screen.queryByRole("button", { name: /0 other images/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Credit not confirmed" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry).toHaveBeenCalledOnce();
+});
+
 it("renders Form peer counts without rescanning the admitted batch per field", () => {
   const store = createMetadataEditorStore();
   store.setState({ connected: true });
