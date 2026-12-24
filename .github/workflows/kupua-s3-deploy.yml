@@ -32,7 +32,7 @@ jobs:
         working-directory: kupua
         run: |
           npm ci
-          npm run build:hosted
+          npm run build
 
       - uses: guardian/actions-riff-raff@v4
         with:
