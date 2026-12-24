@@ -9,7 +9,7 @@ can read from local/TEST Elasticsearch directly or route every image-data read t
 
 Kupua is also a supernatural shape-shifting being from Hawaiian mythology, usually of cruel and vindictive character, ready to destroy and devour any persons they can catch, oftentimes of kindly spirit giving watchful care to others. One time a man, a vegetable, an animal or a mineral form.
 
-Kupua is also written entirely using Claude Opus 4.6 shamelessly reusing work of every human who worked on Grid over the years, including those who forked it. And everyone else who ever used the internet.
+Kupua is also written entirely using Claude and GPT models shamelessly reusing work of every human who worked on Grid over the years, including those who forked it. And everyone else who ever used the internet.
 
 <br>
 
@@ -184,10 +184,10 @@ flowchart LR
 
 ## Isolation from Grid
 
-Kupua is fully isolated from the main Grid application:
+Kupua is isolated from the main Grid application:
 
 - **Separate Elasticsearch** – port 9220 (Grid uses 9200), separate Docker container (`kupua-elasticsearch`), separate data volume (`kupua-es-data`)
-- **No writes to real clusters** – TEST mode enforces read-only access at the adapter level
+- **No writes to real clusters** – (legacy) TEST mode enforces read-only access at the adapter level
 - **Independent start** – `start.sh` does not interfere with Grid's `dev/script/start.sh`
 - **Separate npm** – own `package.json`, own `node_modules`
 
@@ -198,7 +198,7 @@ you need Grid running locally alongside Kupua. The Vite dev server proxies `/api
 to `https://api.media.local.dev-gutools.co.uk` automatically — no Kupua config change needed.
 
 **One-time setup:** `dev/nginx-mappings.yml.template` in the Grid repo needs a Kupua entry.
-Add the following to the mappings list (it is **not** in the committed version):
+Add the following to the mappings list:
 
 ```yaml
 - prefix: kupua.media
@@ -252,8 +252,7 @@ launcher selects the backing data of the already-running local API.
 datasource. Browser requests use relative `/api` URLs, so Vite supplies the local-domain cookie and
 enforces the Grid API write guard.
 
-Label editing is off by default. Settings > **Hi, Joshua** (also Shift+F12) offers one
-temporary **Allow editing** preference; **Apply and reload** saves it in localStorage
+Mutations (editing, cropping, deletions) are off by default. Settings > **Hi, Joshua** (also Shift+F12) offers  **Allow editing** and **Allow real uploads** preferences; **Apply and reload** saves it in localStorage
 and reloads the page. It persists for that frontend origin, in Vite and hosted builds;
 other tabs pick it up on reload. Drafts and receipts remain page-memory-only. There are
 no per-operation or bulk rollout flags. Direct-ES stays read-only.
@@ -267,18 +266,6 @@ for flags, cookie/CORS requirements and verification limits. Optional custom tar
 remain routing settings, not editing switches. Direct-ES stays read-only.
 Hosted builds use the discovered addresses directly, without Kahuna editing configuration.
 Do not change actual running configuration or enable shared-system edits by implication.
-
-One label action captures its complete eligible selection, then processes groups of
-up to 100 within session capacity. Search shows confirmed edits in one progress
-slot across selection changes. Open the warning to see which fields were not saved
-or could not be confirmed. Opening it leaves the selection unchanged. **Select only**
-narrows the selection to the affected images and reveals the first result without
-resending any edits. Upload Form keeps its own per-field feedback. On installed
-phones, the photo-stack icon beside Upload opens My recent uploads.
-See the [batch contract](src/dal/grid-api/README.md#step-6-bounded-label-execution) for
-bounded dispatch/readback, truthful outcomes and activation limits. These are prototype
-bounds, not measured service capacity; the prior local trial does not authorize shared
-TEST/PROD activation.
 
 ### `--use-deployed-media-api` flag
 
@@ -343,9 +330,8 @@ and reload to see Kupua changes; Kahuna re-reads the page per request.
 
 ## Current Status
 
-**Phase 3 – media-api migration (default-off single-image label editing)**
+**Phase 3 – media-api migration (default-off mutations)**
 
-Grid/table views with three-tier scroll architecture (≤1k/1k–65k/>65k), multi-image selection,
-CQL search, keyboard navigation, touch gestures and image detail with zoom. API mode now routes all
-image reads, including AI, through media-api; U8/M2a deployed TEST measurement is complete and U7
-canonical media delivery is next. See [AGENTS.md](AGENTS.md) for full details.
+Grid/table/justified views with three-tier scroll architecture (≤1k/1k–65k/>65k), multi-image selection,
+CQL search, keyboard navigation, touch gestures and image detail with fullscreen and zoom. API mode routes all
+image reads, including AI. See [AGENTS.md](AGENTS.md) for full details.
