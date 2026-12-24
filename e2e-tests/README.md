@@ -72,7 +72,7 @@ LocalStack to select the bucket from the Host header without custom nginx config
 or alias registration. Grid's runtime AWS calls and
 configured SQS queue URLs use `https://localstack.media.<domain>` through Chekov.
 The LocalStack and S3 bucket routes are checked over verified HTTPS
-before Grid starts. Bootstrap provisioning and seeding still connect directly to
+when Grid starts. Bootstrap provisioning and seeding still connect directly to
 LocalStack; imgops retains its direct `http://localstack:4566` upstream.
 Chekov uses the local mkcert CA; its public certificate is installed into the Grid
 container's JVM and OS trust stores. Only Chekov receives the CA private-key directory.
