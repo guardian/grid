@@ -53,7 +53,6 @@ jobs:
               - eu-west-1
             allowedStages:
               - TEST
-              - PROD
             deployments:
               kupua-static-site:
                 type: aws-s3
@@ -71,7 +70,6 @@ jobs:
                   prefixStage: false
                   bucketSsmKeyStageParam:
                     TEST: /TEST/media-service/kupua/bucket-name
-                    PROD: /PROD/media-service/kupua/bucket-name
           contentDirectories: |
             kupua-static-site:
               - kupua/dist
