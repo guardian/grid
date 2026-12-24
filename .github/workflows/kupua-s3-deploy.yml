@@ -30,6 +30,12 @@ jobs:
 
       - name: Build Kupua
         working-directory: kupua
+        env:
+          VITE_USE_MEDIA_API: 'true'
+          VITE_MEDIA_DELIVERY: canonical
+          VITE_MEDIA_API_BASE_URL: https://api.media.test.dev-gutools.co.uk
+          VITE_MAX_RESULT_WINDOW: '100000'
+          VITE_DEEP_SEEK_THRESHOLD: '10000'
         run: |
           npm ci
           npm run build
