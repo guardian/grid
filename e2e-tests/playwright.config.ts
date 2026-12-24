@@ -64,9 +64,9 @@ export default defineConfig({
     baseURL: process.env.GRID_BASE_URL ?? `http://localhost:${KAHUNA_PORT}`,
     launchOptions: { slowMo: Number(process.env.SLOWMO ?? 0) },
 
-    /* The Grid service domains are served over https by the developer's dev-nginx, which
-       terminates TLS with a locally-generated (self-signed) certificate. Ignore cert
-       validation so browser tests can load the https://*.media.<domain> origins. */
+    /* The Grid service domains are served over https by Chekov, which terminates TLS with
+       a locally-generated certificate. Ignore cert validation so browser tests can load the
+       https://*.media.<domain> origins. */
     ignoreHTTPSErrors: true,
 
     /* Kahuna formats dates in the browser's time zone, so pin it for date assertions to

@@ -7,8 +7,9 @@ step definitions in [`steps/`](steps).
 Stack code lives in [`setup/`](setup), static data in [`fixtures/`](fixtures), and
 Dockerfiles and entrypoints in [`container-images/`](container-images). Search scenario
 planning notes live in [`docs/search/`](docs/search), and generated files go under
-`target/`. The stack also uses Grid's [`dev/`](../dev) CloudFormation templates, local
-OIDC provider, and imgops image, and builds Grid from the repository root.
+`target/`. The stack also uses Grid's [`dev/`](../dev) CloudFormation templates and imgops
+image, the OIDC provider image from `@guardian/end-to-end-testing`, and builds Grid from the
+repository root.
 
 ## Running the tests
 
@@ -61,19 +62,18 @@ so it exercises the same code paths as a deployed Grid. No source or compiled ar
 are baked into the image, so the build is quick and staging happens on first run.
 The test bundle includes source map references so Playwright can report coverage of
 the original Kahuna sources. Release builds still use hidden maps.
-The stack starts the published Chekov image on ports `80` and `443` in both dev and CI.
+The stack starts the Chekov image from `@guardian/end-to-end-testing` on ports `80` and `443` in both dev and CI.
 Chekov discovers each Grid service at its primary hostname from the port label and
-registers only additional hostnames as aliases (for example, `loader-projection.media`
+any additional hostnames from its `chekov.aliases.<port>` label (for example, `loader-projection.media`
 aliases `loader.media`). These names retain the existing browser origins under `<domain>`.
-Core-stack S3 buckets get `<bucket>.s3.<domain>` aliases of the LocalStack route.
-Image and crop URLs use these aliases, allowing LocalStack to select the bucket from
-the Host header without custom nginx configuration. External dev-nginx mode retains
-the existing `images.media` and `public.media` origins. Grid's runtime AWS calls and
+LocalStack is discovered at `localstack.media.<domain>` from its labels, which also route
+`<bucket>.s3.localstack.media.<domain>`. Image and crop URLs use these hosts, allowing
+LocalStack to select the bucket from the Host header without custom nginx configuration
+or alias registration. Grid's runtime AWS calls and
 configured SQS queue URLs use `https://localstack.media.<domain>` through Chekov.
-The LocalStack and S3 bucket aliases are registered and checked over verified HTTPS
-before Grid starts. Bootstrap provisioning and seeding still connect directly to
+The LocalStack and S3 bucket routes are checked over verified HTTPS
+when Grid starts. Bootstrap provisioning and seeding still connect directly to
 LocalStack; imgops retains its direct `http://localstack:4566` upstream.
-With `GRID_PROXY=false`, Grid's runtime AWS calls retain their direct LocalStack endpoints.
 Chekov uses the local mkcert CA; its public certificate is installed into the Grid
 container's JVM and OS trust stores. Only Chekov receives the CA private-key directory.
 The proxy also mounts the Docker socket for discovery, so run only a trusted image
@@ -88,24 +88,19 @@ test asserts this network isolation; no Chekov source changes are needed.
 
 Imgops is discovered directly at `https://media-imgops.local.dev-gutools.co.uk`
 from its port label, without a Chekov alias or Docker network alias. Stack startup
-checks its health endpoint over verified HTTPS. With `GRID_PROXY=false`, its `imgops`
-network alias and port 9008 remain available. The shared local-development nginx
+checks its health endpoint over verified HTTPS. The shared local-development nginx
 configuration and imgops-to-LocalStack upstream are unchanged.
 
 The harness applies both development CloudFormation templates to LocalStack, seeds Panda
-settings and permissions from [`fixtures/`](fixtures), and builds the local provider from
-[`dev/oidc-provider`](../dev/oidc-provider). Browser scenarios sign in through Panda and
+settings and permissions from [`fixtures/`](fixtures), and starts the published OIDC provider
+image from `@guardian/end-to-end-testing` with the users in
+[`fixtures/auth/users.json`](fixtures/auth/users.json). Browser scenarios sign in through Panda and
 OIDC as `grid-e2e-account@guardian.co.uk`; authentication is not bypassed. The provider
-is served through Chekov at `https://oidc.local.dev-gutools.co.uk`, which forwards to
-the provider's HTTP port 9014. Chekov discovers the `oidc` hostname directly, without
+is served at `https://oidc.media.local.dev-gutools.co.uk`, which forwards to the provider's
+port 8080, published on host port 9014. Chekov discovers the `oidc.media` hostname directly, without
 an extra alias. Grid resolves the issuer through `host-gateway`, not a provider network
-alias. Stack startup checks OIDC discovery over verified HTTPS,
-and only Chekov mode sets `OIDC_TRUST_PROXY=true` for secure cookies and redirects.
-With `GRID_PROXY=false`, OIDC retains its direct `http://oidc.localhost:9014` issuer
-and container network alias; no OIDC dev-nginx mapping is needed. Use the same
-`GRID_PROXY=false` setting when running tests against that stack. Normal local
-development retains the provider's `http://localhost:9014` default and does not
-enable proxy trust.
+alias. Stack startup checks OIDC discovery over verified HTTPS. Normal local
+development still uses [`dev/oidc-provider`](../dev/oidc-provider) at `http://localhost:9014`.
 
 Sign-in happens once per run, in the `auth` setup project
 ([`setup/auth.setup.ts`](setup/auth.setup.ts)), which signs in every test account and saves
@@ -147,9 +142,12 @@ first-retry traces and videos, or `npm run test:video` to record all tests.
 Serve either report from this directory:
 
 ```bash
-npm run test:report           # Playwright: http://localhost:9323
+npm run test:report           # Playwright: http://localhost:9324
 npm run test:report:cucumber  # Cucumber: http://localhost:9324
 ```
+
+Both commands use port 9324, so run only one at a time. To open the report from the
+host through Chekov, see [Accessing the stack from the host](#accessing-the-stack-from-the-host).
 
 Each run writes timed startup and cleanup messages to `target/logs/<timestamp>/stack.log`.
 A fresh stack also saves Docker build output in `builds/` and container output in
@@ -237,7 +235,6 @@ holds it open until you press Ctrl-C, which tears it all down.
 
 ```bash
 mise run dev:local                   # starts Chekov for HTTPS routing
-GRID_PROXY=false mise run dev:local  # use an existing external dev-nginx instead
 ```
 
 Use `mise run dev:local:prod` for the same local stack with staged Grid services and
@@ -256,7 +253,6 @@ not enable Playwright's CI settings. Restart the stack to pick up source changes
 | Environment variable | Effect                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `E2E_DEBUG=1`        | Stream stack and container logs. Set by `mise run debug`; for a reused stack, set it when starting the stack. |
-| `GRID_PROXY=false`   | Use an existing external dev-nginx rather than bundled Chekov.                                                |
 | `GRID_APP_MODE=prod` | Select the staged image without setting `CI`. Set by `dev:local:prod`.                                        |
 | `SLOWMO=<ms>`        | Slow down Playwright browser actions.                                                                         |
 | `STEP_DELAY=<ms>`    | Pause after each Gherkin step. Use for debugging, not timing-sensitive tests.                                 |
@@ -307,3 +303,39 @@ permissions, Elasticsearch fixtures or seeded collections. After changing any of
 
 Uploads and edits persist in a reused stack. Stop it before running the tests if
 you need fresh data.
+
+### Accessing the stack from the host
+
+The devcontainer publishes the e2e stack's Chekov (port 80) and the Playwright report
+(port 9324), and labels them so that a [Chekov](https://github.com/guardian/chekov)
+proxy on the host can route to them. Chekov on the host is needed only if you want to
+access the app running in the e2e stack, or the Playwright report, directly from the
+host. Rebuild the devcontainer after pulling these settings.
+
+1. In the devcontainer, start the stack with `mise run dev:local`.
+2. On the host, stop dev-nginx if it is running: `sudo nginx -s stop`.
+3. On the host, install and run Chekov. Mount your mkcert CA directory
+   (`mkcert -CAROOT`; the path below is the macOS default):
+
+   ```bash
+   docker pull ghcr.io/guardian/chekov/nginx:latest
+
+   docker run -d --name chekov --restart unless-stopped \
+     -p 80:80 -p 443:443 \
+     -v /var/run/docker.sock:/var/run/docker.sock:ro \
+     -v "$HOME/Library/Application Support/mkcert:/etc/nginx/mkcert:ro" \
+     'ghcr.io/guardian/chekov/nginx:latest'
+   ```
+
+| URL (from the host)                                     | Purpose                                                                 |
+| ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `https://chekov.local.dev-gutools.co.uk`                | Chekov running on the host.                                             |
+| `https://chekov.media.local.dev-gutools.co.uk`          | Chekov running in the e2e stack.                                        |
+| `https://media.local.dev-gutools.co.uk`                 | Grid running in the e2e stack. Sign in as `grid-e2e-account@guardian.co.uk` with any password. |
+| `https://playwright-report.media.local.dev-gutools.co.uk` | Playwright report. Run `mise run test:report` in the devcontainer first. |
+| `http://localhost:9324`                                 | Playwright report via the forwarded port.                               |
+| `http://localhost:6080`                                 | Playwright UI. Run `mise run test:ui` in the devcontainer first.        |
+
+Playwright UI must be opened via `localhost` and its forwarded port rather than a
+Chekov hostname, because of a change in Playwright (see
+[#5378](https://github.com/guardian/grid/pull/5378)).
