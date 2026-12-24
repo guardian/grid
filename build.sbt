@@ -178,7 +178,13 @@ lazy val imageLoader = playProject("image-loader", 9003, extraApkPackages = imag
     file("image-loader/facebook-TINYsRGB_c2.icc") -> "facebook-TINYsRGB_c2.icc",
     file("image-loader/grayscale.icc") -> "grayscale.icc",
     file("image-loader/srgb.icc") -> "srgb.icc"
-  )
+  ),
+  // Pre-create /data owned by sbt-native-packager (1001:0) so ECS does not need an init container.
+  dockerCommands := dockerCommands.value.flatMap {
+    case cmd @ Cmd("RUN", arg) if arg.contains("apk -U upgrade") =>
+      Seq(cmd, Cmd("RUN", "mkdir -p /data/gm_tmp && chown -R 1001:0 /data"))
+    case command => Seq(command)
+  }
 )
 
 lazy val imageCachePurger = project("image-cache-purger").settings(

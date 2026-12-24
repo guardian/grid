@@ -25,7 +25,7 @@ jobs:
           # - auth
           # - collections
           # - cropper
-          # - image-loader
+          - image-loader
           # - kahuna
           - leases
           # - metadata-editor
