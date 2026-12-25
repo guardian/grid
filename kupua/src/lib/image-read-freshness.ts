@@ -159,6 +159,25 @@ export function captureImageRead(): number { return ++sequence; }
 export function getImageReadSequence(value: object | undefined): number { return value ? evidence.get(value)?.issued ?? 0 : 0; }
 /** Lean bodies come from Search, which can lag a by-ID read. */
 export function isIndexedImageRead(image: Image): boolean { return evidence.get(image)?.projection === "lean"; }
+const documentTime = (value?: string) => value == null ? -Infinity : Date.parse(value);
+
+export function indexedImagePredatesFullRead(indexed: Image, full: Image): boolean {
+  const hit = evidence.get(indexed);
+  const read = evidence.get(full);
+  if (indexed.id !== full.id || indexed.__availability || hit?.projection !== "lean" || read?.projection !== "full"
+    || !isImageMetadataCurrent(full)) return false;
+  // An indexed response can finish later (or even be issued later) and still see the pre-refresh document.
+  const version = documentTime(read.imageModified);
+  const indexedVersion = documentTime(hit.imageModified);
+  if (version !== indexedVersion) return indexedVersion < version;
+  // Thrall may apply an older event without advancing the image-wide timestamp.
+  const leaseVersion = documentTime(read.leases?.lastModified);
+  const indexedLeaseVersion = documentTime(hit.leases?.lastModified);
+  const metadataVersion = read.version ?? -Infinity;
+  const indexedMetadataVersion = hit.version ?? -Infinity;
+  return indexedLeaseVersion <= leaseVersion && indexedMetadataVersion <= metadataVersion
+    && (indexedLeaseVersion < leaseVersion || indexedMetadataVersion < metadataVersion);
+}
 export function stampImageBatchRead(images: readonly Image[], issued: number): void { batchReadSequences.set(images, issued); }
 export function getImageBatchReadSequence(images: readonly Image[]): number | undefined { return batchReadSequences.get(images); }
 export function hasImageFences(): boolean { return facts.size > 0; }

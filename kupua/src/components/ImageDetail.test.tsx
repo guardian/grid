@@ -22,7 +22,7 @@ import { chooseDetailReturn, type DetailReturnTarget, type DetailEntry } from "@
 import { historySearchContinuity } from "@/lib/search-continuity";
 import { createLabelOperation } from "@/lib/label-test-operation";
 import { createLabelReadback, hasNewerImageCopy, publishImages, publishUnavailableImages, readForStandalonePublication } from "@/lib/image-publication";
-import { captureImageRead, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { captureImageRead, hasImageFence, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 import { useSelectionStore, _resetMetadataCache } from "@/stores/selection-store";
 import { useImageActionStore } from "@/stores/image-action-store";
 import { applyLegacyCropParams, getCropSettings } from "@/lib/crop/crop-options";
@@ -47,6 +47,7 @@ const fixture = vi.hoisted(() => ({
   realCursor: false,
   realPinch: false,
   realCarousel: false,
+  realTraversal: false,
   canGoNext: false,
   cancelTraversal: () => {},
   touchCapable: false,
@@ -91,13 +92,18 @@ vi.mock("@/hooks/useDataWindow", () => ({ getViewportAnchorId: () => null, useDa
     getImage: (index: number) => fixture.resident[index],
   };
 } }));
-vi.mock("@/hooks/useImageTraversal", () => ({ useImageTraversal: (_imageId: string, _navigate: unknown, _history: unknown, onCancelled?: () => void) => {
-  fixture.cancelTraversal = onCancelled ?? (() => {});
+vi.mock("@/hooks/useImageTraversal", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/hooks/useImageTraversal")>();
+  return { useImageTraversal: (...args: Parameters<typeof actual.useImageTraversal>) => {
+  if (fixture.realTraversal) return actual.useImageTraversal(...args);
+  fixture.cancelTraversal = args[3] ?? (() => {});
   return {
-  prevImage: undefined, nextImage: fixture.nextImage, currentGlobalIndex: -1,
-  canGoNext: fixture.canGoNext || !!fixture.nextImage,
-  goToPrev: vi.fn(), goToNext: vi.fn(),
-}; } }));
+    prevImage: undefined, nextImage: fixture.nextImage, currentGlobalIndex: -1,
+    canGoNext: fixture.canGoNext || !!fixture.nextImage,
+    goToPrev: vi.fn(), goToNext: vi.fn(),
+  };
+  } };
+});
 vi.mock("@/hooks/useFullscreen", () => ({ useFullscreen: () => ({ isFullscreen: fixture.fullscreen, toggleFullscreen: fixture.toggleFullscreen }) }));
 vi.mock("@/hooks/useCursorAutoHide", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useCursorAutoHide")>();
@@ -141,6 +147,7 @@ vi.mock("@/lib/image-urls", () => ({
   getZoomImageUrl: () => undefined,
 }));
 vi.mock("@/lib/image-prefetch", () => ({
+  prefetchNearbyImages: () => {},
   isFullResLoaded: () => false, markFullResLoaded: vi.fn(),
   onFullResDecoded: () => () => {}, getCarouselImageUrl: () => undefined,
 }));
@@ -150,7 +157,8 @@ vi.mock("@/components/StableImg", () => ({ StableImg: ({ imgRef, ...props }: Com
 } }));
 vi.mock("@/components/ImageMetadata", () => ({ ImageMetadata: ({ image, overlay }: { image: Image; overlay?: EnrichmentFields }) => (
   <><span data-testid="metadata">{image.id}: {image.metadata.title}{overlay?.cost ? ` [${overlay.cost}]` : ""}</span>
-    <span data-testid="original-metadata">{image.originalMetadata?.title} {String(image.fileMetadata?.fixture ?? "")}</span></>
+    <span data-testid="original-metadata">{image.originalMetadata?.title} {String(image.fileMetadata?.fixture ?? "")}</span>
+    {image.leases?.leases?.map(lease => <span key={lease.id}>{lease.notes}</span>)}</>
 ) }));
 vi.mock("@/components/UsagesSection", () => ({ UsagesSection: () => null, countDisplayUsages: () => 0 }));
 vi.mock("@/components/crop/CropEditor", () => ({ CropEditor: ({ onClose }: { onClose: () => void }) => (
@@ -256,6 +264,7 @@ describe("KUP-004 standalone detail identity", () => {
     fixture.realCursor = false;
     fixture.realPinch = false;
     fixture.realCarousel = false;
+    fixture.realTraversal = false;
     fixture.fullscreen = false;
     fixture.swiped = false;
     vi.unstubAllEnvs();
@@ -1527,6 +1536,60 @@ describe("KUP-004 standalone detail identity", () => {
       resetImageFreshnessForTests();
       vi.unstubAllEnvs();
     }
+  });
+
+  it.each(["older hit", "newer hit", "equal image clock", "Search first"] as const)("keeps search traversal and the fresher detail body (%s)", async order => {
+    fixture.composed = true;
+    fixture.realTraversal = true;
+    const id = "handoff";
+    expect(hasImageFence(id)).toBe(false);
+    const oldTime = "2026-12-25T10:00:00Z";
+    const fullTime = "2026-12-25T10:00:01Z";
+    const newTime = "2026-12-25T10:00:02Z";
+    const full: Image = { ...makeImage(id), lastModified: fullTime, metadata: { title: "Standalone title" },
+      leases: { lastModified: fullTime, leases: [{ id: "lease", mediaId: id, access: "allow-use", createdAt: fullTime, notes: "Standalone lease" }] } };
+    const newer = order === "newer hit";
+    const lastModified = newer ? newTime : order === "equal image clock" ? fullTime : oldTime;
+    const hit: Image = { ...makeImage(id), lastModified, metadata: { title: "Indexed title" },
+      leases: { lastModified: newer ? newTime : oldTime, leases: [] } };
+    const publishHit = () => {
+      stampImageRead(hit, undefined, captureImageRead(), "lean");
+      useSearchStore.setState({ results: [makeImage("previous"), hit, makeImage("next")], total: 3,
+        imagePositions: new Map([["previous", 0], [id, 1], ["next", 2]]) });
+    };
+    const read = deferred<ImageByIdResult | undefined>();
+    const lookup = vi.spyOn(dataSource, "getById").mockImplementationOnce(() => {
+      stampImageRead(full, undefined, captureImageRead(), "full");
+      if (order === "Search first") publishHit();
+      return read.promise;
+    });
+    render(<Detail imageId={id} />);
+    if (order === "Search first") {
+      expect(screen.getByTestId("metadata").textContent).toBe(`${id}: Indexed title`);
+      expect(lookup.mock.calls[0]?.[1]?.aborted).toBe(false);
+      await act(async () => read.resolve({ image: full }));
+    } else {
+      await act(async () => read.resolve({ image: full }));
+      expect(screen.getByText("Standalone lease")).toBeTruthy();
+      act(publishHit);
+    }
+
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.getByText("of 3")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous image" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next image" })).toBeTruthy();
+    expect(Boolean(screen.queryByText("Standalone lease"))).toBe(!newer);
+    expect(screen.getByTestId("metadata").textContent).toBe(`${id}: ${newer ? "Indexed" : "Standalone"} title`);
+    if (order === "older hit") {
+      fireEvent.click(screen.getByRole("button", { name: "Next image" }));
+      expect(fixture.navigate.mock.lastCall?.[0].search({})).toMatchObject({ image: "next" });
+      const caughtUp = { ...hit, lastModified: newTime, leases: { lastModified: newTime, leases: [] } };
+      stampImageRead(caughtUp, undefined, captureImageRead(), "lean");
+      act(() => useSearchStore.setState(state => ({ results: [state.results[0], caughtUp, state.results[2]] })));
+      expect(screen.getByTestId("metadata").textContent).toBe(`${id}: Indexed title`);
+      expect(screen.queryByText("Standalone lease")).toBeNull();
+    }
+    expect(lookup).toHaveBeenCalledOnce();
   });
 
   it("gives resident B precedence over pending standalone completion and keeps the detail mounted", async () => {

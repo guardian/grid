@@ -90,7 +90,7 @@ import { consumeTraceInteraction, traceInteraction } from "@/lib/perceived-trace
 import type { Image } from "@/types/image";
 import type { EnrichmentFields } from "@/stores/enrichment-store";
 import { acceptEnrichedImage, attachedEnrichment, attachEnrichment } from "@/stores/enrichment-store";
-import { captureImageRead, ensureImageRead, getImageReadSequence, hasImageFence, protectsImageOmission, withholdImageAuthority } from "@/lib/image-read-freshness";
+import { captureImageRead, ensureImageRead, getImageReadSequence, hasImageFence, indexedImagePredatesFullRead, protectsImageOmission, withholdImageAuthority } from "@/lib/image-read-freshness";
 import { ownStandalonePublication } from "@/lib/image-publication";
 import { useCropSaveStore } from "@/stores/crop-save-store";
 import type { ImageByIdResult } from "@/dal/types";
@@ -302,10 +302,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
     restoreAroundCursor(imageId, cached.cursor, cached.offset, getEffectiveFocusMode() !== "phantom");
   }, [imageId, currentIndex, restoreAroundCursor, searchKey, total]);
 
-  // Standalone fetch — when the imageId isn't in the search results
-  // (e.g. direct URL navigation, bookmark, /images/:id redirect),
-  // fetch it by ID from ES directly.  This eliminates the "Image not
-  // found" dead end — if the image exists in the index, we show it.
+  // A cold detail can show the by-ID response before its Search position is known.
   const [standalone, setStandalone] = useState<{
     imageId: string;
     image: Image | null;
@@ -314,19 +311,33 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
     unresolved?: boolean;
     readFailed?: boolean;
   } | null>(null);
-  const standaloneImage = standalone?.imageId === imageId ? standalone.image : null;
-  const standaloneEnrichment = standalone?.imageId === imageId ? standalone.enrichment : undefined;
-  const standaloneFetchFailed = standalone?.imageId === imageId && standalone.failed;
-  const standaloneFailureText = standalone?.imageId === imageId && standalone.readFailed ? "Image could not be loaded" : "Image unavailable";
+  const standaloneForImage = standalone?.imageId === imageId ? standalone : null;
+  const standaloneImage = standaloneForImage?.image ?? null;
+  const standaloneFetchFailed = standaloneForImage?.failed;
+  const standaloneFailureText = standaloneForImage?.readFailed ? "Image could not be loaded" : "Image unavailable";
+  const useStandalone = !imageFromResults || !!standaloneImage && indexedImagePredatesFullRead(imageFromResults, standaloneImage);
+  const detailEnrichment = useStandalone ? standaloneForImage?.enrichment : undefined;
+  const disposeStandalone = useRef<(() => void) | null>(null);
+  const releaseStandalone = useCallback(() => {
+    disposeStandalone.current?.();
+    disposeStandalone.current = null;
+  }, []);
+
+  useEffect(() => releaseStandalone, [imageId, dataSource, releaseStandalone]);
 
   useEffect(() => {
-    // If the image is already in search results, no need to fetch
-    if (imageFromResults) {
+    if (!useStandalone) {
+      // Search can display immediately, but handoff waits until the cold read has committed an outcome.
+      if (disposeStandalone.current && !standaloneImage && !standaloneFetchFailed) return;
+      releaseStandalone();
       setStandalone(null);
       return;
     }
+    if (disposeStandalone.current) return;
     if (getImageAvailability(imageId) === "deleted") {
-      setStandalone({ imageId, image: unavailableImage(imageId, "deleted"), failed: false });
+      if (standaloneImage?.__availability !== "deleted") {
+        setStandalone({ imageId, image: unavailableImage(imageId, "deleted"), failed: false });
+      }
       return;
     }
     // Fetch by ID
@@ -360,6 +371,12 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
           ? { ...previous, enrichment: { resource: { links: [] }, actions: [] } } : previous);
       },
     });
+    disposeStandalone.current = () => {
+      cancelled = true;
+      request.abort();
+      current = undefined;
+      releaseOwner();
+    };
     setStandalone({ imageId, image: null, failed: false });
     const issued = captureImageRead();
     const settleAbsence = (readFailed: boolean) => {
@@ -387,20 +404,12 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
       },
       () => settleAbsence(true),
     );
-    return () => {
-      cancelled = true;
-      request.abort();
-      current = undefined;
-      releaseOwner();
-    };
-  }, [imageId, imageFromResults, dataSource]);
+  }, [imageId, useStandalone, dataSource, standaloneImage, standaloneFetchFailed, releaseStandalone]);
 
-  // Use the image from results if available (preserves prev/next nav),
-  // otherwise fall back to the standalone fetch
-  const resolvedImage = imageFromResults ?? standaloneImage;
+  const resolvedImage = useStandalone ? standaloneImage : imageFromResults;
   const availability = resolvedImage?.__availability;
   const image = availability ? null : resolvedImage;
-  const actionImage = useEnrichedImage(image ?? undefined, standaloneEnrichment);
+  const actionImage = useEnrichedImage(image ?? undefined, detailEnrichment);
   const sessionInvalidated = useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
   const cropPolicy = cropAccess(actionImage, import.meta.env.VITE_USE_MEDIA_API === "true", sessionInvalidated);
   const dragResource = !cropping && !sessionInvalidated && cropPolicy.canReadExports && image?.exports?.length ? image.__dragResource : undefined;
@@ -885,7 +894,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
         actions: actionImage.actions, persisted: actionImage.persisted, valid: actionImage.valid } : undefined,
       pending: displayImage?.id !== imageId || actionImage?.metadataStale,
       loading: displayImage?.id !== imageId,
-      lastKnown: displayImage?.id === imageId ? standaloneEnrichment ?? attachedEnrichment(displayImage) : undefined }],
+      lastKnown: displayImage?.id === imageId ? detailEnrichment ?? attachedEnrichment(displayImage) : undefined }],
   };
   const goHome = () => {
     if (path === "/upload") captureBrowsingDeparture(router.state.location);
@@ -931,7 +940,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
     }} detailsExpanded={cardExpanded} closeSignal={actionsCloseSignal} />}
     onDragStart={current ? () => setActionsCloseSignal(value => value + 1) : undefined}
   >
-    {renderMetadata(detailImage, current && !imageFromResults ? standaloneEnrichment : undefined)}
+    {renderMetadata(detailImage, current ? detailEnrichment : undefined)}
     {current && <AccordionSection sectionId="detail-crops" contentId={`detail-crops-${detailImage.id}`} title="Crops">
       <MobileImageCrops key={detailImage.id} active={cardExpanded && !cropping} image={detailImage} dragCrops={current ? dragCrops : undefined} canReadExports={cropPolicy.canReadExports} selectedId={selectedCrop?.id} settings={cropSettings} compact onSelect={selectCrop} />
     </AccordionSection>}
@@ -1164,7 +1173,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
               style={{ width: metadataPanelWidth, maxWidth: PANEL_MAX_WIDTH }}
               className="shrink-0 border-l border-grid-separator bg-grid-bg overflow-y-auto overflow-x-clip"
             >
-              {renderMetadata(displayImage, imageFromResults ? undefined : standaloneEnrichment)}
+              {renderMetadata(displayImage, detailEnrichment)}
             </aside>
           </>
         )}
