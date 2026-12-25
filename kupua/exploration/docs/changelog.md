@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 25 December 2026 - [E2E find] Restore Reaper-gated persisted suggestions
+
+Registered Kahuna's persistence reasons as static `persisted:` suggestions in media-api mode when `useReaper` is enabled. The key and values remain absent when disabled, while the existing `is:reapable` gate is preserved. Focused coverage checks configuration, search submission and compact Refine.
+
 ### 24 December 2026 - [E2E find] Hide batch arrows for single uploads
 
 The Upload Form omits batch arrows when the current batch has no peer image, matching Kahuna. Single-image save feedback retains Retry for eligible unconfirmed saves, and multi-image batch actions are unchanged.

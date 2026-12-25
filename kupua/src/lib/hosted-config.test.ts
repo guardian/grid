@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostedGridConfig, hostedServiceUri, hostedShowPaid } from "./hosted-config";
 import { mediaApiUrl } from "@/dal/grid-api/proxy-target";
+import { MockDataSource } from "@/dal/mock-data-source";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -112,6 +113,7 @@ describe("grid config from the hosted page", () => {
   async function loadWith(config: Window["__KUPUA_CONFIG__"]) {
     vi.resetModules();
     vi.stubEnv("VITE_HOSTED", "true");
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
     window.__KUPUA_CONFIG__ = config;
     return {
       gridConfig: (await import("./grid-config")).gridConfig,
@@ -146,6 +148,37 @@ describe("grid config from the hosted page", () => {
     expect(gridConfig.imageTypes).toEqual(["Handout"]);
     expect(hostedServiceUri("mediaApiUri")).toBeUndefined();
     expect(hostedShowPaid()).toBeUndefined();
+  });
+
+  it.each([true, false])("gates persisted and reapable suggestions on useReaper=%s", async (useReaper) => {
+    const { typeahead } = await loadWith({ gridConfig: { ...siteSettings, useReaper } });
+    const source = new MockDataSource(0);
+    const fields = typeahead.buildTypeaheadFields(source);
+    const persisted = fields.find(field => field.fieldName === "persisted");
+    expect(typeahead.buildIsOptions().includes("reapable")).toBe(useReaper);
+    expect(fields.some(field => field.fieldName === "city")).toBe(true);
+    if (useReaper) {
+      expect(persisted?.resolver).toEqual([
+        "persistence-identifier", "exports", "usages", "archived", "photographer-category",
+        "illustrator-category", "commissioned-agency", "leases", "persisted-collection",
+        "photoshoot", "labeled", "edited",
+      ]);
+    } else {
+      expect(persisted).toBeUndefined();
+    }
+  });
+
+  it("registers persisted in laptop media-api mode but not direct-ES mode", async () => {
+    vi.stubEnv("VITE_HOSTED", "false");
+    window.__KUPUA_CONFIG__ = { gridConfig: siteSettings };
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    vi.resetModules();
+    const api = await import("./typeahead-fields");
+    expect(api.buildTypeaheadFields(new MockDataSource(0)).some(field => field.fieldName === "persisted")).toBe(true);
+    vi.stubEnv("VITE_USE_MEDIA_API", "false");
+    vi.resetModules();
+    const direct = await import("./typeahead-fields");
+    expect(direct.buildTypeaheadFields(new MockDataSource(0)).some(field => field.fieldName === "persisted")).toBe(false);
   });
 
   it("keeps local defaults for an old payload", async () => {

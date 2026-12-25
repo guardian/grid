@@ -17,6 +17,62 @@ import { test, expect } from "../shared/helpers";
 import type { Page } from "@playwright/test";
 import { startGridUploadFixture } from "../shared/grid-mutation-plugin";
 
+test("Reaper configuration gates persisted suggestions in search and Refine", async ({ page }, testInfo) => {
+  const fixture = await startGridUploadFixture(testInfo.outputPath("vite-cache"));
+  let useReaper = true;
+  try {
+    await page.route(`${fixture.origin}/search**`, async route => {
+      const response = await route.fetch();
+      const html = await response.text();
+      const marker = '"gridConfig":{"upload":';
+      expect(html).toContain(marker);
+      await route.fulfill({ response, body: html.replace(marker, `"gridConfig":{"useReaper":${useReaper},"upload":`) });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${fixture.origin}/search`);
+    const editor = page.locator("cql-input .ProseMirror");
+    const popup = page.getByTestId("cql-input-typeahead");
+    await editor.pressSequentially("+per");
+    await popup.getByText("persisted", { exact: true }).click();
+    await expect(popup.getByText("persistence-identifier", { exact: true })).toBeVisible();
+    await expect(popup.getByText("edited", { exact: true })).toBeVisible();
+    const search = page.waitForRequest(request => request.method() === "POST"
+      && request.url().endsWith("/api/images/search-after") && request.postDataJSON()?.q === "persisted:usages");
+    await popup.getByText("usages", { exact: true }).click();
+    await search;
+    await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBe("persisted:usages");
+
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    await page.setViewportSize({ width: 852, height: 393 });
+    await page.goto(`${fixture.origin}/search`);
+    await expect(page.locator("html")).toHaveAttribute("data-shell", "compact");
+    await page.getByRole("toolbar", { name: "Search and filter controls" }).getByRole("button", { name: "Filters and sort" }).click();
+    const refine = page.getByRole("dialog", { name: "Refine search" });
+    await refine.getByRole("button", { name: "Add filter", exact: true }).click();
+    await refine.getByRole("button", { name: "persisted", exact: true }).click();
+    await refine.getByRole("combobox", { name: "Filter value" }).fill("arc");
+    const suggestions = refine.getByRole("listbox", { name: "Suggestions for persisted" });
+    await expect(suggestions.getByRole("option")).toHaveCount(1);
+    await suggestions.getByRole("option", { name: "archived", exact: true }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBe("persisted:archived");
+
+    useReaper = false;
+    await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${fixture.origin}/search`);
+    await editor.pressSequentially("+per");
+    await expect(popup.getByText("person", { exact: true })).toBeVisible();
+    await expect(popup.getByText("persisted", { exact: true })).toHaveCount(0);
+    await editor.fill("");
+    await editor.pressSequentially("+is:");
+    await expect(popup.getByText("deleted", { exact: true })).toBeVisible();
+    await expect(popup.getByText("reapable", { exact: true })).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("personal search shows me without changing the shared email filter", async ({ page }, testInfo) => {
   const fixture = await startGridUploadFixture(testInfo.outputPath("vite-cache"));
   try {

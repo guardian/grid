@@ -64,6 +64,11 @@ export interface TypeaheadFieldDef {
 import { SUBJECTS } from "./metadata-pill-fields";
 
 const FILE_TYPES = ["jpeg", "tiff", "png"];
+const PERSISTED_REASONS = [
+  "persistence-identifier", "exports", "usages", "archived",
+  "photographer-category", "illustrator-category", "commissioned-agency",
+  "leases", "persisted-collection", "photoshoot", "labeled", "edited",
+];
 
 const CATEGORY_BUCKETS = CATEGORY_AGG_SIZE;
 
@@ -488,6 +493,10 @@ export function buildTypeaheadFields(
     { fieldName: "usages@<added" },
     { fieldName: "usages@>added" },
     { fieldName: "usages@reference" },
+
+    ...(gridConfig.useReaper
+      ? [{ fieldName: "persisted", resolver: PERSISTED_REASONS }]
+      : []),
 
     // --- Config-driven field aliases with search hints ---
     ...aliasFields,
