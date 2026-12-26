@@ -4,6 +4,7 @@ export interface DetailEntry {
   readonly imageId: string;
   readonly key: string | undefined;
   readonly originKey: string | undefined;
+  readonly restoreOriginFocus?: boolean;
 }
 
 export interface DetailReturnTarget {
@@ -20,6 +21,7 @@ export function captureDetailEntry(imageId: string): DetailEntry {
     imageId: (history.state as { _detailEntryImageId?: string } | null)?._detailEntryImageId ?? imageId,
     key: getCurrentKupuaKey(),
     originKey: getDetailOriginKupuaKey(),
+    ...(history.state?._restoreDetailOriginFocus === true && { restoreOriginFocus: true }),
   };
 }
 

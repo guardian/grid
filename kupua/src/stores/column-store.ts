@@ -11,7 +11,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DEFAULT_HIDDEN_COLUMNS } from "@/lib/field-registry";
+import { DEFAULT_HIDDEN_COLUMNS, IDENTIFIER_COLUMN_IDS } from "@/lib/field-registry";
 
 export interface ColumnConfig {
   /** Set of hidden column IDs (TanStack format, e.g. "source_mimeType") */
@@ -84,6 +84,15 @@ export const useColumnStore = create<ColumnStore>()(
     }),
     {
       name: "kupua-column-config",
+      version: 1,
+      migrate: (persisted) => {
+        const state = persisted as { config?: Partial<ColumnConfig> };
+        const hidden = state?.config?.hidden ?? DEFAULT_CONFIG.hidden;
+        return { config: {
+          hidden: [...new Set([...hidden, ...IDENTIFIER_COLUMN_IDS])],
+          widths: state?.config?.widths ?? DEFAULT_CONFIG.widths,
+        } };
+      },
       partialize: (state) => ({
         config: {
           hidden: state.config.hidden,

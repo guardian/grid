@@ -10,6 +10,7 @@ import * as imageUrls from "@/lib/image-urls";
 import { TableRowCells, TableThumbnail } from "./TableRowCells";
 
 vi.mock("@/lib/image-urls", () => ({ getThumbnailUrl: () => "/fixture-thumbnail.jpg" }));
+vi.mock("@/lib/orchestration/search", () => ({ pushNavigate: vi.fn() }));
 
 const image: Image = {
   id: "fixture-row", uploadedBy: "fixture", uploadTime: "2026-01-10T12:30:00Z",

@@ -17,7 +17,7 @@ synthetic direct-TEST reproduction and verification passed, but natural-workflow
 
 ## At a Glance
 
-**Latest intake: 12 December 2026.** Existing entries retain their cited verification dates.
+**Latest intake: 26 December 2026.** Existing entries retain their cited verification dates.
 The tables below list open defects,
 approval/integration/review tasks or explicit residuals; completed bounded repairs and verification are listed separately.
 A remaining task does not undo a completed sub-fix. Source-only findings still need their proposed
@@ -60,6 +60,7 @@ deployment and the separate GRID-012 disposition were not verified here.
 The19November intake adds GRID-026: local SQS receive failures terminated consumers
 without recovery in their owning loops. Backend implementation remains deferred.
 Update this overview when a detailed disposition changes.
+The 24 December parity investigation adds KUP-073: local fixtures confirm differences in single-image Usages group ordering and child-platform groups; per-group collapse remains source-supported only.
 
 **Migration relevance:** a prerequisite blocks its named slice's acceptance, not all migration work.
 Related obligations matter to the selected integration but do not automatically mandate a standalone
@@ -77,8 +78,22 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-056](#kup-056) | Editing-enabled Table uses more renderer time while scrolling | Measured in matched loopback builds; attribution open | Parked performance investigation, not a queue gate |
 | [KUP-057](#kup-057) | Full frame must stay actionable for fully cropped selections in Composer | Recorded improvement; Composer integration not started | Applies only when Composer delivery is connected |
 | [KUP-065](#kup-065) | Avoid sending files already available in Grid | Parked improvement; duplicate transfer and canonical deduplication verified locally | Separate from lost-reply queue recovery |
+| [KUP-073](#kup-073) | Single-image Usages parity: group order, child usages, collapse and Front title | Open; ordering, missing groups and Front title observed with local fixtures, collapse source-supported | Preserve Kupua's multi-image Usages improvements |
+| [KUP-074](#kup-074) | Image relationships are only discoverable in one direction in Details | Open; parent references shipped, parent-side child navigation missing; Filters and multi-image Details are design options | Independent follow-up; coordinate parent-side Usages with KUP-073 |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
+
+#### KUP-073
+**Single-image Usages presentation differs from Kahuna in several potentially significant ways.**
+
+- **Status-group order:** [Kahuna](../../../kahuna/public/js/components/gr-image-usage/gr-image-usage.js#L35) specifies pending, published, unknown, removed and downloaded, with other statuses sorted afterward. [Kupua](../../src/components/UsagesSection.tsx#L23) specifies published, pending, removed, syndicated, downloaded and unknown, with remaining statuses appended. Thus even the relative order of shared groups differs in source.
+- **Derivative and replaced usages:** [Kahuna's usage-list template](../../../kahuna/public/js/components/gr-image-usage/gr-image-usage-list.html#L17) includes descriptions linked to child images. [Kupua's Usages renderer](../../src/components/UsagesSection.tsx#L231) filters out entries whose **platform** is `derivative` or `replaced` before counting, grouping and rendering them. The source review did not establish whether another Kupua workflow represents those versions; do not assume the underlying data is unavailable.
+- **Per-status collapsing:** [Kahuna](../../../kahuna/public/js/components/gr-image-usage/gr-image-usage.js#L127) gives each status group a toggle and initially collapses groups over ten entries when more than one group is present. [Kupua's individual-image renderer](../../src/components/UsagesSection.tsx#L271) renders headings and lists without per-group toggles; it can collapse the [whole Usages subsection](../../src/components/ImageDetail.tsx#L908) instead.
+- **Front usage title:** In a disposable fixture, the unchanged Kahuna story expected a front path and contributor, but Kupua displayed `No title found.` [Kupua's title resolver](../../src/components/UsagesSection.tsx#L127) does not use the fixture's Front-specific metadata. This is an observed display difference; the fixture does not establish production incidence.
+- **Observed with disposable fixtures, 24 December:** After adapting only read-only group-heading locators, the original group-count story and five friendly-name examples passed: Taken down, Pending publication, Published, Downloads and Front. Two separately seeded examples found no `replaced` or `derivative` heading. In the original six-group ordering story, Kahuna expects Pending publication, Published, Front, Taken down, Downloads, replaced; Kupua displayed Published, Pending publication, Taken down, Downloads and Front, each with one usage. These observations support the missing child-platform groups and different ordering above. [Trial details](kahuna-e2e-for-kupua.md#usages-read-only-group-trial).
+- **Record and link evidence:** After adapting read-only row locators, the unchanged newest-first, download title, four print/digital title examples, relative-time and exact-tooltip, and no-URI/no-link checks passed. The frontend-reference `href` check passed, but the story then stopped on a Kahuna-specific icon-element locator; it did not reach its new-tab assertions. Kupua uses an inline SVG and adds `noreferrer` to `rel="noopener"`; the original story expects a Kahuna custom icon and exact `rel="noopener"`. This is a test/markup difference, not evidence of an incorrect destination or a reason to remove the extra privacy protection. [Row-trial details](kahuna-e2e-for-kupua.md#usages-read-only-row-trial).
+- **Evidence limits:** The original 17-example run opened Kupua's subsection but stopped at Kahuna-specific DOM locators. Per-group collapse remains source-supported, not browser-confirmed; whether versions are represented elsewhere is also unverified. The icon, new-tab and exact-`rel` checks have not all reached their original assertions. These are disposable-fixture observations, not production-incidence evidence.
+- **Disposition:** OPEN parity finding, recorded at the operator's request. Compare meaningful single-image outcomes with Kahuna while preserving Kupua's additional multi-image Usages summary. Photo Sales and deleting usages are separately out of scope. This entry does not authorize product changes.
 
 ### Legacy Comparison Findings
 
@@ -163,6 +178,26 @@ legacy-category expansion remains accepted lag.
   stopped. [KUP-041](#kup-041) separately owns API-to-ES cancellation propagation.
   Any broader transport/backend or decoding optimization requires its own evidence
   and authorization; performance campaigns remain operator-run.
+
+#### KUP-074
+
+**Image relationships: expose children from the parent and consider search discovery.**
+Kupua shows **Derivative of** and **Replaces** links on single-image Details and in optional table columns. These show where the current image came from, not what was made from it. The current [Usages view](../../src/components/UsagesSection.tsx#L237) filters out derivative and replacement records. A user opening the source image needs a parent-side **Usages** view with groups for derivatives and replacements and links to the child images. Extend the existing Usages surface alongside KUP-073; do not create a parallel usage browser.
+
+| On this image | Where Grid records it | What the value points to |
+| --- | --- | --- |
+| **Derivative of** | Child identifier `derivative-of-media-ids`, a comma-separated list | One or more source images (parents) |
+| **Replaces** | Child identifier `replaces-media-id` | The replaced image (parent) |
+| **Has derivatives** | Parent usage with status `derivative` and `childUsageMetadata.childMediaId` | The derived image (child) |
+| **Replaced by** | Parent usage with status `replaced` and `childUsageMetadata.childMediaId` | The replacement image (child) |
+
+An image can be both a parent and a child. The generic legacy `original-media-id` value is not enough to infer either relationship type. [Grid PR #3998](https://github.com/guardian/grid/pull/3998) describes the two explicit identifiers and the reverse usage records; see the [ingestion path](../../../image-loader/app/model/Uploader.scala#L349) and [usage reference builder](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/usage/UsageBuilder.scala#L89). [Unmerged Grid PR #4525](https://github.com/guardian/grid/pull/4525) is worth reviewing for grouped, navigable relationship thumbnails. It proposes enriching the detail response, not a current API contract or a prerequisite for linking child IDs from Usages. Its review flags per-image lookup fan-out; assess that before borrowing the technique.
+
+**Optional Filters:** a **Relationships** group with **Has parents (23)** and **Has children (450)** could help users find relevant images. Counts are illustrative and should count distinct matching images, not links; the categories can overlap. [Media-api excludes replaced originals by default](../../../media-api/app/lib/querysyntax/Parser.scala#L7), so the count must agree with what clicking the filter reveals. Verify equivalent counts and filter results before adding this UI; do not infer global counts from loaded rows.
+
+**Optional multi-image Details:** only show a relationship summary when at least one selected image has that relationship. Prefer **7 of 12 images are derivatives** or **3 of 12 replace another image** over **Multiple parents**, which confuses the number of selected images with the number of distinct parents. If reverse summaries are useful too, label them **Has derivatives** and **Replaced by**. Keep direct links in single-image Details and the per-image table, where ownership is clear. This is an intake, not implementation approval for Filters, summaries, thumbnails or backend changes.
+
+**Identifier verification limit:** [Kupua's browser fixture](../../e2e/local/cql-search-quoting.spec.ts#L20) verifies Picdar query dispatch, not which images media-api returns. A separate local media-api integration check should search a punctuated Picdar URN against an indexed match and a nonmatching control.
 
 ### Open Grid Work
 

@@ -41,7 +41,12 @@ const fixture = vi.hoisted(() => {
   })));
   return { updateSearch: vi.fn(), cancelDebounce: vi.fn(), reveal: vi.fn() };
 });
-vi.mock("@tanstack/react-router", () => ({ useSearch: () => ({ query: "credit:Reuters" }) }));
+vi.mock("@tanstack/react-router", () => ({
+  useSearch: () => ({ query: "credit:Reuters" }),
+  useNavigate: () => vi.fn(),
+  Link: ({ search, children }: { search: { image: string }; children: React.ReactNode }) =>
+    <a href={`/search?image=${encodeURIComponent(search.image)}`}>{children}</a>,
+}));
 vi.mock("@/hooks/useUrlSearchSync", () => ({ useUpdateSearchParams: () => fixture.updateSearch }));
 vi.mock("@/lib/orchestration/search", () => ({ cancelSearchDebounce: fixture.cancelDebounce, scrollFocusedIntoView: fixture.reveal }));
 
@@ -1133,14 +1138,29 @@ describe("metadata field preparation", () => {
   it.each(["single", "multiple"])("keeps Source in collapsible additional metadata and Labels separate in %s panels", context => {
     vi.stubEnv("VITE_USE_MEDIA_API", "true");
     const populated = images.map(image => ({ ...image, metadata: { ...image.metadata, source: "Wire source" },
+      identifiers: { picdarurn: "GD*123^45", "replaces-media-id": "original-1", "derivative-of-media-ids": "parent-1, parent-2" },
       userMetadata: { ...image.userMetadata, labels: ["fixture-label"], photoshoot: { title: "Fixture photoshoot" } } }));
     render(context === "single" ? <ImageMetadata image={populated[0]} />
       : <MultiImageMetadata images={populated} reconciledView={recomputeAll(populated, RECONCILE_FIELDS)} total={2} />);
     const additional = screen.getByRole("region", { name: "Additional metadata" });
     expect(within(additional).queryByRole("button", { name: "Wire source" })).toBeNull();
     fireEvent.click(within(additional).getByRole("button", { name: "Show additional metadata" }));
-    expect(within(additional).getByRole("button", { name: "Wire source" })).toBeTruthy();
-    fireEvent.click(within(additional).getByRole("button", { name: "Hide additional metadata" }));
+    try {
+      expect(within(additional).getByRole("button", { name: "Wire source" })).toBeTruthy();
+      const labels = ["Picdar URN", "Replaces", "Derivative of"];
+      if (context === "single") {
+        expect([...additional.querySelectorAll("dt")].slice(-3).map(label => label.textContent)).toEqual(labels);
+        fireEvent.click(within(fieldRow("Picdar URN")).getByRole("button", { name: "GD*123^45" }));
+        expect(fixture.updateSearch).toHaveBeenCalledWith(expect.objectContaining({ query: "identifiers.picdarurn:GD*123^45" }));
+        expect(within(fieldRow("Replaces")).getByRole("link", { name: "original-1" }).getAttribute("href")).toBe("/search?image=original-1");
+        expect(within(fieldRow("Derivative of")).getAllByRole("link").map(link => link.getAttribute("href")))
+          .toEqual(["/search?image=parent-1", "/search?image=parent-2"]);
+      } else {
+        for (const label of labels) expect(within(additional).queryByText(label)).toBeNull();
+      }
+    } finally {
+      fireEvent.click(within(additional).getByRole("button", { name: "Hide additional metadata" }));
+    }
     expect(within(additional).queryByRole("button", { name: "Wire source" })).toBeNull();
     expect(fieldRow("Labels").parentElement?.contains(fieldRow("Photoshoot"))).toBe(false);
   });

@@ -21,6 +21,7 @@ import { getSearchGeneration, useSearchStore } from "@/stores/search-store";
 import { getEffectiveFocusMode } from "@/stores/ui-prefs-store";
 import { getCurrentKupuaKey } from "@/lib/orchestration/history-key";
 import { captureDetailEntry, startDetailSession, chooseDetailReturn, type DetailReturnTarget, type DetailEntry } from "@/lib/detail-return";
+import { snapshotStore } from "@/lib/history-snapshot";
 
 interface ReturnFromDetailConfig {
   /** Current `image` URL search param (undefined when detail is closed). */
@@ -84,6 +85,11 @@ export function useReturnFromDetail({
     // Home and other pushes land on a fresh key, not the detail's origin.
     const detailEntry = detailEntryRef.current;
     if (!detailEntry || (detailEntry.originKey && entryKey !== detailEntry.originKey)) return;
+    if (detailEntry.restoreOriginFocus) {
+      const snapshot = detailEntry.originKey ? snapshotStore.get(detailEntry.originKey) : undefined;
+      if (snapshot) callbacksRef.current.setFocusedImageId(snapshot.anchorIsPhantom ? null : snapshot.anchorImageId, false);
+      return;
+    }
     const target = callbacksRef.current.chooseReturn(detailEntry, wasViewing);
     callbacksRef.current.setFocusedImageId(target.imageId, false);
 

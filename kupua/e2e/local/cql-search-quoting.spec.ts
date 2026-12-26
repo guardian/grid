@@ -17,6 +17,73 @@ import { test, expect } from "../shared/helpers";
 import type { Page } from "@playwright/test";
 import { startGridUploadFixture } from "../shared/grid-mutation-plugin";
 
+test("identifier table links search by Picdar and open referenced images", async ({ page, kupua }, testInfo) => {
+  const fixture = await startGridUploadFixture(testInfo.outputPath("vite-cache"));
+  const query = "identifiers.picdarurn:GD*123^45";
+  const identifiers = { picdarurn: "GD*123^45", "replaces-media-id": "local-1", "derivative-of-media-ids": "local-2, local-3" };
+  try {
+    await page.route("**/api/images/local-0", async route => {
+      const response = await route.fetch();
+      const image = await response.json();
+      image.data.identifiers = identifiers;
+      await route.fulfill({ response, json: image });
+    });
+    await page.route("**/api/images/search-after", async route => {
+      const response = await route.fetch();
+      const payload = await response.json();
+      const source = payload.data.find((hit: { data: { id: string } }) => hit.data.id === "local-0");
+      if (source) source.data.identifiers = identifiers;
+      await route.fulfill({ response, json: payload });
+    });
+    await kupua.ensureExplicitMode();
+    await page.goto(`${fixture.origin}/search`);
+    await kupua.switchToTable();
+    const table = page.getByRole("region", { name: "Image results table" });
+    const picdar = table.getByRole("columnheader", { name: "Picdar URN" });
+    await expect(picdar).toHaveCount(0);
+    await table.getByRole("columnheader", { name: "Selection" }).click({ button: "right" });
+    for (const name of ["Picdar URN", "Replaces", "Derivative of"]) {
+      const option = page.getByRole("menuitemcheckbox", { name });
+      await expect(option).toHaveAttribute("aria-checked", "false");
+      await option.click();
+    }
+    await page.keyboard.press("Escape");
+    await expect(picdar).toBeVisible();
+    const row = table.locator('[data-image-id="local-0"]');
+    const request = page.waitForRequest(outgoing => outgoing.url().endsWith("/api/images/search-after")
+      && outgoing.method() === "POST" && outgoing.postDataJSON()?.q === query);
+    await row.getByRole("button", { name: "GD*123^45" }).click();
+    await request;
+    await expect.poll(() => new URL(page.url()).searchParams.get("query")).toBe(query);
+    await expect(row.getByRole("link", { name: "local-3" })).toHaveAttribute("href", /[?&]image=local-3(?:&|$)/);
+    const sourceUrl = page.url();
+    const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+    expect(await kupua.getFocusedImageId()).toBeNull();
+    await row.getByRole("link", { name: "local-1" }).click();
+    await expect(page).toHaveURL(/[?&]image=local-1(?:&|$)/);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+    await page.goBack();
+    await expect(page).toHaveURL(sourceUrl);
+    await expect(row.getByRole("link", { name: "local-1" })).toBeVisible();
+    await expect.poll(() => kupua.getFocusedImageId()).toBeNull();
+
+    await row.getByRole("gridcell", { name: "Original local-0" }).click();
+    await expect.poll(() => kupua.getFocusedImageId()).toBe("local-0");
+    await page.getByRole("button", { name: /Details panel/ }).click();
+    const additional = page.getByRole("region", { name: "Additional metadata" });
+    await additional.getByRole("button", { name: "Show additional metadata" }).click();
+    for (const relatedId of ["local-2", "local-1"]) {
+      await additional.getByRole("link", { name: relatedId }).click();
+      await expect.poll(() => new URL(page.url()).searchParams.get("image")).toBe(relatedId);
+      await page.goBack();
+      await expect(page).toHaveURL(sourceUrl);
+      await expect.poll(() => kupua.getFocusedImageId()).toBe("local-0");
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("Reaper configuration gates persisted suggestions in search and Refine", async ({ page }, testInfo) => {
   const fixture = await startGridUploadFixture(testInfo.outputPath("vite-cache"));
   let useReaper = true;

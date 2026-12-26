@@ -89,14 +89,16 @@ function fieldToColumnDef(field: FieldDefinition): ColumnDef<Image, any> {
       header: field.label,
       size: field.defaultWidth,
       cell: info => renderTableField(field, info.row.original,
-        field.isList ? field.accessor(info.row.original) : info.getValue()),
+        field.isList || field.opensImage ? field.accessor(info.row.original) : info.getValue()),
     }
   );
 }
 
 /** All data columns generated from the field registry. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const registryColumnDefs: ColumnDef<Image, any>[] = FIELD_REGISTRY.map(fieldToColumnDef);
+const registryColumnDefs: ColumnDef<Image, any>[] = FIELD_REGISTRY
+  .filter(field => !field.id.startsWith("identifier_") || field.visibleWhen?.())
+  .map(fieldToColumnDef);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const allColumns: ColumnDef<Image, any>[] = [
@@ -1097,8 +1099,9 @@ export function ImageTable({ handleRange }: ImageTableProps = {}) {
   const handleCellClick = useCallback(
     (columnId: string, image: Image, e: React.MouseEvent) => {
       const resultPill = (e.target as Element).closest("[data-result-pill]");
-      if (!resultPill && !e.shiftKey && !e.altKey) return;
-      if (selectionEnabled && useSelectionStore.getState().selectedIds.size > 0) return;
+      const identifierLink = columnId.startsWith("identifier_") && (e.target as Element).closest("[data-cql-key]");
+      if (!resultPill && !identifierLink && !e.shiftKey && !e.altKey) return;
+      if (!identifierLink && selectionEnabled && useSelectionStore.getState().selectedIds.size > 0) return;
       if (resultPill) e.stopPropagation();
 
       // Check for per-sub-field CQL key on the click target (e.g. Location column)
@@ -1119,7 +1122,7 @@ export function ImageTable({ handleRange }: ImageTableProps = {}) {
       if (!cqlKey || !rawValue || rawValue === "—") return;
 
       const currentQuery = searchParamsRef.current.query ?? "";
-      const newQuery = upsertFieldTerm(resultPill && !e.shiftKey && !e.altKey ? "" : currentQuery, cqlKey, rawValue, e.altKey);
+      const newQuery = upsertFieldTerm((resultPill || identifierLink) && !e.shiftKey && !e.altKey ? "" : currentQuery, cqlKey, rawValue, e.altKey);
 
       if (newQuery !== currentQuery) {
         // Cancel any pending debounce from the CQL editor's queryChange flow

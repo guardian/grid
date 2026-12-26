@@ -15,7 +15,8 @@ import { useBrowsingSearch } from "@/lib/browsing-context";
 import { useUpdateSearchParams } from "@/hooks/useUrlSearchSync";
 import { cancelSearchDebounce } from "@/lib/orchestration/search";
 import { upsertFieldTerm } from "@/dal/adapters/elasticsearch/cql-query-edit";
-import { ALT_CLICK } from "@/lib/keyboard-shortcuts";
+import { ImageReferenceLinks, ValueLink } from "./MetadataValueLinks";
+export { ValueLink, type ValueLinkProps } from "./MetadataValueLinks";
 import { beginTraceInteraction } from "@/lib/perceived-trace";
 import type { Image } from "@/types/image";
 import { SearchPill } from "./SearchPill";
@@ -56,48 +57,6 @@ export function useMetadataSearch() {
       updateSearch({ query: newQuery || undefined, image: undefined });
     },
     [searchParams.query, updateSearch],
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ValueLink -- a clickable value that launches a search.
-// Persistent underline replicates kahuna's .metadata-line__info a
-// { color: inherit; border-bottom: 1px solid #999 }.
-// ---------------------------------------------------------------------------
-
-export interface ValueLinkProps {
-  cqlKey: string;
-  value: string;
-  /** Display text; defaults to `value` when omitted. */
-  label?: string;
-  suffix?: string;
-  onSearch: (cqlKey: string, value: string, e: React.MouseEvent) => void;
-  className?: string;
-}
-
-const valueLinkUnderline = "underline decoration-[#999] underline-offset-2 group-hover/value-link:decoration-grid-accent";
-const graphemeSegmenter = new Intl.Segmenter();
-
-export function ValueLink({ cqlKey, value, label, suffix, onSearch, className }: ValueLinkProps) {
-  const display = label ?? value;
-  const visibleLabel = cqlKey === "uploader" ? display.replace(/@.+/, "") : display;
-  const endingIndex = suffix ? graphemeSegmenter.segment(visibleLabel).containing(visibleLabel.length - 1)?.index ?? visibleLabel.length : visibleLabel.length;
-  return (
-    <button
-      type="button"
-      className={`group/value-link max-w-full wrap-anywhere select-text text-grid-text hover:text-grid-accent cursor-pointer bg-transparent border-none p-0 font-inherit text-left ${className ?? ""}`}
-      onClick={(e) => onSearch(cqlKey, value, e)}
-      data-cql-key={cqlKey}
-      data-cql-value={value}
-      aria-label={visibleLabel !== display ? display : undefined}
-      title={`${display}\nShift+click to add, ${ALT_CLICK} to exclude`}
-    >
-      <span className={valueLinkUnderline}>{visibleLabel.slice(0, endingIndex)}</span>
-      {suffix && <span className="whitespace-nowrap">
-        <span className={valueLinkUnderline}>{visibleLabel.slice(endingIndex)}</span>
-        <span aria-hidden="true">{suffix}</span>
-      </span>}
-    </button>
   );
 }
 
@@ -222,6 +181,11 @@ export function FieldValue({
   // Image ID -- special rendering: monospace, select-all, no click-to-search
   if (field.id === "imageId") {
     return <span className="select-all font-mono text-2xs">{image.id}</span>;
+  }
+
+  if (field.opensImage) {
+    const ids = field.accessor(image);
+    return Array.isArray(ids) ? <ImageReferenceLinks ids={ids} /> : null;
   }
 
   // Composite field (location) -- each sub-field is a separate search link

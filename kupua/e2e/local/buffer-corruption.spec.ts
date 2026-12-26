@@ -773,18 +773,10 @@ test.describe("Buffer corruption — metadata click from ImageDetail after deep 
       { timeout: 5000 },
     );
 
-    // Find and click a metadata value link in the detail sidebar.
-    // These are <button> elements inside the <aside> with the underline style.
-    // We click the first clickable metadata value we find.
-    const metadataButton = kupua.page.locator(
-      'aside button.underline',
-    ).first();
-    const hasMetadata = await metadataButton.count() > 0;
-    if (!hasMetadata) {
-      // No clickable metadata in the sidebar — skip
-      test.skip();
-      return;
-    }
+    const metadataButton = kupua.page
+      .getByRole("complementary", { name: "Image metadata", exact: true })
+      .locator('button[data-cql-key="credit"]');
+    await expect(metadataButton).toBeVisible();
 
     // Click the metadata value — this triggers a new search via URL update
     await metadataButton.click();

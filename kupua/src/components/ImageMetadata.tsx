@@ -45,7 +45,7 @@ import { CostBadge } from "./CostBadge";
 import { attachedEnrichment, useEnrichmentStore, type EnrichmentFields } from "@/stores/enrichment-store";
 import { getImageReadSequence, hasNewerImageOperation, isActionAuthorityPending, isEditGrantRetained, isPendingFormGrant, resolveImageOverlay } from "@/lib/image-read-freshness";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
-import { DETAIL_PANEL_FIELDS, FIELDS_BY_ID } from "@/lib/field-registry";
+import { DETAIL_PANEL_FIELDS, FIELDS_BY_ID, extraIdentifierFields } from "@/lib/field-registry";
 import {
   useMetadataSearch,
   MetadataSection,
@@ -474,7 +474,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
       {/* Regular metadata fields from field registry */}
       {(formFields ? FORM_SECTIONS : SECTIONS).map((section, sIdx) => (
         <MetadataSection key={sIdx} additional={!formFields && section[0]?.detailGroup === "extended"}>
-          {section.map((field) => {
+          {(section[0]?.detailGroup === "extended" ? [...section, ...extraIdentifierFields(image)] : section).map((field) => {
             if (field.visibleWhen?.() === false) return null;
             if (formFields && !formFields.has(field.id)) return null;
 

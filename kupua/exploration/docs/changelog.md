@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 26 December 2026 - [E2E find] Show image identifiers and link related images
+
+Show media-api identifiers at the end of Additional Metadata for one image. Picdar URN, Replaces and Derivative of are optional, hidden-by-default table columns. Omit identifiers from multi-image Details, where the aggregate loses which image owns each identifier. Picdar searches its identifier field without a `.keyword` suffix. Long relationship values wrap in Additional Metadata while table rows stay single-line.
+
+Replaces and each Derivative of link open the referenced Grid image using the existing detail navigation helper. Browser Back restores the source view and its saved focus instead of focusing the referenced image. Modified clicks still work as ordinary links.
+
 ### 25 December 2026 - [E2E find] Keep fresher by-ID detail data during Search handoff
 
 On cold Detail entry, Search can supply the position and neighbours without cancelling an in-flight by-ID read or replacing a body with a demonstrably older indexed hit. The handoff compares the available image, lease and metadata timestamps; it does not treat response order as a document version. Opening a resident Search result still issues no additional by-ID read.

@@ -7,6 +7,7 @@ import { getThumbnailUrl } from "@/lib/image-urls";
 import { DataSearchPill } from "./SearchPill";
 import type { InlineLibrary } from "./ResultLibraryBadge";
 import { ResultPillStrip } from "./ResultPillStrip";
+import { ImageReferenceLinks, ValueLink } from "./MetadataValueLinks";
 
 export function TableThumbnail({ image }: { image: Image }) {
   const url = getThumbnailUrl(image);
@@ -26,6 +27,7 @@ export function TableThumbnail({ image }: { image: Image }) {
 export function renderTableField(field: FieldDefinition, image: Image,
   value: ReturnType<FieldDefinition["accessor"]>, enriched?: EnrichedImage, inlineLibrary: InlineLibrary = false) {
   if (field.cellRenderer && enriched) return field.cellRenderer(enriched, inlineLibrary);
+  if (field.opensImage) return Array.isArray(value) && value.length ? <ImageReferenceLinks ids={value} compact /> : "—";
   if (field.isList) {
     if (!Array.isArray(value) || value.length === 0) return "—";
     return <span className="inline-flex flex-nowrap gap-0.5 overflow-hidden" style={{ contain: "layout" }}>
@@ -67,7 +69,12 @@ export const TableRowCells = memo(function TableRowCells({ image, columns, enric
     const rawValue = field?.rawValue ? field.rawValue(image) : Array.isArray(value) ? value.join(", ") : value;
     const isClickable = columnId in COLUMN_CQL_KEYS || columnId === "location" || columnId === "subjects" || columnId === "people";
     const content = columnId === "thumbnail" ? <TableThumbnail image={image} />
-      : field ? renderTableField(field, image, value, enriched, inlineLibrary) : null;
+      : field?.cqlKey && columnId.startsWith("identifier_") && typeof value === "string"
+        ? <ValueLink cqlKey={field.cqlKey} value={value} onSearch={(_key, _value, event) => {
+          event.stopPropagation();
+          handleCellClick(columnId, image, event);
+        }} />
+        : field ? renderTableField(field, image, value, enriched, inlineLibrary) : null;
     return <div key={columnId} role="gridcell" data-library-column={columnId === "badges" && inlineLibrary || undefined} data-cql-cell={isClickable ? "" : undefined}
       className="flex items-center shrink-0 px-2 text-xs text-grid-text truncate border-r border-grid-separator/20 overflow-hidden"
       style={{ width: `var(--col-${columnId})`, contain: "layout" }} title={rawValue ?? undefined}

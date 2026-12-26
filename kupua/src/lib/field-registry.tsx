@@ -55,6 +55,7 @@ type FieldGroup =
   | "alias";         // config-driven alias fields from grid-config
 
 export interface FieldDefinition {
+  opensImage?: boolean;
   /** Unique ID — used as column ID, localStorage key, etc. Must be stable. */
   id: string;
 
@@ -1025,6 +1026,47 @@ const ALIAS_FIELDS: FieldDefinition[] = gridConfig.fieldAliases
     showWhenEmpty: false,
   }));
 
+const apiIdentifiersEnabled = () => import.meta.env.VITE_USE_MEDIA_API === "true";
+const identifierDefinitions = [
+  ["picdarurn", "Picdar URN"],
+  ["replaces-media-id", "Replaces"],
+  ["derivative-of-media-ids", "Derivative of"],
+] as const;
+
+function identifierField(key: string, label: string, opensImage = false): FieldDefinition {
+  return {
+    id: `identifier_${key}`,
+    label,
+    group: "technical",
+    accessor: image => {
+      if (!apiIdentifiersEnabled()) return undefined;
+      const value = image.identifiers?.[key];
+      if (typeof value !== "string" || !value.trim()) return undefined;
+      return opensImage ? [...new Set((key === "derivative-of-media-ids" ? value.split(",") : [value]).map(id => id.trim()).filter(Boolean))] : value;
+    },
+    ...(opensImage ? { opensImage } : { cqlKey: `identifiers.${key}` }),
+    detailGroup: "extended",
+    defaultWidth: 170,
+    defaultHidden: true,
+    visibleWhen: apiIdentifiersEnabled,
+    fieldType: "keyword",
+    multiSelectBehaviour: "always-suppress",
+    showWhenEmpty: false,
+  };
+}
+
+const IDENTIFIER_FIELDS = identifierDefinitions.map(([key, label]) => identifierField(key, label, key !== "picdarurn"));
+export const IDENTIFIER_COLUMN_IDS = new Set(IDENTIFIER_FIELDS.map(field => field.id));
+
+export function extraIdentifierFields(image: Image): FieldDefinition[] {
+  if (!apiIdentifiersEnabled()) return [];
+  return Object.keys(image.identifiers ?? {})
+    .filter(key => /^[\w-]+$/.test(key) && !identifierDefinitions.some(([knownKey]) => knownKey === key))
+    .sort()
+    .map(key => identifierField(key, /^(picdarurn|picdarUrn)$/.test(key) ? "Picdar URN"
+      : key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").replace(/^./, first => first.toUpperCase())));
+}
+
 // ---------------------------------------------------------------------------
 // The Registry — all fields, ordered
 // ---------------------------------------------------------------------------
@@ -1034,10 +1076,11 @@ const ALIAS_FIELDS: FieldDefinition[] = gridConfig.fieldAliases
  *  correct position in the detail panel (same section as core metadata). */
 export const FIELD_REGISTRY: readonly FieldDefinition[] = (() => {
   const spliceIdx = HARDCODED_FIELDS.findIndex((f) => f.id === "metadata_bylineTitle");
-  if (spliceIdx === -1) return [...HARDCODED_FIELDS, ...ALIAS_FIELDS];
+  if (spliceIdx === -1) return [...HARDCODED_FIELDS, ...ALIAS_FIELDS, ...IDENTIFIER_FIELDS];
   return [
     ...HARDCODED_FIELDS.slice(0, spliceIdx + 1),
     ...ALIAS_FIELDS,
+    ...IDENTIFIER_FIELDS,
     ...HARDCODED_FIELDS.slice(spliceIdx + 1),
   ];
 })();
