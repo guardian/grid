@@ -1444,6 +1444,8 @@ capacity, no-replay and original/override semantics.
 | [MetadataSuggestionInput](../../../src/components/MetadataSuggestionInput.tsx) | Existing provider selection, caret/focus/dismissal, IME-aware keyboard behavior and fill-without-submit semantics. |
 | [useTypeaheadSuggestions](../../../src/hooks/useTypeaheadSuggestions.ts) | Metadata/Refine debounce, fixed-array matching, bounded dynamic results and abort/stale suppression. Provider matching/order is retained; CQL and Labels keep their separate lifetime owners over shared providers. |
 
+Labels, Keywords and People accept comma-separated additions. A literal comma can be entered as `\,`. Label and Keyword suggestions use the entry under the caret and preserve the other entries when selected. People has no autocomplete: Grid indexes person names as analyzed text, not whole-name buckets. Subjects still uses its fixed chooser, and Collection entry still takes one path at a time.
+
 Shared field layout and Add/pill actions remain presentation helpers, not authorization
 or a generic command framework. The [visual ledger](../mutation-ui-visual-ledger.md#integrated-current-inventory)
 owns current UI coverage. Source, configured aliases without schema and system fields

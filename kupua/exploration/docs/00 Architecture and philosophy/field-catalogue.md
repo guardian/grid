@@ -69,14 +69,14 @@ indented child-segment rows.
 | Field id | Label | Category | ES presence | ES path | Kahuna context(s) | Kahuna multi-select behaviour | Kupua status | Kupua contexts | Parity status | multiSelectBehaviour | showWhenEmpty | Notes / rationale |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | metadata_byline | By | editorial | yes | metadata.byline | single-panel, multi-panel | reconcile-scalar | implemented | single-panel, table | matches | reconcile | true | Shown in Kahuna when non-empty or `userCanEdit`; hidden from non-editors when empty. [findings.md §2.8] |
-| metadata_bylineTitle | Byline title | editorial | yes | metadata.bylineTitle | single-panel | reconcile-scalar | implemented | single-panel, table | kupua-improves | reconcile | false | Kahuna shows only in the collapsible Additional Metadata section (single-image; not in `ignoredMetadata` so falls through to `ng-repeat`). Kupua promotes to main panel. |
+| metadata_bylineTitle | Byline title | editorial | yes | metadata.bylineTitle | single-panel | reconcile-scalar | implemented | single-panel, table | kupua-improves | reconcile | false | Kahuna shows only in the collapsible Additional Metadata section (single-image; not in `ignoredMetadata` so falls through to `ng-repeat`). Kupua uses that section and reconciles selections. |
 | metadata_copyright | Copyright | editorial | yes | metadata.copyright | single-panel, multi-panel | reconcile-scalar | implemented | single-panel, table | matches | reconcile | false | Shown when non-empty or `userCanEdit`; hidden from non-editors when empty. [findings.md §2.8] |
 | metadata_credit | Credit | editorial | yes | metadata.credit | single-panel, multi-panel, filter | reconcile-scalar | implemented | single-panel, table, filter | matches | reconcile | true | Always shown in Kahuna (no outer `ng-if` guard). [findings.md §2.8 "important empty fields"] |
 | metadata_dateTaken | Taken on | editorial | yes | metadata.dateTaken | single-panel, multi-panel | reconcile-scalar | implemented | single-panel, table | matches | reconcile | true | Always shown in Kahuna (no outer `ng-if`). [findings.md §2.8 "important empty fields"] |
 | metadata_description | Description | editorial | yes | metadata.description | single-panel, multi-panel | reconcile-scalar | implemented | single-panel, table | matches | reconcile | true | Always shown in Kahuna (no outer `ng-if`). Unique: "Add before / Add after" radio in multi-select edit. [pills.md §12] |
-| metadata_source | Source | editorial | yes | metadata.source | single-panel | reconcile-scalar | implemented | single-panel, table, filter | kupua-improves | reconcile | false | Kahuna shows only in collapsible Additional Metadata section (not in `ignoredMetadata`, so falls through to `ng-repeat`). Kupua promotes to main panel. |
+| metadata_source | Source | editorial | yes | metadata.source | single-panel | reconcile-scalar | implemented | single-panel, table, filter | kupua-improves | reconcile | false | Kahuna shows only in collapsible Additional Metadata section (not in `ignoredMetadata`, so falls through to `ng-repeat`). Kupua uses that section and reconciles selections. |
 | metadata_specialInstructions | Special instructions | editorial | yes | metadata.specialInstructions | single-panel, multi-panel | reconcile-scalar | implemented | single-panel, table | matches | reconcile | true | Always shown in Kahuna. Also: Kahuna shows legacy `usageInstructions` alias above this field when present. [findings.md §2.8] |
-| metadata_suppliersReference | Suppliers reference | editorial | yes | metadata.suppliersReference | single-panel | reconcile-scalar | implemented | single-panel, table | kupua-improves | always-suppress | n/a | Kahuna shows only in collapsible Additional Metadata section. Kupua promotes it to the main panel for single-image display and suppresses it for multi-image display because coincidental matching IDs are not useful signal. |
+| metadata_suppliersReference | Suppliers reference | editorial | yes | metadata.suppliersReference | single-panel | reconcile-scalar | implemented | single-panel, table | kupua-improves | always-suppress | n/a | Both apps show it in Additional Metadata for a single image. Kupua suppresses it for multi-image display because coincidental matching IDs are not useful signal. |
 | metadata_title | Title | editorial | yes | metadata.title | single-panel, multi-panel | reconcile-scalar | implemented | single-panel, table | matches | reconcile | true | Always shown in Kahuna (no outer `ng-if`). [findings.md §2.8 "important empty fields"] |
 | photoshoot | Photoshoot | editorial | partial | metadata.photoshoot (+ photoshoot service) | single-panel, multi-panel | reconcile-scalar | missing | none | kupua-omits | reconcile | false | Kahuna reconciles this service-backed value to a single title or "Multiple photoshoots". Kupua has no photoshoot field or service integration. |
 | usageInstructions | Usage instructions | editorial | yes | metadata.usageInstructions | single-panel, multi-panel, table | always-suppress | implemented | single-panel, multi-panel, table | kupua-improves | reconcile | false | Kupua renders a supplied value and uses it as supplemental guidance alongside Special instructions. Deployment-specific BBC mapping from `usageRights` configuration is not present. |
@@ -157,11 +157,10 @@ indented child-segment rows.
 
 ### Alias fields
 
-Config-driven from `grid-config.ts` `fieldAliases`. Kahuna shows these in the
-collapsible Additional Metadata section (single-image only). Kupua intentionally
-promotes them to the main panel, reconciled in multi-select — an improvement.
-See Appendix B for the alias policy decision. All alias fields are
-`reconcile` / `showWhenEmpty: false` regardless of Kahuna behaviour.
+Config-driven from `grid-config.ts` `fieldAliases`. Both apps show configured
+Additional Metadata aliases in the collapsible Additional Metadata section.
+Kahuna limits the section to a single image; Kupua also reconciles aliases in
+multi-select. Included alias fields use `reconcile` / `showWhenEmpty: false`.
 
 | Field id | Label | Category | ES presence | ES path | Kahuna context(s) | Kahuna multi-select behaviour | Kupua status | Kupua contexts | Parity status | multiSelectBehaviour | showWhenEmpty | Notes / rationale |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

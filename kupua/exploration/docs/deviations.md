@@ -2180,27 +2180,22 @@ bookmark, while preserving remembered identity for other transitions. Eligibilit
 at the viewport boundary; partial visibility counts. The [focus/position guide](00%20Architecture%20and%20philosophy/02-focus-and-position-preservation.md)
 owns the policy, implemented by `isFocusEligibleForLayoutAnchor` in `src/lib/grid-scroll-anchor.ts`.
 
-### 28. Alias and Additional-Metadata fields promoted to main panel; reconciled in multi-select
+### 28. Additional Metadata aliases are available in multi-select
 
-**What:** Kahuna shows config-driven alias fields (e.g. `alias_colourModel`,
-`alias_digitalSourceType`) and a handful of "Additional Metadata" fields
-(`metadata_source`, `metadata_suppliersReference`, `metadata_bylineTitle`)
-only inside a collapsible Additional Metadata section, single-image-only.
-Kupua promotes all of these to first-class rows in the main panel, and in
-multi-select reconciles them uniformly (`multiSelectBehaviour: "reconcile"`,
-`showWhenEmpty: false`). See `field-catalogue.md` Appendix B and the per-row
-notes for the full list.
+**What:** Both apps show configured Additional Metadata aliases in a collapsible
+Additional Metadata section. Kahuna limits that section to a single image; Kupua
+also reconciles configured alias values across a selection. Only aliases configured
+for Additional Metadata are included, and empty alias fields remain hidden. Other
+Additional Metadata fields follow their own per-field selection policies; see §29
+for Suppliers reference.
 
-**Why:** Reconciling alias values is low-cost and informationally useful —
-"all 12 selected images are CMYK" is a real signal worth surfacing. The
-Kahuna behaviour (suppress in multi-select, hide behind a collapsible)
-is conservative defaulting from the AngularJS template architecture, not
-a deliberate UX call. Promotion is uniform for simplicity; per-alias
-config (via `FieldAlias`) deferred until a concrete need arises.
+**Why:** Reconciling alias values lets editors see shared and differing values across
+a selection without requiring them to open each image individually.
 
-**Trade-off:** Slightly more visual density in the main panel. Mitigated
-by `showWhenEmpty: false` on alias fields — they only render when at
-least one selected image has a value.
+**Trade-off:** The selection panel can show more rows than Kahuna. See the
+[field registry](../../src/lib/field-registry.tsx) and
+[field catalogue](<00 Architecture and philosophy/field-catalogue.md>) for the
+current policies.
 
 ### 29. Selection multi-select diverges from Kahuna for `uploadInfo_filename` and `metadata_suppliersReference`
 

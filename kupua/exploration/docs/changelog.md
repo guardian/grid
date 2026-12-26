@@ -24,6 +24,25 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 26 December 2026 - Run Kahuna's scenarios on Kupua through overlays
+
+Replaced the `GRID_E2E_*` hooks inside `e2e-tests/` with replacements that live in
+`kupua/e2e-from-kahuna/`, so the diff to Kahuna's suite is now empty. Helper modules are overlaid by a
+Node resolve hook, private step locators are replaced by `@kupua`-tagged steps, and
+`scenarios.json` records which scenarios work, differ or are unsupported. There is one run mode; the
+profiles, diagnostic scans, pilots, probe and triage launcher are removed (kept on the local
+`archive/kahuna-e2e-hooks` branch). `test:e2e:kahuna:check` reports upstream drift without a stack.
+
+The port also fixes a check that could never fail: "A user without edit permission sees no edit
+controls" looked for Kahuna's region and button names, which Kupua never renders. It now uses Kupua's
+panel and names, with the edit-permission scenario as proof that they can be found.
+
+Validation: on a fresh Grid stack the gate passed 139 scenarios, including all 138 that passed in the
+last broad diagnostic run. Fourteen were then reclassified, leaving 125 `works`: 13 that only test
+Kahuna's own quotas page and health (`unsupported`), and upload fields that Kupua makes read-only
+rather than disabled (`different`, so its adapter was removed). Removing the leases overlay made all 32 non-`@fail`
+lease scenarios fail. No `kupua/src/` changes.
+
 ### 26 December 2026 - [E2E find] Show image identifiers and link related images
 
 Show media-api identifiers at the end of Additional Metadata for one image. Picdar URN, Replaces and Derivative of are optional, hidden-by-default table columns. Omit identifiers from multi-image Details, where the aggregate loses which image owns each identifier. Picdar searches its identifier field without a `.keyword` suffix. Long relationship values wrap in Additional Metadata while table rows stay single-line.
