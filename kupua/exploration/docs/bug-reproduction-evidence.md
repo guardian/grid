@@ -33,14 +33,80 @@ the smallest relevant source/assertion read. Do not read the migration reports w
 
 ## KAH-E2E-001 Fixture Investigation
 
-**Purpose:** preserve the evidence and review inventory for an upstream Kahuna E2E investigation.
-The [concise issue](bug-backlog.md#kah-e2e-001) is the team-facing starting point. The following
-records what was actually observed, not approval to fix the shared suite or proof of production loss.
+**Purpose:** preserve the evidence and review inventory for the Kahuna E2E fixture repair.
+The [concise issue](bug-backlog.md#kah-e2e-001) is the team-facing starting point. These observations
+establish a test-fixture problem, not production data loss.
 
-### Kahuna-Only Evidence
+### Kahuna Failing-First Witness And Repair
 
-- The scenario [Adding a keyword keeps the image's existing keywords](../../../e2e-tests/features/single-image/keywords.feature#L74) seeds `Harbour`, adds `Coastline`, checks the UI and polls indexed media-api for exactly both values. Its [seed helper](../../../e2e-tests/steps/keywords/helpers.ts#L28) supplies indexed `metadata.keywords` to the [copy fixture](../../../e2e-tests/setup/seed-image.ts#L34).
-- The copy fixture clones the source, removes copied `userMetadata`, and merges the scenario's `metadata` patch into indexed metadata without automatically changing `originalMetadata` or creating an owning edit record. An `undefined` metadata value removes that indexed field. This is a construction-path finding; whether a particular seed differs depends on its input. A copied source with existing effective edits also needs review even when the caller supplies no metadata patch.
+[PR #5414](https://github.com/guardian/grid/pull/5414) proposes the repair; it is open, not merged.
+Review the affected parity scenarios after it merges.
+
+On a fresh disposable Grid stack, a Kahuna keyword scenario began with `Harbour` indexed, a different
+original keyword, and no keyword override in an independent metadata-editor read. Saving a label in
+Kahuna completed in the owning store and index, after which media-api returned the original keyword
+and a reload no longer showed `Harbour`. A coherent-original control and a control with a keyword
+override actually saved through Kahuna both passed the same label-refresh checks. The original
+keyword-add scenario also passed before this witness: its green result did not test refresh stability.
+
+The shared copy helper now defaults `originalMetadata` to a clone of the final effective metadata,
+because a new copy has no owning edits. Explicit originals, including an explicitly absent original,
+take precedence; metadata field removal, unrelated fields, credit suggestions, later direct index
+updates and cleanup retain their existing behavior. A unit check covers copies of edited sources with
+and without patches and explicit-original cases. The original keyword scenario remains unchanged.
+A separate cold review confirmed the failing trace and prompted the no-patch unit control.
+
+After the repair the focused Kahuna run passed the original scenario and all three witness/control
+scenarios. The duplicate coherent-original browser control was then removed; explicit originals remain
+covered by the fixture unit test, and the two remaining browser journeys passed. The full Kahuna run
+had 720 passes and three unexpected failures with no retries: a chip
+keyboard deletion and two rights editor interactions. In an isolated rerun the chip and one rights
+case failed again; the other rights case passed. The chip path does not use the copy fixture. For the
+reproducing rights case, the selected source's original and effective metadata serialize identically,
+so old and new copy payloads are identical with the same ID. Both rights traces showed a hidden edit
+button after hovering the section; the precise visibility cause remains unresolved. These results do
+not constitute a clean full Kahuna gate. The Kupua focused comparison and works gate passed, and
+failure traces remain in private local run directories rather than this public repository.
+
+With only the copy normalization temporarily disabled, the same three scenarios were run in
+isolation on a fresh disposable stack, without retries. The chip and illustration-rights cases
+failed again, and the restricted-rights case passed, matching the fixed-fixture isolated run.
+The fix was then restored byte-for-byte. This comparison does not reproduce the full-suite
+ordering or explain the restricted-rights failure observed there.
+
+### File-To-Scenario Inventory
+
+This static inventory maps checked-in scenario blocks, backgrounds and outline examples to producers;
+it does not establish every dynamically selected source or its owning record. Ranges mean every
+scenario block between the linked starting and ending scenarios, including outline examples. The
+copy is created and cleaned up by the [scenario fixture](../../../e2e-tests/steps/setup.ts#L130),
+with common [metadata](../../../e2e-tests/steps/image-metadata/helpers.ts#L123) and
+[selection](../../../e2e-tests/steps/utils/search-selection.ts#L46) wrappers.
+
+| Producer or consumer | Scenario coverage and classification |
+| --- | --- |
+| [Keyword helper](../../../e2e-tests/steps/keywords/helpers.ts#L28) | All [single-image keyword scenarios](../../../e2e-tests/features/single-image/keywords.feature#L14) through line 183; [search-panel keyword scenarios](../../../e2e-tests/features/surfaces/keywords-surfaces.feature#L16) through line 67. The pre-repair keyword mismatch and refresh loss are confirmed; later upload scenarios follow a separate path. |
+| [Core metadata seed](../../../e2e-tests/steps/image-metadata/seeding.steps.ts#L10), [selection](../../../e2e-tests/steps/image-metadata/selection.steps.ts#L45), [templates](../../../e2e-tests/steps/image-metadata/templates.steps.ts#L35), [search](../../../e2e-tests/steps/image-metadata/search.steps.ts#L32) | All [single-image core metadata](../../../e2e-tests/features/single-image/image-metadata.feature#L12) through line 360 and all [metadata surface](../../../e2e-tests/features/surfaces/image-metadata-surfaces.feature#L13) scenarios. Display, search, editing, selection and template contracts differ; individual pre-repair mismatches depend on the fields and source. |
+| [Domain metadata](../../../e2e-tests/steps/domain-metadata/domain-metadata.steps.ts#L84) and [additional metadata](../../../e2e-tests/steps/additional-metadata/additional-metadata.steps.ts#L53) | All [domain](../../../e2e-tests/features/single-image/domain-metadata.feature#L17) scenarios through line 266 and [domain surfaces](../../../e2e-tests/features/surfaces/domain-metadata-surfaces.feature#L12); all [additional metadata](../../../e2e-tests/features/single-image/additional-metadata.feature#L12) scenarios through line 169. Some are search/display only; no universal refresh failure is claimed. |
+| [Title/description builder](../../../e2e-tests/steps/image-title-and-description/image-title-and-description.steps.ts#L86) | All [title/description](../../../e2e-tests/features/single-image/image-title-and-description.feature#L13) scenarios through line 268. It supplies an explicit merged original and remains authoritative. |
+| [Special-instructions seed](../../../e2e-tests/steps/special-instructions/helpers.ts#L46) and [direct update](../../../e2e-tests/steps/special-instructions/special-instructions.steps.ts#L72) | All [special-instructions](../../../e2e-tests/features/single-image/special-instructions.feature#L12) scenarios through line 231. The combined usage/special-instructions display scenario deliberately updates only indexed metadata after seeding; this remains a confirmed mismatch, but its scenario does not assert intentional index lag. |
+| [Collections](../../../e2e-tests/steps/collections/helpers.ts#L28) and [labels](../../../e2e-tests/steps/labels/helpers.ts#L30) | All [single-image collections](../../../e2e-tests/features/single-image/collections.feature#L12) through line 242 and [collection surfaces](../../../e2e-tests/features/surfaces/collections-surfaces.feature#L13); all [single-image labels](../../../e2e-tests/features/single-image/labels.feature#L15) through line 261 and [label surfaces](../../../e2e-tests/features/surfaces/labels-surfaces.feature#L16) through line 120. Later label surface cases use uploads. Optional descriptions can be search setup; labels and collections also use their owning services. |
+| [Leases](../../../e2e-tests/steps/leases/helpers.ts#L20), [photoshoots](../../../e2e-tests/steps/photoshoot/helpers.ts#L18), [syndication](../../../e2e-tests/steps/syndication-rights/syndication-rights.steps.ts#L18) | All [single-image leases](../../../e2e-tests/features/single-image/leases.feature#L15) through line 340, [photoshoots](../../../e2e-tests/features/single-image/photoshoot.feature#L15) through line 177 and [syndication](../../../e2e-tests/features/single-image/syndication-rights.feature#L11) through line 46. Copy-backed [lease surfaces](../../../e2e-tests/features/surfaces/leases-surfaces.feature#L14) are lines 14, 24, 52, 63 and 73; [photoshoot surfaces](../../../e2e-tests/features/surfaces/photoshoot-surfaces.feature#L14) through line 107 use copies, later cases use uploads; all [syndication surfaces](../../../e2e-tests/features/surfaces/syndication-rights-surfaces.feature#L13) use copies. Leases and photoshoots also use their owning services. |
+| [Rights source and copy steps](../../../e2e-tests/steps/rights-and-restrictions/right-and-restrictions.steps.ts#L96) | All [single-image rights](../../../e2e-tests/features/single-image/rights-and-restrictions.feature#L14) through line 298 start with a copy, though some steps switch to captured fixtures. [Rights surfaces](../../../e2e-tests/features/surfaces/rights-and-restrictions-surfaces.feature#L16) use copies in both two-example outlines and the cases at lines 65 and 79; the permission case at line 37 uses a captured image. Source edit provenance was a conditional pre-repair risk. |
+| [Usages setup and update](../../../e2e-tests/steps/image-usages/image-usages.steps.ts#L522), [default copy](../../../e2e-tests/steps/single-image.steps.ts#L6) | All [single-image usages](../../../e2e-tests/features/single-image/image-usages.feature#L13) through line 359; the direct update changes usages, not metadata. Default copies also occur in backgrounds across the single-image families above. |
+| [Search date seeding](../../../e2e-tests/steps/search/search-date-range.steps.ts#L62), [count seeding](../../../e2e-tests/steps/search/search-results-count.steps.ts#L59) | The [classic sort case](../../../e2e-tests/features/search/search-classic-sort.feature#L36), [custom-range outline and reversed range](../../../e2e-tests/features/search/search-date-range.feature#L149), and [result count cases](../../../e2e-tests/features/search/search-results-count.feature#L14) at lines 14, 28, 55, 64, 75, 86, 96, 105, 111, 117, 127, 135, 145 and 158. These synthetic fields establish search inputs, not refresh guarantees. |
+| [Bulk captured and generated data](../../../e2e-tests/setup/stack/seed-elasticsearch.ts#L69) | [Search-chip results](../../../e2e-tests/features/search/search-chips-results.feature#L9) and fixture-backed [search-chip](../../../e2e-tests/features/search/search-chips.feature#L39) cases bypass the copy helper. Generated search-chip originals match indexed metadata, with some embedded synthetic user metadata; owner records were not verified. Captured records include matching and differing original/effective values; embedded snapshots are not proof of current owning records. |
+| [Real uploads](../../../e2e-tests/steps/upload/metadata-editor.steps.ts#L143) | [Upload scenarios](../../../e2e-tests/features/upload.feature#L190) and upload-only surface cases do not use the copy construction path. |
+
+No scenario explicitly asserting deliberately stale indexed metadata was identified. The indexed-only
+special-instructions display setup is preserved, as are explicit originals and genuine service-owned
+edits. Source selection and Cucumber expansion were inspected statically; the inventory does not prove
+every captured record's Dynamo ownership, every value-level mismatch or collection-membership cleanup.
+
+### Historical Kahuna-Only Evidence
+
+- The scenario [Adding a keyword keeps the image's existing keywords](../../../e2e-tests/features/single-image/keywords.feature#L83) seeds `Harbour`, adds `Coastline`, checks the UI and polls indexed media-api for exactly both values. Its [seed helper](../../../e2e-tests/steps/keywords/helpers.ts#L28) supplies indexed `metadata.keywords` to the [copy fixture](../../../e2e-tests/setup/seed-image.ts#L36).
+- Before the repair, the copy fixture cloned the source, removed copied `userMetadata`, and merged the scenario's `metadata` patch into indexed metadata without automatically changing `originalMetadata` or creating an owning edit record. An `undefined` metadata value removed that indexed field. Whether a particular seed differed depended on its input; copied sources with existing effective edits could differ even without a metadata patch.
 - In the operator's disposable Kahuna run, **13 selected keyword scenarios passed**. The trace for the scenario above showed, before saving, indexed `Harbour`, a different original keyword and no keyword override in the image response. Kahuna's PUT returned 200 and contained exactly `Harbour` and `Coastline` as keywords; indexed readback passed. The trace did not independently query the metadata-editor's owning record. `Beach` in the backlog table is illustrative, not the retained original value.
 - Kahuna forms its proposed metadata from the image's effective metadata and [diffs it against the original](../../../kahuna/public/js/edits/metadataDiff.js); [Thrall refreshes](../../../thrall/app/lib/elasticsearch/ElasticSearch.scala#L839) indexed metadata from original and saved overrides. Thus a green Kahuna result can coexist with a contradictory starting state. This evidence does not yet prove that Kahuna itself loses data or fails an existing scenario because of it.
 - The Kahuna HTML report and trace were under `e2e-tests/target/playwright-report/`; later Kahuna runs can replace them. The trace attachment for this scenario was `af0538448a998b47a4712e18c6c3f06bd483b14b.zip`. Reports can contain private browser data and credentials; do not commit or share raw artifacts. Reproduce with synthetic values and retain only redacted results.
@@ -54,7 +120,7 @@ fixture's consequences, not a Kahuna-only reproduction or an upstream product-bu
 - A temporary seed-only overlay changed explicitly seeded original keywords to agree with the indexed seed, including absent keywords. All seven unchanged keyword scenarios passed (`run-TrRsUW`); trace inspection found indexed/original agreement before all ten observed PUTs. One duplicate-keyword PUT had trace status `-1`: the already-matching readback does not establish completion. The overlay was removed and no scenario status was promoted.
 - With indexed People containing two names and the original containing none, People removal failed without a metadata PUT (`run-ZGWoRN`). Aligning only original People values made add and removal pass (`run-pOQAgL`); the removal PUT returned 200 with only the retained person. After removing the overlay, removal failed again (`run-tzLGvj`).
 - Location setup similarly seeded City and Country only in indexed metadata. After a temporary locator correction, the original fixture's city-only PUT returned 200 but the indexed-only Country disappeared (`run-kveytM`). Aligning original location values made the unchanged scenario pass (`run-oisHLe`); in both arms the PUT contained City and no Country. The temporary locator and seed changes were removed.
-- A byline overwrite passed despite an indexed/original mismatch. Existing real-upload keyword controls passed removal and preserved a recipient's pre-existing keyword on addition, but did not check every source/peer outcome. All saved-value checks described above use indexed media-api, not independent owning-store reads. No full Kahuna suite or corrected-fixture Kahuna control was run for this investigation. A real index may legitimately be briefly stale; these synthetic controls do not establish natural incidence.
+- A byline overwrite passed despite an indexed/original mismatch. Existing real-upload keyword controls passed removal and preserved a recipient's pre-existing keyword on addition, but did not check every source/peer outcome. All saved-value checks described above use indexed media-api, not independent owning-store reads. At that point no full Kahuna suite or corrected-fixture Kahuna control had been run. A real index may legitimately be briefly stale; these synthetic controls do not establish natural incidence.
 - Retained private comparison artifacts live in the harness's private run directory documented in its [README](../../e2e-from-kahuna/README.md#running); do not copy traces, image IDs, request bodies, cookies or signed URLs into this public repository.
 
 ### Luna Inventory: Construction Paths
@@ -76,7 +142,7 @@ that every caller fails. `target/`, `node_modules/` and binary contents were exc
 - **Surface feature consumers:** [collections](../../../e2e-tests/features/surfaces/collections-surfaces.feature), [domain metadata](../../../e2e-tests/features/surfaces/domain-metadata-surfaces.feature), [image metadata](../../../e2e-tests/features/surfaces/image-metadata-surfaces.feature), [keywords](../../../e2e-tests/features/surfaces/keywords-surfaces.feature), [labels](../../../e2e-tests/features/surfaces/labels-surfaces.feature), [leases](../../../e2e-tests/features/surfaces/leases-surfaces.feature), [photoshoot](../../../e2e-tests/features/surfaces/photoshoot-surfaces.feature), [rights](../../../e2e-tests/features/surfaces/rights-and-restrictions-surfaces.feature), [syndication](../../../e2e-tests/features/surfaces/syndication-rights-surfaces.feature).
 - **Search feature consumers and controls:** [classic sort](../../../e2e-tests/features/search/search-classic-sort.feature), [date range](../../../e2e-tests/features/search/search-date-range.feature), [result count](../../../e2e-tests/features/search/search-results-count.feature), [search chips](../../../e2e-tests/features/search/search-chips.feature) and [chip results](../../../e2e-tests/features/search/search-chips-results.feature). These are consumer families and controls, not a claim that every scenario in them is invalid. Rebuild a file/step-to-scenario manifest before a PR; dynamic source selection and per-record values remain open.
 
-### Questions For The Repair Session
+### Historical Questions For The Repair Session
 
 1. Establish a **Kahuna-only** failing-first witness with a freshly seeded copy: inspect indexed data, original metadata and the owning metadata-editor record independently; cause a real refresh through a legitimate operation and verify what survives. Demonstrate a meaningful test-contract failure, not merely a failing assertion invented to suit a proposed fix.
 2. Include both legitimate models: an unchanged original and a real stored user override. Preserve deliberately stale-index cases, explicit `originalMetadata` overrides, undefined/removal semantics, unrelated metadata and cleanup. Do not assume source `metadata` equals source `originalMetadata` when a real user edit exists.

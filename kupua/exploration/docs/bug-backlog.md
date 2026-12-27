@@ -101,7 +101,7 @@ KUP-011 has no closure evidence from continuity work and remains separately scop
 
 | ID | Topic | Status | Scope |
 | --- | --- | --- | --- |
-| [KAH-E2E-001](#kah-e2e-001) | Seeded image metadata can disagree with its original and saved edits | Open; inconsistent fixture state observed in a passing Kahuna scenario | E2E fixture integrity; impact on Kahuna tests still under investigation |
+| [KAH-E2E-001](#kah-e2e-001) | Seeded image metadata can disagree with its original and saved edits | [PR #5414](https://github.com/guardian/grid/pull/5414) open; full Kahuna gate has three investigated failures | E2E fixture integrity; no Kahuna product defect claimed |
 
 #### KAH-E2E-001
 **A seeded image can have indexed metadata that does not follow from its original metadata and saved edits.**
@@ -116,8 +116,8 @@ explicitly. The following illustrates the observed inconsistency; `Beach` is a p
 | Saved keyword override | None |
 | Indexed `metadata.keywords` | `Harbour` |
 
-With no saved override, a metadata refresh reconstructs `Beach`, not `Harbour`. The shared
-[copy helper](../../../e2e-tests/setup/seed-image.ts#L34) clears copied user metadata and merges
+With no saved override, a metadata refresh reconstructs `Beach`, not `Harbour`. Before the repair,
+the shared [copy helper](../../../e2e-tests/setup/seed-image.ts#L36) cleared copied user metadata and merged
 scenario overrides into indexed metadata without updating the original; the
 [keyword setup](../../../e2e-tests/steps/keywords/helpers.ts#L28) uses this path.
 [Thrall's refresh](../../../thrall/app/lib/elasticsearch/ElasticSearch.scala#L839) rebuilds the
@@ -130,10 +130,16 @@ passes despite an inconsistent starting state; it does not prove a Kahuna produc
 The owning metadata-editor record was not independently read in that capture. An intentionally
 stale fixture or a genuine stored override is a different case and must not be 'corrected' blindly.
 
-**Next:** Establish a Kahuna-only failing-first fixture/refresh witness and a valid saved-override
-control, complete the suite inventory, then design and validate a proportionate fix. Do not weaken
-assertions or claim every caller is affected. [Detailed evidence, inventory and run guidance](bug-reproduction-evidence.md#kah-e2e-001-fixture-investigation)
-include the controlled comparison that exposed this issue in another frontend.
+**Repair and verification:** [PR #5414](https://github.com/guardian/grid/pull/5414) proposes the fixture
+repair and is open, not merged. A fresh Kahuna fixture with no saved keyword override lost its seeded
+keyword after an unrelated label save and reload. Independent original, indexed and owning-record
+reads established the starting state; coherent-original and genuine saved-override controls passed.
+The copy helper now uses its final effective metadata as the default original, while explicit originals
+still take precedence. The focused Kahuna cases passed after the change. The full Kahuna gate had
+three unexpected failures; two reproduced in isolation and one passed. The search-chip case does not
+use this fixture, and the rights example's old and new seed payloads were identical; their interaction
+failures remain unresolved. [Evidence, scenario inventory and limits](bug-reproduction-evidence.md#kah-e2e-001-fixture-investigation)
+also retain the earlier cross-frontend comparison.
 
 **Kupua impact:** In separate disposable runs using the inconsistent fixture above, both frontends'
 pre-save image responses contained indexed `Harbour` and a different original keyword. On save,

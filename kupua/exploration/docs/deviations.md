@@ -308,6 +308,74 @@ of blindly accepting JavaScript's earlier-fold choice. No backend timezone, conf
 or save guarantee follows. The [UI register](zz%20Archive/editing/2026-12-consolidation/gradually-growing-teeth.kupua-edits-steps.md#ordinary-metadata-ui-coverage)
 owns field/control coverage and the unavailable domain-schema boundary.
 
+### Ordinary Metadata Saves Read Before Writing (28 December 2026)
+
+This explains existing behaviour in one place. It covers title, description, special
+instructions, byline, credit, copyright, date taken, image type, keywords, people,
+subjects and location.
+
+**In short:** Kupua's way is safer than Kahuna's and slightly slower. The merging it
+does belongs in the backend, but Grid's API leaves every client to do it today.
+
+**What differs.** Grid has no "change just the title" request. Its
+[save endpoint](../../../metadata-editor/app/controllers/EditsController.scala#L155)
+replaces all of an image's saved metadata edits at once, so a client must send the
+whole set. Both clients therefore do the backend's job; they start from different places:
+
+- **Kahuna** takes the combined `metadata` from the image
+  [already held in the page](../../../kahuna/public/js/edits/service.js#L254), however
+  old, [compares it with the original](../../../kahuna/public/js/edits/metadataDiff.js#L4)
+  and treats the differences as the edits. If a colleague has fixed Credit since that
+  copy was loaded, your Description edit can silently undo the fix.
+- **Kupua** [reads the saved edits themselves](../../src/lib/grid-commands.ts#L563)
+  just before saving, changes the one you touched and sends the result. It uses the
+  original only for the current value of a field nobody has edited, and to drop an
+  edit that merely repeats the original.
+
+Kupua is not safer because it calculates better than Grid. It is safer because it
+starts from the database. The combined `metadata` is a search-index copy that can lag
+behind, so even a freshly fetched one could miss an edit saved a moment ago. The risky
+gap shrinks from "since the page loaded this image" to the moment between read and write.
+
+**What it costs.** Three reads before one save: a pre-check (shared by a batch), the
+original metadata, then the saved edits. In [one local comparison](zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#settled-singleton-description-13-december)
+Kupua sent its save after 153 ms and Kahuna after 4 ms; Grid acknowledged them at
+212 ms and 140 ms. That is a single local pair, not a TEST or production figure.
+
+**The fingerprint is something else.** Grid's reply to a save contains the edits it
+stored. If another edit to the same image is active or queued, Kupua remembers a
+summary of them and checks that its next read matches. If not, it tries again, up to
+three reads in total, then declines to save rather than overwrite your own previous
+edit. It exists because metadata-editor's database read is not guaranteed current. The
+price is that a colleague's genuine change in that moment can also stop the save. See
+[Guarded Metadata Succession](#guarded-metadata-succession-19-november-2026).
+
+**What it cannot fix.** Two near-simultaneous saves can still lose one
+([GRID-020](bug-backlog.md#grid-020), reproduced locally). Nor can Kupua stop a stale
+Kahuna tab from overwriting edits made in Kupua.
+
+**Not every edit needs this.** Explicitly adding labels reads no current labels, because
+Grid can add one safely by itself. That is the model to copy. Leases, label removal and
+some collection changes have their own reads; the
+[write contracts](00%20Architecture%20and%20philosophy/mutation-architecture.md#write-contracts-and-conflicts)
+list them.
+
+**What would be better.** Suggestions for Grid, not authorized work:
+
+| Backend change | Fingerprint check | Client merging | People overwriting each other |
+| --- | --- | --- | --- |
+| Make metadata-editor's read always current | Could go | Stays | Still possible |
+| Accept single-field saves: "set this field", "add this keyword" | Could go | Could go | Fixed for different fields, once every client uses it |
+
+Single-field saves are the destination: both faster and more correct. Grid would need to
+distinguish setting a field, blanking it and returning it to the original, and resolve
+"add" and "append" against the original when a field has no saved edit. The always-current
+read is a smaller step at some extra database read cost.
+
+**Until then:** keep the re-read. Dropping it would save tens of milliseconds locally and
+bring back silent data loss. For single-image saves the first two reads could probably be
+combined, saving roughly 20-25 ms in that local trace; measure on TEST before trying.
+
 ### Guarded Metadata Succession (19 November 2026)
 
 Unlike Kahuna's replacement built from an editor's held metadata, Kupua uses
@@ -360,8 +428,9 @@ one more control in an already small note and a recorded need per unconfirmed it
 Retry is not offered by the pill editors yet.
 
 Label edits follow Grid's own rule (signed-in session only, atomic add and remove)
-but, unlike Kahuna, are ordered per image and label and skip a send when the label
-is already present. Kupua re-reads the image before each label write; Kahuna does not.
+but, unlike Kahuna, are ordered per image and label. Explicit adds are sent without
+reading current labels, even if the label is already present. Removals, clears and mixed
+edits read the current labels first; Kahuna does not.
 
 While a publisher-category Rights change is pending, Kupua sends a manual Byline, Credit, Copyright or Image type edit at once, then re-sets that edit once after the derived write instead of making either wait; Kahuna lets the form's copy and the derived write race. The cost is one extra write per such edit and a brief window in which the derived value is visible.
 

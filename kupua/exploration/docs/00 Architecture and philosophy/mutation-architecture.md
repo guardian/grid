@@ -188,12 +188,34 @@ the [legacy inventory](../01%20Research/01-kahuna-editing-inventory.md) maps
 Kahuna's corresponding operations. These safeguards reduce reachable client
 errors; they do not make server read-modify-write atomic across users/tabs.
 
-Compared with Kahuna's use of the loaded selection, Kupua checks captured
-recipients again at Save, then builds whole-map edits from fresh owning
-values. For example, a colleague's Credit correction made after selection but
-before the owning read is preserved when you edit Description. The check is
-not a lock: a change after the read can still be overwritten by Grid's whole-map
-write. Same-tab ordering does not cover another tab or user.
+#### Why an ordinary metadata save reads first
+
+Grid has no "change only this field" request: a save replaces the image's whole
+set of saved edits. Every client must therefore work out that complete set.
+Kupua makes three reads, then one write:
+
+| Read | Source | Purpose |
+| --- | --- | --- |
+| 1. Pre-check, shared by a group | media-api (search index, by ID) | The image still exists and may be edited. |
+| 2. Original metadata, per image | media-api (search index, by ID) | The current value of a field nobody has edited; dropping an edit that merely repeats the original. Also rechecks the edit link. |
+| 3. Saved edits, per image, last | metadata-editor (its database) | The set to change. Unrelated edits are carried over untouched. |
+
+Do not replace read 3 with media-api's composite `metadata` or its copy of the
+saved edits. Both come from the search index, which receives an edit after the
+database does, so even a fresh copy can miss a save made a moment ago.
+
+The **fingerprint** (`metadataWitness` in code) is a separate check, not the merge.
+Grid's reply to a save contains the edits it stored, and Kupua keeps a summary
+while another edit to that image is active or queued. Read 3 of the next edit must
+match it, because metadata-editor's database read is not guaranteed current. After
+three mismatched reads the edit is not sent.
+
+For example, a colleague's Credit correction made after you opened an image is
+preserved when you edit Description. This is not a lock: a change landing between
+read 3 and the write can still be overwritten, and same-tab ordering does not cover
+another tab or user. The merge belongs in the backend; the
+[deviation entry](../deviations.md#ordinary-metadata-saves-read-before-writing-28-december-2026)
+compares Kahuna, records the cost and says which backend change would remove what.
 
 Explicit label adds ask Grid to add the specified members without touching
 unrelated labels. Explicit additions of Labels, Keywords, People and Subjects,

@@ -1188,6 +1188,28 @@ Sources: [image derivation](../../../src/lib/derive-enriched-image.ts),
 [response adapter](../../../src/dal/grid-api-search-adapter.ts),
 [enrichment ownership](<component-detail.md#enrichment-system-libcost-storesenrichment-storets-libderive-enriched-imagets>).
 
+### 6.8 Your edit doesn't undo a colleague's
+
+**Kahuna:** builds a metadata save from the copy of the image already in the page. If a
+colleague corrected Credit after that copy loaded, saving your Description can silently
+put the old Credit back.
+
+**Kupua:** re-reads the image's saved edits just before saving and changes only the field
+you touched, so the colleague's Credit survives. Your own quick successive edits to one
+image are kept in order and checked against each other. If Kupua can't establish a safe
+starting point, it doesn't send the edit and tells you so.
+
+The check adds a fraction of a second before sending. It isn't a lock: two people saving
+the same image at almost the same instant can
+[still lose a change](../bug-backlog.md#grid-020), and Kupua can't protect its edits from
+an out-of-date Kahuna tab. [How it works and what would improve it](../deviations.md#ordinary-metadata-saves-read-before-writing-28-december-2026).
+
+**New endpoints:** **direct** `POST /images/mget` for the pre-check. The re-read and save
+use existing Grid routes.
+
+Sources: [Kupua save commands](../../../src/lib/grid-commands.ts),
+[Kahuna edit service](../../../../kahuna/public/js/edits/service.js).
+
 ---
 
 ## 7. Keyboard, links and interaction polish

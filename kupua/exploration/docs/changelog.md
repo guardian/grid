@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 27 December 2026 - Kahuna E2E copy metadata consistency
+
+Disposable Kahuna image copies ([PR #5414](https://github.com/guardian/grid/pull/5414)) now default their original metadata to the copied effective metadata after scenario overrides, because copied images do not own the source's saved edits. Explicit originals remain available for scenarios that need them. Added Kahuna refresh and saved-override controls and reconciled the comparison harness's upstream scenario registry.
+
 ### 27 December 2026 - Kahuna E2E parity: 167 scenarios passing on Kupua
 
 Adapted Kahuna's title, description, special-instructions, core metadata and keyword scenarios to Kupua's Details and upload controls, retaining permission checks and saved-value assertions. Added Kupua-only draft-preservation scenarios and protected noted scenarios from automatic promotion. Documented the upstream seeded-metadata inconsistency and the controlled revalidation procedure.
