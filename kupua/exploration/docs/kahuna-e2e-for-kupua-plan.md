@@ -202,19 +202,179 @@ so other scenarios may start passing too.
 
 ### Phase 3. More batches, chosen one at a time
 
-| Order | Batch | Choose first |
-| ---: | --- | --- |
-| 1 | Metadata, title and description, special instructions | Saves, multi-image overwrite, denied edits |
-| 2 | Keywords, labels, photoshoot | Add, remove, apply to all, failed save |
-| 3 | Upload | File to searchable image, bad file, batch apply |
-| 4 | Collections, usages | Add, remove, permission, download recorded |
-| 5 | Search | Only result correctness: date bounds, chips, counts |
+**Proposal, 27 December 2026:** this is an ordered queue, not permission to run a batch. Choose and
+obtain approval for one batch at a time under Part 3; reorder or stop as results warrant. A status of
+`untried` below means no status is recorded in [scenarios.json](../../e2e-from-kahuna/scenarios.json),
+not that the scenario will pass. Paths below are relative to `e2e-tests/features/`. The names are exact
+scenario or generated example titles; a shared path applies to every title beneath it.
 
-After batch 1, also write the **first Kupua-only feature**: one file, 3–5 scenarios. It sets the pattern.
+#### 1. Core metadata and ownership (10)
 
-- Describe behaviour a future React Kahuna should keep, in product language. Do not name Kupua components.
-- Reuse Kahuna's step wording wherever it fits.
-- Do not copy the native suite into Gherkin. That suite is faster and stays the home for interface detail.
+Real-service value: date and people edits exercise indexed metadata; multi-image changes test each
+target, while own-upload and mixed-ownership cases test authorization affordances. The ownership tests
+assert controls, not a successful or rejected write. The [single-image feature](../../../e2e-tests/features/single-image/image-metadata.feature),
+[surface feature](../../../e2e-tests/features/surfaces/image-metadata-surfaces.feature),
+[editing steps](../../../e2e-tests/steps/image-metadata/editing.steps.ts) and
+[selection steps](../../../e2e-tests/steps/image-metadata/selection.steps.ts) show the assertions;
+`expectStoredMetadata` polls media-api after indexing, not an independent metadata-editor readback
+([helper](../../../e2e-tests/steps/image-metadata/helpers.ts)).
+
+`single-image/image-metadata.feature`:
+- An editor changes the date taken — `untried`
+- An editor changes the byline — `untried`
+- An editor adds a person to the image — `untried`
+- An editor removes a person from the image — `untried`
+
+`surfaces/image-metadata-surfaces.feature`:
+- My own upload can be edited in the single image view — `untried`
+- My own upload can be edited in the search results panel — `untried`
+- A selection that includes someone else's upload can't be edited without permission — `untried`
+- Editing a differing value overwrites it on every selected image — `untried`
+- An editor applies a person tagged on some selected images to all of them — `untried`
+- A viewer cannot apply a partially tagged person to all selected images — `untried`
+
+#### 2. Keywords across images and uploads (13)
+
+Real-service value: addition, deduplication and removal must preserve other values; partial selection
+and upload apply-all must affect the right images. The read-only case tests permissions. The
+[single-image](../../../e2e-tests/features/single-image/keywords.feature) and
+[surface](../../../e2e-tests/features/surfaces/keywords-surfaces.feature) scenarios specify these
+outcomes; [keyword readback](../../../e2e-tests/steps/keywords/helpers.ts) polls indexed media-api
+values. These cases have not been tried as this batch.
+
+`single-image/keywords.feature`:
+- An image's keywords are shown read-only to a user who cannot edit — `untried`
+- Adding a keyword keeps the image's existing keywords — `untried`
+- Adding comma-separated keywords adds each one, trimmed — `untried`
+- Adding a keyword the image already has does not duplicate it — `untried`
+- An editor removes a keyword — `untried`
+
+`surfaces/keywords-surfaces.feature`:
+- An editor applies a keyword used on some selected images to all of them — `untried`
+- Adding a keyword to several selected images keeps each image's own keywords — `untried`
+- Removing a keyword shared by the selected images removes it from all of them — `untried`
+- Adding comma-separated keywords to an upload adds each one, trimmed — `untried`
+- Removing a keyword from an upload — `untried`
+- Applying one upload's keywords to all current uploads adds them to each — `untried`
+- Keywords removed from the source upload are removed from the others when applied — `untried`
+- Confirming removes every keyword from every current upload — `untried`
+
+#### 3. Photoshoots across images and uploads (10)
+
+Real-service value: set, replace and clear cross a separate metadata-editor path; selected-image and
+upload apply-all operations must reach each target. The [features](../../../e2e-tests/features/single-image/photoshoot.feature)
+and [surfaces](../../../e2e-tests/features/surfaces/photoshoot-surfaces.feature) specify the outcomes;
+[photoshoot helpers](../../../e2e-tests/steps/photoshoot/helpers.ts) check both metadata-editor storage
+and media-api readback. Do not include the `@known-defect` scenarios expecting legacy editable-but-denied
+controls or unsaved apply-all behavior merely because their current status is `untried`.
+
+`single-image/photoshoot.feature`:
+- Saving a new photoshoot updates the image — `untried`
+- Changing an existing photoshoot replaces it — `untried`
+- Saving a blank photoshoot removes it — `untried`
+
+`surfaces/photoshoot-surfaces.feature`:
+- Setting a photoshoot from the search info panel — `untried`
+- Saving a photoshoot for several selected images sets it on each one — `untried`
+- Saving a blank photoshoot for several selected images removes it from each one — `untried`
+- Setting a photoshoot on an upload — `untried`
+- Clearing the photoshoot on an upload removes it — `untried`
+- Applying one upload's photoshoot to all current uploads — `untried`
+- Applying a cleared photoshoot to all current uploads removes it from every upload — `untried`
+
+#### 4. Upload and label propagation (10)
+
+Real-service value: upload completion, bad/oversized files, preset and batch operations cover different
+failure and propagation paths; label changes check stored and indexed values per image
+([label helper](../../../e2e-tests/steps/labels/helpers.ts)). The generic upload scenarios mostly
+assert UI state, not file-to-searchable-image or persisted values: see the
+[upload feature](../../../e2e-tests/features/upload.feature), [upload steps](../../../e2e-tests/steps/upload/upload.steps.ts),
+[current-upload steps](../../../e2e-tests/steps/upload/current-uploads.steps.ts) and
+[batch assertion](../../../e2e-tests/steps/upload/metadata-editor.steps.ts). They must not be reported
+as stronger readback coverage. Label scenarios are in [labels surfaces](../../../e2e-tests/features/surfaces/labels-surfaces.feature).
+
+`upload.feature`:
+- A completed upload becomes an editable image — `untried`
+- An unsupported file type gives a helpful error — `untried`
+- Files above the size limit are skipped with a warning — `untried`
+- Preset labels are applied to all uploads — `untried`
+- Applying a field value to all current uploads in a batch — `untried`
+
+`surfaces/labels-surfaces.feature`:
+- Adding a label to an upload — `untried`
+- Applying one upload's labels to all current uploads — `untried`
+- Labels removed from the first upload are also removed from the others when applied — `untried`
+- Confirming removes every label from all current uploads — `untried`
+- Removing a shared label removes it from every selected image — `untried`
+
+#### 5. Collections (4; decision needed, not a ready batch)
+
+These exercise add/remove and the distinction between collection and metadata-edit permissions against
+real services ([single-image](../../../e2e-tests/features/single-image/collections.feature),
+[surfaces](../../../e2e-tests/features/surfaces/collections-surfaces.feature)). Four worthwhile cases
+do not meet Part 3's minimum: do not pad with picker presentation. Decide whether to authorize an
+exception, defer, or identify other distinct scenarios in the same two files.
+
+`single-image/collections.feature`:
+- Removing an image from a collection takes it out of that collection — `untried`
+- A user without edit metadata permission can remove an image from a collection — `untried`
+
+`surfaces/collections-surfaces.feature`:
+- Adding the selected image to a collection from the info panel — `untried`
+- Removing the selected image from a collection from the info panel — `untried`
+
+**Classification to review, not included:** `A user without edit metadata permission can add an image
+to a collection` and `Choosing a collection adds the image to it` in `single-image/collections.feature`
+are `different` because Kupua uses a pill editor rather than a picker. Both also assert a saved collection;
+the former tests a permission outcome. The reason alone does not establish that those outcomes differ.
+Review the scenario and approved adaptation rules before changing any status or including either one.
+
+#### 6. Date-filtered search results (3; decision needed, not a ready batch)
+
+These examples compare a matching image with an outside-range image on three date fields, rather than
+merely checking a chip or URL ([feature](../../../e2e-tests/features/search/search-date-range.feature)).
+They are not exact-boundary cases. The historical chip-result pilots below already tested a different
+set of search queries. Three cases do not meet Part 3's minimum: defer or explicitly decide on an
+exception or other distinct scenarios, without padding with presentation checks.
+
+`search/search-date-range.feature`:
+- Only images with a "Upload time" date within the custom range are shown — `untried`
+- Only images with a "Date taken" date within the custom range are shown — `untried`
+- Only images with a "Last modified" date within the custom range are shown — `untried`
+
+#### Already covered and remaining gaps
+
+- The current `works` registry includes multi-image label add and partial apply-all; their
+   [feature](../../../e2e-tests/features/surfaces/labels-surfaces.feature) calls the
+   [stored-and-indexed helper](../../../e2e-tests/steps/labels/helpers.ts). It also includes multi-image
+   lease addition, whose [step](../../../e2e-tests/steps/leases/search-panel.steps.ts) polls each image,
+   and mixed-selection rights, whose [step](../../../e2e-tests/steps/rights-and-restrictions/right-and-restrictions.steps.ts)
+   checks each selected image. These scenarios were included in the passing gate above.
+- The `works` lease scenario named `A user without edit permission can edit their own leases` only checks
+   that an add button appears, not a successful edit; the rights mixed-ownership scenarios check button
+   visibility, not a denied backend write ([lease feature](../../../e2e-tests/features/single-image/leases.feature),
+   [rights feature](../../../e2e-tests/features/surfaces/rights-and-restrictions-surfaces.feature)).
+   An actual own-upload write and unauthorized write rejection remain gaps; no suitable existing scenario
+   establishing either was identified in these permission cases.
+- `Editing required metadata for an uploaded image` is `works`, but its
+   [save assertion](../../../e2e-tests/steps/upload/metadata-editor.steps.ts) only checks an OK response,
+   not the saved values. The `untried` `My past uploads are listed` scenario uploads a file and polls
+   the uploader search in its [setup step](../../../e2e-tests/steps/upload/recent-uploads.steps.ts), but
+   then requires Kahuna's past-uploads UI, which Kupua's `different` authorized-upload scenario says is
+   absent. It is not a ready standalone file-to-searchable-image and metadata-readback scenario.
+   The `untried` usage-refresh scenario
+   ([feature](../../../e2e-tests/features/single-image/image-usages.feature)) injects a download usage
+   in its [step](../../../e2e-tests/steps/image-usages/image-usages.steps.ts); it does not prove the
+   real download recorded a usage. The step says the usage service and thrall are not in that stack.
+- The old review's seven chip-result and credit/location pilot passes are historical evidence, not
+   current gate coverage: its referenced pilot file is no longer in the current harness. The
+   [archived record](zz%20Archive/kahuna-e2e-for-kupua-OLD.md) describes their scope. Reconsider
+   result correctness after write batches, without treating chip UI checks as result correctness.
+- The first Kupua-only feature now exists: [metadata drafts](../../e2e-from-kahuna/features/metadata-drafts.feature).
+   Its three `works` entries cover draft preservation and description modes and passed in `run-ddZZfg`
+   after the review repairs. Future
+   Kupua-only features should use product language, reuse Kahuna's wording where appropriate, and leave
+   interface detail to the faster native suite.
 
 ### Phase 4. Tidy up (one session)
 
@@ -227,20 +387,37 @@ After batch 1, also write the **first Kupua-only feature**: one file, 3–5 scen
 ## Part 3. The loop
 
 **One session, one batch, 10–20 scenarios from one or two feature files.** Use one Terra agent. A script,
-not a subagent, summarises results. Use one claude-5.6-sonnet review at the end. No other subagents.
+not a subagent, summarises results. Use one claude-5.6-sonnet review before the final gate. No other subagents.
 
 Permission to run the disposable stack includes its normal generated outputs and caches, including the
 Kahuna dependency install and bundle, sbt staging and target directories, temporary config, and private
 run reports. These may be outside `kupua/`; no separate permission is needed for those routine writes.
 This does not permit editing application or upstream test source, changing safeguards, or committing.
 
+**Previously noted scenarios:** When review of scenarios noted in an earlier batch needs a fresh run
+(for example, after a blocker is resolved), the agent identifies them from the existing notes and
+reads their referenced evidence before proposing them for operator approval. Explain in plain language
+what the scenarios cover, what happened or remains uncertain, why another run is needed, the recommended
+action and its run/gate cost. Ask for a concrete approval, not an unexplained technical choice; if the
+evidence is missing, say so. The operator may approve one additional dedicated `--grep` run for those
+scenarios. Prepare the needed adapters first; run it before the new batch's test run. It
+does not use the batch's three runs, count as a new batch or add a gate. Review its results and change
+notes/statuses by hand only when justified; retain unresolved notes. Adapter or locator changes from
+revalidation still go through the normal cold review and `check` before the single final gate, which
+includes any newly promoted scenarios. Promoting a previously noted scenario is not by itself a real
+product defect for the two-batch stop rule. If no fresh run is needed, do not run one; ask before any
+additional revalidation run.
+
 1. **Check.** Run `check`. Deal with stale steps first. New Kahuna scenarios simply join the untried list.
 2. **Choose.** Prefer scenarios that save something, involve permissions, or cover several images. Skip pure
    appearance. Show the operator the list and wait for a yes.
 3. **Write everything before booting.** Read the Kahuna steps and Kupua's components, then write all the
    overlays and tagged steps for the batch.
-4. **Run the batch once, then fix.** At most **three** stack runs. Two failed attempts at the same step means
-   leave the scenario untried, add a one-line note and move on.
+4. **Run the batch once, then fix.** At most **three** stack runs. For an untried scenario, two failed attempts
+   at the same step means leave it untried, add a one-line note and move on. The note must say what blocked
+   or limited the result, what needs review or revalidation, and reference the relevant issue or retained run.
+   Put details too long for the note in the owning backlog/evidence document, not only the session worklog;
+   never put private data in either place.
 5. **Sort each remaining failure:**
 
    | Cause | Action |
@@ -248,10 +425,27 @@ This does not permit editing application or upstream test source, changing safeg
    | Our locator or gesture is wrong | Fix it |
    | The product differs on purpose | Mark `different`, with a reason |
    | Kupua looks broken | Reproduce once by hand or in a probe, then add it to the bug backlog. Do not fix it here |
-   | Kahuna's test looks wrong | Note it for the Grid team. Do not work around it |
+   | Kahuna's test looks wrong | Record or update a `KAH-E2E-NNN` issue in the [bug backlog](bug-backlog.md#kahuna-e2e-suite-issues); do not work around it |
 
-6. **Protect.** Run the gate once: every `works` scenario plus the new ones.
-7. **Review.** One cold review asking only: *could any of these pass while Kupua is broken?* One fix pass, then stop.
+   For an upstream test issue, document expected and observed behavior, reproduction, affected scenarios,
+   evidence and uncertainty. Leave affected scenarios untried with a note referencing the issue unless a
+   different status is justified; do not edit upstream tests in this loop.
+
+6. **Review.** After establishing the batch passes and sorting remaining failures, get one cold review asking only:
+   *could any of these pass while Kupua is broken?* Make one fix pass, then run `check`. Any additional batch run
+   needed to validate the fixes counts toward the three-run batch limit; ask before exceeding it.
+7. **Protect.** Run the final full gate once: every `works` scenario plus the new ones. Do not silently edit code
+   after this gate. If a subsequent fix changes code, report it and obtain permission for another full gate; the
+   earlier gate does not validate the changed code.
+
+   If a scenario already marked `works` before this batch fails in the gate, preserve the original result and
+   inspect its retained failure trace, including network events and DOM snapshots, before rerunning. Report any
+   unavailable trace evidence. Inspect the failing step and changed dependencies; do not assume either a regression
+   or a flake. One extra disposable-stack `--grep` rerun is pre-authorized for the failing existing `works`
+   scenario or scenarios, in a single run. It is diagnostic, not an automatic retry: do not weaken assertions,
+   increase timeouts or change statuses to conceal the failure. Report the original gate failure and diagnostic
+   result separately. A passing diagnostic suggests intermittency but does not make the full gate pass or prove
+   the change unrelated. Ask before any further stack run.
 8. **Report** in ten lines: new passes, real bugs, differences needing a decision, totals, and whether another batch is worth it.
 
 **Stop doing batches** when two in a row find no real defect. After that, run `check` when merging `main`, and
@@ -279,6 +473,14 @@ the gate before significant Kupua releases.
 
 > Read Parts 1 and 3 of `kupua/exploration/docs/kahuna-e2e-for-kupua-plan.md`, then the Phase 2 list [or:
 > Phase 3, batch N]. This message confirms the task, so skip the fresh-agent questions. Run the loop once.
-> You may run the disposable Grid stack up to four times: three for the batch and one for the gate, including
-> its normal generated outputs and caches outside `kupua/`. Do not edit `e2e-tests/` or `kupua/src/`, and
-> do not commit. Finish with the ten-line report.
+> You may run the disposable Grid stack up to five times: three for the batch, one for the final gate and, only
+> if an existing `works` scenario fails that gate, one diagnostic `--grep` rerun after inspecting the retained
+> trace. When needed, identify previously noted scenarios needing revalidation and read their referenced evidence.
+> For my approval, explain what they cover, what happened or is uncertain, why rerun them, your recommendation
+> and the run/gate cost in plain language; ask for a concrete decision and say if evidence is missing.
+> You may then run one dedicated revalidation `--grep` after preparation and before the batch run. It does not
+> use the batch's three runs or add another gate. Include revalidation adapter/locator changes in the normal cold
+> review and `check`, and any justified promotions in the single final gate. A promotion alone is not a real
+> product defect for the two-batch stop rule. This makes at most six runs, not six by default.
+> This includes normal generated outputs and caches outside `kupua/`. Do not edit `e2e-tests/` or `kupua/src/`,
+> and do not commit. Finish with the ten-line report.

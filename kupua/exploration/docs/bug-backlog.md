@@ -17,7 +17,7 @@ synthetic direct-TEST reproduction and verification passed, but natural-workflow
 
 ## At a Glance
 
-**Latest intake: 26 December 2026.** Existing entries retain their cited verification dates.
+**Latest intake: 27 December 2026.** Existing entries retain their cited verification dates.
 The tables below list open defects,
 approval/integration/review tasks or explicit residuals; completed bounded repairs and verification are listed separately.
 A remaining task does not undo a completed sub-fix. Source-only findings still need their proposed
@@ -96,6 +96,60 @@ KUP-011 has no closure evidence from continuity work and remains separately scop
 - **Record and link evidence:** After adapting read-only row locators, the unchanged newest-first, download title, four print/digital title examples, relative-time and exact-tooltip, and no-URI/no-link checks passed. The frontend-reference `href` check passed, but the story then stopped on a Kahuna-specific icon-element locator; it did not reach its new-tab assertions. Kupua uses an inline SVG and adds `noreferrer` to `rel="noopener"`; the original story expects a Kahuna custom icon and exact `rel="noopener"`. This is a test/markup difference, not evidence of an incorrect destination or a reason to remove the extra privacy protection. [Row-trial details](zz%20Archive/kahuna-e2e-for-kupua-OLD.md#usages-read-only-row-trial).
 - **Evidence limits:** The original 17-example run opened Kupua's subsection but stopped at Kahuna-specific DOM locators. Per-group collapse remains source-supported, not browser-confirmed; whether versions are represented elsewhere is also unverified. The icon, new-tab and exact-`rel` checks have not all reached their original assertions. These are disposable-fixture observations, not production-incidence evidence.
 - **Disposition:** OPEN parity finding, recorded at the operator's request. Compare meaningful single-image outcomes with Kahuna while preserving Kupua's additional multi-image Usages summary. Photo Sales and deleting usages are separately out of scope. This entry does not authorize product changes.
+
+### Kahuna E2E Suite Issues
+
+| ID | Topic | Status | Scope |
+| --- | --- | --- | --- |
+| [KAH-E2E-001](#kah-e2e-001) | Seeded image metadata can disagree with its original and saved edits | Open; inconsistent fixture state observed in a passing Kahuna scenario | E2E fixture integrity; impact on Kahuna tests still under investigation |
+
+#### KAH-E2E-001
+**A seeded image can have indexed metadata that does not follow from its original metadata and saved edits.**
+
+For an ordinary settled image, Grid's effective `metadata` is the original plus its saved
+`userMetadata` overrides. A test may deliberately model index lag, but should establish that state
+explicitly. The following illustrates the observed inconsistency; `Beach` is a placeholder:
+
+| Field | Fixture value |
+| --- | --- |
+| `originalMetadata.keywords` | `Beach` |
+| Saved keyword override | None |
+| Indexed `metadata.keywords` | `Harbour` |
+
+With no saved override, a metadata refresh reconstructs `Beach`, not `Harbour`. The shared
+[copy helper](../../../e2e-tests/setup/seed-image.ts#L34) clears copied user metadata and merges
+scenario overrides into indexed metadata without updating the original; the
+[keyword setup](../../../e2e-tests/steps/keywords/helpers.ts#L28) uses this path.
+[Thrall's refresh](../../../thrall/app/lib/elasticsearch/ElasticSearch.scala#L839) rebuilds the
+effective metadata from the original and saved overrides.
+
+**Why a green test is not sufficient:** In a passing Kahuna keyword scenario, the pre-save image
+response contained indexed `Harbour`, a different original keyword and no keyword override in the
+returned image. Kahuna saved `Harbour` and `Coastline`, and the scenario passed. The test therefore
+passes despite an inconsistent starting state; it does not prove a Kahuna production defect.
+The owning metadata-editor record was not independently read in that capture. An intentionally
+stale fixture or a genuine stored override is a different case and must not be 'corrected' blindly.
+
+**Next:** Establish a Kahuna-only failing-first fixture/refresh witness and a valid saved-override
+control, complete the suite inventory, then design and validate a proportionate fix. Do not weaken
+assertions or claim every caller is affected. [Detailed evidence, inventory and run guidance](bug-reproduction-evidence.md#kah-e2e-001-fixture-investigation)
+include the controlled comparison that exposed this issue in another frontend.
+
+**Kupua impact:** In separate disposable runs using the inconsistent fixture above, both frontends'
+pre-save image responses contained indexed `Harbour` and a different original keyword. On save,
+[Kahuna](../../../kahuna/public/js/edits/service.js#L253) builds from `image.data.metadata` already
+held in its image object; the trace does not establish exactly when that object was last refreshed.
+It saved `Harbour, Coastline`. [Kupua](../../src/lib/grid-commands.ts#L563) requests the image's
+`originalMetadata`, then the metadata-editor's stored overrides before constructing its PUT. Its
+recorded owning response had no keyword override, so it saved `Beach, Coastline` in the illustrative
+example. Both PUTs returned 200. If a saved override really contains `Harbour`, Kupua uses that
+override; the original does not always win.
+
+This difference made the same seeded scenario pass in Kahuna and fail in Kupua; aligning the fixture
+made the affected Kupua keyword scenarios pass. The later owning read can help preserve an edit absent
+from an older displayed image, but the reads are not guaranteed fresh or atomic with the PUT, and a
+concurrent edit can still be lost ([GRID-020](#grid-020)). That concurrency example is a risk, not a
+failure established by these fixture runs. See the [controlled evidence](bug-reproduction-evidence.md#controlled-comparison-and-limits).
 
 ### Legacy Comparison Findings
 
@@ -259,7 +313,7 @@ An image can be both a parent and a child. The generic legacy `original-media-id
 | [GRID-042](#grid-042) | Indexed and by-ID image reads lack a comparable document revision | Open; source-confirmed contract gap, out-of-order example not reproduced | Separate backend follow-up; Kupua mitigates identifiable stale handoffs |
 
 <details>
-<summary>Completed bounded repairs and verification: 66 IDs</summary>
+<summary>Completed bounded repairs and verification: 69 IDs</summary>
 
 | Group | Completed IDs |
 | --- | --- |
@@ -299,6 +353,7 @@ An image can be both a parent and a child. The generic legacy `original-media-id
 | Preset label warning after a read-only upload recheck | [KUP-068](#kup-068) |
 | Lifecycle warnings reconcile with fresh exact reads | [KUP-071](#kup-071) |
 | Accepted uploads that finish beyond the old observation window | [KUP-062](#kup-062) |
+| Fresh selection lease warning with a stale search index | [KUP-077](#kup-077) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
 | Grid awaits syndication persistence/publication and Thrall's projection update | [GRID-009](#grid-009), [GRID-013](#grid-013) |
@@ -327,6 +382,17 @@ KUP-035 is DONE for default-collapsed chip rendering; intentional large expansio
 an accepted cost, not an open repair requirement.
 
 ### Completed Kupua Details
+
+#### KUP-077
+
+**A stale multi-image selection can omit the syndication-overwrite warning.**
+
+- **Controlled local reproduction, 27 December:** Two disposable images were searchable without leases. Search-index refresh was then paused on the disposable stack, and a deny-syndication lease was saved through Kupua on one image. Once the real-time by-ID read showed it, a separate browser selected both images. Kahuna's by-ID selection read saw the lease and its add-allow action warned; its write was intercepted and the confirmation dismissed. Kupua's search and selection reads still had empty lease arrays: its panel showed no deny lease and its add-allow action produced no warning. In two controlled runs (`run-tyQdHy`, `run-Sbe54C`), the original deny lease remained on the first image, the second acquired an allow lease, and the latter run showed Activity's `Not saved` feedback. The writer had not yet visibly shown the original save as complete at the stale observation. A further controlled run (`run-NLEKDv`) did not observe a second-image write within its 15-second bound; its partial-outcome assertion failed, so do not treat partial application as inevitable.
+- **Positive control:** In `run-Sbe54C`, after restoring and refreshing the index, a fresh Kupua browser selected the same images and displayed the overwrite warning. This does not prove behavior under every concurrent update.
+- **Ordinary local timing:** Five real UI saves with normal refresh yielded first-observed by-ID-to-selection-read gaps of approximately 169–737 ms, using paired polling with a 50 ms delay between attempts. In all five, the reloaded second page showed the lease after selecting; no naturally timed missing warning was observed. These are coarse local samples, not exact refresh durations or production incidence estimates. The first sample used a separate run (`run-sHDQql`); the other four used `run-NLEKDv`.
+- **Mechanism and scope:** [Kupua's lease editor](../../src/components/LeaseEditor.tsx#L73) decides whether to ask from the selected images it has; the [selection read](../../../media-api/app/lib/elasticsearch/ElasticSearch.scala#L1271) was search-backed. [Kahuna](../../../kahuna/public/js/leases/leases.js#L299) re-reads selected images by ID. Kupua's [per-image preflight](../../src/lib/grid-commands.ts#L377) blocked replacement of the existing unapproved syndication lease in these runs, but did not make the two-image batch atomic. This is not a demonstrated silent overwrite or a server-side atomicity guarantee.
+- **Disposition:** FIXED locally: commit `7fd93e1a3b` makes `POST /images/mget` a realtime multi-get; `3e4d5dc08e` holds the Kupua-side changes. In disposable-stack rerun `run-RtJFMD`, Kupua showed the deny lease and warned while search remained stale, both stored leases remained unchanged after dismissal, and the fresh-index warning control passed. The existing Kahuna scenario starts with an established lease and may still need search-ready fixture setup.
+- **Residual:** Source reading indicates images already held by an open page are not automatically re-read when another user changes them, so a later change can remain unseen until something reloads them; this is not reproduced and is not fixed. Per-image preflight still blocks replacing an unapproved syndication lease; whole-batch atomicity is not claimed.
 
 <a id="dependency-unresolved"></a>
 

@@ -20,6 +20,7 @@
     "test:e2e": "playwright test",
     "test:e2e:kahuna": "node e2e-from-kahuna/run.mjs",
     "test:e2e:kahuna:check": "node e2e-from-kahuna/check.mjs",
+    "test:e2e:kahuna:unit": "node --test e2e-from-kahuna/*.test.mjs",
     "test:e2e:kahuna:report": "node e2e-from-kahuna/run.mjs --report",
     "test:measurement": "playwright test --config playwright.measurement.config.ts",
     "test:e2e:full": "./scripts/run-e2e.sh",

@@ -24,6 +24,10 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 27 December 2026 - Kahuna E2E parity: 167 scenarios passing on Kupua
+
+Adapted Kahuna's title, description, special-instructions, core metadata and keyword scenarios to Kupua's Details and upload controls, retaining permission checks and saved-value assertions. Added Kupua-only draft-preservation scenarios and protected noted scenarios from automatic promotion. Documented the upstream seeded-metadata inconsistency and the controlled revalidation procedure.
+
 ### 27 December 2026 - [E2E find] Read selected images live by ID
 
 `POST /images/mget` is now one realtime multi-get by ID, like `GET /images/:id`, instead of a

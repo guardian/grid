@@ -1,4 +1,5 @@
 import type { Page, Response } from '@playwright/test';
+import { E2E_USAGE_INSTRUCTIONS } from '../../../e2e-tests/setup/config.ts';
 import { expect } from '../../../e2e-tests/steps/setup.ts';
 import type { TestContext } from '../../../e2e-tests/steps/setup.ts';
 import {
@@ -7,7 +8,8 @@ import {
   revealEditButton,
   specialInstructionsRegion,
 } from '../../../e2e-tests/steps/special-instructions/helpers.ts';
-import { When } from '../lib/bdd.ts';
+import { Then, When } from '../lib/bdd.ts';
+import { kupuaImageMetadataPanel, waitForMetadataAuthority } from '../lib/panel.ts';
 
 // Kupua's editor says "Commit" and "Cancel Special instructions".
 const action = (page: Page, verb: 'Commit' | 'Cancel') =>
@@ -33,6 +35,30 @@ async function expectSaveAccepted(page: Page, testContext: TestContext, save: ()
     expect(response.ok(), `saving the special instructions of ${ids![index]}: ${await response.text()}`).toBeTruthy();
   }
 }
+
+Then('the special instructions section shows the usage instructions', async ({ page }) => {
+  const field = kupuaImageMetadataPanel(page).getByRole('term')
+    .filter({ hasText: /^\s*Usage instructions\s*$/ }).locator('..');
+  await expect(field.getByText(E2E_USAGE_INSTRUCTIONS.text, { exact: true })).toBeVisible();
+});
+
+Then(/^the special instructions section does not invite me to (?:add instructions|edit them)$/, async ({ page, testContext }) => {
+  await waitForMetadataAuthority(page, testContext.specialInstructions.imageIds ?? []);
+  const region = specialInstructionsRegion(page);
+  await expect(region).toBeVisible();
+  await revealEditButton(region);
+  await expect(editButton(region)).toBeHidden();
+  await expect(region.getByRole('button', { name: /^(Add|Edit all) Special instructions$/ })).toHaveCount(0);
+});
+
+Then('the edit special instructions button is {shownOrNot}', async ({ page, testContext }, shown: boolean) => {
+  if (!shown) await waitForMetadataAuthority(page, testContext.specialInstructions.imageIds ?? []);
+  const region = specialInstructionsRegion(page);
+  await expect(region).toBeVisible();
+  await revealEditButton(region);
+  if (shown) await expect(editButton(region)).toBeVisible();
+  else await expect(editButton(region)).toBeHidden();
+});
 
 When('I enter {string} and save the special instructions', async ({ page, testContext }, text: string) => {
   await editorTextbox(specialInstructionsRegion(page)).fill(text);

@@ -1,6 +1,31 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '../../../e2e-tests/steps/setup.ts';
 
+export const pillField = (scope: Page | Locator, label: string) =>
+  scope.getByRole('term').filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) }).locator('..');
+
+export const searchPill = (field: Locator, value: string) =>
+  field.getByRole('button', { name: value, exact: true }).and(field.locator('[data-search-pill]'));
+
+export const editablePill = (field: Locator, value: string) =>
+  field.locator('[data-editable-pill]').filter({
+    has: field.page().getByRole('button', { name: value, exact: true }).and(field.page().locator('[data-search-pill]')),
+  });
+
+export const applyPillToAll = (field: Locator, value: string) =>
+  editablePill(field, value).getByRole('button', { name: `Apply ${value} to all selected images`, exact: true });
+
+export const removePill = (field: Locator, value: string, multiple = false) =>
+  editablePill(field, value).getByRole('button', { name: `Remove ${value}${multiple ? ' from all selected images' : ''}`, exact: true });
+
+export async function addPill(field: Locator, noun: string, value: string): Promise<void> {
+  await field.getByRole('button', { name: `Add ${noun}`, exact: true }).click();
+  const input = field.getByLabel(`New ${noun}`, { exact: true });
+  await input.fill(value);
+  await field.getByRole('button', { name: `Commit new ${noun}`, exact: true }).click();
+  await expect(input).toBeHidden();
+}
+
 export const uploadPillField = (job: Locator, field: 'labels' | 'keywords') =>
   job.locator(`[data-measured-field="${field}"]`);
 

@@ -17,6 +17,7 @@ Grid E2E stack. It refuses to reuse one that is already running, and it serves t
 | `... -- --all` | Every scenario not marked `unsupported` |
 | `... -- --quick` / `--trace` / `--video` / `--list` | Short timeouts / keep all traces / record videos / list without booting |
 | `npm --prefix kupua run test:e2e:kahuna:check` | Static check, no stack |
+| `npm --prefix kupua run test:e2e:kahuna:unit` | Harness regression checks, no stack |
 | `npm --prefix kupua run test:e2e:kahuna:report` | Open the latest available HTML report, no stack |
 
 To run the full gate with videos and traces, then open its report:
@@ -61,8 +62,12 @@ without HTML reports cannot be opened by the report command.
 
 Every status with a reason says why. Write "yet" in the reason when the feature is planned, so it
 can be found again. When it is built, run it with `--grep` and change the status by hand:
-`--record` never changes `different` or `unsupported`.
-An untried entry may have a `note` explaining why it was left untried; the note does not change its status.
+`--record` never changes `different`, `unsupported`, or entries with a `note`. An untried entry may
+have a `note` explaining what blocked or limited it, what needs review or revalidation, and the relevant
+issue or retained run. Put longer explanations in the owning backlog/evidence document, not only the
+session worklog; never include private data. Review the note and referenced evidence, then change it by
+hand when resolved. The [batch loop](../exploration/docs/kahuna-e2e-for-kupua-plan.md#part-3-the-loop)
+explains how to present any decision to the operator.
 
 ## Layout
 
@@ -87,9 +92,20 @@ An untried entry may have a `note` explaining why it was left untried; the note 
 3. Run `check`, then the scenario with `--grep`. Once it passes, set it to `works`, or mark a
    run's passes with `check -- --record <run folder>/report.json`.
 
+Only record a reviewed run against the normal fixture and current harness. Reports do not prove
+their fixture provenance: never bulk-record a temporary or experimental run. Noted scenarios are
+listed for manual review and are not changed by `--record`.
+
 `check` reports new, removed, reworded and retagged scenarios, tagged steps that match nothing,
 overlay exports that no longer exist, and upstream files that changed under a replacement. After
 reviewing them, accept with `check -- --update`; recording a run does not accept them.
+
+For seeded edits, check that the intended starting values agree with the original metadata and
+owning overrides, not just the indexed display. A matching readback can predate a no-op action;
+where a save was dispatched, establish that it settled before relying on that readback. Do not
+require a write for a genuine no-op or silently rewrite an upstream fixture to make a test pass.
+The [fixture investigation](../exploration/docs/bug-backlog.md#kah-e2e-001) records the scope and
+limits of this distinction.
 
 ## Rules for honest replacements
 
@@ -107,6 +123,7 @@ reviewing them, accept with `check -- --update`; recording a run does not accept
 | `✎` | `Edit <field heading>`, e.g. `Edit By` |
 | `Edit byline`, `Edit date taken` etc. | `Edit <field heading>` |
 | `Add people to image` | `Add person` |
+| `Save` / `Remove person` / `Apply person to all` in list editors | `Commit new person` / `Remove <value>` / `Apply <value> to all selected images` (same controls for pill fields) |
 | `Save` / `Cancel` in field editors | `Commit <field>` / `Cancel <field>` |
 | `Save new label` / `keyword`, `Close` | `Commit new …` / `Cancel new …` (upload pills) |
 | `Add label to image`, `Add keywords to image` | `Add label`, `Add keyword` |
@@ -131,3 +148,13 @@ an input, and the upload prompt names "the Grid".
 `GRID_E2E_SEARCH_LINK_READINESS` waited for rendered results instead of Kahuna's search request.
 Enabling it everywhere could let "no search was run" checks pass vacuously, so it stays in the
 `archive/kahuna-e2e-hooks` branch.
+
+### Upstream test issues
+
+Record suspected or confirmed Kahuna suite and fixture issues in the
+[bug backlog](../exploration/docs/bug-backlog.md#kahuna-e2e-suite-issues) as `KAH-E2E-NNN`.
+Check for an existing entry first; include expected and observed behavior, reproduction, affected
+scenarios, evidence, and what remains unverified. Leave affected scenarios untried with a note
+referencing the issue unless their status is otherwise justified. Do not work around a suspected
+test defect or edit upstream tests as part of this loop. The keyword fixture issue is
+[KAH-E2E-001](../exploration/docs/bug-backlog.md#kah-e2e-001).

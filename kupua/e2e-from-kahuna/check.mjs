@@ -179,6 +179,27 @@ function summary(scenarios, listed) {
   return `${listed.length} scenarios: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')}`;
 }
 
+export function recordTests(scenarios, listed, tests) {
+  const held = [];
+  for (const { key, test } of tests) {
+    const current = listed.find(s => s.key === key);
+    if (!current) continue;
+    const entry = scenarios[key] ??= { hash: current.hash };
+    if (entry.status === 'different' || entry.status === 'unsupported') continue;
+    const outcome = test.results.at(-1)?.status;
+    const reason = test.annotations?.find(a => a.type === 'skip')?.description;
+    if (Object.hasOwn(entry, 'note')) {
+      if (outcome === 'passed' && test.expectedStatus === 'passed' || outcome === 'skipped' && reason && !entry.status) held.push(key);
+      continue;
+    }
+    if (outcome === 'passed' && test.expectedStatus === 'passed') {
+      entry.status = 'works';
+    }
+    if (outcome === 'skipped' && reason && !entry.status) Object.assign(entry, { status: 'unsupported', reason });
+  }
+  return held;
+}
+
 function main(args) {
   const scratch = mkdtempSync(join(tmpdir(), 'kupua-kahuna-check-'));
   const env = {
@@ -189,24 +210,11 @@ function main(args) {
     const listed = listScenarios(env);
     const status = readStatus();
     const replacements = checkReplacements();
+    let held = [];
 
     if (args[0] === '--record') {
       const tests = reportTests(JSON.parse(readFileSync(resolve(args[1]), 'utf8')));
-      for (const { key, test } of tests) {
-        const current = listed.find(s => s.key === key);
-        if (!current) continue;
-        // Existing hashes are left alone, so recording a run never accepts an upstream change.
-        const entry = status.scenarios[key] ??= { hash: current.hash };
-        // Leaving `different` or `unsupported` is a deliberate hand edit, even if it passes.
-        if (entry.status === 'different' || entry.status === 'unsupported') continue;
-        const outcome = test.results.at(-1)?.status;
-        if (outcome === 'passed' && test.expectedStatus === 'passed') {
-          entry.status = 'works';
-          delete entry.note;
-        }
-        const reason = test.annotations?.find(a => a.type === 'skip')?.description;
-        if (outcome === 'skipped' && reason && !entry.status) Object.assign(entry, { status: 'unsupported', reason });
-      }
+      held = recordTests(status.scenarios, listed, tests);
       writeStatus(status);
     }
 
@@ -227,6 +235,7 @@ function main(args) {
     report('Reworded or retagged scenarios (check their status)', changed.map(s => s.key));
     report('Upstream files changed under a Kupua replacement (re-check it)', upstreamChanged.map(([path]) => path));
     report('Overlay problems', replacements.problems);
+    report('Not recorded: existing notes require review', held);
     const unused = unusedSteps(env);
     report('Tagged steps that match nothing', unused);
     console.log(`\n${summary(status.scenarios, listed)}`);

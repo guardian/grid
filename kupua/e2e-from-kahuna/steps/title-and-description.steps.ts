@@ -2,16 +2,20 @@
  * Kahuna's title and description steps with Kupua's locators; the locators are private
  * upstream, so each step using them is repeated here. Its title editor is a textarea.
  */
-import type { Locator, Page, Response } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import type { Locator, Page, Request, Response } from '@playwright/test';
 import { expect } from '../../../e2e-tests/steps/setup.ts';
 import type { TestContext } from '../../../e2e-tests/steps/setup.ts';
 import { DOMAIN } from '../../../e2e-tests/setup/constants.ts';
 import { imageMetadata } from '../../../e2e-tests/steps/utils/api/media-api.ts';
-import { Then, When } from '../lib/bdd.ts';
-import { kupuaImageMetadataPanel } from '../lib/panel.ts';
+import { PLAIN_IMAGE } from '../../../e2e-tests/steps/utils/single-image.ts';
+import { showForSelection } from '../../../e2e-tests/steps/utils/search-selection.ts';
+import { Given, Then, When } from '../lib/bdd.ts';
+import { kupuaImageMetadataPanel, waitForMetadataAuthority } from '../lib/panel.ts';
 
 type Field = 'title' | 'description';
 const LABELS: Record<Field, string> = { title: 'Title', description: 'Description' };
+const watchedSaves = new WeakMap<Page, { requests: string[]; listener: (request: Request) => void }>();
 
 const asField = (field: string): Field => {
   if (field !== 'title' && field !== 'description') throw new Error(`Expected "title" or "description", got "${field}"`);
@@ -20,14 +24,15 @@ const asField = (field: string): Field => {
 
 const titleRegion = (page: Page) => page.getByRole('region', { name: 'Title', exact: true });
 const metadataLine = (page: Page, field: Field) =>
-  kupuaImageMetadataPanel(page).locator('[data-metadata-field]')
-    .filter({ has: page.getByRole('term').filter({ hasText: new RegExp(`^\\s*${LABELS[field]}\\s*$`) }) });
+  kupuaImageMetadataPanel(page).getByRole('term')
+    .filter({ hasText: new RegExp(`^\\s*${LABELS[field]}\\s*$`) }).locator('..');
 const shownValue = (page: Page, field: Field) =>
   metadataLine(page, field).getByRole('definition').filter({ hasText: /\S/ });
 const editButton = (page: Page, field: Field) =>
   metadataLine(page, field).getByRole('button', { name: `Edit ${LABELS[field]}`, exact: true, includeHidden: true });
 const editor = (page: Page, field: Field) => metadataLine(page, field).getByRole('textbox');
-const editorButton = (page: Page, field: Field, name: string) => metadataLine(page, field).getByRole('button', { name });
+const editorButton = (page: Page, field: Field, name: string) =>
+  metadataLine(page, field).getByRole('button', { name: `${name === 'Save' ? 'Commit' : name} ${LABELS[field]}`, exact: true });
 const preview = (page: Page, field: Field) => metadataLine(page, field).locator(`.image-info__${field}-preview`);
 const descriptionOption = (page: Page, option: string) =>
   metadataLine(page, 'description').getByRole('radio', { name: option, includeHidden: true });
@@ -35,7 +40,7 @@ const descriptionOption = (page: Page, option: string) =>
 const anyDescriptionOption = (page: Page, option: string) => descriptionOption(page, option)
   .or(metadataLine(page, 'description').getByRole('button', { name: option, exact: true, includeHidden: true }));
 const descriptionOptionLabel = (page: Page, option: string) =>
-  metadataLine(page, 'description').locator('gr-radio-list label').filter({ hasText: option });
+  metadataLine(page, 'description').locator('label').filter({ hasText: option });
 
 async function openEditor(page: Page, field: Field): Promise<void> {
   await metadataLine(page, field).hover();
@@ -143,6 +148,97 @@ async function editField(
   }
 }
 
+Given(
+  '{int} images with different titles and different descriptions are shown in search results',
+  async ({ page, seedImage, testContext }, count: number) => {
+    const token = `e2e${randomBytes(6).toString('hex')}`;
+    const ids: string[] = [];
+    for (let index = 1; index <= count; index++) {
+      const metadata = { title: `Title ${index} ${token}`, description: `Description ${index} ${token}` };
+      ids.push(await seedImage(PLAIN_IMAGE._source, {
+        metadata, originalMetadata: { ...PLAIN_IMAGE._source.metadata, ...metadata }, uploadTime: new Date().toISOString(),
+      }));
+    }
+    testContext.imageTitleAndDescription.imageIds = ids;
+    testContext.imageId = ids[0];
+    await showForSelection(page, testContext, ids, token);
+  },
+);
+
+Given(
+  '2 images with the descriptions {string} and {string} are shown in search results',
+  async ({ page, seedImage, testContext }, first: string, second: string) => {
+    const token = `e2e${randomBytes(6).toString('hex')}`;
+    const ids: string[] = [];
+    for (const description of [first, second]) {
+      const metadata = { title: `Title ${token}`, description };
+      ids.push(await seedImage(PLAIN_IMAGE._source, {
+        metadata, originalMetadata: { ...PLAIN_IMAGE._source.metadata, ...metadata }, uploadTime: new Date().toISOString(),
+      }));
+    }
+    testContext.imageTitleAndDescription.imageIds = ids;
+    testContext.imageId = ids[0];
+    await showForSelection(page, testContext, ids, token);
+  },
+);
+
+When(/^I start editing the (title|description) and enter "(.*)"$/, async ({ page }, field: string, value: string) => {
+  const selected = asField(field);
+  await openEditor(page, selected);
+  await fillEditor(page, selected, value);
+});
+
+Given('I watch for metadata saves', async ({ page, testContext }) => {
+  const ids = seededImageIds(testContext);
+  const requests: string[] = [];
+  const listener = (request: Request) => {
+    const url = new URL(request.url());
+    if (request.method() === 'PUT' && url.hostname === `media-metadata.${DOMAIN}` &&
+        ids.some(id => url.pathname === `/metadata/${id}/metadata`)) requests.push(url.pathname);
+  };
+  watchedSaves.set(page, { requests, listener });
+  page.on('request', listener);
+});
+
+Then('no metadata save has been sent', async ({ page }) => {
+  const watched = watchedSaves.get(page);
+  if (!watched) throw new Error('Metadata saves were not being watched');
+  page.off('request', watched.listener);
+  watchedSaves.delete(page);
+  expect(watched.requests).toEqual([]);
+});
+
+When('I reload with an unfinished edit', async ({ page }) => {
+  const warning = page.waitForEvent('dialog').then(async dialog => {
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.accept();
+  });
+  await Promise.all([warning, page.reload()]);
+});
+
+Then(/^the stored (title|description) is still "(.*)"$/, async ({ page, testContext }, field: string, value: string) => {
+  await expectStoredValues(page, testContext, asField(field), [value]);
+});
+
+When(/^I cancel the open (title|description) editor$/, async ({ page }, field: string) => {
+  const selected = asField(field);
+  await editorButton(page, selected, 'Cancel').click();
+  await expect(editor(page, selected)).toBeHidden();
+});
+
+When('I choose the {string} description option', async ({ page }, option: string) => {
+  await descriptionOptionLabel(page, option).click();
+  await expect(descriptionOption(page, option)).toBeChecked();
+});
+
+When('I enter {string} in the open description editor', async ({ page }, value: string) => {
+  await fillEditor(page, 'description', value);
+});
+
+When('I save the open description editor', async ({ page, testContext }) => {
+  await expectSavesAccepted(page, testContext, () => editorButton(page, 'description', 'Save').click());
+});
+
 Then('I see {string} as the description', async ({ page }, description: string) => {
   await expect(shownValue(page, 'description')).toHaveText(description);
 });
@@ -156,7 +252,8 @@ Then('I see an edit button for the title and for the description', async ({ page
   await expectEditButton(page, 'description', true);
 });
 
-Then('I do not see an edit button for the title or for the description', async ({ page }) => {
+Then('I do not see an edit button for the title or for the description', async ({ page, testContext }) => {
+  await waitForMetadataAuthority(page, seededImageIds(testContext));
   await expectEditButton(page, 'title', false);
   await expectEditButton(page, 'description', false);
 });
@@ -270,9 +367,9 @@ When(
   'I enter the description {string} with the {string} option and save',
   async ({ page, testContext }, description: string, option: string) => {
     await openEditor(page, 'description');
-    await fillEditor(page, 'description', description);
     await descriptionOptionLabel(page, option).click();
     await expect(descriptionOption(page, option)).toBeChecked();
+    await fillEditor(page, 'description', description);
     await expectSavesAccepted(page, testContext, () => editorButton(page, 'description', 'Save').click());
   },
 );
