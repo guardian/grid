@@ -469,9 +469,9 @@ export const BATCH_POLICY = Object.freeze({
 });
 
 /**
- * Confirmation reads after a write. A grouped read is a search and sees a write only after the index refreshes;
- * a by-ID read sees it once stored, as Kahuna confirms. Rounds of at most `byIdMax` images read by ID,
- * `byIdConcurrency` at a time; larger rounds use one grouped read.
+ * Confirmation reads after a write. A by-ID read sees it once stored, as Kahuna confirms. Rounds of at most
+ * `byIdMax` images read one image per request, `byIdConcurrency` at a time, so results arrive per image;
+ * larger rounds use one grouped read.
  */
 export const CONFIRMATION_READS = Object.freeze({
   byIdMax: 50,
@@ -480,8 +480,8 @@ export const CONFIRMATION_READS = Object.freeze({
   rightsScheduleMs: Object.freeze([0, 250, 500, 1000, 1500, 2000, 3000, 4500, 6500]),
   rightsTickMs: 250,
   rightsReadTimeoutMs: 3000,
-  /** After a by-ID confirmation of a state that does not bump the image version (Delete/Undelete), Search bodies that contradict it are ignored this long. Search catches up about 1 s after a write. */
+  /** After a confirmation of a state that does not bump the image version (Delete/Undelete), lean bodies that contradict it are ignored this long. Search catches up about 1 s after a write. */
   stateHoldMs: 5000,
-  /** Reads after a by-ID confirmation until Search agrees, where a workflow reads through Search (restored Upload duplicates). */
+  /** Search checks after a restored body is seen, until Search shows it too, where a workflow reads through Search (restored Upload duplicates). */
   indexAgreementScheduleMs: Object.freeze([0, 1000, 2500, 5000]),
 });

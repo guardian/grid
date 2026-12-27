@@ -70,6 +70,11 @@ tests before making any claim; old branch commits are not the review boundary.
   cancellation limitations; new routes still share service resources. Separate lean
   read handling in [ElasticSearch](../../../media-api/app/lib/elasticsearch/ElasticSearch.scala)
   from existing GET response handling.
+  Branch-only `POST /images/mget` is one realtime Elasticsearch multi-get by ID (not a
+  search, so no search query timeout applies), up to 200 IDs; during a running index
+  migration both indices are requested, preferring the migration copy as
+  `GET /images/:id` does. Per-document failures answer 503. Existing GET and Kahuna
+  paths are unchanged.
   The branch-only search-after, window, rank, sort-profile, keys and count actions
   accept up to 192 KiB of JSON instead of Play's default 100 KiB. Disclose the larger
   per-request buffer and the existing query work now admitted for large Upload scopes.

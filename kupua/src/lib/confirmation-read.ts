@@ -10,8 +10,8 @@ export interface ConfirmationReaders {
 }
 
 /**
- * Reads images to confirm a write. The grouped read is a search and sees a write only after the index refreshes;
- * a by-ID read sees it once stored, so small rounds read by ID. `onImages` receives each by-ID result as it returns.
+ * Reads images to confirm a write. Small rounds read by ID, one request per image, so `onImages` receives each result
+ * as it returns; larger rounds use one grouped read, whose bodies are treated as possibly lagging.
  * Every failed read is reported in `errors` alongside whatever did return; absence never means the write is missing.
  */
 export async function readConfirmations(ids: string[], signal: AbortSignal, readers: ConfirmationReaders,

@@ -722,6 +722,9 @@ suite in API mode.
     `_search` through the shared target choice with the lean projection; 503 on timeout or failed
     shard, never a partial list. Any failed chunk fails the whole `getByIds`; abort rejects.
 - **U6d as built:** `POST /images/mget` in `ImageQueryController` (no `admitSearchParams`: ID-only).
+  *Superseded 27 December:* the `_search` below is now one realtime multi-get by ID (no query
+  timeout; both indices during a running migration, preferring the migration copy; a per-document
+  failure answers 503 `mget-incomplete`).
   One `_search` of `ids` through `readTarget` (the helper's target choice, extracted from
   `admittedSearch` in its own behaviour-preserving commit: live migration-aware `prepareSearch` with
   the query timeout), `size` = distinct ID count, `track_total_hits: false`, lean projection and

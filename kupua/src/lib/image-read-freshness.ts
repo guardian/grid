@@ -157,7 +157,7 @@ function hasActiveOperation(fact: ImageFact): boolean {
 
 export function captureImageRead(): number { return ++sequence; }
 export function getImageReadSequence(value: object | undefined): number { return value ? evidence.get(value)?.issued ?? 0 : 0; }
-/** Lean bodies come from Search, which can lag a by-ID read. */
+/** Lean bodies come from Search or a grouped ID read; they are treated as able to lag a by-ID read, as Search can. */
 export function isIndexedImageRead(image: Image): boolean { return evidence.get(image)?.projection === "lean"; }
 const documentTime = (value?: string) => value == null ? -Infinity : Date.parse(value);
 
@@ -229,8 +229,8 @@ export function recordImageLifecycleRead(image: Image): void {
 const imageVersion = (image: Image) => { const parsed = Date.parse(image.lastModified ?? ""); return Number.isFinite(parsed) ? parsed : undefined; };
 
 /**
- * Records a state confirmed by a realtime by-ID read. Search can return the pre-write body for about a second after,
- * so for `stateHoldMs` an indexed body is accepted only if it agrees or the image has since changed. False at capacity.
+ * Records a state confirmed by a realtime by-ID or grouped read. Search can return the pre-write body for about a second after,
+ * so for `stateHoldMs` a lean body is accepted only if it agrees or the image has since changed. False at capacity.
  */
 export function recordConfirmedState(image: Image, kind: ConfirmedKind, holds: (image: Image) => boolean): boolean {
   const existing = facts.get(image.id);
@@ -277,9 +277,12 @@ function contradictsConfirmedState(fact: ImageFact | undefined, image: Image): b
   return false;
 }
 
+/** The latest confirming body that no hold rejects; a lean one can contradict the image's other hold. */
 function confirmedFallback(fact: ImageFact): Image | undefined {
   let latest: Image | undefined;
-  for (const { image } of fact.confirmedStates?.values() ?? []) if (!latest || getImageReadSequence(image) > getImageReadSequence(latest)) latest = image;
+  for (const { image } of fact.confirmedStates?.values() ?? []) {
+    if (!contradictsConfirmedState(fact, image) && (!latest || getImageReadSequence(image) > getImageReadSequence(latest))) latest = image;
+  }
   return latest;
 }
 

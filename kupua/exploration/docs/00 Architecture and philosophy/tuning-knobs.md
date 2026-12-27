@@ -483,12 +483,14 @@ clusters use the default 100,000 (overridden by `start.sh --use-TEST`).
 | `rightsTickMs` | 250 | Tab-wide tick that staggered Rights saves share |
 | `rightsReadTimeoutMs` | 3000 | Usage Rights readback only: each read is abandoned this long after it is sent; queued reads get their full time |
 | `CROP_READ_TIMEOUT_MS` | 5000 | Full frame only: one confirmation read is abandoned after this; polling continues until `CROP_VISIBILITY_MS` |
-| `stateHoldMs` | 5000 | After a by-ID confirmation of Delete/Undelete or a Full frame crop, Search bodies that contradict it are ignored this long unless the image has changed since |
-| `indexAgreementScheduleMs` | 0…5000 | Reads until Search agrees, where a workflow itself reads through Search (a restored Upload duplicate keeps its batch place meanwhile) |
+| `stateHoldMs` | 5000 | After a by-ID or grouped confirmation of Delete/Undelete or a Full frame crop, Search hits and grouped-read bodies that contradict it are ignored this long unless the image has changed since |
+| `indexAgreementScheduleMs` | 0…5000 | Search checks until Search agrees, where a workflow itself reads through Search (a restored Upload duplicate keeps its batch place meanwhile) |
 
-**Why by ID:** a grouped read (`POST /images/mget`) is a search and sees a
-write only after the index refreshes (about 1 s). A by-ID read
-(`GET /images/{id}`) sees it once stored, which is how Kahuna confirms.
+**Why by ID:** a by-ID read (`GET /images/{id}`) sees a write once stored, which
+is how Kahuna confirms, and returns one image at a time, so progress shows per
+image. A grouped read (`POST /images/mget`) is also a realtime ID read, but
+arrives as one batch. Search sees a write only after the index refreshes (about
+1 s).
 
 **Retained default: 50.** The [matched hosted sweeps](../zz%20Archive/editing/2026-12-consolidation/editing-performance-evidence.md#separate-byidmax-decision)
 compared 20, 50 and 100 on 125 Rights targets with a competing Description at
@@ -505,7 +507,7 @@ metadata saves.
 write, so 5 s leaves margin without hiding someone else's later change for
 long. Delete and Undelete do not change the image's version, so a hold is the
 only way to tell an unrefreshed Search body from a real reversal; realtime
-reads are never held. Kahuna has no such guard (a stale Search result simply
+by-ID reads are never held. Kahuna has no such guard (a stale Search result simply
 shows the old state until refresh), so any bounded hold is already stricter.
 
 ---

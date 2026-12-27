@@ -1137,7 +1137,7 @@ export function createMetadataEditorStore(
             stopWatching = watchAcceptedImageReads(overtakingReads);
           }
           try {
-            // The first reread of a few stale images goes by ID: a grouped read can still predate a by-ID confirmation's body.
+            // The first reread of a few stale images goes by ID: a grouped body is treated as possibly lagging a by-ID confirmation's.
             // Later rereads stay grouped so an overtaking selection hydration (also grouped) remains comparable.
             let refused = false;
             const reread = await readConfirmations([...stale], AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs),

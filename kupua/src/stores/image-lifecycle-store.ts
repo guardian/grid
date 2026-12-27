@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { apiGetByIds, apiGetImage, SearchAfterApiError } from "@/dal/grid-api-search-adapter";
+import { apiGetByIds, apiGetImage, apiSearchVisible, SearchAfterApiError } from "@/dal/grid-api-search-adapter";
 import { activityIssues } from "@/lib/activity-issues";
 import { BATCH_POLICY, createBatchExecution } from "@/lib/batch-execution";
 import { executeImageLifecycle, gridLabelEditingEnabled, type ImageLifecycleAction } from "@/lib/grid-commands";
@@ -102,7 +102,6 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
   const { id, action, ids } = progress;
   const issues = { "not-sent": new Set<string>(), rejected: new Set<string>(), uncertain: new Set<string>(), "not-visible": new Set<string>() };
   const confirmedIds: string[] = [];
-  const confirmedById = new Set<string>();
   const pacing = { nextStart: 0 };
   const session = getLastGridSessionLoss();
   const sessionEnded = () => isGridSessionInvalidated() || getLastGridSessionLoss() !== session;
@@ -126,15 +125,14 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
         const fenced = new Set<string>();
         for (const { image } of accepted) {
           recordImageLifecycleRead(image);
-          if (full && recordConfirmedState(image, "lifecycle", body => action === "delete" ? Boolean(body.softDeletedMetadata) : !body.softDeletedMetadata)) fenced.add(image.id);
+          if (recordConfirmedState(image, "lifecycle", body => action === "delete" ? Boolean(body.softDeletedMetadata) : !body.softDeletedMetadata)) fenced.add(image.id);
         }
-        // Once the realtime state is fenced, only a newer realtime copy outranks it; lagging Search copies are arbitrated by the fence.
+        // Once the confirmed state is fenced, only a newer realtime copy outranks a by-ID body; lagging Search copies are arbitrated by the fence.
         publishImages(accepted.filter(({ image }) => !full || !hasNewerImageCopy(image, fenced.has(image.id))));
         for (const { image } of accepted) {
           awaiting.delete(image.id);
           issues.uncertain.delete(image.id);
           confirmedIds.push(image.id);
-          if (full) confirmedById.add(image.id);
         }
         if (accepted.length) useImageLifecycleStore.setState({ active: { ...progress, confirmed: confirmedIds.length } });
       };
@@ -190,10 +188,10 @@ async function runLifecycle(progress: LifecycleProgress, onConfirmed?: (ids: str
     if (action === "undelete") {
       const { markUploadDuplicatesRestored, reconcileRestoredDuplicates } = await import("./upload-jobs-store");
       if (sessionEnded()) return;
-      markUploadDuplicatesRestored(confirmedIds.filter(imageId => !confirmedById.has(imageId)));
-      markUploadDuplicatesRestored([...confirmedById], { duplicates: false });
-      void reconcileRestoredDuplicates([...confirmedById],
-        ids => apiGetByIds(ids, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs)).catch(error => { refusal(error); throw error; }),
+      // Neither confirmation read proves Search visibility, so deleted duplicates wait for a Search check.
+      markUploadDuplicatesRestored(confirmedIds, { duplicates: false });
+      void reconcileRestoredDuplicates(confirmedIds,
+        ids => apiSearchVisible(ids, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs)).catch(error => { refusal(error); throw error; }),
         () => !sessionEnded());
     }
     if (!sessionEnded()) onConfirmed?.(confirmedIds);

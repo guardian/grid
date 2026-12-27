@@ -24,6 +24,20 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 27 December 2026 - [E2E find] Read selected images live by ID
+
+`POST /images/mget` is now one realtime multi-get by ID, like `GET /images/:id`, instead of a
+search that lagged writes until the index refreshed. A failed individual lookup answers 503
+`mget-incomplete` rather than reading as absent. The rationale is KUP-077: search-backed selection
+reads could miss a just-saved lease. Cached copies held by an open page are still not refreshed.
+
+Upload restoration had relied on that lag as proof that Search showed a restored duplicate. A
+restored body in a batch page or Detail, and Undelete confirmations of any size, now check an
+ID-scoped ordinary search before the duplicate leaves deleted-duplicate, so it does not vanish from
+its batch. Repeated result updates share one running check per image and lifecycle intent.
+Grouped Delete/Undelete and Full frame confirmations now hold the confirmed state against
+unrefreshed Search bodies, as by-ID confirmations do.
+
 ### 26 December 2026 - Run Kahuna's scenarios on Kupua through overlays
 
 Replaced the `GRID_E2E_*` hooks inside `e2e-tests/` with replacements that live in

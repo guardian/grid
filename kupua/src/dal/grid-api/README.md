@@ -293,9 +293,14 @@ Raw mget is not interchangeable here: it can return lifecycle-excluded images
 that ordinary search omits. Omission never rewrites retained membership; a failed
 read remains a failure. A known deleted re-upload is the explicit exception to
 ordinary Search qualification: its exact-ID read can include it in the submitted
-batch, which offers only filename ordering while it has such members. Verified
-Undelete reconciles the membership and removes that restriction when no deleted
-members remain. Other batches keep their existing server sort paths.
+batch, which offers only filename ordering while it has such members. Undelete
+reconciles the membership once an ID-scoped ordinary search shows the image
+restored, and removes that restriction when no deleted members remain. Other
+batches keep their existing server sort paths.
+
+`POST /images/mget` is a realtime read by ID, like `GET /images/{id}`, not proof of
+search visibility. A failed individual lookup fails the request (503
+`mget-incomplete`) rather than reading as absent.
 
 `/upload` without `batch` is **My recent uploads**, an authenticated `uploadedBy`
 query with paid/free images and no inherited library filters. It is not submission

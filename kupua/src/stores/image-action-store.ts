@@ -93,7 +93,7 @@ export function createImageActionStore(execute = executeGridCommand,
           const fenced = new Set<string>();
           for (const { image, receipt } of seen) {
             awaiting.delete(image.id);
-            if (full && recordConfirmedState(image, "crop", body => shows(body, receipt))) fenced.add(image.id);
+            if (recordConfirmedState(image, "crop", body => shows(body, receipt))) fenced.add(image.id);
           }
           publishImages(seen.filter(({ image }) => !hasNewerImageCopy(image, fenced.has(image.id))).map(({ image }) => ({ image, enrichment: attachedEnrichment(image) })));
           update(new Set(seen.map(({ image }) => image.id)), "saved");

@@ -213,8 +213,8 @@ unless expanded, but reading/decoding it from ES still has a cost.
 
 This is known route inheritance, not a missed AbortSignal. An opt-in lean GET preserving
 lookup semantics requires Scala. Reusing the existing lean POST mget could avoid a new endpoint,
-but would be a client routing decision with real-time GET versus refresh-visible search,
-authorization, fields and absence semantics to verify. Do not call that automatically equivalent.
+but would be a client routing decision with authorization, fields and absence semantics to verify
+(both are realtime ID reads). Do not call that automatically equivalent.
 No singleton reroute or blanket legacy GET projection is selected here.
 The relevant alternative is media-api's existing
 [lean POST mget](../../../media-api/app/lib/elasticsearch/ElasticSearch.scala#L1251),

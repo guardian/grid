@@ -26,7 +26,8 @@ import { NEW_IMAGES_POLL_INTERVAL } from "@/constants/tuning";
 import { deriveImage } from "@/lib/derive-enriched-image";
 import { publishImage, publishImages, publishUnavailableImages } from "@/lib/image-publication";
 import { createLabelOperation } from "@/lib/label-test-operation";
-import { acceptImageRead, acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, getImageAvailability, isActionAuthorityPending, isLabelAuthorityCurrent, protectsImageOmission, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { acceptImageRead, acceptImageOverlay, acceptObservedImages, admitLabelObservation, captureImageRead, getImageAvailability, isActionAuthorityPending, isLabelAuthorityCurrent, noteLifecycleIntent, protectsImageOmission, recordLabelOutcome, releaseLabelObservation, resetImageFreshnessForTests, resolveImageOverlay, stampImageRead, watchQueuedLabelTargets } from "@/lib/image-read-freshness";
+import { disposeUploadJobs, useUploadJobsStore } from "./upload-jobs-store";
 
 vi.mock("@/lib/image-prefetch", () => ({ prefetchNearbyImages: vi.fn() }));
 
@@ -803,6 +804,51 @@ it("recovers the leading upload row when a held filename page loses it to a conf
     releasePage();
     releaseRecovery();
     await pending;
+  }
+});
+
+it("marks a restored Upload duplicate only once Search shows it, checking each intent once at a time", async () => {
+  useApiMode(2);
+  const restored = { data: { id: "dup", userMetadata: { data: { archived: { data: true },
+    metadata: { data: {} }, usageRights: {}, photoshoot: {}, labels: { data: [] } } } } };
+  let searchShows = false;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  calls = standInMediaApi(corpus, {
+    "/images/mget": () => ({ data: [restored] }),
+    "/images/search-after": async () => {
+      await held;
+      return { data: searchShows ? [restored] : [], total: 0, sortValues: [] };
+    },
+  });
+  useUploadJobsStore.setState({ batches: [{ id: "local-dup", createdAt: Date.now(),
+    attempts: [{ id: "attempt", name: "dup.jpg", size: 1, phase: "deleted-duplicate", statusId: "dup" }] }] });
+  useSearchStore.setState({ params: { ...state().params, recentUploadScope: { key: "upload:page:local-dup", uploadedBy: "", combined: true,
+    batch: { key: "upload:local-dup", revision: 1, ids: ["dup"], deletedDuplicateIds: new Set(["dup"]) } } } });
+  const phase = () => useUploadJobsStore.getState().batches[0].attempts[0].phase;
+  const publishMget = async () => {
+    useSearchStore.setState({ results: await state().dataSource.getByIds(["dup"]) });
+    await new Promise(resolve => setTimeout(resolve, 20));
+  };
+  try {
+    await publishMget();
+    await publishMget();
+    await publishMget();
+    expect(phase()).toBe("deleted-duplicate");
+    await vi.waitFor(() => expect(bodiesFor("/images/search-after")).toHaveLength(1));
+    noteLifecycleIntent(["dup"]);
+    await publishMget();
+    await vi.waitFor(() => expect(bodiesFor("/images/search-after")).toHaveLength(2));
+    expect(bodiesFor("/images/search-after")[1]).toMatchObject({ ids: ["dup"], length: 1 });
+    // Restored paid images count as visible.
+    expect(bodiesFor("/images/search-after")[1]).not.toHaveProperty("free");
+    searchShows = true;
+    release();
+    await vi.waitFor(() => expect(phase()).toBe("restored-duplicate"));
+  } finally {
+    release();
+    disposeUploadJobs();
+    useUploadJobsStore.setState({ batches: [] });
   }
 });
 

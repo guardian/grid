@@ -2287,7 +2287,7 @@ export const useSearchStore = create<SearchState>((rawSet, get, api) => {
     if (duplicateIds?.size && update.results && update.results !== current.results) {
       const restored = update.results.flatMap(image => image && duplicateIds.has(image.id) && !image.__availability && isIndexedImageRead(image) && !predatesLifecycleIntent(image)
         && !image.softDeletedMetadata && image.userMetadata?.archived === true ? [image.id] : []);
-      if (restored.length) void import("./upload-jobs-store").then(({ markUploadDuplicatesRestored }) => markUploadDuplicatesRestored(restored, { pending: false }));
+      if (restored.length) void import("./upload-jobs-store").then(({ reconcileRestoredDuplicateResults }) => reconcileRestoredDuplicateResults(restored));
     }
   };
   api.setState = set;

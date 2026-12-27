@@ -13,7 +13,7 @@ import { buildSortClause } from "./adapters/elasticsearch/sort-builders";
 import { attachEnrichment, type EnrichmentFields } from "@/stores/enrichment-store";
 import { unwrapEntity } from "./grid-api/argo";
 import type { ImageData, Link } from "./grid-api/types";
-import { MGET_CHUNK_SIZE, MGET_CONCURRENCY } from "@/constants/tuning";
+import { MGET_CHUNK_SIZE, MGET_CONCURRENCY, PAGE_SIZE } from "@/constants/tuning";
 import { LOCAL_MEDIA_API_BASE_URL, LOCAL_MEDIA_API_ORIGIN, mediaApiUrl } from "./grid-api/proxy-target";
 import { captureImageRead, stampImageBatchRead, stampImageRead } from "@/lib/image-read-freshness";
 import { isSimilaritySearch } from "@/lib/ai-search-params";
@@ -241,6 +241,17 @@ export async function apiGetByIds(ids: string[], signal?: AbortSignal): Promise<
     signal?.removeEventListener("abort", cancel);
   }
   stampImageBatchRead(images, issued);
+  return images;
+}
+
+/** The images ordinary Search returns for these IDs now. Unlike a read by ID, presence here means Search shows them. */
+export async function apiSearchVisible(ids: readonly string[], signal?: AbortSignal): Promise<Image[]> {
+  const images: Image[] = [];
+  for (let start = 0; start < ids.length; start += PAGE_SIZE) {
+    const chunk = ids.slice(start, start + PAGE_SIZE);
+    const page = await apiSearchAfter({ nonFree: "true", ids: chunk.join(","), length: chunk.length }, null, signal, false, false);
+    images.push(...page.hits);
+  }
   return images;
 }
 

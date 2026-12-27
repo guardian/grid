@@ -54,18 +54,18 @@ it("keeps dispatching while acknowledged full frames await one batched visibilit
   expect(fullFrameIssues()).toEqual([]);
 });
 
-it("a later unrefreshed Search read cannot hide a crop confirmed by ID", async () => {
+it.each(["by-ID", "grouped"])("a later unrefreshed Search read cannot hide a crop confirmed by a %s read", async path => {
   const stamped = (lastModified: string, exports?: Image["exports"]) => {
     const image = Object.assign(visible("fenced"), { lastModified }, exports && { exports });
     stampImageRead(image, attachedEnrichment(image), captureImageRead(), "lean");
     return image;
   };
-  const grouped = vi.fn(async () => [] as Image[]);
+  const grouped = vi.fn(async () => [stamped("2026-12-20T10:00:01Z")]);
   const store = createImageActionStore(async command => ({ outcome: "acknowledged", crop: receipt((command as { imageId: string }).imageId) }),
-    grouped, async () => stamped("2026-12-20T10:00:01Z"));
+    grouped, path === "by-ID" ? async () => stamped("2026-12-20T10:00:01Z") : undefined);
   expect(store.getState().submitFullFrame(intent(["fenced"]))).toBe(true);
   await vi.waitFor(() => expect(store.getState().fullFrameBatches[0]).toMatchObject({ active: false, receipts: [{ status: "saved" }] }));
-  expect(grouped).not.toHaveBeenCalled();
+  expect(grouped).toHaveBeenCalledTimes(path === "by-ID" ? 0 : 1);
   expect(acceptImageRead(stamped("2026-12-20T10:00:00Z", []))?.exports).toHaveLength(1);
   const newer = stamped("2026-12-20T10:00:02Z", []);
   expect(acceptImageRead(newer)).toBe(newer);

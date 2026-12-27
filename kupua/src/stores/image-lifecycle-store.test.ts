@@ -9,13 +9,14 @@ import { acceptImageRead, captureImageRead, hasImageFence, recordConfirmedState,
 import { CONFIRMATION_READS } from "@/constants/tuning";
 import type { Image } from "@/types/image";
 import { captureLifecycleIssueRead, startImageLifecycle, useImageLifecycleStore } from "./image-lifecycle-store";
+import { useUploadJobsStore } from "./upload-jobs-store";
 
 const byId = vi.hoisted(() => ({ reads: [] as string[], refuse: new Set<string>() }));
 // Small rounds read by ID; the fixture serves them from the same grouped reader so one mock owns every read.
 vi.mock("@/dal/grid-api-search-adapter", () => {
   class SearchAfterApiError extends Error { constructor(readonly kind: string, readonly status?: number) { super(kind); } }
   const apiGetByIds = vi.fn(async (_ids: string[]) => [] as Image[]);
-  return { apiGetByIds, SearchAfterApiError, apiGetImage: async (id: string) => {
+  return { apiGetByIds, apiSearchVisible: async () => [], SearchAfterApiError, apiGetImage: async (id: string) => {
     byId.reads.push(id);
     if (byId.refuse.has(id)) throw new SearchAfterApiError("refused", 419);
     const [image] = await apiGetByIds([id]);
@@ -70,6 +71,17 @@ it("a shown copy that fails the metadata floor is not kept to satisfy a confirme
   expect(acceptImageRead(crop("2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z", 11, false), shown)).not.toBe(shown);
 });
 
+it("a stale hit is refused when two lean confirming bodies each contradict the other hold", () => {
+  const read = (state: "deleted" | "ordinary", issued: number, cropped = false) => {
+    const body = { ...image("both", state), ...(cropped && { exports: [{ id: "crop" }] }) } as Image;
+    stampImageRead(body, undefined, issued, "lean");
+    return body;
+  };
+  recordConfirmedState(read("ordinary", 1, true), "crop", body => !body.softDeletedMetadata && !!body.exports?.length);
+  recordConfirmedState(read("deleted", 2), "lifecycle", body => !!body.softDeletedMetadata);
+  expect(acceptImageRead(read("ordinary", 3))).toBeUndefined();
+});
+
 it("a hold and a queued edit's reservation never delete each other's record", () => {
   const expiry = CONFIRMATION_READS.stateHoldMs + 1;
   const hold = (id: string) => recordConfirmedState({ id } as Image, "crop", () => true);
@@ -86,13 +98,14 @@ it("a hold and a queued edit's reservation never delete each other's record", ()
   expect(hasImageFence("held-first")).toBe(false);
 });
 
-it("a later unrefreshed Search hit cannot undo a Delete confirmed by ID", async () => {
+it.each([1, 51])("a later unrefreshed Search hit cannot undo a Delete confirmed in a round of %i", async count => {
   vi.mocked(apiGetByIds).mockImplementation(async ids => ids.map(id => stamped(image(id, "deleted"))));
   const confirmed = vi.fn();
-  expect(startImageLifecycle("delete", ["fenced-delete"], confirmed)).toBe(true);
+  const targets = ["fenced-delete", ...Array.from({ length: count - 1 }, (_, index) => `fenced-peer-${index}`)];
+  expect(startImageLifecycle("delete", targets, confirmed)).toBe(true);
   await vi.advanceTimersByTimeAsync(1000);
-  await vi.waitFor(() => expect(confirmed).toHaveBeenCalledWith(["fenced-delete"]));
-  expect(byId.reads).toEqual(["fenced-delete"]);
+  await vi.waitFor(() => expect(confirmed).toHaveBeenCalledWith(targets));
+  expect(byId.reads).toEqual(count === 1 ? targets : []);
   const deleted = vi.mocked(publishImages).mock.calls[0][0][0].image;
   expect(acceptImageRead(stamped(image("fenced-delete", "ordinary")), deleted)).toBe(deleted);
   expect(acceptImageRead(stamped(image("fenced-delete", "ordinary")))).toBe(deleted);
@@ -155,6 +168,9 @@ it.each([1, 101, 500])("bounds lifecycle writes and readback with %i targets", a
     return ids.map(id => image(id, "archived"));
   }).mockImplementation(async ids => ids.map(id => image(id, "archived")));
   const confirmed = vi.fn();
+  // A confirmation read is not proof of Search visibility, which the fixture never shows.
+  useUploadJobsStore.setState({ batches: [{ id: "local", createdAt: Date.now(),
+    attempts: [{ id: "attempt", name: "dup.jpg", size: 1, phase: "deleted-duplicate", statusId: targets[0] }] }] });
   expect(startImageLifecycle("undelete", targets, confirmed)).toBe(true);
   try {
     await vi.advanceTimersByTimeAsync(1000);
@@ -168,9 +184,11 @@ it.each([1, 101, 500])("bounds lifecycle writes and readback with %i targets", a
     expect(vi.mocked(executeImageLifecycle).mock.calls.map(([, id]) => id)).toEqual(targets);
     expect(vi.mocked(apiGetByIds).mock.calls.flatMap(([ids]) => ids)).toEqual(targets);
     expect(peakWrites).toBe(Math.min(count, BATCH_POLICY.speed.concurrency));
+    expect(useUploadJobsStore.getState().batches[0].attempts[0].phase).toBe("deleted-duplicate");
   } finally {
     release();
     await vi.runAllTimersAsync();
+    useUploadJobsStore.setState({ batches: [] });
   }
 });
 

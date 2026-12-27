@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { CONFIRMATION_READS, UPLOAD_BATCH_MAX_AGE_MS } from "@/constants/tuning";
 import type { Image } from "@/types/image";
 import { getLifecycleIntent, predatesLifecycleIntent } from "@/lib/image-read-freshness";
+import { apiSearchVisible } from "@/dal/grid-api-search-adapter";
+import { BATCH_POLICY } from "@/lib/batch-execution";
 import { uploadBatchMembership } from "@/lib/browsing-context";
 import { BATCH_STORAGE_PREFIX, loadUploadBatches, saveUploadBatch, useLocalPersistenceStore } from "@/lib/local-batch-storage";
 import { mintKupuaKey } from "@/lib/orchestration/history-key";
@@ -48,24 +50,39 @@ export const useUploadPresets = create<{ labels: readonly string[] }>(() => ({ l
 let runFollowups: ((imageId: string, filename: string | undefined, labels: readonly string[], report: (results: readonly UploadFollowup[]) => void, liveOnly?: true) => void) | undefined;
 
 export function configureUploadFollowups(run: typeof runFollowups): void { runFollowups = run; }
-export function reconcileRestoredUploadDuplicate(id: string, read: (ids: string[]) => Promise<readonly Image[]>): void {
-  void reconcileRestoredDuplicates([id], read);
+const searchVisible = (ids: string[]) => apiSearchVisible(ids, AbortSignal.timeout(BATCH_POLICY.commandTimeoutMs));
+/** The latest running check of each image, with the lifecycle intents it started under. */
+const restoreChecks = new Map<string, ReadonlyMap<string, number | undefined>>();
+
+export function reconcileRestoredUploadDuplicate(id: string): void {
+  void reconcileRestoredDuplicates([id]);
 }
 
-/** Upload reads a deleted duplicate through Search, so it leaves that status only once Search shows it restored. */
-export async function reconcileRestoredDuplicates(ids: readonly string[], read: (ids: string[]) => Promise<readonly Image[]>,
+/** Results update often, so an image already being checked for its current intent does not start another check. */
+export function reconcileRestoredDuplicateResults(ids: readonly string[]): void {
+  const idle = ids.filter(id => !restoreChecks.has(id) || restoreChecks.get(id)!.get(id) !== getLifecycleIntent(id));
+  if (idle.length) void reconcileRestoredDuplicates(idle);
+}
+
+/** A restored duplicate's batch reads it through ordinary Search, so it leaves deleted-duplicate only once Search shows it restored. */
+export async function reconcileRestoredDuplicates(ids: readonly string[], read: (ids: string[]) => Promise<readonly Image[]> = searchVisible,
   current: (id: string) => boolean = () => true): Promise<void> {
   const pending = deletedUploadDuplicateIds(ids);
   const intents = new Map([...pending].map(id => [id, getLifecycleIntent(id)]));
-  for (const delay of CONFIRMATION_READS.indexAgreementScheduleMs) {
-    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-    if (!pending.size || isGridSessionInvalidated()) return;
-    const images = await read([...pending]).catch(() => []);
-    // A later Delete or Undelete of the same image owns its status, and an earlier-issued read cannot settle it.
-    const restored = images.filter(image => pending.has(image.id) && !image.softDeletedMetadata && image.userMetadata?.archived === true
-      && getLifecycleIntent(image.id) === intents.get(image.id) && !predatesLifecycleIntent(image) && current(image.id)).map(image => image.id);
-    for (const id of restored) pending.delete(id);
-    if (restored.length && !isGridSessionInvalidated()) markUploadDuplicatesRestored(restored, { pending: false });
+  for (const id of pending) restoreChecks.set(id, intents);
+  try {
+    for (const delay of CONFIRMATION_READS.indexAgreementScheduleMs) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      if (!pending.size || isGridSessionInvalidated()) return;
+      const images = await read([...pending]).catch(() => []);
+      // A later Delete or Undelete of the same image owns its status, and an earlier-issued read cannot settle it.
+      const restored = images.filter(image => pending.has(image.id) && !image.softDeletedMetadata && image.userMetadata?.archived === true
+        && getLifecycleIntent(image.id) === intents.get(image.id) && !predatesLifecycleIntent(image) && current(image.id)).map(image => image.id);
+      for (const id of restored) pending.delete(id);
+      if (restored.length && !isGridSessionInvalidated()) markUploadDuplicatesRestored(restored, { pending: false });
+    }
+  } finally {
+    for (const id of intents.keys()) if (restoreChecks.get(id) === intents) restoreChecks.delete(id);
   }
 }
 
@@ -75,7 +92,7 @@ export function deletedUploadDuplicateIds(ids: readonly string[]): Set<string> {
     attempt.phase === "deleted-duplicate" && attempt.statusId && wanted.has(attempt.statusId) ? [attempt.statusId] : [])));
 }
 
-/** `duplicates: false` leaves deleted duplicates in their batch until an indexed read shows them restored. */
+/** `duplicates: false` leaves deleted duplicates in their batch until Search shows them restored. */
 export function markUploadDuplicatesRestored(ids: readonly string[], { pending = true, duplicates = true } = {}): void {
   const restored = new Set(ids);
   for (const batch of useUploadJobsStore.getState().batches) {
@@ -609,6 +626,7 @@ export function disposeUploadJobs(): void {
   for (const controller of requests.values()) controller.abort();
   observation.clear();
   followupSessions.clear();
+  restoreChecks.clear();
   files.clear();
   useUploadJobsStore.setState(state => ({ batches: state.batches.map(batch => ({ ...batch,
     attempts: batch.attempts.map(attempt => activeUploadPhases.has(attempt.phase)

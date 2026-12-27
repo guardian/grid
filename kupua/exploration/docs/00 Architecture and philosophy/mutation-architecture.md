@@ -113,35 +113,38 @@ The [metadata editor](../../../src/stores/metadata-editor-store.ts),
   become a later implicit retry.
 6. Other metadata observations retain their operation-specific predicates.
   **Read path for confirmation.** media-api's grouped read (`POST /images/mget`)
-  is a search and only sees a write after the index refreshes. The by-ID read
-  (`GET /images/{id}`) sees it as soon as it is stored, which is how Kahuna
-  confirms; both apply the same visibility rules. The shared
-  [confirmation read](../../../src/lib/confirmation-read.ts) reads by ID when at
-  most 50 images are due in one eligible round and uses one grouped read above
-  that. The [tuning guide](tuning-knobs.md) records why 50 is the retained
-  default. The cutoff applies to the due round, not the original selection.
+  and by-ID read (`GET /images/{id}`) are both realtime reads by ID with the same
+  visibility rules: each sees a write as soon as it is stored, which is how
+  Kahuna confirms. Search results can still lag until the index refreshes. The
+  shared [confirmation read](../../../src/lib/confirmation-read.ts) reads by ID
+  when at most 50 images are due in one eligible round, so results arrive per
+  image, and uses one grouped read above that. Grouped bodies are treated like
+  Search hits as possibly lagging. The
+  [tuning guide](tuning-knobs.md) records why 50 is the retained default. The
+  cutoff applies to the due round, not the original selection.
   Each by-ID result is handed to its owner as it returns. At most six by-ID
   reads are in flight per round. One failed read does not end observation for
   the others, but a session refusal anywhere in the round halts it before any
   later result can release further work. Rights readback, final metadata
   confirmation and the preflight reread of images a newer confirmation has
   overtaken use it, each with its own predicate; metadata bodies carry a
-  version floor, so a later but unrefreshed grouped read cannot undo a by-ID
+  version floor, so a later but unrefreshed Search hit cannot undo a by-ID
   confirmation. Full frame and Delete/Undelete use it too. Their changes need a
   different fence: Delete and Undelete do not change the image's version and a
-  crop changes it but is not part of the metadata floor. A by-ID confirmation
-  therefore records the confirmed state itself (deletion marker present or
+  crop changes it but is not part of the metadata floor. A by-ID or grouped
+  confirmation therefore records the confirmed state itself (deletion marker present or
   absent; crop present). For a short hold (`stateHoldMs`, 5 s against Search's
-  roughly 1 s lag) an indexed body that contradicts it is ignored unless the
-  image's version is newer; the shown copy, or the confirming body if it passes
-  every other fence, stays. Realtime reads are never held, so another user's
+  roughly 1 s lag) a Search hit or grouped body that contradicts it is ignored
+  unless the image's version is newer; the shown copy, or the confirming body if
+  it passes every other fence, stays. Realtime by-ID reads are never held, so another user's
   reversal shows as soon as any by-ID read sees it, and this tab's own next
   acknowledged Delete/Undelete replaces its earlier state. Kahuna has no such
   guard: a stale Search result shows the old state until the index catches up.
   A by-ID confirmation is not vetoed by a later but lagging Search copy, but a
   later realtime copy still wins publication. A restored Upload duplicate keeps
-  its special batch place until Search shows it restored, because Upload reads
-  it through Search. Manual crop already confirms its single image by ID. Photoshoot
+  its special batch place until an ID-scoped ordinary search shows it restored,
+  because the batch then reads it through Search; a restored confirmation,
+  grouped or Detail body only prompts that check. Manual crop already confirms its single image by ID. Photoshoot
   edits confirm only the edited image; Grid then recalculates syndication rights
   on its shoot siblings server-side, which no client observes ([GRID-029](../bug-backlog.md#grid-029)). Metadata
   by-ID reads go through the shared read budget, except a user's own

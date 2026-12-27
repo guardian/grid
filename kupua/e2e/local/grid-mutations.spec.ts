@@ -1870,7 +1870,6 @@ test.describe("U3 isolated uploads", () => {
   test("a deleted duplicate joins its batch and can be restored from the Form", async ({ page }) => {
     const apiOrigin = "https://api.media.local.dev-gutools.co.uk";
     let restored = false;
-    let indexed = false;
     let readsAfterRestore = 0;
     let restoreWrites = 0;
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -1900,11 +1899,12 @@ test.describe("U3 isolated uploads", () => {
       restored = true;
       return route.fulfill({ status: 202 });
     });
-    await page.route(`${origin}/api/images/mget`, async route => {
+    // Both ID reads see the restore at once; Search shows it only when `searchable` is set below.
+    await page.route(/\/api\/images\/(?:mget|search-after)$/, async route => {
       const response = await route.fetch();
       const body = await response.json();
-      for (const entity of body.data) if (/^[a-f0-9]{40}$/.test(entity.data.id)) {
-        if (indexed) Object.assign(entity.data.userMetadata.data, { archived: { data: true }, lastModified: "2026-12-11T12:01:00Z" });
+      for (const entity of body.data ?? []) if (/^[a-f0-9]{40}$/.test(entity.data.id)) {
+        if (restored) Object.assign(entity.data.userMetadata.data, { archived: { data: true }, lastModified: "2026-12-11T12:01:00Z" });
         else entity.data.softDeletedMetadata = { deleteTime: "2026-12-11T12:00:00Z", deletedBy: "reaper" };
       }
       return route.fulfill({ response, json: body });
@@ -1939,12 +1939,11 @@ test.describe("U3 isolated uploads", () => {
     await expect(row.getByRole("button", { name: "Undelete", exact: true })).toHaveCount(2);
     await row.getByRole("button", { name: "Undelete", exact: true }).first().click();
     await row.getByRole("button", { name: "Confirm undelete", exact: true }).click();
-    // The by-ID read sees the restore before Search does; the row must not drop out of its batch meanwhile.
+    // The ID reads see the restore before Search does; the row must not drop out of its batch meanwhile.
     await expect.poll(() => readsAfterRestore).toBeGreaterThan(0);
     await expect(row.getByRole("button", { name: "Undelete", exact: true })).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: "Upload batch" }).locator("option:checked")).toContainText("1 image");
     await expect(row).toBeVisible();
-    indexed = true;
     await page.request.post(`${origin}/__upload-control`, { data: { searchable: true } });
     await expect(notice).toHaveCount(0, { timeout: 10_000 });
     await expect(row).toBeVisible();
