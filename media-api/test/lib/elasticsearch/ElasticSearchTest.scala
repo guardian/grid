@@ -2844,6 +2844,39 @@ class ElasticSearchTest extends ElasticSearchTestBase with Eventually with Elast
         }
       }
 
+      it("reads writes that no search can see yet, as GET /images/:id does") {
+        val updated = createImage("mget-fresh-updated", Handout())
+        val added = createImage("mget-fresh-added", Handout())
+        val lease = createSyndicationLease(allowed = true, updated.id).copy(id = Some("mget-fresh-lease"))
+        // null unsets it. Only this route sends the null: updateSettings and refreshInterval(null) drop it.
+        def setRefreshInterval(value: String): Unit =
+          whenReady(client.execute(updateIndexLevelSettings(index).copy(settings = Map("index.refresh_interval" -> value))),
+            timeout, interval) { response =>
+            withClue(response.body) { response.isSuccess shouldBe true }
+          }
+
+        withImages(Seq(updated)) { _ =>
+          setRefreshInterval("-1")
+          try {
+            val leased = updated.copy(leases = LeasesByMedia.build(List(lease)))
+            whenReady(saveImages(Seq(leased, added)), timeout, interval)(_ => ())
+
+            // Searched first: a realtime get may itself refresh the index.
+            whenReady(client.execute(search(index).query(idsQuery(Seq(updated.id, added.id)))), timeout, interval) { response =>
+              response.result.hits.hits.map(_.id) shouldBe Array(updated.id)
+              response.result.hits.hits.head.sourceAsString should not include lease.id.get
+            }
+            whenReady(ES.imageMget(ImageMgetParams(Seq(updated.id, added.id), Internal)), timeout, interval) { found =>
+              found.map(_._1) shouldBe Seq(updated.id, added.id)
+              found.head._2.instance.leases.leases.map(_.id) shouldBe List(lease.id)
+            }
+          } finally {
+            try whenReady(client.execute(deleteById(index, added.id)), timeout, interval)(_ => ())
+            finally setRefreshInterval(null)
+          }
+        }
+      }
+
       it("returns to a syndication-tier caller only images available for syndication, as GET /images/:id does") {
         val requested = images.map(_.id)
         val available = images.filter(_.syndicationRights.exists(_.isAvailableForSyndication)).map(_.id)
@@ -2879,14 +2912,42 @@ class ElasticSearchTest extends ElasticSearchTestBase with Eventually with Elast
         }
       }
 
-      it("reads one _search of exactly the distinct requested IDs, lean and without a total") {
-        val body = Json.parse(SearchBodyBuilderFn(ES.imageMgetRequest(ImageMgetParams(Seq("b", "a", "b"), Internal))).string)
+      it("asks one _mget for exactly the distinct requested IDs, lean, from the current index alone") {
+        val gets = ES.imageMgetRequest(ImageMgetParams(Seq("b", "a", "b"), Internal)).multiGet.gets
 
-        (body \ "query" \ "ids" \ "values").as[Seq[String]] shouldBe Seq("b", "a")
-        (body \ "size").as[Int] shouldBe 2
-        (body \ "track_total_hits").as[Boolean] shouldBe false
-        (body \ "_source" \ "includes").as[Seq[String]] should not contain "fileMetadata"
-        (body \ "timeout").asOpt[String] shouldBe defined
+        gets.map(get => get.index.index -> get.id) shouldBe Seq("b", "a").map(ES.imagesCurrentAlias -> _)
+        gets.flatMap(_.fetchSource.toSeq.flatMap(_.includes)) should (contain("id") and not contain "fileMetadata")
+      }
+
+      it("during a migration prefers that index's copy, falls back to the current one, and refuses when a lookup fails") {
+        val migrationIndex = "images-mget-migration"
+        val inBoth = createImage("mget-migrating-both", Handout())
+        val currentOnly = createImage("mget-migrating-current", Handout())
+        val params = ImageMgetParams(Seq(inBoth.id, currentOnly.id, "mget-missing"), Internal)
+
+        withImages(Seq(inBoth, currentOnly)) { _ =>
+          try {
+            ES.createImageIndex(migrationIndex)
+            ES.assignAliasTo(migrationIndex, elasticConfig.aliases.migration)
+            val migrating = new ElasticSearch(mediaApiConfig, mediaApiMetrics, elasticConfig, () => List.empty, mock[Scheduler]) {
+              override lazy val client = ES.client
+            }
+            val migrated = inBoth.copy(metadata = inBoth.metadata.copy(credit = Some("migrated")))
+            whenReady(client.execute(indexInto(migrationIndex).id(migrated.id).source(Json.stringify(Json.toJson(migrated)))),
+              timeout, interval)(_.isSuccess shouldBe true)
+
+            whenReady(migrating.imageMget(params), timeout, interval) { found =>
+              found.map { case (id, image) => id -> image.instance.metadata.credit } shouldBe
+                Seq(inBoth.id -> Some("migrated"), currentOnly.id -> currentOnly.metadata.credit)
+            }
+
+            // Elasticsearch still answers 200, with an error for each document of the missing index.
+            whenReady(client.execute(deleteIndex(migrationIndex)), timeout, interval)(_.isSuccess shouldBe true)
+            whenReady(migrating.imageMget(params).failed, timeout, interval)(_ shouldBe ImageMgetIncomplete)
+          } finally {
+            whenReady(client.execute(deleteIndex(migrationIndex)), timeout, interval)(_ => ())
+          }
+        }
       }
 
       describe("refusals") {
@@ -2905,22 +2966,30 @@ class ElasticSearchTest extends ElasticSearchTestBase with Eventually with Elast
         it("accepts 200 IDs") {
           mget(Json.obj("ids" -> (1 to 200).map(n => s"mget-$n")))._1 shouldBe 200
         }
+
+        it("treats an empty ID as missing") {
+          mget(Json.obj("ids" -> Json.arr("")))._1 shouldBe 200
+          mget(Json.obj("ids" -> Json.arr("", "mget-missing")))._1 shouldBe 200
+        }
       }
 
       describe("completeness") {
-        val params = ImageMgetParams(Seq("a"), Internal)
-        def response(timedOut: Boolean, failedShards: Int) =
-          SearchResponse(1L, timedOut, false, Map.empty, Shards(2, failedShards, 2 - failedShards), None, None, Map.empty,
-            SearchHits(Total(0L, "eq"), 0.0, Array.empty))
+        val params = ImageMgetParams(Seq("a", "b"), Internal)
+        val absent = Json.obj("_index" -> "images", "_id" -> "a", "found" -> false)
+        val unanswered = Json.obj("_index" -> "images", "_id" -> "b")
+        def read(docs: JsObject*) = ES.readImageMget(params, Json.obj("docs" -> docs))
 
-        it("reads no images as none found when every shard completed in time") {
-          ES.readImageMget(params, response(timedOut = false, failedShards = 0)) shouldBe empty
+        it("reads documents the index does not have as none found") {
+          read(absent) shouldBe empty
         }
 
-        Seq("the search timed out" -> response(timedOut = true, failedShards = 0),
-          "a shard failed" -> response(timedOut = false, failedShards = 1)).foreach { case (reason, incomplete) =>
+        Seq(
+          "a lookup failed" -> (unanswered ++ Json.obj("error" -> Json.obj("type" -> "no_shard_available_action_exception"))),
+          "a document has neither found nor error" -> unanswered,
+          "a found document has no source" -> (unanswered ++ Json.obj("found" -> true)),
+        ).foreach { case (reason, unread) =>
           it(s"refuses to report IDs as missing when $reason") {
-            the[Exception] thrownBy ES.readImageMget(params, incomplete) shouldBe ImageMgetIncomplete
+            the[Exception] thrownBy read(absent, unread) shouldBe ImageMgetIncomplete
           }
         }
       }

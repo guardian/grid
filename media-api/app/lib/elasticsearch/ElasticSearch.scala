@@ -12,12 +12,13 @@ import com.gu.mediaservice.lib.logging.{GridLogging, LogMarker, MarkerMap, Stopw
 import com.gu.mediaservice.lib.metrics.FutureSyntax
 import com.gu.mediaservice.model.{Agencies, Agency, AwaitingReviewForSyndication, Image}
 import com.gu.mediaservice.model.usage.{ComposerUsageReference, DigitalUsage, FrontUsageReference, InDesignUsageReference, PrintUsage, PublishedUsageStatus, RemovedUsageStatus, Usage, UnknownUsageStatus, UsageStatus, UsageType}
-import com.sksamuel.elastic4s.{ElasticDsl, Hit, Response}
+import com.sksamuel.elastic4s.{ElasticDsl, ElasticRequest, Handler, Hit, HttpResponse, Response, ResponseHandler}
 import com.sksamuel.elastic4s.fields.{ElasticField, NestedField, ObjectField}
 import com.sksamuel.elastic4s.ElasticDsl._
+import com.sksamuel.elastic4s.handlers.ElasticErrorParser
 import com.sksamuel.elastic4s.requests.common.Operator
 import com.sksamuel.elastic4s.requests.common.Operator.Or
-import com.sksamuel.elastic4s.requests.get.{GetRequest, GetResponse}
+import com.sksamuel.elastic4s.requests.get.{GetRequest, GetResponse, MultiGetRequest}
 import com.sksamuel.elastic4s.requests.script.{Script, ScriptField}
 import com.sksamuel.elastic4s.requests.searches._
 import com.sksamuel.elastic4s.requests.searches.aggs.{AbstractAggregation, Aggregation, CompositeAggregation, HistogramOrder, TermsValueSource}
@@ -32,7 +33,7 @@ import com.sksamuel.elastic4s.requests.searches.sort.{FieldSort, Sort, SortMode,
 import lib.elasticsearch.ResultSource.{Both, Lexical, Semantic}
 import lib.querysyntax.{Condition, DateRange, HierarchyField, IsField, IsValue, Match, Nested, Parser, Phrase, SingleField}
 import lib.{MediaApiConfig, MediaApiMetrics, SupplierQuotaCount, ImageUsagesBySupplier, ImageUsagesBySupplierResult, UsageStore}
-import play.api.libs.json.{JsError, JsNull, JsNumber, JsObject, JsString, JsSuccess, JsValue, Json}
+import play.api.libs.json.{JsError, JsNull, JsNumber, JsObject, JsString, JsSuccess, JsValue, Json, Reads}
 import play.api.mvc.AnyContent
 import play.api.mvc.Security.AuthenticatedRequest
 import play.mvc.Http.Status
@@ -755,22 +756,27 @@ class ElasticSearch(
   // _source here is missing the dropped fields, which the strict Image reader rejects.
   // Strip them from a copy before validating, but keep the full source for alias extraction.
   // Kept separate from resolveHit/mapImageFrom (production search), which must stay untouched.
-  private def resolveLeanHit(hit: SearchHit): Option[SourceWrapper[Image]] = {
-    val source   = Json.parse(hit.sourceAsString)
+  private def resolveLeanHit(hit: SearchHit): Option[SourceWrapper[Image]] =
+    resolveLeanSource(hit.id, hit.index, Json.parse(hit.sourceAsString))
+
+  private def resolveLeanSource(id: String, index: String, source: JsValue): Option[SourceWrapper[Image]] = {
     val forImage = leanDropFields.foldLeft(source.as[JsObject])(_ - _)
     forImage.validate[Image] match {
-      case JsSuccess(image, _) => Some(SourceWrapper(source, image, hit.index, JsObject.empty))
+      case JsSuccess(image, _) => Some(SourceWrapper(source, image, index, JsObject.empty))
       case e: JsError =>
-        logger.error("Failed to parse lean image from source string " + hit.id + ": " + e.toString)
+        logger.error("Failed to parse lean image from source string " + id + ": " + e.toString)
         None
     }
   }
 
   // The Image schema minus leanDropFields, plus the alias leaf paths so their values survive
   // (e.g. fileMetadata.icc.Profile Description). The resulting PARTIAL fileMetadata is why
-  // image reads must resolve hits with resolveLeanHit.
+  // image reads must resolve them with resolveLeanHit or resolveLeanSource.
+  private def leanSourceIncludes: Seq[String] =
+    imageSourceFields.filterNot(leanDropFields) ++ config.fieldAliasConfigs.map(_.elasticsearchPath)
+
   private def withLeanImageSource(request: SearchRequest): SearchRequest = {
-    val includes = imageSourceFields.filterNot(leanDropFields) ++ config.fieldAliasConfigs.map(_.elasticsearchPath)
+    val includes = leanSourceIncludes
     request.sourceInclude(includes.head, includes.tail: _*)
   }
 
@@ -1264,24 +1270,58 @@ class ElasticSearch(
     try imageMgetQuery(params) catch { case e: InvalidUriParams => Future.failed(e) }
 
   private def imageMgetQuery(params: ImageMgetParams)
-                            (implicit ec: ExecutionContext, logMarker: LogMarker): Future[Seq[(String, SourceWrapper[Image])]] =
-    executeAndLog(imageMgetRequest(params), "image-mget").map(r => readImageMget(params, r.result))
+                            (implicit ec: ExecutionContext, logMarker: LogMarker): Future[Seq[(String, SourceWrapper[Image])]] = {
+    val request = imageMgetRequest(params)
+    // Elasticsearch rejects an _mget that asks for nothing.
+    if (request.multiGet.gets.isEmpty) Future.successful(Nil)
+    else executeAndLog(request, "image-mget").map(r => readImageMget(params, r.result))
+  }
 
-  // IDs only: no search scope applies, as when a single image is read by ID.
-  private[elasticsearch] def imageMgetRequest(params: ImageMgetParams): SearchRequest = {
+  // IDs only: no search scope applies, as when a single image is read by ID. Likewise the read is
+  // realtime, and during a migration both copies are asked for, the preferred one first.
+  private[elasticsearch] def imageMgetRequest(params: ImageMgetParams): RawMultiGet = {
     val ids = params.ids.distinct
     if (ids.isEmpty || ids.size > ImageMgetParams.MaxIds)
       throw InvalidUriParams(s"ids must hold between 1 and ${ImageMgetParams.MaxIds} distinct IDs, got ${ids.size}")
-    withLeanImageSource(readTarget(idsQuery(ids), None).size(ids.size).trackTotalHits(false))
+    val indexes = migrationStatus match {
+      case running: Running => Seq(running.migrationIndexName, imagesCurrentAlias)
+      case _ => Seq(imagesCurrentAlias)
+    }
+    val includes = leanSourceIncludes
+    // An empty ID cannot name an image, and GetRequest refuses it.
+    RawMultiGet(multiget(ids.filter(_.nonEmpty).flatMap(id => indexes.map(get(_, id).fetchSourceInclude(includes)))))
   }
 
-  // An incomplete search would report found images as missing. Unreadable and hidden images read
-  // as missing, as they do for a single image read by ID.
-  private[elasticsearch] def readImageMget(params: ImageMgetParams, result: SearchResponse)
+  // A failed or unrecognised lookup must not report an image as missing. Unreadable and hidden images
+  // read as missing, as they do for a single image read by ID.
+  private[elasticsearch] def readImageMget(params: ImageMgetParams, response: JsValue)
                                           (implicit logMarker: LogMarker): Seq[(String, SourceWrapper[Image])] = {
-    requireCompleteExecution(result, ImageMgetIncomplete, "image mget")
-    val found = result.hits.hits.toSeq.flatMap(hit => resolveLeanHit(hit).map(hit.id -> _)).toMap
-    params.ids.distinct.flatMap(id => found.get(id).filter(image => isVisibleToTier(params.tier, image.instance)).map(id -> _))
+    val copies = (response \ "docs").validate(Reads.seq(mgetDocReads)).getOrElse {
+      val error = (response \ "docs").asOpt[Seq[JsObject]].getOrElse(Nil).flatMap(_.value.get("error")).headOption
+      logger.warn(logMarker, s"Incomplete image mget: ${error.fold("unrecognised response")(_.toString)}")
+      throw ImageMgetIncomplete
+    }.flatten
+    val preferred = copies.groupMapReduce(_.id)(identity)((first, _) => first)
+    params.ids.distinct.flatMap { id =>
+      preferred.get(id)
+        .flatMap(doc => resolveLeanSource(id, doc.index, doc.source))
+        .filter(image => isVisibleToTier(params.tier, image.instance))
+        .map(id -> _)
+    }
+  }
+
+  private case class FoundDoc(id: String, index: String, source: JsObject)
+
+  // None for an image the index does not have. A failed lookup has `error` and no `found`, so it does not read.
+  private val mgetDocReads: Reads[Option[FoundDoc]] = Reads { doc =>
+    (doc \ "found").validate[Boolean].flatMap {
+      case false => JsSuccess(None)
+      case true => for {
+        id     <- (doc \ "_id").validate[String]
+        index  <- (doc \ "_index").validate[String]
+        source <- (doc \ "_source").validate[JsObject]
+      } yield Some(FoundDoc(id, index, source))
+    }
   }
 
   // Same rule as MediaApi.isVisibleToAccessor for a single image read by ID.
@@ -1502,4 +1542,20 @@ class ElasticSearch(
       }._1
     }
 
+}
+
+// elastic4s's GetResponse has no `error` field, so MultiGetResponse reads a failed lookup as not found.
+// This sends the request as elastic4s would, but leaves the response as JSON.
+private[elasticsearch] case class RawMultiGet(multiGet: MultiGetRequest)
+
+private[elasticsearch] object RawMultiGet {
+  // Explicitly typed so that implicit search can use it earlier in this file.
+  implicit val handler: Handler[RawMultiGet, JsValue] = new Handler[RawMultiGet, JsValue] {
+    override def build(request: RawMultiGet): ElasticRequest = ElasticDsl.MultiGetHandler.build(request.multiGet)
+
+    override def responseHandler: ResponseHandler[JsValue] = (response: HttpResponse) => response.statusCode match {
+      case Status.OK => Right(Json.parse(response.entity.get.content))
+      case _ => Left(ElasticErrorParser.parse(response))
+    }
+  }
 }
