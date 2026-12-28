@@ -17,7 +17,7 @@ synthetic direct-TEST reproduction and verification passed, but natural-workflow
 
 ## At a Glance
 
-**Latest intake: 27 December 2026.** Existing entries retain their cited verification dates.
+**Latest intake: 28 December 2026.** Existing entries retain their cited verification dates.
 The tables below list open defects,
 approval/integration/review tasks or explicit residuals; completed bounded repairs and verification are listed separately.
 A remaining task does not undo a completed sub-fix. Source-only findings still need their proposed
@@ -360,6 +360,7 @@ An image can be both a parent and a child. The generic legacy `original-media-id
 | Lifecycle warnings reconcile with fresh exact reads | [KUP-071](#kup-071) |
 | Accepted uploads that finish beyond the old observation window | [KUP-062](#kup-062) |
 | Fresh selection lease warning with a stale search index | [KUP-077](#kup-077) |
+| Upload Photoshoot save survives a temporarily read-only field | [KUP-078](#kup-078) |
 | Grid independent usage exclusions and print-field resolution | [GRID-001](#grid-001), [GRID-008](#grid-008) |
 | Grid ordinary/AI deleted-search admission | [GRID-002](#grid-002), [GRID-015](#grid-015) |
 | Grid awaits syndication persistence/publication and Thrall's projection update | [GRID-009](#grid-009), [GRID-013](#grid-013) |
@@ -388,6 +389,14 @@ KUP-035 is DONE for default-collapsed chip rendering; intentional large expansio
 an accepted cost, not an open repair requirement.
 
 ### Completed Kupua Details
+
+#### KUP-078
+
+**An Upload Photoshoot draft could remain visible without being submitted after the field became read-only just before blur.**
+
+- **Reproduction:** An isolated component probe typed a title, made the field read-only, then blurred it. The draft remained after editability returned without invoking the save callback. The editable control invoked it. Two disposable Upload runs had no Photoshoot write, but did not establish the same cause for either failure; the timing of the successful Description writes was not a common explanation.
+- **Disposition:** FIXED for the reproduced condition. Kupua retains a blur-triggered submission for that draft revision and attempts it when the field becomes editable again. No write is sent while blocked, and a declined submission does not consume the intent. The draft outline distinguishes changed text from the saved value; typing alone still does not save.
+- **Verification:** The component regression covers a blocked blur, remount, declined submission and subsequent admission without duplication. The focused Chromium Upload journey verifies the outline, no write while typing, Tab/Return saves and batch apply/clear. The cause and incidence of the original Upload failures remain unestablished.
 
 #### KUP-077
 

@@ -351,7 +351,7 @@ export function createMetadataEditorStore(
     /** Continues a save recorded before a reload; `journal` is undefined when another tab owns it. */
     resumeWork: (record: JournalRecord, journal: WorkJournal | undefined) => void;
     schedule: (imageId: string, fieldId: string) => void;
-    flush: (imageId: string, fieldId: string) => void;
+    flush: (imageId: string, fieldId: string, expectedRevision?: number) => void;
     pause: (imageId: string, fieldId: string) => void;
     stop: (id: number) => void;
     dispose: () => void;
@@ -592,12 +592,16 @@ export function createMetadataEditorStore(
       const key = keyFor(imageId, fieldId);
       if (get().connected && fieldId !== "photoshoot") timers.set(key, setTimeout(() => get().flush(imageId, fieldId), 600));
     },
-    flush(imageId, fieldId) {
-      get().pause(imageId, fieldId);
+    flush(imageId, fieldId, expectedRevision) {
       const key = keyFor(imageId, fieldId);
       const draft = useMetadataDrafts.getState().drafts.get(imageId)?.get(fieldId);
+      if (expectedRevision !== undefined && draft?.revision !== expectedRevision) return;
+      get().pause(imageId, fieldId);
       if (!draft) return;
-      if (submittedDrafts.get(key) === draft.revision) return;
+      if (submittedDrafts.get(key) === draft.revision) {
+        if (draft.saveDeferred) useMetadataDrafts.getState().setSaveDeferred(imageId, fieldId, draft.revision, false);
+        return;
+      }
       const intent = metadataIntent(fieldId, "overwrite", draft.dateInstant ?? draft.value, [imageId]);
       if (!intent) return;
       for (const [id, captured] of capturedDrafts) {
@@ -609,6 +613,7 @@ export function createMetadataEditorStore(
       if (id !== undefined) {
         capturedDrafts.set(id, { imageId, fieldId, revision: draft.revision });
         submittedDrafts.set(key, draft.revision);
+        if (draft.saveDeferred) useMetadataDrafts.getState().setSaveDeferred(imageId, fieldId, draft.revision, false);
       }
     },
     stop(id) {

@@ -520,7 +520,7 @@ export function ImageMetadata({ image, overlay, labelEditing, resolveLabelEditin
               if (control) {
                 return <MetadataFormField key={field.id} imageId={image.id} field={field} value={typeof raw === "string" ? raw : ""}
                   editable={(canEditMetadata || retainedGrant) && !enriched?.metadataStale && !image.__availability}
-                  retainPresentation={pendingFormPresentation} editorialGuidance
+                  editorialGuidance
                   required={field.id === "metadata_description" || field.id === "metadata_credit"} />;
               }
               return readOnly ? <div key={field.id} data-measured-field={field.id}>{readOnly}</div> : null;

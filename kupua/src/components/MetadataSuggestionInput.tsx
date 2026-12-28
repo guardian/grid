@@ -7,9 +7,9 @@ import { useTypeaheadSuggestions } from "@/hooks/useTypeaheadSuggestions";
 import { pillEntryToken, replacePillToken } from "@/lib/grid-mutation-policy";
 import { pillEntryPlaceholder } from "@/lib/metadata-pill-fields";
 
-export function MetadataSuggestionInput({ label, fieldKey, value, onChange, placeholder, autoFocus = true, required = false, readOnly = false }: {
+export function MetadataSuggestionInput({ label, fieldKey, value, onChange, placeholder, autoFocus = true, required = false, readOnly = false, describedBy }: {
   label: string; fieldKey: string; value: string; onChange: (value: string, chosen?: boolean) => void; placeholder?: string;
-  autoFocus?: boolean; required?: boolean; readOnly?: boolean;
+  autoFocus?: boolean; required?: boolean; readOnly?: boolean; describedBy?: string;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -51,7 +51,7 @@ export function MetadataSuggestionInput({ label, fieldKey, value, onChange, plac
     setActive(-1);
   };
   return <>
-    <input ref={ref} autoFocus={autoFocus} required={required} readOnly={readOnly} aria-label={label} value={displayValue} placeholder={placeholder ?? entryHint} autoComplete="off"
+    <input ref={ref} autoFocus={autoFocus} required={required} readOnly={readOnly} aria-label={label} aria-describedby={describedBy} value={displayValue} placeholder={placeholder ?? entryHint} autoComplete="off"
       role={resolver ? "combobox" : undefined} aria-autocomplete={resolver ? "list" : undefined} aria-expanded={resolver ? suggestionsVisible : undefined}
       aria-controls={suggestionsVisible ? id : undefined} aria-activedescendant={suggestionsVisible && active >= 0 && items[active] ? `${id}-${active}` : undefined}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
@@ -59,7 +59,7 @@ export function MetadataSuggestionInput({ label, fieldKey, value, onChange, plac
       onChange={event => { setDismissed(null); if (token) setCaret(event.target.selectionStart ?? event.target.value.length); onChange(event.target.value); }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
-        if (event.key === "Escape" && items.length) {
+        if (event.key === "Escape" && suggestionsVisible && items.length) {
           event.preventDefault(); event.stopPropagation(); setDismissed({ value, caret }); setActive(-1);
         } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && suggestionsVisible && items.length) {
           event.preventDefault(); event.stopPropagation();

@@ -460,6 +460,8 @@
 .metadata-form-input[data-field-state] :is(input,select,textarea), .metadata-saving > [aria-busy], .metadata-edit-form[data-field-state] > :is(input,textarea,select), .metadata-location-row[data-field-state] input,
 .usage-rights-form[data-field-state] > select, .metadata-edit-form[data-field-state] .metadata-date-entry { outline: 1px dashed var(--save-edge); outline-offset: -1px; }
 .metadata-form-input[data-field-state] :is(input,select,textarea):focus-visible { outline: 2px solid var(--color-grid-accent); outline-offset: 1px; box-shadow: inset 0 0 0 1px var(--save-edge); }
+.metadata-form-input[data-photoshoot-draft]:not([data-field-state]) > input { outline: 1px dashed #eee; outline-offset: -1px; }
+.metadata-form-input[data-photoshoot-draft]:not([data-field-state]) > input:focus-visible { box-shadow: 0 0 0 2px var(--color-grid-accent); }
 .usage-rights-form { display: grid; gap: 10px; min-width: 0; margin-top: 4px; padding: 10px; border: 1px solid transparent; border-radius: 3px; line-height: 1.45; }
 .usage-rights-form[data-unknown],
 .usage-rights-form :is(input, textarea, select):required:invalid { border-color: #f07459; }

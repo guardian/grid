@@ -1021,6 +1021,89 @@ describe("metadata field preparation", () => {
     editor.getState().dispose();
   });
 
+  it("marks a Photoshoot draft until saved, including after a blocked blur and remount", () => {
+    const field = RECONCILE_FIELDS.find(field => field.id === "photoshoot")!;
+    const editor = createMetadataEditorStore();
+    const submit = vi.fn<(_intent: unknown) => number | undefined>(() => 1).mockReturnValueOnce(undefined);
+    editor.setState({ connected: true, submit });
+    const view = (editable: boolean) => <MetadataEditorContext value={editor}>
+      <MetadataFormField imageId="first" field={field} value="Original" editable={editable} />
+    </MetadataEditorContext>;
+    try {
+      const mounted = render(view(true));
+      const input = screen.getByLabelText("Photoshoot");
+      expect(input.getAttribute("placeholder")).toBe("Name of a set of images, eg for syndication SL-07/18-heatwave (initials-MM/YY-title)");
+      fireEvent.focus(input);
+      expect(input.closest("[data-photoshoot-draft]")).toBeNull();
+      fireEvent.change(input, { target: { value: "Discard this" } });
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect((input as HTMLInputElement).value).toBe("Original");
+      expect(input.closest("[data-photoshoot-draft]")).toBeNull();
+      fireEvent.change(input, { target: { value: "New shoot" } });
+      expect(input.closest("[data-photoshoot-draft]")).not.toBeNull();
+      expect(submit).not.toHaveBeenCalled();
+      mounted.rerender(view(false));
+      fireEvent.blur(input);
+      expect(submit).not.toHaveBeenCalled();
+      mounted.unmount();
+      const restored = render(view(false));
+      const restoredInput = screen.getByLabelText<HTMLInputElement>("Photoshoot");
+      expect(restoredInput.value).toBe("New shoot");
+      expect(restoredInput.closest("[data-photoshoot-draft]")).not.toBeNull();
+      expect(submit).not.toHaveBeenCalled();
+      restored.rerender(view(true));
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(useMetadataDrafts.getState().drafts.get("first")?.get(field.id)?.saveDeferred).toBe(true);
+      restored.rerender(view(false));
+      restored.rerender(view(true));
+      expect(submit).toHaveBeenCalledTimes(2);
+      expect(submit.mock.lastCall?.[0]).toMatchObject({ fieldId: "photoshoot", value: "New shoot", targetIds: ["first"] });
+      fireEvent.blur(restoredInput);
+      expect(submit).toHaveBeenCalledTimes(2);
+      const revision = useMetadataDrafts.getState().drafts.get("first")!.get(field.id)!.revision;
+      act(() => useMetadataDrafts.getState().clearDraft("first", field.id, revision));
+      expect(restoredInput.closest("[data-photoshoot-draft]")).toBeNull();
+    } finally { editor.getState().dispose(); }
+  });
+
+  it.each([{ key: "Enter" }, { key: "Enter", ctrlKey: true }, { key: "Enter", metaKey: true }])(
+    "saves a typed Photoshoot with %j without leaving the field", key => {
+      const field = RECONCILE_FIELDS.find(field => field.id === "photoshoot")!;
+      const editor = createMetadataEditorStore();
+      const submit = vi.fn((_intent: unknown) => 1);
+      editor.setState({ connected: true, submit });
+      try {
+        render(<MetadataEditorContext value={editor}><MetadataFormField imageId="first" field={field} value="Original" editable /></MetadataEditorContext>);
+        const input = screen.getByLabelText("Photoshoot");
+        fireEvent.change(input, { target: { value: "New shoot" } });
+        expect(submit).not.toHaveBeenCalled();
+        fireEvent.keyDown(input, key);
+        expect(submit).toHaveBeenCalledTimes(1);
+        expect(submit.mock.lastCall?.[0]).toMatchObject({ fieldId: "photoshoot", value: "New shoot", targetIds: ["first"] });
+      } finally { editor.getState().dispose(); }
+    },
+  );
+
+  it("commits the highlighted Photoshoot suggestion with Return", async () => {
+    vi.spyOn(typeahead, "buildTypeaheadFields").mockReturnValue([{ fieldName: "photoshoot", resolver: ["New shoot"] }]);
+    const field = RECONCILE_FIELDS.find(field => field.id === "photoshoot")!;
+    const editor = createMetadataEditorStore();
+    const submit = vi.fn((_intent: unknown) => 1);
+    editor.setState({ connected: true, submit });
+    try {
+      render(<MetadataEditorContext value={editor}><MetadataFormField imageId="first" field={field} value="" editable /></MetadataEditorContext>);
+      const input = screen.getByRole("combobox", { name: "Photoshoot" });
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: "New" } });
+      const option = await screen.findByRole("option", { name: "New shoot" });
+      expect(option.getAttribute("aria-selected")).toBe("false");
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit.mock.lastCall?.[0]).toMatchObject({ fieldId: "photoshoot", value: "New shoot", targetIds: ["first"] });
+    } finally { editor.getState().dispose(); }
+  });
+
   it("does not attach an earlier Upload receipt to a newer Credit draft", () => {
     vi.useFakeTimers();
     const editor = createMetadataEditorStore(vi.fn(), { readImages: vi.fn(), publishImages: vi.fn() });
@@ -2138,7 +2221,9 @@ describe("label editing", () => {
       await screen.findByRole("form", { name: "Image usage rights" });
       expect((screen.getByLabelText("Rights category") as HTMLSelectElement).disabled).toBe(false);
       expect((screen.getByRole("button", { name: "Add keyword" }) as HTMLButtonElement).disabled).toBe(false);
-      expect(screen.getByText("Changing a photoshoot can change inherited syndication rights on other images.")).toBeTruthy();
+      const photoshoot = screen.getByLabelText("Photoshoot");
+      expect(document.getElementById(photoshoot.getAttribute("aria-describedby") ?? "")?.textContent)
+        .toBe("Changing a photoshoot can change syndication rights on other images.");
       const operation = admitLabelObservation([image.id]);
       if (typeof operation !== "number") throw new Error(operation);
       mounted.rerender(view());
@@ -2150,7 +2235,8 @@ describe("label editing", () => {
       expect((screen.getByRole("button", { name: "Add person" }) as HTMLButtonElement).disabled).toBe(false);
       expect((screen.getByRole("button", { name: "Choose subjects" }) as HTMLButtonElement).disabled).toBe(false);
       expect((screen.getByRole("button", { name: "Add collection" }) as HTMLButtonElement).disabled).toBe(false);
-      expect(screen.getByText("Changing a photoshoot can change inherited syndication rights on other images.")).toBeTruthy();
+      expect(document.getElementById(screen.getByLabelText("Photoshoot").getAttribute("aria-describedby") ?? "")?.textContent)
+        .toBe("Changing a photoshoot can change syndication rights on other images.");
       mounted.unmount();
       render(view());
       expect((screen.getByRole("button", { name: "Add keyword" }) as HTMLButtonElement).disabled).toBe(false);

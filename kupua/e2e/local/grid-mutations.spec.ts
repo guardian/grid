@@ -607,15 +607,20 @@ test.describe("U3 isolated uploads", () => {
       [ids[1], "DELETE", "news"], [ids[1], "DELETE", "sport"], [ids[2], "DELETE", "news"],
     ].sort());
     const shoot = first.getByLabel("Photoshoot", { exact: true });
+    const shootDraft = first.locator("[data-photoshoot-draft]");
     const memberships = () => Promise.all(ids.map(async id => (await (await page.request.get(`${origin}/api/images/${id}`)).json()).data.userMetadata.data.photoshoot.data?.title ?? ""));
+    await shoot.focus();
+    await expect(shootDraft).toHaveCount(0);
     await shoot.fill("Desk assignment");
+    await expect(shoot).toHaveCSS("outline-style", "dashed");
     await page.clock.runFor(700);
     expect(await memberships()).toEqual(["", "", ""]);
     await shoot.press("Tab");
     await expect.poll(memberships).toEqual(["Desk assignment", "", ""]);
+    await expect(shootDraft).toHaveCount(0);
     await first.getByRole("button", { name: "Apply Photoshoot to 2 other images", exact: true }).click();
     await expect.poll(memberships).toEqual(ids.map(() => "Desk assignment"));
-    await shoot.fill(""); await shoot.press("Tab");
+    await shoot.fill(""); await shoot.press("Enter");
     await expect.poll(memberships).toEqual(["", "Desk assignment", "Desk assignment"]);
     await first.getByRole("button", { name: "Clear Photoshoot on 2 other images", exact: true }).click();
     await expect(first.getByRole("button", { name: "Clear Photoshoot on 2 other images?", exact: true })).toBeVisible();

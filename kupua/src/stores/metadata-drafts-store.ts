@@ -5,6 +5,7 @@ export interface MetadataDraft {
   value: string;
   dateInstant?: string;
   revision: number;
+  saveDeferred?: boolean;
 }
 
 let nextRevision = 0;
@@ -13,8 +14,15 @@ export const useMetadataDrafts = create<{
   drafts: ReadonlyMap<string, ReadonlyMap<string, MetadataDraft>>;
   setDraft: (imageId: string, fieldId: string, baseline: string, value: string, retain?: boolean, dateInstant?: string) => void;
   clearDraft: (imageId: string, fieldId: string, revision: number) => void;
+  setSaveDeferred: (imageId: string, fieldId: string, revision: number, saveDeferred: boolean) => void;
 }>(set => ({
   drafts: new Map(),
+  setSaveDeferred: (imageId, fieldId, revision, saveDeferred) => set(state => {
+    const fields = state.drafts.get(imageId);
+    const draft = fields?.get(fieldId);
+    if (draft?.revision !== revision || Boolean(draft.saveDeferred) === saveDeferred) return state;
+    return { drafts: new Map(state.drafts).set(imageId, new Map(fields).set(fieldId, { ...draft, saveDeferred })) };
+  }),
   clearDraft: (imageId, fieldId, revision) => set(state => {
     if (state.drafts.get(imageId)?.get(fieldId)?.revision !== revision) return state;
     const drafts = new Map(state.drafts);

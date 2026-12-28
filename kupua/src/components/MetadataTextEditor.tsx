@@ -93,16 +93,17 @@ export function MetadataTextInput({ field, value, onChange, placeholder, autoFoc
         if (input.validity.valid && next) onChange(next.length === 16 ? `${next}:00` : next);
       }} />
     : <MetadataSuggestionInput label={field.label} fieldKey={field.cqlKey ?? field.id} value={value}
-      placeholder={placeholder} autoFocus={autoFocus} required={required} readOnly={readOnly} onChange={onChange} />;
+      placeholder={placeholder} autoFocus={autoFocus} required={required} readOnly={readOnly} describedBy={describedBy} onChange={onChange} />;
 }
 
-const photoshootNotice = "Changing a photoshoot can change inherited syndication rights on other images.";
+const photoshootNotice = "Changing a photoshoot can change syndication rights on other images.";
 
-export const MetadataFormField = memo(function MetadataFormField({ imageId, field, value, editable, retainPresentation = false, required = false, editorialGuidance = false }: {
-  imageId: string; field: FieldDefinition; value: string; editable: boolean; retainPresentation?: boolean; required?: boolean; editorialGuidance?: boolean;
+export const MetadataFormField = memo(function MetadataFormField({ imageId, field, value, editable, required = false, editorialGuidance = false }: {
+  imageId: string; field: FieldDefinition; value: string; editable: boolean; required?: boolean; editorialGuidance?: boolean;
 }) {
   const editor = useContext(MetadataEditorContext);
   const composing = useRef(false);
+  const photoshoot = field.id === "photoshoot";
   const draft = useMetadataDrafts(state => state.drafts.get(imageId)?.get(field.id));
   const baseline = field.id === "metadata_dateTaken" ? dateTimeDraft(value) : value;
   const derived = useDerivedFieldState([imageId], field.id);
@@ -120,7 +121,8 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
   const retryField = useRetryAction(current?.id, imageId);
   const detail = current ? current.message ?? (issue?.reload && state === "Not saved" ? SESSION_EXPIRED : item?.result?.outcome === "rejected" && item.result.status === 403 ? NO_PERMISSION : undefined) : `${field.label} update from Rights.`;
   const displayed = draft?.value ?? baseline;
-  const placeholder = !editorialGuidance ? undefined : field.id === "metadata_description"
+  const placeholder = photoshoot ? "Name of a set of images, eg for syndication SL-07/18-heatwave (initials-MM/YY-title)"
+    : !editorialGuidance ? undefined : field.id === "metadata_description"
     ? "Give some context about the image including who, what, where, when and why"
     : field.id === "metadata_byline" ? "Author’s name ONLY, leave empty if unknown"
     : field.id === "metadata_credit" ? "Source, agency or institution which owns the image" : undefined;
@@ -129,18 +131,38 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
   const shortHint = "Add context: who, what, where and when.";
   const caption = displayed.trim();
   const guidance = !caption && required ? "Description is required." : caption.length < 30 || caption.split(/\s+/).length < 5 ? shortHint : "";
+  useEffect(() => {
+    if (!editable || !draft?.saveDeferred) return;
+    editor.getState().flush(imageId, field.id, draft.revision);
+  }, [editable, draft, editor, imageId, field.id]);
   return <div ref={fieldRef} data-measured-field={field.id} data-metadata-field="" data-suggestion-width="" className="metadata-form-field"
     onCompositionStart={() => { composing.current = true; editor.getState().pause(imageId, field.id); }}
     onCompositionEnd={() => { composing.current = false; if (editable) editor.getState().schedule(imageId, field.id); }}
+    onKeyDown={event => {
+      if (!photoshoot || !(event.target instanceof HTMLInputElement) || event.defaultPrevented || event.nativeEvent.isComposing || composing.current) return;
+      if (event.key === "Escape" && draft && current?.draftRevision !== draft.revision) {
+        event.preventDefault();
+        event.stopPropagation();
+        useMetadataDrafts.getState().clearDraft(imageId, field.id, draft.revision);
+        return;
+      }
+      if (!editable || event.key !== "Enter" || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      editor.getState().flush(imageId, field.id);
+    }}
     onBlur={event => {
       const leftField = !event.currentTarget.contains(event.relatedTarget);
-      if ((leftField || field.id === "photoshoot" && event.target.matches("input")) && !composing.current && editable) editor.getState().flush(imageId, field.id);
+      const photoshootInput = photoshoot && event.target.matches("input");
+      if (composing.current || !(leftField || photoshootInput)) return;
+      if (editable) editor.getState().flush(imageId, field.id);
+      else if (photoshootInput && draft) useMetadataDrafts.getState().setSaveDeferred(imageId, field.id, draft.revision, true);
     }}>
     <div className="flex items-baseline justify-between gap-2 text-xs text-grid-text-dim">
-      <span>{field.label}{required && <span className="text-grid-error"> *</span>}</span>
+      <span title={photoshoot ? photoshootNotice : undefined}>{field.label}{required && <span className="text-grid-error"> *</span>}</span>
     </div>
-    <div className="metadata-form-input" data-tool-slot={editor.getState().connected || undefined} data-field-state={state}>
-    <MetadataTextInput field={field} value={displayed} placeholder={placeholder} describedBy={showGuidance && guidance ? hintId : undefined} autoFocus={false} natural required={required} readOnly={!editable}
+    <div className="metadata-form-input" data-tool-slot={editor.getState().connected || undefined} data-field-state={state} data-photoshoot-draft={photoshoot && !!draft || undefined}>
+    <MetadataTextInput field={field} value={displayed} placeholder={placeholder} describedBy={photoshoot || showGuidance && guidance ? hintId : undefined} autoFocus={false} natural required={required} readOnly={!editable}
       onChange={(next, chosen) => {
       if (!editable) return;
         const nextValue = field.id !== "metadata_dateTaken" || !next ? next
@@ -151,7 +173,7 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
           : undefined;
         useMetadataDrafts.getState().setDraft(imageId, field.id, baseline, nextValue, pending, dateInstant);
         if (!composing.current && editable) {
-          if (chosen && field.id === "photoshoot") editor.getState().flush(imageId, field.id);
+          if (chosen && photoshoot) editor.getState().flush(imageId, field.id);
           else editor.getState().schedule(imageId, field.id);
         }
       }} />
@@ -159,7 +181,7 @@ export const MetadataFormField = memo(function MetadataFormField({ imageId, fiel
       source={state && id !== undefined ? { id, state, detail, retry: state === "Not confirmed" ? retryField : undefined, dismiss: reload ? undefined : () => { dismiss(id); fieldRef.current?.querySelector<HTMLElement>("input,textarea,select")?.focus(); } } : undefined} />
     </div>
     {showGuidance && <p className="grid text-xs"><span aria-hidden="true" className="invisible col-start-1 row-start-1">{shortHint}</span><span id={hintId} className="col-start-1 row-start-1 text-grid-warning">{guidance}</span></p>}
-    {field.id === "photoshoot" && (editable || retainPresentation) && <p className="text-xs text-grid-text-dim">{photoshootNotice}</p>}
+    {photoshoot && <p id={hintId} className="sr-only">{photoshootNotice}</p>}
   </div>;
 });
 

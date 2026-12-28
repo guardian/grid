@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 28 December 2026 - [E2E find] Fix Upload Photoshoot save recovery
+
+Photoshoot shows the dashed edit outline only once a title has changed and retains it until the draft is confirmed, discarded, or superseded by save feedback. The Upload field uses Kahuna's naming example, keeps blur and suggestion saves, and supports Escape to discard an unsubmitted edit after closing suggestions. The rights notice no longer adds a row between the input and its suggestions.
+
+An Upload Photoshoot edit held back on blur while the field is read-only now submits when the field becomes editable again. Enter, Ctrl+Enter and Cmd+Enter save a typed title without leaving the field. Typing alone still does not save, and plain Enter still selects a highlighted suggestion.
+
+Deferred saves retain their original draft revision until the editor accepts a submission. Escape only dismisses suggestions when the dropdown is visible, so a hidden list cannot swallow Photoshoot draft cancellation.
+
 ### 27 December 2026 - Kahuna E2E copy metadata consistency
 
 Disposable Kahuna image copies ([PR #5414](https://github.com/guardian/grid/pull/5414)) now default their original metadata to the copied effective metadata after scenario overrides, because copied images do not own the source's saved edits. Explicit originals remain available for scenarios that need them. Added Kahuna refresh and saved-override controls and reconciled the comparison harness's upstream scenario registry.
