@@ -4,6 +4,27 @@
 > Part 1 is the design. Part 2 is a one-off migration. Part 3 is the loop to repeat afterwards.
 > Every phase needs the operator's go-ahead. Nothing here authorises a commit.
 
+## Resume here
+
+**Paused after Phase 3, batch 4 (28 December 2026).** The registry is the source of truth;
+the `untried` labels in batches 1-4 below describe their original shortlists, not current status.
+The retained final gate `run-dZVCHB` passed 196 scenarios, plus four sign-in checks and one
+check that Kupua was served, in about 12 minutes. Batch 4 added six gate scenarios: upload
+editability, preset labels, and four label changes across Upload and Search. See the
+[batch evidence](bug-reproduction-evidence.md#kahuna-upload-and-label-batch-28-december-2026)
+for earlier failures and what the passing runs actually checked. Private reports stay outside Git.
+
+**Do not rerun the four open batch-4 cases as a group.** The unsupported GIF needs a product
+fix ([KUP-079](bug-backlog.md#kup-079)); the oversized file needs proof it never became an image,
+not just a warning; label removal needs proof the peer kept its label until Apply; and the five-field
+upload case needs a stable reproduction of the peer Image type remaining blank. Keep their notes
+until those gaps are resolved. A diagnostic test of a smaller slice is not a pass for the five-field case.
+
+On resumption, run `check` and use the current registry to exclude existing `works` entries.
+Start with the search results batch below, or take the narrower collections batch if the operator
+prefers write and permission coverage. Neither is approved to run by this checkpoint. Batch 3 found
+[KUP-078](bug-backlog.md#kup-078); batch 4 found KUP-079. The two-batch stop rule did not trigger.
+
 ## Part 1. Design
 
 **Kahuna's feature files and step code run unmodified. Kupua supplies its own way of finding and
@@ -307,13 +328,13 @@ as stronger readback coverage. Label scenarios are in [labels surfaces](../../..
 - Confirming removes every label from all current uploads — `untried`
 - Removing a shared label removes it from every selected image — `untried`
 
-#### 5. Collections (4; decision needed, not a ready batch)
+#### Candidate: Collections writes and permissions (4, or 5 with approval)
 
 These exercise add/remove and the distinction between collection and metadata-edit permissions against
 real services ([single-image](../../../e2e-tests/features/single-image/collections.feature),
-[surfaces](../../../e2e-tests/features/surfaces/collections-surfaces.feature)). Four worthwhile cases
-do not meet Part 3's minimum: do not pad with picker presentation. Decide whether to authorize an
-exception, defer, or identify other distinct scenarios in the same two files.
+[surfaces](../../../e2e-tests/features/surfaces/collections-surfaces.feature)). Ask for a small-batch
+exception rather than padding it with picker presentation. For each write, preserve the existing
+saved-membership check; showing a pill alone is not enough.
 
 `single-image/collections.feature`:
 - Removing an image from a collection takes it out of that collection — `untried`
@@ -323,19 +344,29 @@ exception, defer, or identify other distinct scenarios in the same two files.
 - Adding the selected image to a collection from the info panel — `untried`
 - Removing the selected image from a collection from the info panel — `untried`
 
-**Classification to review, not included:** `A user without edit metadata permission can add an image
-to a collection` and `Choosing a collection adds the image to it` in `single-image/collections.feature`
-are `different` because Kupua uses a pill editor rather than a picker. Both also assert a saved collection;
-the former tests a permission outcome. The reason alone does not establish that those outcomes differ.
-Review the scenario and approved adaptation rules before changing any status or including either one.
+**Optional fifth case:** `A user without edit metadata permission can add an image to a collection`
+is currently `different` because Kupua uses a pill editor. The upstream test has no picker-close
+assertion; it checks that a user without metadata edit permission adds someone else's image and
+that the membership appears and is saved. Ask whether to treat the picker as a gesture and test
+that outcome. Leave `Choosing a collection adds the image to it` out: it explicitly asserts that
+the picker closes and its ordinary add outcome overlaps with the info-panel case.
 
-#### 6. Date-filtered search results (3; decision needed, not a ready batch)
+#### Recommended next: Search result membership (10)
 
-These examples compare a matching image with an outside-range image on three date fields, rather than
-merely checking a chip or URL ([feature](../../../e2e-tests/features/search/search-date-range.feature)).
-They are not exact-boundary cases. The historical chip-result pilots below already tested a different
-set of search queries. Three cases do not meet Part 3's minimum: defer or explicitly decide on an
-exception or other distinct scenarios, without padding with presentation checks.
+These examples compare actual result membership, not chip appearance or URL shape. Pair the three
+date examples with all seven rows of `Chip searches return only the matching fixtures` in
+[search-chips-results.feature](../../../e2e-tests/features/search/search-chips-results.feature). No
+chip-result example is currently gated. The exact generated titles come from the table in that feature;
+preview the ten selected cases (plus five setup checks) before booting:
+
+```sh
+npm --prefix kupua run test:e2e:kahuna -- --grep 'Only images with a .* date within the custom range are shown| within .* returns ' --list
+```
+
+Historical pilot passes are not gate coverage.
+Preserve exact expected membership and prove the outside-range fixture was visible before filtering;
+the date cases are not exact-boundary tests. If a query or fixture is unsupported, record that evidence
+rather than replacing it with a UI-only check.
 
 `search/search-date-range.feature`:
 - Only images with a "Upload time" date within the custom range are shown — `untried`
@@ -369,7 +400,7 @@ exception or other distinct scenarios, without padding with presentation checks.
 - The old review's seven chip-result and credit/location pilot passes are historical evidence, not
    current gate coverage: its referenced pilot file is no longer in the current harness. The
    [archived record](zz%20Archive/kahuna-e2e-for-kupua-OLD.md) describes their scope. Reconsider
-   result correctness after write batches, without treating chip UI checks as result correctness.
+   the proposed search result membership batch above without treating chip UI checks as result correctness.
 - The first Kupua-only feature now exists: [metadata drafts](../../e2e-from-kahuna/features/metadata-drafts.feature).
    Its three `works` entries cover draft preservation and description modes and passed in `run-ddZZfg`
    after the review repairs. Future
@@ -387,7 +418,7 @@ exception or other distinct scenarios, without padding with presentation checks.
 ## Part 3. The loop
 
 **One session, one batch, 10–20 scenarios from one or two feature files.** Use one Terra agent. A script,
-not a subagent, summarises results. Use one claude-5.6-sonnet review before the final gate. No other subagents.
+not a subagent, summarises results. Use one gpt-6.2-sol review before the final gate. No other subagents.
 
 Permission to run the disposable stack includes its normal generated outputs and caches, including the
 Kahuna dependency install and bundle, sbt staging and target directories, temporary config, and private

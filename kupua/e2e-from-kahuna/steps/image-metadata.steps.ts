@@ -5,7 +5,6 @@ import { infoPanel, selectedImageIds } from '../../../e2e-tests/steps/utils/sear
 import {
   cancelButton,
   editButton,
-  editorInput,
   enterValue,
   expectSectionShown,
   expectStoredMetadata,
@@ -63,7 +62,7 @@ Then('I cannot add people to the image', async ({ page, testContext }) => {
 
 // Kupua's in-place text editors say "Commit <label>" and "Cancel <label>".
 const editorAction = (page: Page, verb: 'Commit' | 'Cancel') =>
-  kupuaImageMetadataPanel(page).getByRole('button', { name: new RegExp(`^${verb} (Taken on|By|Credit|Copyright)$`) });
+  kupuaImageMetadataPanel(page).getByRole('button', { name: new RegExp(`^${verb} (Taken on|By|Credit|Copyright|Location)$`) });
 
 async function save(page: Page): Promise<void> {
   const button = editorAction(page, 'Commit').or(saveButton(page));
@@ -90,7 +89,7 @@ When(
   'I change the location {metadataField} to {string} and save',
   async ({ page, testContext }, part: MetadataField, value: string) => {
     await startEditing(page, fieldNamed('location'));
-    await editorInput(page, part.formLabel!).fill(value);
+    await kupuaImageMetadataPanel(page).getByLabel(part.formLabel!, { exact: true }).fill(value);
     await changeField(page, testContext, part, value);
   },
 );

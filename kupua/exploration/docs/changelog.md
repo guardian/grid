@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 28 December 2026 - Kahuna E2E parity: 196 scenarios passing on Kupua
+
+Adapted Kahuna's Location, Photoshoot, upload and label scenarios to Kupua's controls. The Location adapter uses the labelled input and Commit Location control in the combined editor. Photoshoot and label edits retain stored and indexed readback assertions.
+
+Upload confirmation checks for keywords, labels and Photoshoot require the peer to remain unchanged until confirmation, then verify an acknowledged removal. Photoshoot clear-all also distinguishes the empty-source no-op from the peer deletion. Preset label checks verify saved values on every upload.
+
 ### 28 December 2026 - [E2E find] Fix Upload Photoshoot save recovery
 
 Photoshoot shows the dashed edit outline only once a title has changed and retains it until the draft is confirmed, discarded, or superseded by save feedback. The Upload field uses Kahuna's naming example, keeps blur and suggestion saves, and supports Escape to discard an unsubmitted edit after closing suggestions. The rights notice no longer adds a row between the input and its suggestions.

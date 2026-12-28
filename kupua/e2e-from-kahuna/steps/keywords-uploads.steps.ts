@@ -1,5 +1,5 @@
 /** Upload keyword steps. Kupua shows keywords as pills that search, not links. */
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { expect } from '../../../e2e-tests/steps/setup.ts';
 import { nthUpload, uniqueImage, uploadImages, uploadedImageIds } from '../../../e2e-tests/steps/upload/helpers.ts';
 import {
@@ -19,6 +19,12 @@ import { waitForSingleUploadAuthority } from '../lib/upload.ts';
 
 const nthUploadKeywords = (page: Page, index: number) => uploadKeywords(nthUpload(page, index));
 const BOTH = [0, 1];
+const clearWatches = new WeakMap<Page, { peerId: string; keywords: string[]; writes: Request[]; listener: (request: Request) => void }>();
+
+function isPeerMetadataWrite(request: Request, peerId: string): boolean {
+  const url = new URL(request.url());
+  return request.method() === 'PUT' && url.hostname.startsWith('media-metadata.') && url.pathname === `/metadata/${peerId}/metadata`;
+}
 
 async function giveUploadKeywords(page: Page, uploadedIds: string[], index: number, keywords: string[]): Promise<void> {
   const field = nthUploadKeywords(page, index);
@@ -85,6 +91,42 @@ Given(
     await removeUploadKeyword(page, uploadedImageIds(testContext), index, keyword);
   },
 );
+
+When("I( have) apply/applied the {uploadOrdinal} upload's keywords to all current uploads", async ({ page, testContext }, index: number) => {
+  const source = nthUpload(page, index);
+  if (await uploadKeywordLinks(uploadKeywords(source)).count() === 0) {
+    const ids = uploadedImageIds(testContext);
+    expect(ids).toHaveLength(2);
+    const peerId = ids[1 - index];
+    const keywords = await servedKeywords(page, peerId);
+    const writes: Request[] = [];
+    const listener = (request: Request) => { if (isPeerMetadataWrite(request, peerId)) writes.push(request); };
+    page.on('request', listener);
+    clearWatches.set(page, { peerId, keywords, writes, listener });
+  }
+  await applyKeywordsToAllUploadsButton(source).click();
+});
+
+When('I confirm removing all keywords in the job', async ({ page }) => {
+  const watch = clearWatches.get(page);
+  if (!watch) throw new Error('No keyword-clear confirmation is pending');
+  try {
+    expect(watch.keywords.length).toBeGreaterThan(0);
+    const prompt = nthUpload(page, 0).getByRole('button', { name: 'Remove ALL keywords from the 1 other image?', exact: true });
+    await expect(prompt).toBeVisible();
+    await expectSearchPillValues(nthUploadKeywords(page, 1), watch.keywords, true);
+    expect(await servedKeywords(page, watch.peerId)).toEqual(watch.keywords);
+    expect(watch.writes).toHaveLength(0);
+    const response = page.waitForResponse(result => isPeerMetadataWrite(result.request(), watch.peerId));
+    await prompt.click();
+    const status = (await response).status();
+    expect(status).toBeGreaterThanOrEqual(200);
+    expect(status).toBeLessThan(300);
+  } finally {
+    page.off('request', watch.listener);
+    clearWatches.delete(page);
+  }
+});
 
 Then('I am not offered to apply the keywords to all current uploads', async ({ page }) => {
   const upload = nthUpload(page, 0);

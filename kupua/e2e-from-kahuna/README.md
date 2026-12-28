@@ -78,7 +78,7 @@ explains how to present any decision to the operator.
 | `steps/` | `@kupua`-tagged steps: same wording as Kahuna's, and they win |
 | `lib/` | Kupua locators and actions shared by the above |
 | `setup/` | Sign-in with Kupua opted in, and a gate proving Kupua is what's served |
-| `features/` | Kupua-only feature files (none yet) |
+| `features/` | Kupua-only feature files, including metadata drafts |
 | `scenarios.json` | Status of each scenario (above) |
 | `check.mjs`, `run.mjs` | Static check and runner |
 
@@ -89,12 +89,13 @@ explains how to present any decision to the operator.
    callers too. Overlay imports are not redirected: import other replaced modules from `overlay/`.
 2. **Locator private to a `.steps.ts` file:** add a tagged step with exactly the same wording, using
    `Given`/`When`/`Then` from `lib/bdd.ts`, for every step that reaches it.
-3. Run `check`, then the scenario with `--grep`. Once it passes, set it to `works`, or mark a
-   run's passes with `check -- --record <run folder>/report.json`.
+3. Run `check`, then the scenario with `--grep`. Before marking it `works`, verify the test would
+   fail if the action did nothing, changed the wrong image, or changed a peer too early, as applicable.
 
-Only record a reviewed run against the normal fixture and current harness. Reports do not prove
-their fixture provenance: never bulk-record a temporary or experimental run. Noted scenarios are
-listed for manual review and are not changed by `--record`.
+Promote reviewed batch entries by hand before the final gate. `--record` is a bulk operation, not a
+review: use it only when every result in a normal-fixture run has been reviewed and warrants the
+status it would assign. Reports do not prove fixture provenance. Never bulk-record a temporary or
+experimental run. Noted scenarios are listed for manual review and are not changed by `--record`.
 
 `check` reports new, removed, reworded and retagged scenarios, tagged steps that match nothing,
 overlay exports that no longer exist, and upstream files that changed under a replacement. After
@@ -131,6 +132,7 @@ limits of this distinction.
 | `Call Agency` | `Call agency` |
 | `Apply these leases to all current uploads` | `Replace leases on the 1 other image` |
 | `Remove ALL leases in job?` | `Remove ALL leases from the 1 other image?` |
+| `Remove ALL <field> in job?` on Upload | `Remove ALL <field> from the <N> other image(s)?` when the source is already empty and the other images are the rest of the job |
 | `Updating...` on the add lease control | `Activity: saving` |
 | `Updating...` on the other upload | `Applying leases to 1 other image` on the source upload |
 | `Something when wrong when deleting, please try again!` | Activity: `Leases`, `Not confirmed on 1`, `Retry` |

@@ -83,6 +83,8 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-075](#kup-075) | Explain why metadata is read-only on restricted re-uploads | Open; source-supported, warning absence not independently runtime-verified | Upload metadata affordance only; add-lease grant is separate |
 | [KUP-076](#kup-076) | Complete upload denial and example-label prompt affordances | Open; denial/prompt states runtime-verified, email and upload behavior untested | Upload UX only; preserve authorization behavior |
 
+| [KUP-079](#kup-079) | Unsupported upload lacks actionable format guidance | Reproduced with a GIF on disposable Grid using direct upload | Upload failure guidance; transport and production incidence unverified |
+
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
 
 #### KUP-073
@@ -279,6 +281,15 @@ An image can be both a parent and a child. The generic legacy `original-media-id
 - **Evidence limits:** The observations cover rendered affordances only. Email delivery and successful file upload were not tested, and the full-run failures do not independently verify these assertions.
 - **Disposition:** OPEN, runtime-verified for the observed view and prompt affordances only. This entry does not authorize changing upload permissions or authorization behavior.
 
+#### KUP-079
+
+**An unsupported upload can report only "Not uploaded" without explaining the file-type problem.**
+
+- **Evidence:** On disposable Grid, a direct GIF upload returned HTTP 415 and Activity showed the named file as "Not uploaded" without format guidance or a server-response control (`run-HkqPkJ`). A separate fresh-stack probe reproduced the same visible result (`run-T6cErs`).
+- **Expected behavior:** Tell the user why this file cannot be uploaded and which formats are supported, rather than only reporting failure.
+- **Limits:** Both observations used a synthetic GIF and direct upload. Signed upload, other rejection types and production incidence were not checked. The Kahuna scenario remains untried pending repair and revalidation.
+- **Disposition:** OPEN, reproduced on disposable Grid. No product change was made.
+
 ### Open Grid Work
 
 | ID | Topic | Current status | Migration relevance |
@@ -395,6 +406,9 @@ an accepted cost, not an open repair requirement.
 **An Upload Photoshoot draft could remain visible without being submitted after the field became read-only just before blur.**
 
 - **Reproduction:** An isolated component probe typed a title, made the field read-only, then blurred it. The draft remained after editability returned without invoking the save callback. The editable control invoked it. Two disposable Upload runs had no Photoshoot write, but did not establish the same cause for either failure; the timing of the successful Description writes was not a common explanation.
+- **Controlled reproduction details:** The probe used a mocked save callback, not a Grid write. In `run-KVpZpw`, the field was editable when filled and read-only when the test resolved it for blur; in `run-6TvFwF`, it was editable at both recorded actions. A later instrumented replay `run-l7JPNQ` showed focus and blur on an editable field and passed. These runs do not establish that the controlled mechanism caused either failure or explain why editability changed.
+- **Description:** The automatic Description PUT returned 200 in both failures, taking about 77 ms and 296 ms. Its timing relative to the Photoshoot action differed, so a slow Description write is not established as the common cause. [Evidence and limits](bug-reproduction-evidence.md#kahuna-photoshoot-batch-28-december-2026).
+- **Expected behavior:** A user's entered value should not appear saved while remaining an indefinitely unsent draft. Preserve permission and freshness checks; do not blindly send when authorization is unavailable.
 - **Disposition:** FIXED for the reproduced condition. Kupua retains a blur-triggered submission for that draft revision and attempts it when the field becomes editable again. No write is sent while blocked, and a declined submission does not consume the intent. The draft outline distinguishes changed text from the saved value; typing alone still does not save.
 - **Verification:** The component regression covers a blocked blur, remount, declined submission and subsequent admission without duplication. The focused Chromium Upload journey verifies the outline, no write while typing, Tab/Return saves and batch apply/clear. The cause and incidence of the original Upload failures remain unestablished.
 
