@@ -166,7 +166,20 @@ lazy val collections = playProject("collections", 9010)
     libraryDependencies += "com.github.blemale" %% "scaffeine" % "5.3.0"
   )
 
-lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages)
+lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages).settings(
+  Universal / mappings ++= Seq(
+    file("image-loader/cmyk.icc") -> "cmyk.icc",
+    file("image-loader/facebook-TINYsRGB_c2.icc") -> "facebook-TINYsRGB_c2.icc",
+    file("image-loader/grayscale.icc") -> "grayscale.icc",
+    file("image-loader/srgb.icc") -> "srgb.icc"
+  ),
+  // Pre-create /data owned by sbt-native-packager (1001:0) so ECS does not need an init container.
+  dockerCommands := dockerCommands.value.flatMap {
+    case cmd @ Cmd("RUN", arg) if arg.contains("apk -U upgrade") =>
+      Seq(cmd, Cmd("RUN", "mkdir -p /data && chown -R 1001:0 /data"))
+    case command => Seq(command)
+  }
+)
 
 lazy val imageLoader = playProject("image-loader", 9003, extraApkPackages = imageToolingPackages).settings(
   libraryDependencies ++= Seq(
