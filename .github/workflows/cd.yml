@@ -21,16 +21,15 @@ jobs:
       matrix:
         service:
           - media-api
-          # Begin with media-api, enable the other builds as and when they're ready.
-          # - auth
-          # - collections
-          # - cropper
+          - auth
+          - collections
+          - cropper
           - image-loader
-          # - kahuna
+          - kahuna
           - leases
-          # - metadata-editor
-          # - thrall
-          # - usage
+          - metadata-editor
+          - thrall
+          - usage
     services:
       elasticsearch:
         image: docker.elastic.co/elasticsearch/elasticsearch:8.18.3
