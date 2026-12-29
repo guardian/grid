@@ -27,6 +27,9 @@ lazy val jacksonVersion = "2.21.7"
 lazy val jacksonAnnotationsVersion = "2.21"
 lazy val guavaVersion = "33.7.2-jre"
 lazy val snappyJavaVersion = "1.1.10.9"
+// kafka-clients is pulled in transitively by amazon-kinesis-client via software.amazon.glue:schema-registry-serde.
+// Override to a patched version for GHSA-7xcv-9qfj-9q57 and GHSA-ppj6-m59w-vr92.
+lazy val kafkaClientsVersion = "4.3.2"
 lazy val jacksonOverrides = Seq(
   "com.fasterxml.jackson.core" % "jackson-core",
   "com.fasterxml.jackson.core" % "jackson-databind",
@@ -62,6 +65,9 @@ val commonSettings = Seq(
   dependencyOverrides ++= jacksonOverrides ++ Seq(
     "com.google.guava" % "guava" % guavaVersion,
     "org.xerial.snappy" % "snappy-java" % snappyJavaVersion,
+    "org.apache.kafka" % "kafka-clients" % kafkaClientsVersion,
+    // kafka-clients 4.x requires zstd-jni 1.5.x; com.gu thrift-serializer declares 1.4.9-1 but the API it uses is unchanged
+    "com.github.luben" % "zstd-jni" % "1.5.6-10",
   ),
 
   Compile / doc / sources := Seq.empty,
