@@ -1,6 +1,6 @@
 package lib
 
-import com.gu.mediaservice.lib.config.{CommonConfig, GridConfigResources}
+import com.gu.mediaservice.lib.config.{CommonConfig, GridConfigLoader, GridConfigResources}
 import com.gu.mediaservice.lib.logging.GridLogging
 import com.gu.mediaservice.lib.net.URI.ensureSecure
 import software.amazon.awssdk.core.exception.SdkClientException
@@ -71,7 +71,7 @@ class UsageConfig(resources: GridConfigResources) extends CommonConfig(resources
     previewArn <- crierPreviewArn
   } yield KinesisReaderConfig(previewStream, previewArn, previewAppName)
 
-  val apiOnly: Boolean = stringOpt("app.name") match {
+  val apiOnly: Boolean = stringOpt("app.name").orElse(stringOpt(GridConfigLoader.APP_KEY)) match {
     case Some("usage-stream") =>
       logger.info(s"Starting as Stream Reader Usage.")
       false
