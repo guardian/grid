@@ -1,7 +1,7 @@
 package controllers
 
 import org.apache.pekko.Done
-import org.apache.pekko.stream.Materializer
+import org.apache.pekko.stream.{KillSwitches, Materializer}
 import org.apache.pekko.stream.scaladsl.Source
 import software.amazon.awssdk.services.sqs.model.{Message => SQSMessage}
 import com.drew.imaging.ImageProcessingException
@@ -38,8 +38,8 @@ import software.amazon.awssdk.services.s3.model.{GetObjectRequest, HeadObjectReq
 
 import java.io.{File, FileOutputStream}
 import java.time.{Duration, Instant}
-import java.util.concurrent.atomic.AtomicReference
-import scala.concurrent.{ExecutionContext, Future}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
+import scala.concurrent.{ExecutionContext, Future, blocking}
 import scala.jdk.CollectionConverters.MapHasAsScala
 import scala.util.control.NonFatal
 import scala.util.{Failure, Success, Try}
@@ -99,8 +99,14 @@ class ImageLoaderController(auth: Authentication,
 
   private val activeProcessingMessage = new AtomicReference[Option[SQSMessage]](None)
 
+  // Stops the ingest queue processor stream when the app shuts down, without waiting for any in-flight long poll
+  private val ingestKillSwitch = KillSwitches.shared("ingest-queue-processor")
+  private val stopping = new AtomicBoolean(false)
+
   // when shutting down, make best efforts to make currently processing image available on the queue again
   applicationLifecycle.addStopHook(() => {
+    stopping.set(true)
+    ingestKillSwitch.shutdown()
     (activeProcessingMessage.get(), maybeIngestQueue) match {
       case (Some(message), Some(ingestQueue)) =>
         Future { ingestQueue.makeMessageVisible(message) }
@@ -111,11 +117,17 @@ class ImageLoaderController(auth: Authentication,
 
   val maybeIngestQueueAndProcessor: Option[(SimpleSqsMessageConsumer, Future[Done])] = maybeIngestQueue.map { ingestQueue =>
     val processor = Source.repeat(())
-      .mapAsyncUnordered(parallelism=1)(_ => {
-        ingestQueue.getNextMessage(attrApproximateReceiveCount) match {
+      .via(ingestKillSwitch.flow)
+      .mapAsyncUnordered(parallelism=1)(_ => Future(blocking {
+        // long polls for up to 20s, so must not block the stream's own thread
+        ingestQueue.getNextMessage(attrApproximateReceiveCount)
+      }).flatMap {
           case None =>
             activeProcessingMessage.set(None)
             Future.successful(logger.debug(s"No message at ${DateTimeUtils.now()}"))
+          case Some(sqsMessage) if stopping.get() =>
+            // polled after shutdown began; hand it straight back rather than start work
+            Future.successful(ingestQueue.makeMessageVisible(sqsMessage))
           case Some(sqsMessage) =>
             activeProcessingMessage.set(Some(sqsMessage))
             val logMarker: LogMarker = MarkerMap(
@@ -137,11 +149,12 @@ class ImageLoaderController(auth: Authentication,
                   activeProcessingMessage.set(None)
                   logger.error(logMarker, s"Failed to process message", t)
               }
-        }
-      })
+        })
       .run()
 
     processor.onComplete {
+      // the actor system may terminate while a long poll is still in flight, which fails the stream abruptly
+      case _ if stopping.get() => logger.info("Ingest queue processor stopped for shutdown")
       case Failure(exception) => throw exception
       case Success(_) => throw new Exception("Ingest queue processor stream completed, when it should never complete")
     }
