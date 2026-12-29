@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
+// A case is up to ~100 real process spawns (no needless sleeps or network): under 3s alone, 15s seen with two suites at once, so 30s.
+const SCRIPT_TIMEOUT_MS = 30_000;
 const temporary: string[] = [];
 afterEach(() => { for (const directory of temporary.splice(0)) rmSync(directory, { recursive: true, force: true }); });
 
@@ -24,14 +26,15 @@ function launch(flags: string[], overrides: Record<string, string> = {}) {
   }
   for (const [command, body] of Object.entries(overrides)) stub(command, body);
   const result = spawnSync("/bin/bash", [resolve("scripts/start.sh"), ...flags, "--skip-install"], {
-    encoding: "utf8", timeout: 5_000,
+    encoding: "utf8", timeout: SCRIPT_TIMEOUT_MS,
     env: { PATH: `${directory}:/usr/bin:/bin`, HOME: directory, CALLS: calls, BASH_ENV: shellEnvironment,
       VITE_S3_PROXY_ENABLED: "true", VITE_IMGPROXY_ENABLED: "true", VITE_USE_MEDIA_API: "false" },
   });
   return { ...result, calls: readFileSync(calls, "utf8").trim().split("\n").filter(Boolean) };
 }
 
-describe("Kupua launcher data modes", () => {
+// The test limit sits above the spawn limit so a hung script reports ETIMEDOUT and its output.
+describe("Kupua launcher data modes", { timeout: SCRIPT_TIMEOUT_MS + 5_000 }, () => {
   it.each([true, false])("refuses occupied TEST port before discovery (Grid Docker: %s)", grid => {
     const result = launch(["--use-TEST"], {
       docker: `case "$1" in info|compose) exit 0;; ps) ${grid ? "echo 'grid-elasticsearch-1 0.0.0.0:9200->9200/tcp'" : ":"};; *) exit 80;; esac`,

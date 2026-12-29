@@ -24,6 +24,12 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 December 2026 - Give slow tests their own time limits
+
+`main.test.tsx`, `start-script.test.ts` and `search-store-api-mode.test.ts` failed on a busy
+machine because app loading, real process spawns and a large sort counted against the default 5 s
+test limit. They have their own bounds now. Nothing checks less.
+
 ### 29 December 2026 - Read the shown image again on return to Kupua
 
 A page left open did not notice changes made elsewhere. When the tab has been hidden, or the

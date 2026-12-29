@@ -1132,7 +1132,8 @@ it("buffer publication replaces resident content without changing its slot", asy
   }
 });
 
-describe.each(["direct-ES", "media-api"] as const)("KUP-034 %s centred prefix", (mode) => {
+// Each case sorts a 70k-image fixture several times: ~1.3s of CPU alone, 5.4s seen on a busy machine, so 20s.
+describe.each(["direct-ES", "media-api"] as const)("KUP-034 %s centred prefix", { timeout: 20_000 }, (mode) => {
   const originalGeometry = getScrollGeometry();
 
   afterEach(() => {

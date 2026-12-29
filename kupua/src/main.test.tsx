@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { afterAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react/pure";
 import { createCqlInput, createParser } from "@guardian/cql";
 
@@ -52,11 +52,13 @@ afterAll(() => {
   Reflect.deleteProperty(document, "execCommand");
 });
 
-it("U6z initializes API ownership before imports, including main's collection load and default selection hydration", async () => {
+const calls: Array<{ path: string; body?: Record<string, unknown> }> = [];
+
+// Loading the whole app isn't under test: it takes seconds alone and passes 5s on a busy machine, so 30s.
+beforeAll(async () => {
   sessionStorage.setItem("kupua-collection-store", JSON.stringify({ state: {
     countsByScope: { all: {}, free: { stale: 99 } },
   }, version: 0 }));
-  const calls: Array<{ path: string; body?: Record<string, unknown> }> = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const path = new URL(input, "http://localhost").pathname;
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
@@ -78,6 +80,9 @@ it("U6z initializes API ownership before imports, including main's collection lo
   document.body.append(root);
 
   await import("./main");
+}, 30_000);
+
+it("U6z initializes API ownership before imports, including main's collection load and default selection hydration", async () => {
   const { useSearchStore } = await import("./stores/search-store");
   const { useSelectionStore } = await import("./stores/selection-store");
   const { useCollectionStore } = await import("./stores/collection-store");
