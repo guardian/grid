@@ -24,6 +24,17 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 December 2026 - Keep perf measurements valid with image freshness reads
+
+JA2 measures the resident Detail open without inheriting search timing from JA1.
+Short and long responsiveness scenarios attribute only successful search requests
+started inside their capture window, excluding overlapping image-by-ID reads.
+JB4 reports the seek rather than copying the previous search diagnostics. Detail
+traversal records singleton reads for visited images and rejects batch, duplicate
+and unrelated lookups. The traversal-history fixture pins two campaigns so a new
+browser version cannot mask the contract comparison it exercises. Measurement
+boundaries and traversal cadence are unchanged.
+
 ### 29 December 2026 - Give slow tests their own time limits
 
 `main.test.tsx`, `start-script.test.ts` and `search-store-api-mode.test.ts` failed on a busy

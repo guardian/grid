@@ -34,7 +34,7 @@ import { appendFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ConsoleMessage } from "@playwright/test";
-import { test, expect, isMediaApiUrl } from "./helpers";
+import { test, expect, isMediaApiUrl, captureSuccessfulSearchRoutes as captureSuccessfulDataRoutes } from "./helpers";
 import type { KupuaHelpers } from "../e2e/shared/helpers";
 import type { TraceEntry } from "@/lib/perceived-trace";
 import { computeCorrelatedMetrics, ownsDataRoute } from "./perceived-metrics.mjs";
@@ -246,21 +246,6 @@ interface DeepHistorySetup {
   bufferLength: number;
   relativeTop: number;
   viewportHeight: number;
-}
-
-function captureSuccessfulDataRoutes(kupua: any) {
-  const routes = new Set<string>();
-  const onResponse = (response: any) => {
-    const path = new URL(response.url()).pathname;
-    if (!response.ok()) return;
-    if (isMediaApiUrl(response.url())) routes.add("media-api");
-    if (path.startsWith("/es/")) routes.add("direct-es");
-  };
-  kupua.page.on("response", onResponse);
-  return () => {
-    kupua.page.off("response", onResponse);
-    return routes.size > 0 ? [...routes].sort() : ["client-only"];
-  };
 }
 
 type FocusedSortObservation =

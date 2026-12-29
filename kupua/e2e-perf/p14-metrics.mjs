@@ -20,6 +20,34 @@ export function classifyImageLookup(method, rawUrl) {
   return null;
 }
 
+export function assertImageLookupTargets(requests, committedTargets) {
+  const allowed = new Set(committedTargets);
+  const seen = new Set();
+  for (const { method, url, body } of requests) {
+    let ids;
+    try {
+      const route = classifyImageLookup(method, url);
+      if (route === "media-api" && method === "GET") {
+        ids = [decodeURIComponent(new URL(url, "https://kupua.media.local.dev-gutools.co.uk").pathname.split("/").pop())];
+      } else if (route === "media-api") {
+        ids = JSON.parse(body).ids;
+      } else if (route === "direct-es") {
+        const parsed = JSON.parse(body);
+        if ("ids" in parsed) throw new Error();
+        ids = Array.isArray(parsed.docs) ? parsed.docs.map((doc) => doc?._id) : null;
+      }
+    } catch {
+      throw new Error("P14 image lookup has an invalid target");
+    }
+    if (!Array.isArray(ids) || ids.length !== 1 || typeof ids[0] !== "string" || !ids[0]) {
+      throw new Error("P14 image lookup must have exactly one target");
+    }
+    if (!allowed.has(ids[0])) throw new Error("P14 image lookup target was not committed");
+    if (seen.has(ids[0])) throw new Error("P14 image lookup target was requested more than once");
+    seen.add(ids[0]);
+  }
+}
+
 export function comparisonEvidenceClass(current, previous) {
   return current?.sampleCount >= 2 && previous?.sampleCount >= 2
     ? "repeated"

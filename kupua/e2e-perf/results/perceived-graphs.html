@@ -140,7 +140,7 @@
       <optgroup label="Fullscreen, samples and detail readiness">
       <option value="dt_native_exit_ms">Native fullscreen exit (ms)</option>
       <option value="sampleCount">Samples across repetitions</option>
-      <option value="imageLookupCount">Image metadata lookups (resident traversal: 0)</option>
+      <option value="imageLookupCount">Image metadata lookups</option>
       <option value="detailLookupMs">Standalone lookup response (ms)</option>
       <option value="detailMetadataReadyMs">Standalone metadata ready (ms)</option>
       <option value="detailImageReadyMs">Standalone decoded image ready (ms; completed only)</option>
@@ -279,7 +279,7 @@ const METRIC_LABELS = {
   aggTook: "Agg took (ms)",
   aggFetchDuration: "Agg fetch duration (ms)",
   sampleCount: "Samples across repetitions",
-  imageLookupCount: "Image metadata lookups (resident traversal: 0)",
+  imageLookupCount: "Image metadata lookups",
   detailLookupMs: "Standalone lookup response (ms)",
   detailMetadataReadyMs: "Standalone metadata ready (ms)",
   detailImageReadyMs: "Standalone decoded image ready (ms; completed only)",
@@ -305,7 +305,7 @@ const METRIC_HELP = {
   status_total_ms: "Total time spent showing status banners.",
   dt_native_exit_ms: "Time from user action to native fullscreen exit.",
   sampleCount: "Number of samples across repetitions. Context only; more samples is not faster performance.",
-  imageLookupCount: "Metadata lookup count; resident traversal expects zero lookups.",
+  imageLookupCount: "Metadata requests observed; traversal can include by-ID freshness reads for visited images.",
   detailLookupMs: "Standalone detail lookup response time; metadata is not resident.",
   detailMetadataReadyMs: "Time until standalone detail metadata is ready.",
   detailImageReadyMs: "Completed-only decoded/stable image timing; revision 3 measures returned media, not guaranteed warm. Inspect completed, censored and failed counts. Older revisions required the warmed URL.",

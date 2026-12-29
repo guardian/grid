@@ -8,8 +8,39 @@ import {
   severeRateIsReportable,
   sanitizeLayoutShift,
   classifyImageLookup,
+  assertImageLookupTargets,
   comparisonEvidenceClass,
 } from "../p14-metrics.mjs";
+
+test("accepts singleton lookups for initial, intermediate and final committed images", () => {
+  assert.doesNotThrow(() => assertImageLookupTargets([
+    { method: "GET", url: "/api/images/initial%20image" },
+    { method: "POST", url: "https://api.media.test.dev-gutools.co.uk/images/mget", body: JSON.stringify({ ids: ["middle"] }) },
+    { method: "POST", url: "/es/images/_mget", body: JSON.stringify({ docs: [{ _id: "final" }] }) },
+  ], ["initial image", "middle", "final"]));
+  assert.doesNotThrow(() => assertImageLookupTargets([], ["initial"]));
+});
+
+test("rejects unknown, batched and duplicate lookup targets without exposing them", () => {
+  const get = (id) => ({ method: "GET", url: `/api/images/${id}` });
+  const post = (body) => ({ method: "POST", url: "/api/images/mget", body: JSON.stringify(body) });
+  const es = (body) => ({ method: "POST", url: "/es/images/_mget", body: JSON.stringify(body) });
+  for (const [requests, reason] of [
+    [[get("private-unknown")], /not committed/],
+    [[post({ ids: ["initial", "middle"] })], /exactly one/],
+    [[es({ docs: [{ _id: "initial" }, { _id: "middle" }] })], /exactly one/],
+    [[get("initial"), post({ ids: ["initial"] })], /more than once/],
+    [[post({ ids: [] })], /exactly one/],
+    [[es({ docs: [{ _id: "initial" }], ids: ["middle"] })], /invalid target/],
+    [[{ method: "POST", url: "/api/images/mget", body: "private-invalid" }], /invalid target/],
+  ]) {
+    assert.throws(() => assertImageLookupTargets(requests, ["initial", "middle"]), (error) => {
+      assert.equal(error.message.includes("private-"), false);
+      assert.match(error.message, reason);
+      return true;
+    });
+  }
+});
 
 test("reserves regression verdicts for repeated current evidence", () => {
   assert.equal(comparisonEvidenceClass({ sampleCount: 1 }, { sampleCount: 4 }), "watchpoint");

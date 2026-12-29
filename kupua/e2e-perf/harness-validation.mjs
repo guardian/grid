@@ -25,7 +25,8 @@ export const JANK_SCENARIO_AGGREGATION = {
     nullableRevision3Fields: ["detailImageReadyMs"],
   },
   ...Object.fromEntries(["P14a", "P14b", "P14c", "P14d"].map((id) => [id, {
-    invariantFields: ["lookupGuardRevision", "imageLookupCount"],
+    invariantFields: ["lookupGuardRevision"],
+    medianFields: ["imageLookupCount"],
   }])),
   P17: {
     invariantFields: [

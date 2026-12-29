@@ -31,6 +31,17 @@ the existing revision comparison guards reject that pair. Other scenario IDs,
 campaign membership and expected record counts are unchanged. Timing differences
 across this boundary are workload changes, not evidence of an app regression.
 
+## Perceived Search Attribution
+
+Short and long perceived scenarios count successful search requests started during
+capture, not unrelated API responses or late responses to earlier requests. Image
+lookups do not qualify. `client-only` means no attributed search route, not no
+network traffic. JA2 opens an image already in the results and never reports
+search-store timing, even if freshness or background activity overlaps the open.
+It still measures the image-loaded, visually stable boundary, including any
+recovery that delays it. JB4 records the indexed seek time without copying search
+or aggregation timings from JB3.
+
 ## Detail Traversal Landing
 
 P14 revision 3 observes the expected landing image for up to 15 seconds from the
@@ -38,6 +49,14 @@ final committed navigation. Completion retains its actual observed load time;
 incomplete media is an adverse measurement, not a fatal campaign assertion.
 Changed image ownership, missing commits and unexpected metadata lookups still
 invalidate the measurement. This is load readiness, not a compositor-paint clock.
+
+Lookup guard revision 2 allows singleton reads for the initial image and actually
+visited images, at most one per visit. A read can follow a pause or recover a
+failed link. Batches, duplicate lookups and reads for unvisited images still
+invalidate the sample. `imageLookupCount` is the observed request count per
+sample; the campaign reports its rounded median, not an invariant zero. The guard
+revision distinguishes old and new evidence in the dashboards without moving any
+timing boundary.
 
 Raw incomplete samples retain `landingRendered=false` and a deadline marker in
 `landingRenderMs`; that marker is not a measured load time. Aggregation excludes

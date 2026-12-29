@@ -41,7 +41,7 @@ import {
   GRID_MIN_CELL_WIDTH,
   TABLE_ROW_HEIGHT,
 } from "@/constants/layout";
-import { classifyImageLookup, deriveNavigationTiming, landingElapsedMs, sanitizeLayoutShift } from "./p14-metrics.mjs";
+import { assertImageLookupTargets, classifyImageLookup, deriveNavigationTiming, landingElapsedMs, sanitizeLayoutShift } from "./p14-metrics.mjs";
 import { installNetworkProbe } from "./network-probe.mjs";
 import { prepareReverseGridScroll, installReverseGridDirectionProbe, readFocusedViewportPosition } from "./fixed-grid-probes.mjs";
 
@@ -1433,7 +1433,7 @@ async function waitForLandingImage(
 async function prepareP14Scenario(kupua: KupuaHelpers, direction: "forward" | "backward", steps: number) {
   await gotoPerfSearch(kupua);
   const startRank = direction === "forward" ? 3 : steps + 3;
-  await kupua.openDetailForNthItem(startRank);
+  const initialId = await kupua.openDetailForNthItem(startRank);
   await kupua.page.waitForFunction(() => {
     const image = document.querySelector('.flex-1 img[draggable="false"]') as HTMLImageElement | null;
     return !!image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
@@ -1455,7 +1455,7 @@ async function prepareP14Scenario(kupua: KupuaHelpers, direction: "forward" | "b
   ));
   await resetPerfProbes(kupua);
   await kupua.page.evaluate(() => performance.clearResourceTimings());
-  return { expectedSequence, startRank };
+  return { expectedSequence, initialId, startRank };
 }
 
 async function traverseExpectedSequence(
@@ -1465,17 +1465,19 @@ async function traverseExpectedSequence(
   cadenceMs: number,
 ) {
   const timings: ImageRenderTiming[] = [];
+  const committedTargets: string[] = [];
   let finalCommit: TraversalCommit | null = null;
   for (const [index, expectedId] of expectedSequence.entries()) {
     const step = await traverseAndMeasure(page, direction, index, cadenceMs, expectedId);
     finalCommit = step.commit;
+    committedTargets.push(step.commit.expectedId);
     if (index === expectedSequence.length - 1) {
       await page.evaluate(() => performance.mark("p14:t_stop"));
     }
     timings.push(step.timing);
   }
   if (!finalCommit) throw new Error("P14 traversal committed no steps");
-  return { timings, finalCommit };
+  return { timings, finalCommit, committedTargets };
 }
 
 async function getImageNetworkTiming(page: any, imgSrc: string, t0: number): Promise<{ networkMs: number; cacheHit: boolean }> {
@@ -2464,10 +2466,15 @@ test.describe("Rendering Performance Smoke", () => {
           `${scenario.id}: ${scenario.label} (${scenario.steps} @ ${scenario.cadenceMs}ms)`,
           snap,
         );
-        expect(lookupProbe.requests.length).toBe(0);
+        assertImageLookupTargets(
+          lookupProbe.requests.map(({ request }) => ({
+            method: request.method(), url: request.url(), body: request.postData(),
+          })),
+          [setup.initialId, ...traversal.committedTargets],
+        );
         emitMetric(scenario.id, snap, {
           scenarioRevision: 3,
-          lookupGuardRevision: 1,
+          lookupGuardRevision: 2,
           imageLookupCount: lookupProbe.requests.length,
           cacheClass: "fresh-browser-context",
           startRank: setup.startRank,

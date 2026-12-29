@@ -3,6 +3,7 @@ import type { Request, Response } from "@playwright/test";
 
 import { test as sharedTest, expect } from "../e2e/shared/helpers";
 import { DEPLOYED_TEST_MEDIA_API_BASE_URL } from "../src/dal/grid-api/proxy-target";
+import { isGridApiReadViaPost } from "../src/dal/grid-api/read-via-post";
 import { createPerfAuthGuard, type PerfAuthGuard } from "./auth-failure.mjs";
 import type { KupuaHelpers } from "../e2e/shared/helpers";
 import { createPageIntegrityGuard } from "./runner-runtime.mjs";
@@ -239,6 +240,36 @@ export function isMediaApiUrl(rawUrl: string): boolean {
   return url.pathname === "/api"
     || url.pathname.startsWith("/api/")
     || url.origin === DEPLOYED_TEST_MEDIA_API_BASE_URL;
+}
+
+export function captureSuccessfulSearchRoutes(kupua: KupuaHelpers) {
+  const routes = new Set<string>();
+  const started = new WeakMap<Request, string>();
+  const onRequest = (request: Request) => {
+    const url = request.url();
+    const { pathname } = new URL(url);
+    const method = request.method();
+    if (isMediaApiUrl(url)) {
+      const path = pathname.replace(/^\/api(?=\/|$)/, "");
+      if ((method === "GET" && path === "/images")
+        || (path !== "/images/mget" && isGridApiReadViaPost(method, path))) {
+        started.set(request, "media-api");
+      }
+    } else if (method === "POST" && /^\/es\/(?:[^/]+\/)?_(search|count)$/.test(pathname)) {
+      started.set(request, "direct-es");
+    }
+  };
+  const onResponse = (response: Response) => {
+    const route = started.get(response.request());
+    if (route && response.ok()) routes.add(route);
+  };
+  kupua.page.on("request", onRequest);
+  kupua.page.on("response", onResponse);
+  return () => {
+    kupua.page.off("request", onRequest);
+    kupua.page.off("response", onResponse);
+    return routes.size > 0 ? [...routes].sort() : ["client-only"];
+  };
 }
 
 export { expect };

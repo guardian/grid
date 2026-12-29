@@ -1,5 +1,10 @@
 export function classifyImageLookup(method: string, rawUrl: string): "direct-es" | "media-api" | null;
 
+export function assertImageLookupTargets(
+  requests: ReadonlyArray<{ method: string; url: string; body?: string | null }>,
+  committedTargets: readonly string[],
+): void;
+
 export function comparisonEvidenceClass(current?: { sampleCount?: number } | null,
   previous?: { sampleCount?: number } | null): "repeated" | "watchpoint";
 

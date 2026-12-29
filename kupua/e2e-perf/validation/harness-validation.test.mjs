@@ -47,6 +47,7 @@ import { createPrivatePp3Diagnostics, formatFocusedSortDegradation, partitionDeg
 import TeardownReporter from "../teardown-reporter.mjs";
 import { parseDensitySuiteArgs, resolveSuiteSelection } from "../density-reporting.mjs";
 import {
+  assertImageLookupTargets,
   classifyImageLookup,
   comparisonEvidenceClass,
   metricsAreComparable,
@@ -746,6 +747,77 @@ test("store timings belong only to actions that own a data route", () => {
   );
   assert.equal(perceivedMetricValue({ routes: ["client-only"], fetchDuration: 900 }, "fetchDuration"), null);
   assert.equal(perceivedMetricValue({ routes: ["direct-es"], fetchDuration: 900 }, "fetchDuration"), 900);
+});
+
+test("perceived scenarios only attribute successful search requests started during capture", () => {
+  const searchReads = "../src/dal/grid-api/read-via-post.ts";
+  const { isGridApiReadViaPost } = runInNewContext(
+    `${compiledFunction(searchReads, "GRID_API_READ_VIA_POST")}\n${compiledFunction(searchReads, "isGridApiReadViaPost")}\nexports`,
+    { exports: {} },
+  );
+  const capture = runInNewContext(
+    `${compiledFunction("helpers.ts", "captureSuccessfulSearchRoutes")}\ncaptureSuccessfulSearchRoutes`,
+    { exports: {}, URL, isGridApiReadViaPost, isMediaApiUrl: (url) => {
+      const { origin, pathname } = new URL(url);
+      return pathname === "/api" || pathname.startsWith("/api/") || origin === "https://api.example.invalid";
+    } },
+  );
+  const page = new EventEmitter();
+  const start = (method, url) => {
+    const request = { method: () => method, url: () => new URL(url, "https://fixture.invalid").href };
+    page.emit("request", request);
+    return (ok = true) => page.emit("response", { ok: () => ok, request: () => request });
+  };
+  const previousSearch = start("POST", "/api/images/search-after");
+  const unrelated = capture({ page });
+  previousSearch();
+  start("POST", "/api/images/window")(false);
+  for (const [method, url] of [
+    ["GET", "/api"], ["GET", "/api/images/id"], ["GET", "/api/images/id/fileMetadata"],
+    ["POST", "/api/images/mget"], ["GET", "https://api.example.invalid/images/id"],
+    ["POST", "/es/images/_mget"],
+  ]) start(method, url)();
+  assert.deepEqual([...unrelated()], ["client-only"]);
+
+  for (const [method, url, route] of [
+    ["POST", "/api/images/search-after", "media-api"],
+    ["POST", "https://api.example.invalid/images/keys", "media-api"],
+    ["GET", "/api/images?aiQuery=fixture", "media-api"],
+    ["POST", "/es/_search", "direct-es"],
+  ]) {
+    const duringSearch = capture({ page });
+    start(method, url)();
+    assert.deepEqual([...duringSearch()], [route]);
+  }
+});
+
+test("JA2 aggregates visual timing even when a background read overlaps Detail open", async () => {
+  const source = readFileSync(new URL("../perceived-long.spec.ts", import.meta.url), "utf8");
+  const step = source.slice(source.indexOf('beginPerfMeasurement("JA2");'), source.indexOf('beginPerfMeasurement("JA3");'));
+  const { outputText } = ts.transpileModule(`(async () => { ${step} })()`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  });
+  const samples = [];
+  const trace = ["t_0", "t_store_ready", "t_first_visible_frame", "t_visual_settled"]
+    .map((phase, index) => ({ action: "open-detail", phase, interactionId: "detail", t: index * 20 }));
+  for (const overlap of [false, true]) {
+    await runInNewContext(outputText, {
+      beginPerfMeasurement() {}, clearTrace() {}, performance: { clearResourceTimings() {} },
+      IMG_SCROLL: "fixture", waitForStoreSettled() {}, readTrace: () => trace,
+      kupua: { page: { evaluate: (fn) => fn(), waitForURL() {}, locator: () => ({ first: () => ({ waitFor() {}, dblclick() {} }) }) } },
+      expect: (actual) => ({ toHaveLength: (length) => assert.equal(actual.length, length) }),
+      appendDetailVisualPhases: () => ({ settledTotal: 500, resultRegime: "buffer" }),
+      captureSuccessfulSearchRoutes: () => () => [overlap ? "media-api" : "client-only"],
+      readStoreTiming: (_kupua, routes) => ownsDataRoute(routes) ? { fetchDuration: 632 } : null,
+      computeCorrelatedMetrics, logStep() {}, emitMetrics: (metric) => samples.push([metric]),
+    });
+  }
+  const aggregate = runInNewContext(`${runnerFunction("aggregatePerceivedMetrics")}\naggregatePerceivedMetrics`, {
+    requireConsistentPresence, aggregateSettledTotal, assertConsistentNames, partitionDegradedSamples,
+  })(samples);
+  assert.equal(aggregate.JA2.sampleCount, 2);
+  assert.equal(aggregate.JA2.dt_visual_settled_ms, 60);
+  assert.equal(aggregate.JA2.fetchDuration, undefined);
 });
 
 test("application-source fingerprint excludes only generated perf histories", () => {
@@ -1460,9 +1532,14 @@ test("P14 preserves an unready landing as a measurement instead of failing the c
   runInNewContext(outputText, {
     p14Scenarios: [{ id: "P14b", label: "fast forward", direction: "forward", steps: 15, cadenceMs: 200, speed: "fast" }],
     test: (_name, callback) => callbacks.push(callback),
-    prepareP14Scenario: async () => ({ expectedSequence: [], startRank: 3 }),
-    captureImageLookups: () => ({ requests: [], stop() {} }),
-    traverseExpectedSequence: async () => ({ timings: Array.from({ length: 15 }, () => ({})), finalCommit: { committedEpochMs: 0 } }),
+    prepareP14Scenario: async () => ({ expectedSequence: [], initialId: "start", startRank: 3 }),
+    captureImageLookups: () => ({ requests: [{ request: {
+      method: () => "GET", url: () => "/api/images/landing", postData: () => null,
+    } }], stop() {} }),
+    assertImageLookupTargets,
+    traverseExpectedSequence: async () => ({
+      timings: Array.from({ length: 15 }, () => ({})), finalCommit: { committedEpochMs: 0 }, committedTargets: ["landing"],
+    }),
     waitForLandingImage: async () => landing, Date: { now: () => 15_000 },
     collectPerfSnapshot: async () => ({ cls: { shiftDetails: [] } }),
     logTraversalSummary() {}, logPerfReport() {},
@@ -1473,6 +1550,7 @@ test("P14 preserves an unready landing as a measurement instead of failing the c
   await callbacks[0]({ kupua: { page: {} } });
   assert.equal(metrics[0].landingRendered, false);
   assert.equal(metrics[0].scenarioRevision, 3);
+  assert.equal(metrics[0].imageLookupCount, 1);
 });
 
 function standaloneProbeHarness({ route = "direct-es", expectedRoute = route, resident = false, becomesResident = false, requestCount = 1, changedMedia = false, readyAt = 60, mediaFails = false, wrongTarget = false, wrongTargetIndex = -1, mixedRoute = false, failedIndex = -1, failureText = "net::ERR_ABORTED" } = {}) {
@@ -2463,7 +2541,7 @@ function createShortVisualHarness(name, {
     Date: { now: () => now },
     CSS: { escape: value => value },
     STABLE_UNTIL: stableUntil,
-    captureSuccessfulDataRoutes: () => () => ["client-only"],
+    captureSuccessfulSearchRoutes: () => () => ["client-only"],
     location: { origin: "https://fixture.invalid", href: `https://fixture.invalid/search?nonFree=true&until=${stableUntil}${isDetail ? "&image=private-fixture-id" : ""}` },
     performance: { now: () => now, timeOrigin: 0, getEntriesByType: () => [] },
     requestAnimationFrame: callback => {
@@ -3075,7 +3153,7 @@ test("manifests account for all 57 maintained unique metric IDs", () => {
   assert.equal(new Set(PERCEIVED_METRIC_IDS.long).size, 8);
 });
 
-test("image-read aggregation retains route, cache condition and zero lookup evidence", () => {
+test("image-read aggregation retains route, cache condition and traversal lookup evidence", () => {
   const standalone = {
     scenarioRevision: 1, cacheClass: "nonresident-metadata-warm-media",
     completionBoundary: "singleton-response-and-decoded-stable-detail",
@@ -3093,9 +3171,11 @@ test("image-read aggregation retains route, cache condition and zero lookup evid
     standalone, { ...standalone, routes: ["media-api"] },
   ], "P13c", JANK_SCENARIO_AGGREGATION.P13c), /changed routes/);
   for (const id of ["P14a", "P14b", "P14c", "P14d"]) {
-    const valid = { lookupGuardRevision: 1, imageLookupCount: 0 };
-    assert.deepEqual(aggregateScenarioFields([valid, valid], id, JANK_SCENARIO_AGGREGATION[id]), valid);
-    assert.throws(() => aggregateScenarioFields([valid, {}], id, JANK_SCENARIO_AGGREGATION[id]), /missing/);
+    const samples = [0, 1, 5].map((imageLookupCount) => ({ lookupGuardRevision: 2, imageLookupCount }));
+    const config = JANK_SCENARIO_AGGREGATION[id];
+    assert.deepEqual(aggregateScenarioFields(samples, id, config), samples[1]);
+    assert.throws(() => aggregateScenarioFields([samples[0], { lookupGuardRevision: 2 }], id, config), /missing numeric imageLookupCount/);
+    assert.throws(() => aggregateScenarioFields([samples[0], { ...samples[1], lookupGuardRevision: 1 }], id, config), /changed lookupGuardRevision/);
   }
 });
 

@@ -43,7 +43,7 @@
 import { appendFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test, expect, isMediaApiUrl, beginPerfMeasurement } from "./helpers";
+import { test, expect, captureSuccessfulSearchRoutes, beginPerfMeasurement } from "./helpers";
 import type { KupuaHelpers } from "../e2e/shared/helpers";
 import type { TraceEntry } from "@/lib/perceived-trace";
 import { computeCorrelatedMetrics, ownsDataRoute } from "./perceived-metrics.mjs";
@@ -107,21 +107,6 @@ interface PerceivedMetrics {
   matchedControlDesign?: "alternating-ab-ba";
 }
 
-function captureSuccessfulDataRoutes(kupua: any) {
-  const routes = new Set<string>();
-  const onResponse = (response: any) => {
-    if (!response.ok()) return;
-    const path = new URL(response.url()).pathname;
-    if (isMediaApiUrl(response.url())) routes.add("media-api");
-    if (path.startsWith("/es/")) routes.add("direct-es");
-  };
-  kupua.page.on("response", onResponse);
-  return () => {
-    kupua.page.off("response", onResponse);
-    return routes.size > 0 ? [...routes].sort() : ["client-only"];
-  };
-}
-
 async function navigateAndMeasure(
   kupua: KupuaHelpers,
   query: string,
@@ -131,7 +116,7 @@ async function navigateAndMeasure(
   await kupua.initializeDensity("grid");
   const interactionId = `${id.toLowerCase()}-navigation`;
   const startEpochMs = Date.now();
-  const finishRouteCapture = captureSuccessfulDataRoutes(kupua);
+  const finishRouteCapture = captureSuccessfulSearchRoutes(kupua);
   const untilParam = STABLE_UNTIL ? `&until=${STABLE_UNTIL}` : "";
   await kupua.page.goto(
     `/search?nonFree=true&query=${encodeURIComponent(query)}${untilParam}`,
@@ -263,7 +248,7 @@ async function appendDetailVisualPhases(kupua: any, interactionId: string) {
         const resultRegime = state.total <= 1_000 ? "buffer" : state.total <= 65_000 ? "indexed" : "seek";
         entries.push({ action: "open-detail", phase: "t_first_visible_frame", t: first.t, interactionId: targetInteractionId });
         entries.push({ action: "open-detail", phase: "t_visual_settled", t: current.t, interactionId: targetInteractionId });
-        return { routes: [] as string[], settledTotal: state.total, resultRegime };
+        return { settledTotal: state.total, resultRegime };
       }
       first = current;
     }
@@ -683,7 +668,6 @@ test.describe("Journey Tests", () => {
     beginPerfMeasurement("JA2");
     await clearTrace(kupua);
     await kupua.page.evaluate(() => performance.clearResourceTimings());
-    const finishRouteCapture = captureSuccessfulDataRoutes(kupua);
     const imageCell = kupua.page.locator(`[data-image-id="${IMG_SCROLL}"]`).first();
     await imageCell.waitFor({ timeout: 10_000 });
     await imageCell.dblclick();
@@ -697,7 +681,6 @@ test.describe("Journey Tests", () => {
       );
       expect(starts).toHaveLength(1);
       const context = await appendDetailVisualPhases(kupua, starts[0].interactionId!);
-      context.routes = finishRouteCapture();
       const entries = await readTrace(kupua);
       const correlated = computeCorrelatedMetrics({
         id: "JA2",
@@ -719,11 +702,11 @@ test.describe("Journey Tests", () => {
         dt_first_visible_frame_ms: correlated.dt_first_visible_frame_ms,
         dt_visual_settled_ms: correlated.dt_visual_settled_ms,
         scenarioRevision: 2,
+        // Opening a resident image does not own search-store timings.
+        routes: ["client-only"],
         ...context,
       };
       logStep("JA2", m);
-      const timingJA2 = await readStoreTiming(kupua, m.routes);
-      if (timingJA2) Object.assign(m, timingJA2);
       emitMetrics(m);
     }
 
@@ -741,7 +724,7 @@ test.describe("Journey Tests", () => {
     await colourModelButton.scrollIntoViewIfNeeded();
 
     await clearTrace(kupua);
-    const finishMetadataRouteCapture = captureSuccessfulDataRoutes(kupua);
+    const finishMetadataRouteCapture = captureSuccessfulSearchRoutes(kupua);
     // Use Playwright's standard click — it dispatches real mousedown/mouseup/
     // click events through the browser, so React's synthetic event delegation
     // sees them as user-initiated and the metadata-click trace fires inside
@@ -879,7 +862,7 @@ test.describe("Journey Tests", () => {
 
       const measureControl = async () => {
         await clearTrace(kupua);
-        const finishRoutes = captureSuccessfulDataRoutes(kupua);
+        const finishRoutes = captureSuccessfulSearchRoutes(kupua);
         await kupua.page.evaluate((query: string) => {
           const cql = document.querySelector("cql-input");
           if (!cql) throw new Error("JB2 control cql-input not found");
@@ -907,7 +890,7 @@ test.describe("Journey Tests", () => {
 
       const measureFacet = async () => {
         await clearTrace(kupua);
-        const finishRoutes = captureSuccessfulDataRoutes(kupua);
+        const finishRoutes = captureSuccessfulSearchRoutes(kupua);
         await sportBtn.click();
         await kupua.page.waitForURL((url: URL) => url.searchParams.get("query") === targetQuery);
         const storeEntries = await readTrace(kupua);
@@ -995,7 +978,7 @@ test.describe("Journey Tests", () => {
       await excludeBtn.waitFor({ timeout: 30_000 });
 
       await clearTrace(kupua);
-      const finishRouteCapture = captureSuccessfulDataRoutes(kupua);
+      const finishRouteCapture = captureSuccessfulSearchRoutes(kupua);
       await excludeBtn.click({ modifiers: ["Alt"] });
       await kupua.page.waitForURL((url: URL) => url.searchParams.get("query") === targetQuery);
       const storeEntries = await readTrace(kupua);
@@ -1045,7 +1028,7 @@ test.describe("Journey Tests", () => {
     beginPerfMeasurement("JB4");
     await expect(kupua.scrubber).toHaveAttribute("data-scrubber-mode", "indexed");
     await clearTrace(kupua);
-    const finishRouteCapture = captureSuccessfulDataRoutes(kupua);
+    const finishRouteCapture = captureSuccessfulSearchRoutes(kupua);
     const scrubberTrack = kupua.page.locator('[data-testid="scrubber-track"]').first();
     const trackBox = await scrubberTrack.boundingBox();
     if (!trackBox) throw new Error("Scrubber track not found");
@@ -1091,7 +1074,7 @@ test.describe("Journey Tests", () => {
       };
       logStep("JB4", m);
       const timingJB4 = await readStoreTiming(kupua, m.routes);
-      if (timingJB4) Object.assign(m, timingJB4);
+      if (timingJB4) m.seekTime = timingJB4.seekTime;
       emitMetrics(m);
     }
 
@@ -1133,7 +1116,7 @@ test.describe("Journey Tests", () => {
     // exitPreview() scrolls the focused image into view; if it left the
     // buffer during traversal, a seek fires (sort-around-focus path).
     await clearTrace(kupua);
-    const finishExitRouteCapture = captureSuccessfulDataRoutes(kupua);
+    const finishExitRouteCapture = captureSuccessfulSearchRoutes(kupua);
     await kupua.page.keyboard.press("Alt+f");
 
     {

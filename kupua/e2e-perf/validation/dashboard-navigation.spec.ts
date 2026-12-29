@@ -1425,15 +1425,20 @@ test("history: Search pins are per family; revisions and inferred environments n
 });
 
 test("history: Image traversal reuses the shared evidence gate and refuses r2/r3 comparison", async ({ page }) => {
-  const errors = await loadHistory(page, "view=images");
+  const revision3 = "2026-12-01T01:39:18.726Z";
+  const revision2 = "2026-10-24T00:14:11.263Z";
+  // Match browser versions so the test reaches the contract gate.
+  const errors = await loadHistory(page, `view=images&c.rendering=${revision3}&b.rendering=${revision2}`);
   const panel = page.locator('section[aria-label="Traversal · P14b fast forward history"]');
   await expect(panel.locator(".hdelta").nth(0)).toContainText("withheld");
   await expect(panel.locator(".hdelta").nth(1)).toContainText("Contract mismatch: scenarioRevision");
   const current = await historyModel(page, `(() => {
     const H = window.KupuaHistoryModel, row = H.WORKFLOWS.images.rows[1];
-    const items = H.model({ audit: window.__AUDIT_LOG__ }, false).kinds.rendering, latest = items.at(-1);
-    return [H.point(latest, row, row.columns[0], { stat: "median" }).value, window.ASSESSMENT.traversalEvidence(latest.records.P14b).percentage];
+    const items = H.model({ audit: window.__AUDIT_LOG__ }, false).kinds.rendering;
+    const current = items.find(item => item.ts === ${JSON.stringify(revision3)});
+    return [H.point(current, row, row.columns[0], { stat: "median" }).value, window.ASSESSMENT.traversalEvidence(current.records.P14b).percentage];
   })()`) as [number, number];
+  expect(Number.isFinite(current[0])).toBe(true);
   expect(current[0]).toBe(current[1]);
   expect(errors).toEqual([]);
 });
