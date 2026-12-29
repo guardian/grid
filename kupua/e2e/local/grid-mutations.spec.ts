@@ -180,6 +180,18 @@ test.describe("U3 isolated uploads", () => {
     await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
     await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 10 } });
+    // local-1 carries signed picture links: results hand out an expired one, a by-ID read a working one.
+    await page.route(/\/api\/images\/(?:search-after|window|mget|local-1)$/, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const signature = route.request().method() === "GET" ? "new" : "old";
+      for (const entity of Array.isArray(body.data) ? body.data : [body]) {
+        if (entity.data.id !== "local-1") continue;
+        for (const link of entity.links) if (link.rel === "optimised") link.href += `?X-Amz-Signature=${signature}`;
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.route(/__publication-media\/.*X-Amz-Signature=old/, route => route.fulfill({ status: 403, body: "expired" }));
     await page.goto(`${origin}/__readback?density=grid`);
     const id = "local-0";
     const cell = page.locator(`[data-grid-cell][data-cell-id="${id}"]`);
@@ -217,6 +229,54 @@ test.describe("U3 isolated uploads", () => {
     await page.evaluate(id => (window as CommandWindow).editorFixture.select([id]), id);
     await expect(page.getByText("Confirmed before Search refresh", { exact: true }).first()).toBeVisible();
     await expect(edit).toBeEnabled();
+
+    // Another user changes the Description while this page still holds the old copy.
+    expect((await page.request.put(`${origin}/grid-metadata/metadata/${id}/metadata`,
+      { data: { data: { description: "Changed by someone else" } } })).ok()).toBe(true);
+    await page.getByRole("button", { name: "Deselect", exact: true }).click();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`${origin}/api/images/${id}`, async route => { await gate; await route.continue(); });
+    const reread = page.waitForRequest(`${origin}/api/images/${id}`);
+    await cell.dblclick();
+    const detail = page.locator(`[data-detail-image-id="${id}"]`);
+    await reread;
+    await detail.getByRole("button", { name: "Edit Special instructions", exact: true }).click();
+    const draft = detail.getByRole("textbox", { name: "Special instructions", exact: true });
+    await draft.fill("Unsaved draft");
+    await draft.evaluate((input: HTMLInputElement) => input.setSelectionRange(3, 3));
+    await expect(detail.getByText("Confirmed before Search refresh", { exact: true })).toBeVisible();
+    release();
+    await expect(detail.getByText("Changed by someone else", { exact: true })).toBeVisible();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue("Unsaved draft");
+    expect(await draft.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(3);
+    await detail.getByRole("button", { name: "Cancel Special instructions", exact: true }).click();
+    await page.getByRole("button", { name: /Back to search/ }).click();
+    await expect(detail).toHaveCount(0);
+
+    // local-1's link from results has expired: opening it reads once and never shows the thumbnail instead.
+    const reads: string[] = [];
+    page.on("request", request => { if (request.url() === `${origin}/api/images/local-1`) reads.push(request.url()); });
+    const sources = await page.evaluateHandle(() => {
+      const seen: string[] = [];
+      new MutationObserver(records => {
+        for (const { target, oldValue } of records) {
+          if (!(target instanceof HTMLImageElement) || !target.closest('[data-detail-page="current"] [data-testid="detail-image-container"]')) continue;
+          for (const value of [oldValue, target.getAttribute("src")]) if (value) seen.push(value);
+        }
+      }).observe(document.body, { subtree: true, attributeFilter: ["src"], attributeOldValue: true });
+      return seen;
+    });
+    await page.locator('[data-grid-cell][data-cell-id="local-1"]').dblclick();
+    const picture = page.locator('[data-detail-page="current"] [data-testid="detail-image-container"] img');
+    await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0 && image.src))
+      .toContain("X-Amz-Signature=new");
+    const seen = await sources.jsonValue();
+    expect(seen.some(src => src.includes("X-Amz-Signature=old"))).toBe(true);
+    expect(seen.filter(src => !src.includes("X-Amz-Signature="))).toEqual([]);
+    expect(reads).toHaveLength(1);
+    await page.unrouteAll({ behavior: "wait" });
   });
 
   test("selection draft follows the open panel and protects the last selected body double-click", async ({ page }) => {
@@ -310,9 +370,22 @@ test.describe("U3 isolated uploads", () => {
     const activity = await openActivity(page);
     const refused = activity.locator("[data-activity-row]").filter({ hasText: "Syndication lease changed on 1 image." });
     // The other image may or may not have saved, so the row covers one image or two.
+    // Selecting reads local-0 again only once the refused save has settled.
+    await expect.poll(() => page.evaluate(async () => {
+      const freshnessPath = "/src/lib/image-read-freshness.ts";
+      const { needsImageRead } = await import(freshnessPath);
+      return needsImageRead((window as CommandWindow).__kupua_selection_store__.getState().metadataCache.get("local-0"));
+    })).toBe(true);
+    // The selection's own read answers before the re-read by ID: the order that once left the old leases shown.
+    await page.route(`${origin}/api/images/local-0`, async route => {
+      await page.waitForFunction(() => (window as CommandWindow).__kupua_selection_store__.getState().metadataCache.get("local-0")
+        ?.leases?.leases?.some(held => held.notes === "Changed elsewhere"));
+      await route.continue();
+    });
     await refused.getByRole("button", { name: /^Select (changed|it)$/ }).click();
     await expect.poll(selected).toEqual(["local-0"]);
     await expect(page.getByText("Changed elsewhere", { exact: true })).toBeVisible();
+    await page.unroute(`${origin}/api/images/local-0`);
     expect(leaseWrites).not.toContain("local-0");
     for (const id of ["local-0", "local-1"]) expect((await page.request.delete(`${origin}/grid-leases/leases/media/${id}`)).ok()).toBe(true);
     await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
@@ -3402,6 +3475,7 @@ test.describe("Unit B isolated continuation", () => {
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${origin}/__readback?density=grid`);
+    await expect(page.locator('[data-grid-cell][data-cell-id="local-0"]')).toBeVisible();
     await page.evaluate(async modulePath => {
       const { router } = await import(modulePath);
       await router.navigate({ to: "/images/$imageId", params: { imageId: "local-0" }, search: { crop: "saved" } });
@@ -3426,6 +3500,8 @@ test.describe("Unit B isolated continuation", () => {
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     const entry = await page.evaluate(() => ({ key: history.state.kupuaKey, length: history.length }));
+    // The open image's one settled re-read must land before the baseline.
+    await expect.poll(async () => (await counts(page)).fullReads).toBe(1);
     const before = await counts(page);
     await rail.getByRole("button", { name: "View original image" }).click();
     await expect(saved).toHaveAttribute("aria-pressed", "false");

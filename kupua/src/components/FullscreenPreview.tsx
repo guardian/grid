@@ -44,7 +44,9 @@ import { usePinchZoom } from "@/hooks/usePinchZoom";
 import { FullscreenCornerButton, NavStrip } from "@/components/NavStrip";
 import { useKeyboardShortcut } from "@/hooks/useKeyboardShortcut";
 import { prefetchNearbyImages, getCarouselImageUrl } from "@/lib/image-prefetch";
-import { getZoomImageUrl } from "@/lib/image-urls";
+import { getThumbnailUrl, getZoomImageUrl } from "@/lib/image-urls";
+import { useImageRecheck } from "@/hooks/useImageRecheck";
+import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { scrollFocusedIntoView, registerEnterPreview } from "@/lib/orchestration/search";
 import { beginTraceInteraction, traceInteraction } from "@/lib/perceived-trace";
 import { requestFullscreenExit, shouldRecoverFullscreenBack } from "@/lib/fullscreen-exit";
@@ -72,7 +74,8 @@ function getImageUrl(image: Image): string | undefined {
   return getCarouselImageUrl(image);
 }
 
-function PreviewImage({ image, url, imageRef }: { image: Image; url: string; imageRef: React.RefObject<HTMLImageElement | null> }) {
+function PreviewImage({ image, url, imageRef, hidden, onError }: { image: Image; url: string; imageRef: React.RefObject<HTMLImageElement | null>;
+  hidden: boolean; onError: () => void }) {
   const [loadedUrl, setLoadedUrl] = useState<string>();
   const alt = useSearchStore(state => {
     const position = state.imagePositions.get(image.id);
@@ -81,8 +84,8 @@ function PreviewImage({ image, url, imageRef }: { image: Image; url: string; ima
     return metadata?.title ?? metadata?.description ?? "";
   });
   return <img ref={imageRef} src={url} alt={loadedUrl === url ? alt : ""}
-    className="w-full h-full object-contain select-none" draggable={false} fetchPriority="high"
-    onLoad={() => setLoadedUrl(url)} />;
+    className={`w-full h-full object-contain select-none${hidden ? " invisible" : ""}`} draggable={false} fetchPriority="high"
+    onLoad={() => setLoadedUrl(url)} onError={onError} />;
 }
 
 export function FullscreenPreview({ disabled = false }: { disabled?: boolean } = {}) {
@@ -92,9 +95,26 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
   const scaleRef = useRef(1);
   const [isActive, setIsActive] = useState(false);
   const [currentImage, setCurrentImage] = useState<Image | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
   const [isZoomed, setIsZoomed] = useState(false);
   const availability = isActive && currentImage ? getImageAvailability(currentImage.id) : undefined;
+  const picture = useImageRecheck({
+    imageId: isActive && !disabled ? currentImage?.id ?? null : null,
+    image: currentImage,
+    fullUrlOf: getImageUrl,
+    whenSettled: false,
+    canRead: () => import.meta.env.VITE_USE_MEDIA_API === "true" && !!currentImage
+      && !getImageAvailability(currentImage.id) && !isGridSessionInvalidated(),
+    // The preview keeps its own copy; the results may since have got another link.
+    held: () => {
+      const { imagePositions, bufferOffset, results } = useSearchStore.getState();
+      const position = currentImage && imagePositions.get(currentImage.id);
+      const resident = position == null ? undefined : results[position - bufferOffset];
+      return resident?.id === currentImage?.id ? resident : undefined;
+    },
+  });
+  const [failedThumbUrl, setFailedThumbUrl] = useState<string>();
+  const thumbUrl = picture.phase === "failed" && currentImage ? getThumbnailUrl(picture.other ?? currentImage) : undefined;
+  const shownUrl = picture.phase !== "failed" ? picture.src : thumbUrl === failedThumbUrl ? undefined : thumbUrl;
 
   // Track whether we initiated the fullscreen (vs. ImageDetail's fullscreen)
   const initiatedRef = useRef(false);
@@ -129,7 +149,6 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
     (image: Image) => {
       useSearchStore.getState().setFocusedImageId(image.id);
       setCurrentImage(image);
-      setImageUrl(getImageUrl(image));
     },
     [],
   );
@@ -157,7 +176,6 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
 
     previewOwnerRef.current = Symbol();
     setCurrentImage(image);
-    setImageUrl(getImageUrl(image));
     setIsActive(true);
     initiatedRef.current = true;
     entryImageIdRef.current = image.id;
@@ -305,7 +323,6 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
   useLayoutEffect(() => {
     if (!disabled) return;
     setCurrentImage(null);
-    setImageUrl(undefined);
     if (initiatedRef.current) exitPreview();
   }, [disabled, exitPreview]);
 
@@ -314,7 +331,7 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
     containerRef,
     imageRef,
     imageKey: currentImage?.id,
-    enabled: !disabled && isActive && !!imageUrl,
+    enabled: !disabled && isActive && !!shownUrl,
     scaleRef,
     onScaleChange: setIsZoomed,
     onDoubleClick: exitPreview,
@@ -324,6 +341,7 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
   useLayoutEffect(() => {
     scaleRef.current = 1;
     setIsZoomed(false);
+    setFailedThumbUrl(undefined);
     const img = imageRef.current;
     if (img) {
       img.style.transform = "";
@@ -340,7 +358,7 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
   // decodes — no flash, no layout disruption.
   useEffect(() => {
     if (!isZoomed || !currentImage || availability) return;
-    const zoomUrl = getZoomImageUrl(currentImage);
+    const zoomUrl = getZoomImageUrl(picture.recovered ?? currentImage);
     if (!zoomUrl) return;
     // Don't reload if already showing this URL
     const img = imageRef.current;
@@ -502,8 +520,12 @@ export function FullscreenPreview({ disabled = false }: { disabled?: boolean } =
         <>
           {availability ? (
             <div role="status" className="text-white/60 text-sm">{availability === "deleted" ? "Image deleted" : "Image unavailable"}</div>
-          ) : imageUrl && currentImage ? (
-            <PreviewImage image={currentImage} url={imageUrl} imageRef={imageRef} />
+          ) : shownUrl && currentImage ? (
+            <PreviewImage image={currentImage} url={shownUrl} imageRef={imageRef} hidden={picture.phase === "waiting"}
+              onError={() => {
+                if (picture.phase === "failed") setFailedThumbUrl(shownUrl);
+                else picture.fail(shownUrl);
+              }} />
           ) : (
             <div className="text-white/60 text-sm">No preview available</div>
           )}

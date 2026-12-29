@@ -47,6 +47,7 @@ import { captureBrowsingDeparture } from "@/lib/browsing-navigation";
 import { getSearchGeneration, useSearchStore } from "@/stores/search-store";
 import { useDataWindow } from "@/hooks/useDataWindow";
 import { useImageTraversal } from "@/hooks/useImageTraversal";
+import { useImageRecheck } from "@/hooks/useImageRecheck";
 import { useFullscreen } from "@/hooks/useFullscreen";
 import { useCursorAutoHide } from "@/hooks/useCursorAutoHide";
 import { useKeyboardShortcut } from "@/hooks/useKeyboardShortcut";
@@ -413,16 +414,19 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   const sessionInvalidated = useSyncExternalStore(subscribeGridSessionChange, isGridSessionInvalidated, () => false);
   const cropPolicy = cropAccess(actionImage, import.meta.env.VITE_USE_MEDIA_API === "true", sessionInvalidated);
   const dragResource = !cropping && !sessionInvalidated && cropPolicy.canReadExports && image?.exports?.length ? image.__dragResource : undefined;
+  // Every re-read replaces the resource object; the crop list is read again only when what it lists changes.
+  const cropListKey = dragResource?.crops && JSON.stringify([dragResource.crops, image!.exports!.map(crop => crop.id)]);
+  const cropResource = useMemo(() => dragResource, [cropListKey]);
   const [cropList, setCropList] = useState<{ owner: typeof dragResource; crops: Awaited<ReturnType<typeof readGridDragCrops>> }>();
   useEffect(() => {
-    if (!dragResource?.crops) return;
+    if (!cropResource?.crops) return;
     const controller = new AbortController();
-    void readGridDragCrops(dragResource, controller.signal).then(crops => {
-      if (!controller.signal.aborted) setCropList({ owner: dragResource, crops });
+    void readGridDragCrops(cropResource, controller.signal).then(crops => {
+      if (!controller.signal.aborted) setCropList({ owner: cropResource, crops });
     }).catch(() => {});
     return () => controller.abort();
-  }, [dragResource]);
-  const dragCrops = cropList?.owner === dragResource ? cropList?.crops : undefined;
+  }, [cropResource]);
+  const dragCrops = cropList?.owner === cropResource ? cropList?.crops : undefined;
   const selectedExport = useMemo(() => !cropping && cropPolicy.canReadExports && searchParams.crop
     ? latestCrops(image?.exports).find(crop => crop.id === searchParams.crop) : undefined,
   [cropping, cropPolicy.canReadExports, image?.exports, searchParams.crop]);
@@ -629,9 +633,23 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   const imgproxyOpts = useMemo(() => ({ width: window.screen.width, height: window.screen.height,
     nativeWidth: image?.source?.dimensions?.width, nativeHeight: image?.source?.dimensions?.height }), [image?.id]);
   const originalFullUrl = image ? getFullImageUrl(image, imgproxyOpts) : undefined;
-  const thumbUrl = image ? getThumbnailUrl(image) : undefined;
+  const picture = useImageRecheck({
+    imageId,
+    image,
+    fullUrlOf: fresh => getFullImageUrl(fresh, imgproxyOpts),
+    whenSettled: true,
+    paused: cropping,
+    canRead: () => import.meta.env.VITE_USE_MEDIA_API === "true" && !cropping && !useStandalone && !!image
+      && !getImageAvailability(imageId) && !isGridSessionInvalidated(),
+  });
+  // The by-ID path reads the image itself; that is this visit's read.
+  const { markRead } = picture;
+  useEffect(() => { if (useStandalone) markRead(); }, [useStandalone, markRead]);
+  // The shown copy may still hold an older, expired thumbnail link than the read brought.
+  const thumbUrl = image ? getThumbnailUrl(picture.phase === "failed" && picture.other || image) : undefined;
+  const shownOriginalUrl = picture.phase === "failed" ? thumbUrl : picture.src;
   const mediaOwner = useMemo(() => ({ imageId, cropId: selectedCrop?.id }),
-    [imageId, selectedCrop?.id, selectedCrop ? selectedCropUrl : originalFullUrl, selectedCrop ? undefined : thumbUrl]);
+    [imageId, selectedCrop?.id, selectedCrop ? selectedCropUrl : originalFullUrl, selectedCrop ? undefined : picture.src, selectedCrop ? undefined : thumbUrl]);
   const currentMediaOwnerRef = useRef(mediaOwner);
   currentMediaOwnerRef.current = mediaOwner;
   const [failedMediaOwner, setFailedMediaOwner] = useState<typeof mediaOwner | null>(null);
@@ -739,7 +757,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   // layoutEffect will revert to the standard-res URL on its next render.
   useEffect(() => {
     if (!isZoomed || (!isFullscreen && !isCompact) || !image || selectedCrop) return;
-    const zoomUrl = getZoomImageUrl(image);
+    const zoomUrl = getZoomImageUrl(picture.recovered ?? image);
     if (!zoomUrl) return;
     const img = imageRef.current;
     if (img && img.src === new URL(zoomUrl, window.location.href).href) return;
@@ -865,10 +883,14 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
     return getThumbnailUrl(nextImage);
   }, [nextImage?.id, prefetchGen]);
 
-  const imageUrl = cropping || failedMediaOwner === mediaOwner ? undefined : selectedCrop ? fullUrl : (fullUrl ?? thumbUrl);
-  const displayedAsset = imageRef.current;
-  const cropPreviewSrc = cropping || selectedCrop ? originalFullUrl ?? thumbUrl : displayedAsset?.complete && displayedAsset.naturalWidth > 0 && thumbUrl
-    && displayedAsset.currentSrc === new URL(thumbUrl, window.location.href).href ? thumbUrl : imageUrl;
+  const imageUrl = cropping || failedMediaOwner === mediaOwner ? undefined : selectedCrop ? fullUrl : (shownOriginalUrl ?? thumbUrl);
+  const awaitingPicture = !selectedCrop && picture.phase === "waiting";
+  // The cropper must not be given a link known to have failed. A new source also rebuilds its canvas and
+  // loses the user's frame, so a crop session keeps the first one it gets.
+  const originalPreviewSrc = picture.phase === "full" ? picture.src ?? thumbUrl : thumbUrl;
+  const cropSource = useRef<{ imageId: string; src: string } | null>(null);
+  if (!cropping || cropSource.current?.imageId !== imageId) cropSource.current = null;
+  if (cropping && originalPreviewSrc) cropSource.current ??= { imageId, src: originalPreviewSrc };
 
 
   // Delay showing the loading indicator so it doesn't flash on fast loads
@@ -973,7 +995,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
   return (
     <div ref={detailWrapperRef} className={`relative flex flex-col flex-1 min-h-0 ${isCompact ? "bg-black" : "bg-grid-bg"}`} data-detail-image-id={resolvedImage?.id}>
       {cropping && <div className="fixed inset-0 z-50 bg-grid-bg" data-testid="crop-backdrop">
-        {displayImage ? <Suspense fallback={cropLoading}><CropEditor image={displayImage} actionImage={actionImage} previewSrc={cropPreviewSrc} onClose={closeCrop} onHome={goHome} onSaved={finishCropSave} /></Suspense> : cropLoading}
+        {displayImage ? <Suspense fallback={cropLoading}><CropEditor image={displayImage} actionImage={actionImage} previewSrc={cropSource.current?.src} onClose={closeCrop} onHome={goHome} onSaved={finishCropSave} /></Suspense> : cropLoading}
       </div>}
       {/* Top bar — hidden in fullscreen */}
       {(!isFullscreen || isCompact) && (
@@ -1092,7 +1114,7 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
                   src={imageUrl}
                   fetchPriority="high"
                   alt={displayImage.metadata?.title ?? displayImage.metadata?.description ?? ""}
-                  className={imageClass}
+                  className={awaitingPicture ? `${imageClass} invisible` : imageClass}
                   draggable={!isCompact && !isFullscreen && Boolean(selectedCrop ? selectedCrop.id && dragCrops?.has(selectedCrop.id) : displayImage.__dragResource)}
                   onDragStart={event => {
                     const crop = selectedCrop?.id ? dragCrops?.get(selectedCrop.id) : undefined;
@@ -1119,14 +1141,10 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
                   }
                   onError={(e) => {
                     if (currentMediaOwnerRef.current !== mediaOwner || e.currentTarget !== imageRef.current) return;
-                    // imgproxy failed — try thumbnail as fallback
-                    const target = e.currentTarget;
-                    if (!selectedCrop && thumbUrl && target.src !== new URL(thumbUrl, window.location.href).href) {
-                      target.src = thumbUrl;
-                    } else {
-                      // Both imgproxy and thumbnail failed — show text fallback
-                      setFailedMediaOwner(mediaOwner);
-                    }
+                    const thumbFailed = thumbUrl !== undefined && e.currentTarget.src === new URL(thumbUrl, window.location.href).href;
+                    // A failed full picture may be recovered; otherwise the thumbnail stands in, then text.
+                    if (!selectedCrop && !thumbFailed && picture.src) picture.fail(picture.src);
+                    else setFailedMediaOwner(mediaOwner);
                   }}
                 />
               ) : (

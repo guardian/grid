@@ -58,6 +58,22 @@ export function getThumbnailUrl(image: Image): string | undefined {
 }
 
 // ---------------------------------------------------------------------------
+// Signed links
+// ---------------------------------------------------------------------------
+
+/** S3 (v2 and v4) and CloudFront query signature parameters. */
+const SIGNATURE_PARAMETER = /([?&])(?:x-amz-[^=&{}]*|signature|expires|key-pair-id|policy|awsaccesskeyid)=[^&{}#]*/gi;
+
+const withoutSignature = (link: string) => link.replace(SIGNATURE_PARAMETER, "$1")
+  .replace(/&+(?=[&{#]|$)/g, "").replace(/\?&+/, "?").replace(/\?(?=[{#]|$)/, "");
+
+/** True when two links (or link templates) differ at most in their signature. */
+export function isSamePictureLink(held: string | undefined, next: string | undefined): boolean {
+  if (held === next) return true;
+  return held !== undefined && next !== undefined && withoutSignature(held) === withoutSignature(next);
+}
+
+// ---------------------------------------------------------------------------
 // Full-size images via imgproxy
 // ---------------------------------------------------------------------------
 

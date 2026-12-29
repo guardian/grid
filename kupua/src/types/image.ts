@@ -232,7 +232,9 @@ export interface Image {
   /**
    * Media-api's returned imgops link templates (`optimised`, `optimisedPng`). Kupua-internal —
    * kept from API entity links, absent for direct-ES images. Contain signed source URLs that
-   * expire; reload recovers. Used only in canonical media delivery.
+   * expire after some minutes. Publication keeps a held link while only its signature differs
+   * and it has not failed; a failed full picture in Detail or fullscreen preview reads a new one.
+   * Used only in canonical media delivery.
    */
   __mediaLinks?: { optimised?: string; optimisedPng?: string };
   __dragResource?: { data: import("@/dal/grid-api/types").ImageData; uri: string; ui: string; crops?: string };

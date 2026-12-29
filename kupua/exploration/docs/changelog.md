@@ -24,6 +24,37 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 December 2026 - Re-read the opened image and renew expired picture links
+
+An image opened from results showed the copy the page held, without other users' later changes.
+Detail now reads it by ID once it has stayed open for 500 ms, after stepping too, and publishes the
+result. Changing image or closing cancels the read.
+
+Signed full-picture links expire. A failed picture left Detail on the thumbnail and the fullscreen
+preview blank. Both now read the image once for a new link. The first image opened stays empty for
+up to 1 s before showing the thumbnail; while stepping, the thumbnail shows at once. One small hook
+serves both. The thumbnail fallback and the cropper use the read's links when the shown ones are
+old.
+
+The server signs new links on every read, and publishing one downloads the picture again. A
+published body now keeps the held links when only signature parameters differ. The page remembers
+the last 100 full-picture links that failed, and takes a different link over one of them. A fixed
+address, as signed imgproxy gives, has no other link to take, so its thumbnail link is still kept.
+This applies to every publication.
+
+A recheck leaves an image alone when a later-issued copy is already held, and checks this before
+accepting the read. Accepting first raised the freshness floor and could leave the shown copy
+without its actions. A later Search response counts, because its own permissions would outrank the
+read's. An outside change that races one waits for the next read. A read refused by the freshness
+rules could also remove a result's edit permissions, because its refused grant still replaced the
+one. Rechecks now leave that image and its grant alone. When Activity selects lease-changed images,
+it now re-reads them after the selection's own read, which otherwise could count as newer and leave
+the old leases shown, and it does not read if the user keeps an unsaved edit.
+
+Detail reads the saved-crop list again only when the image's crops change, not each time the image
+is published. A crop session keeps its first preview source, because a new one rebuilds the canvas
+and loses the frame.
+
 ### 29 December 2026 - Warn about syndication leases from fresh reads
 
 The lease editor decided whether to ask "Replace existing syndication leases" from images already held by the page. A lease added by another user was missed, the save-time guard refused the write, and the user saw only "Not saved". Saving a syndication lease now reads every target again by ID first, for up to 5 seconds, and takes both the count and the approved lease IDs from that read. A failed read falls back to the shown images. Cancel, Escape, closing the form or a change of targets drops the check.

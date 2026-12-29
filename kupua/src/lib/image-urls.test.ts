@@ -48,6 +48,19 @@ const OPTIMISED = "https://imgops.example.test/a/b/abc123?X-Amz-Signature=sig%2F
 const OPTIMISED_PNG = "https://imgops.example.test/png/abc123?X-Amz-Signature=png{&w,h,q}&r=0";
 const GRID_IMGPROXY = "https://imgproxy.example.test/insecure/rs:fit:{w}:{h}/q:{q}/ar:false/sm:true/source";
 
+describe("signature-only link differences", () => {
+  it("ignores S3 and CloudFront signature parameters, and nothing else", async () => {
+    const { isSamePictureLink } = await loadWith({});
+    const base = "https://thumbs.example.test/a?";
+    expect(isSamePictureLink(`${base}X-Amz-Signature=1&x=1`, `${base}X-Amz-Signature=2&x=1`)).toBe(true);
+    expect(isSamePictureLink(`${base}Expires=1&Signature=1&Key-Pair-Id=1`, `${base}Policy=2&signature=2&Key-Pair-Id=2`)).toBe(true);
+    expect(isSamePictureLink(`${base}Signature=1{&w,h,q}&r=0`, `${base}Signature=2{&w,h,q}&r=0`)).toBe(true);
+    expect(isSamePictureLink(`${base}x=1&Signature=1`, `${base}x=2&Signature=1`)).toBe(false);
+    expect(isSamePictureLink(`${base}Signature=1`, "https://thumbs.example.test/b?Signature=1")).toBe(false);
+    expect(isSamePictureLink(`${base}Signature=1`, undefined)).toBe(false);
+  });
+});
+
 describe("full-image delivery", () => {
   const linked = { ...apiImage, __mediaLinks: { optimised: OPTIMISED } } as Image;
 

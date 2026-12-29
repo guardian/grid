@@ -84,8 +84,8 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-076](#kup-076) | Complete upload denial and example-label prompt affordances | Open; denial/prompt states runtime-verified, email and upload behavior untested | Upload UX only; preserve authorization behavior |
 
 | [KUP-079](#kup-079) | Unsupported upload lacks actionable format guidance | Reproduced with a GIF on disposable Grid using direct upload | Upload failure guidance; transport and production incidence unverified |
-| [KUP-080](#kup-080) | A page left open does not notice other users' changes | Partly fixed; lease warning and refusal reason fixed, stale Detail display open | Freshness follow-up; save-time guards stay authoritative |
-| [KUP-081](#kup-081) | Expired picture links leave Detail showing a thumbnail | Open; mechanism read from code, operator sightings not reproduced | Fix with the next freshness change |
+| [KUP-080](#kup-080) | A page left open does not notice other users' changes | Partly fixed; lease warning, refusal reason and reopened Detail fixed, image left open still stale | Freshness follow-up; save-time guards stay authoritative |
+| [KUP-081](#kup-081) | Expired picture links leave Detail showing a thumbnail | Fixed for simulated expiry; operator sightings not reproduced | Watch real use |
 | [KUP-082](#kup-082) | After this tab changes leases, another user's lease change can block edits until reload | Open; reproduced in memory only, predates the lease warning fix | Shared freshness rule; needs its own design |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
@@ -298,21 +298,25 @@ An image can be both a parent and a child. The generic legacy `original-media-id
 **A page left open does not notice other users' changes.**
 
 - **Evidence:** [Fixture probes](../experiments/freshness/README.md), 28 December. A syndication lease added elsewhere after selection produced no overwrite warning; the save-time guard refused the write and Activity gave no reason. A warm result opened after an outside Description and Byline change showed the old values. A Detail already open kept the old label.
-- **Fixed:** Saving a syndication lease reads the selected images again before deciding whether to ask. A later change is still refused at save time, and Activity and the form now say that the syndication lease changed.
-- **Open:** A warm or already-open Detail can still show old values until something reloads the image.
-- **Next step:** Re-read the opened image by ID once the user pauses on it, never on every arrow-key step, without disturbing a draft or reloading a picture already shown. This does not cover an image left open; re-reading when the user returns to the tab is a separate decision.
+- **Fixed:** Saving a syndication lease reads the selected images again before deciding whether to ask. A later change is still refused at save time, and Activity and the form now say that the syndication lease changed. Opening or stepping to an image in Detail now reads it again by ID once the user pauses on it, without disturbing a draft or reloading a picture already shown.
+- **Open:** A page left open without reopening the image can still show old values until something reloads it.
+- **Next step:** Re-reading when the user returns to the tab is a separate decision.
 - **Limits:** Local fixtures only. Production incidence was not measured. After this tab has changed an image's leases, the new refusal reason may not be shown at all: see [KUP-082](#kup-082).
-- **Disposition:** PARTLY FIXED. The lease warning and refusal reason are fixed; stale display in Detail remains open.
+- **Rare leftover:** If the open image is also selected and a selection read starts while its re-read is in flight, the results copy can stay old for that visit while the selection has the new one. Shown by a temporary probe of `recheckImages`, not seen in the app. Publishing the selection's newer copy instead of nothing would fix it.
+- **Related, not fixed:** The crop canvas rebuilds when the image's title changes ([CropCanvas](../../src/components/crop/CropCanvas.tsx#L368)). A re-read still in flight when Crop opens could bring a changed title and reset the frame. Read from code, not reproduced; any other publication during a crop could already do this.
+- **Disposition:** PARTLY FIXED. The lease warning, refusal reason and reopened Detail are fixed; an image left open is not.
 
 #### KUP-081
 
 **Expired picture links leave Detail showing a thumbnail.**
 
-- **Facts from code:** Full-image imgops links contain a signed source URL that expires after roughly 15-25 minutes ([RoundedExpiration](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/RoundedExpiration.scala), [`makeImgopsUri`](../../../media-api/app/lib/ImageResponse.scala#L325), [Media delivery](00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md)). When Detail's picture fails to load, it switches to the thumbnail and requests no new link. Prefetch failures are silent. A page reload recovers.
-- **Observed:** The operator has seen thumbnails in place of full images. An expired link is the likely cause of those sightings, but this is **not reproduced**.
-- **Intended direction:** When the full picture fails, read that one image by ID again, once, for a fresh link. Do not drop to the thumbnail first: wait briefly for the new link, and show the thumbnail only if the read or the new link fails, or the wait passes a short limit (then still upgrade when the picture arrives). Never replace a full picture that is already showing. Bound it so a broken picture cannot loop.
-- **Keep separate:** Mobile swiping deliberately shows the next image's thumbnail while its full picture loads ([swipe carousel](../../src/hooks/useSwipeCarousel.ts)). That is not this failure fallback and must not change. The fix should document both uses.
-- **Disposition:** OPEN, to be fixed with the next freshness change. No product change was made.
+- **Facts from code:** Full-image imgops links contain a signed source URL that expires after roughly 15-25 minutes ([RoundedExpiration](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/RoundedExpiration.scala), [`makeImgopsUri`](../../../media-api/app/lib/ImageResponse.scala#L325), [Media delivery](00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md)). Detail dropped to the thumbnail and requested no new link; the fullscreen preview showed a broken picture.
+- **Observed:** The operator has seen thumbnails in place of full images. An expired link is the likely cause, but those sightings were **not reproduced**.
+- **Fixed:** When the full picture fails, Detail and the fullscreen preview read the image once for a new link. The first image opened waits briefly before showing the thumbnail; while stepping, the thumbnail shows at once. A new link that also fails leaves the thumbnail. A link that failed is replaced by any later publication that carries a different one. A picture already showing is not replaced when only the signature changes.
+- **Keep separate:** Mobile swiping deliberately shows the next image's thumbnail while its full picture loads ([swipe carousel](../../src/hooks/useSwipeCarousel.ts)). That is not the failure fallback and did not change.
+- **Limits:** Fixed for simulated expiry only. Prefetch failures are still silent. Grid thumbnails and crops are not renewed.
+- **Known leftover:** Where thumbnails are signed S3 links rather than CloudFront ones, opening Crop while the full picture has failed and no new link has arrived can keep an expired thumbnail for that crop session. Closing and reopening Crop recovers. Holding the source only once the cropper is ready would fix it.
+- **Disposition:** FIXED for simulated expiry, 29 December.
 
 #### KUP-082
 

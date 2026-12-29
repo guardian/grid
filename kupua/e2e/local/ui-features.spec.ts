@@ -378,6 +378,7 @@ test.describe("Crop editor dry run", () => {
     await page.route("**/src/lib/image-urls.ts*", route => route.fulfill({
       contentType: "application/javascript",
       body: `export const thumbnailsEnabled = true;
+        export const isSamePictureLink = (held, next) => held === next;
         export const getThumbnailUrl = () => ${JSON.stringify(pixel)};
         export const getFullImageUrl = getThumbnailUrl;
         export const getZoomImageUrl = getThumbnailUrl;`,
@@ -1337,6 +1338,7 @@ test.describe("Viewport thumbnail admission", () => {
           body: `export const thumbnailsEnabled = true;
             export const getThumbnailUrl = image => window.__thumbnailAdmission?.enabled
               ? (image.thumbnail?.file || "${mediaOrigin}/__thumbnail_admission/" + image.id + ".png") : undefined;
+            export const isSamePictureLink = (held, next) => held === next;
             export const getFullImageUrl = getThumbnailUrl;
             export const getZoomImageUrl = getThumbnailUrl;`,
         }));
@@ -1642,6 +1644,7 @@ test.describe("KUP-021 media fallback", () => {
         const pixel = "data:image/gif;base64,${pixel}";
         export const getThumbnailUrl = image => window.__mediaFallback?.targets.has(image.id) ? "/__fallback_media/thumbnail/" + image.id + ".gif" : pixel;
         export const getFullImageUrl = image => window.__mediaFallback?.targets.has(image.id) ? "/__fallback_media/full/" + image.id + ".gif" : pixel;
+        export const isSamePictureLink = (held, next) => held === next;
         export const getZoomImageUrl = getFullImageUrl;`,
     }));
     await page.route("**/*", async (route) => {
@@ -1773,6 +1776,7 @@ test.describe("KUP-019 mounted traversal consumers", () => {
     await page.route("**/src/lib/image-urls.ts", (route) => route.fulfill({
       contentType: "application/javascript",
       body: `export const thumbnailsEnabled = true;
+        export const isSamePictureLink = (held, next) => held === next;
         export const getThumbnailUrl = image => "/__traversal_media/" + image.id + ".gif";
         export const getFullImageUrl = getThumbnailUrl;
         export const getZoomImageUrl = getThumbnailUrl;`,
@@ -1902,6 +1906,7 @@ test.describe("KUP-027 native preview exit settlement", () => {
     await page.route("**/src/lib/image-urls.ts", (route) => route.fulfill({
       contentType: "application/javascript",
       body: `export const thumbnailsEnabled = true;
+        export const isSamePictureLink = (held, next) => held === next;
         export const getThumbnailUrl = image => "/__preview_exit_media/" + image.id + ".gif";
         export const getFullImageUrl = getThumbnailUrl;
         export const getZoomImageUrl = getThumbnailUrl;`,
@@ -2195,6 +2200,7 @@ async function openVisibleDetail(kupua: import("../shared/helpers").KupuaHelpers
 test("results Settings stays scoped and image fullscreen aligns with Next", async ({ kupua, page }) => {
   await page.route("**/src/lib/image-urls.ts*", route => route.fulfill({ contentType: "application/javascript", body: `
     export const thumbnailsEnabled = false;
+    export const isSamePictureLink = (held, next) => held === next;
     export const getFullImageUrl = () => 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     export const getThumbnailUrl = () => undefined;
     export const getZoomImageUrl = () => undefined;

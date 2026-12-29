@@ -424,7 +424,12 @@ Kupua uses the URLs in each image. Laptop API modes opt in with `--canonical-med
 when a thumbnail domain is configured, otherwise a presigned S3 URL. The CloudFront branch does
 not append a signing query; `secureUrl` does not mean every thumbnail URL is presigned, nor does
 an unsigned-looking path establish public access. Full-image imgops links embed signed source
-URLs that expire after roughly 15-25 minutes; a page reload fetches fresh ones.
+URLs that expire after roughly 15-25 minutes. Every read signs new ones. A page reload is not
+needed: when the full picture fails in Detail or the fullscreen preview, Kupua reads that image
+again by ID and takes the new link. Until then, or if that fails, it shows the thumbnail. Thumbnails
+are also used, deliberately, during swiping; that is a separate thing. To avoid downloading a
+picture again, a refreshed image keeps its held links while only their signature differs. A
+full-picture link that has failed is replaced once a different one arrives.
 
 An existing build-environment limitation remains: unlike the pinned hosted/API mode
 flags, an explicit shell `VITE_MEDIA_DELIVERY` can override the hosted env file.

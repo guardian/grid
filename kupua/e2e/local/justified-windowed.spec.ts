@@ -98,6 +98,7 @@ async function fixtureThumbnails(page: Page) {
   await page.route("**/src/lib/image-urls.ts", route => route.fulfill({
     contentType: "application/javascript",
     body: `export const thumbnailsEnabled = true;
+      export const isSamePictureLink = (held, next) => held === next;
       export const getThumbnailUrl = () => ${JSON.stringify(thumbnail)};
       export const getFullImageUrl = getThumbnailUrl;
       export const getZoomImageUrl = getThumbnailUrl;`,

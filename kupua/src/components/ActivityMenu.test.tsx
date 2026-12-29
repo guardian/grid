@@ -481,7 +481,7 @@ it("omits inline Full frame progress in Detail but keeps it after leaving Detail
   } finally { useImageActionStore.setState({ fullFrameBatches: [] }); }
 });
 
-it("selects every image a save still names while this page holds it, not just the stored ones", () => {
+it("selects every image a save still names while this page holds it, not just the stored ones", async () => {
   const editor = createMetadataEditorStore();
   const add = vi.fn(), clear = vi.fn();
   const original = useSelectionStore.getState();
@@ -514,6 +514,14 @@ it("selects every image a save still names while this page holds it, not just th
     fireEvent.click(subset.getByRole("button", { name: "Select changed" }));
     expect(add).toHaveBeenLastCalledWith(["b"]);
     expect(getById.mock.calls.map(call => (call as unknown[])[0])).toEqual(["b"]);
+    // The re-read is issued after the selection's own read, and not at all if the user keeps an unsaved edit.
+    expect(add.mock.invocationCallOrder.at(-1)).toBeLessThan(getById.mock.invocationCallOrder[0]!);
+    const release = registerDetailsGuard(async () => false);
+    const kept = changed(["b"]);
+    await act(async () => { fireEvent.click(kept.getByRole("button", { name: "Select changed" })); });
+    expect(getById).toHaveBeenCalledOnce();
+    release();
+    fireEvent.click(trigger());
     const all = changed(["a", "b", "c"]);
     expect(all.getByRole("button", { name: "Select them" })).toBeTruthy();
     expect(all.queryByRole("button", { name: "Select changed" })).toBeNull();

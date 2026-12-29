@@ -19,7 +19,16 @@ In the retained stale run, browser request order was grouped by-ID admission (`P
 
 ## Re-run and interpret
 
-The lease probe records the baseline from before the 29 December lease fix, so it is now expected to fail.
+These probes record behaviour from before the fixes of 29 December. Most are now expected to fail. A failure is not by itself evidence of a new defect.
+
+| Probe | Expected now | Why |
+| --- | --- | --- |
+| `freshness.probe.ts`, lease | Fails | Saving a lease reads again before asking. |
+| `freshness.probe.ts`, warm Detail | Fails | The open image is read again after 500 ms, so the outside change shows. |
+| `freshness.probe.ts`, open label | Fails | The probe changes the label within those 500 ms. A change made later is still missed. |
+| `tab-return.probe.ts` | Fails | Same timing. Tab return itself still reads nothing. |
+| `expired-links.probe.ts` A, B, D, E | Fail | A failed picture now gets a new link. |
+| `expired-links.probe.ts` C | Passes | Its `sig` parameter is not a signature parameter, so the new link is still taken. |
 
 From the repository root:
 
@@ -42,3 +51,23 @@ Final run: **3 passed in 11.5 s**. Look for `LEASE_EVIDENCE`, `METADATA_EVIDENCE
 3. A Detail-open refresh alone **cannot** fix the already-open label case. See the [separate tab-return experiment](tab-return.md) before deciding whether to add a once-on-return refresh. This evidence does not justify periodic polling, a recheck on every selection/editor opening, or new same-field conflict rules. An editor that rechecks after the user starts typing can be worse than the original problem if it changes their draft.
 
 The [disposable Grid follow-up](disposable-grid.md) covers rights, cost, and Delete/Download presentation after soft deletion; the [Kahuna comparison](kahuna-comparison.md) records where the old frontend differs. The [separate tab-return experiment](tab-return.md) covers returning to an open Detail. Usage differences, large-selection timing, and production incidence remain unmeasured.
+
+## Expired picture links
+
+The [probe](expired-links.probe.ts) uses the loopback upload fixture, which already sets `VITE_MEDIA_DELIVERY=canonical`. It verifies the app resolves the returned optimised and thumbnail links and that a separate by-ID control read returns `sig=new`. The control read is excluded from the counts below. The full JPEG is 700 × 576; the distinct thumbnail is a 64 × 48 SVG.
+
+| Journey | Observed in headless Chromium |
+| --- | --- |
+| A. Expired Detail | The main image settled on the thumbnail; 0 app by-ID reads. Of 36 sampled frames, the transitions were no image, `sig=old` incomplete/width 0, `sig=old` complete/width 0, then thumbnail complete/width 64. The thumbnail load event followed the error event by 2.1 ms. No frame was sampled between those two events. |
+| B. Grid fullscreen | Fullscreen opened. The main image remained `sig=old`, complete with width 0, rather than a loaded picture; 0 app by-ID reads. |
+| C. New link published after full image loaded | The browser requested `sig=other` and received 200. With its response delayed 300 ms, 20 of 34 sampled frames reported the main image incomplete and width 0, between a loaded `sig=new` and a loaded `sig=other`. |
+| D. Eight right-arrow steps | After settling on `local-8`, the thumbnail was loaded. There were 0 app by-ID reads, 31 `sig=old` picture responses with status 403, 0 `sig=new` or `sig=other` responses, and 0 failed picture requests. This includes prefetches. |
+| E. Mobile swipe | One touch swipe moved from `local-0` to `local-1`. The main image frames transitioned from the first thumbnail to `sig=old` incomplete/width 0, then the second thumbnail. Two of 66 frames did not report a ready thumbnail. |
+
+These are simulated 403s, not real signed URLs or expiry timing. Route handlers block non-loopback browser requests. DOM image state and animation-frame samples do not prove which pixels Chromium's compositor displayed, so they do not establish whether the mobile thumbnail stayed visually on screen or whether the republished picture visibly flashed. The counts and timings describe this run, not a performance benchmark.
+
+The run on the earlier code finished **5 passed (16.0s)**.
+
+```bash
+set -o pipefail; npm --prefix kupua run test:e2e -- --config exploration/experiments/freshness/playwright.config.ts --workers=1 --retries=0 expired-links.probe.ts 2>&1 | tee "$TMPDIR/kupua-test-output.txt"
+```

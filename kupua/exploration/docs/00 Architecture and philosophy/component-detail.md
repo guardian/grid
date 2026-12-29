@@ -464,9 +464,9 @@ to explicit rotation with auto-rotation disabled; supplied native dimensions cap
 disabled (full-size also requires a bucket). `getZoomImageUrl()` requests 2.5 times the detected
 DPR, capped at native dimensions. These are configured URL builders, not service-health checks.
 
-API mode still uses these local proxies; canonical entity-link delivery and expired-URL renewal
-are not implemented by metadata migration. Consumers own media load/failure state; these helpers
-only select URLs. The API build plan owns the replacement delivery work.
+API mode still uses these local proxies unless canonical delivery is selected; hosted Kupua uses
+canonical entity links (see Image Detail for link expiry). Consumers own media load/failure state;
+these helpers only select URLs and compare signed links.
 
 ## Grid Config (`lib/grid-config.ts`)
 
@@ -1208,9 +1208,25 @@ and permission to restore focus are separate: newer focus intent must win.
 
 `StableImg.tsx` compares resolved URLs before assigning `src`, preserving loaded nodes across
 swipe commits while allowing thumbnail upgrades. Media callbacks belong to the current image
-and DOM element; one distinct thumbnail fallback is allowed. Terminal media failure leaves
-metadata and navigation available. Zoom loads a higher-resolution rendition; `useCursorAutoHide`
-coordinates fullscreen controls. None of this implements expired-URL renewal.
+and DOM element. Terminal media failure leaves metadata and navigation available. Zoom loads a
+higher-resolution rendition; `useCursorAutoHide` coordinates fullscreen controls.
+
+**Re-read and link expiry.** In media-api mode, `useImageRecheck` reads the open image by ID once
+per visit, after it has stayed open for a moment, and publishes it everywhere. A cold by-ID open
+counts as that read. The fullscreen preview reads only when the link it shows has failed.
+Full-picture links are signed and expire. When the full picture fails (original only, not crops),
+Detail uses another link the copy already carries, else this visit's read: at once for the first
+image opened (empty, then thumbnail), or after the pause while stepping (thumbnail at once). The
+thumbnail fallback prefers the read's link. The cropper is not given a link known to have failed,
+and keeps its first source for the crop session.
+
+**Held links.** Publication keeps held links while only their signature differs, so a picture is not
+downloaded again. A full-picture link that failed is recorded in `image-publication.ts` (bounded,
+for the page's lifetime) and is replaced once a publication carries a different one.
+
+**Thumbnails have two separate uses.** `useSwipeCarousel` deliberately shows one during a swipe
+when the neighbour has not decoded. Separately, Detail shows one as a fallback when the full picture
+fails. A failed thumbnail leaves the text fallback.
 
 `NavStrip.tsx` supplies prev/next strips and `FullscreenCornerButton`, a top-right enter/exit
 toggle inside the image area. Mouse hover reveals them after a short delay. On desktop touch,
@@ -1289,6 +1305,9 @@ owns native Fullscreen API entry/exit directly; `useFullscreen` is the detail ov
 Arrow traversal uses `useImageTraversal` and updates focus. A same-URL history entry absorbs browser
 Back. `fullscreen-exit.ts` prevents a rejected or still-active native exit from prematurely
 finalizing the preview. Entry failure rolls back the extra history entry.
+
+An expired full picture is recovered as in Detail (see link expiry there), with the same hook.
+The preview does not re-read an image whose picture loaded. Exit cancels the pending read.
 
 Exit preserves list placement when still on the entry image. After traversal, it waits for
 fullscreen/layout settlement before centring the current focus, guarded against a newer preview.

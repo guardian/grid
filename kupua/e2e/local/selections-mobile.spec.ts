@@ -38,6 +38,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("/api/**", (route) => route.fulfill({ status: 503, body: "" }));
   await page.route("**/src/lib/image-urls.ts*", route => route.fulfill({ contentType: "application/javascript", body: `
     export const thumbnailsEnabled = false;
+    export const isSamePictureLink = (held, next) => held === next;
     export const getThumbnailUrl = image => '/__detail_media/' + image.id + '.svg';
     export const getFullImageUrl = getThumbnailUrl;
     export const getZoomImageUrl = getFullImageUrl;
@@ -341,6 +342,7 @@ test("phone keeps Refine and overlay suggestions available after rotating to lan
 test("holding the reveal button does not select or open a protected thumbnail", async ({ page }) => {
   await page.route("**/src/lib/image-urls.ts*", route => route.fulfill({ contentType: "application/javascript", body: `
     export const thumbnailsEnabled = true;
+    export const isSamePictureLink = (held, next) => held === next;
     export const getThumbnailUrl = image => '/__detail_media/' + image.id + '.svg';
     export const getFullImageUrl = getThumbnailUrl;
     export const getZoomImageUrl = getThumbnailUrl;
@@ -477,6 +479,7 @@ for (const density of ["grid", "justified"] as const) {
   test(`phone ${density} pinch pins the touched image instead of the selection anchor`, async ({ page }) => {
     await page.route("**/src/lib/image-urls.ts*", route => route.fulfill({ contentType: "application/javascript", body: `
       export const thumbnailsEnabled = true;
+      export const isSamePictureLink = (held, next) => held === next;
       export const getThumbnailUrl = image => '/__detail_media/' + image.id + '.svg';
       export const getFullImageUrl = getThumbnailUrl;
       export const getZoomImageUrl = getThumbnailUrl;

@@ -396,6 +396,9 @@ A filtered query returning 40k → two-tier mode. **Not corpus-dependent.**
 | Prefetch throttle gate | **150ms** | image-prefetch.ts:60 | Skip prefetch batches at held-key speed |
 | Tooltip flash suppression | **1500ms** | Scrubber.tsx:323 | Tooltip fade after seek |
 | `LEASE_RECHECK_TIMEOUT_MS` | **5000ms** | constants/tuning.ts | Limit on the re-read before a syndication lease save |
+| `DETAIL_RECHECK_DELAY_MS` | **500ms** | constants/tuning.ts | How long an image must stay open before it is read again |
+| `DETAIL_PICTURE_WAIT_MS` | **1000ms** | constants/tuning.ts | Empty wait for a new link before showing the thumbnail |
+| `DETAIL_RECHECK_TIMEOUT_MS` | **5000ms** | constants/tuning.ts | Limit on that re-read of the open image |
 
 **Corpus scaling:** The timing values are UI-feel constants, not
 corpus-dependent. The only exception is `AGG_CIRCUIT_BREAKER_MS` — if
@@ -412,6 +415,39 @@ waits.
 
 **Beyond it:** The question is decided from the images already shown. The
 save-time guard still refuses to replace a lease the user did not approve.
+
+### DETAIL_RECHECK_DELAY_MS (500)
+
+**What it does:** An image opened from results is read again by ID once it has
+been the open image this long. This picks up other users' changes. In the
+fullscreen preview nothing is read for a picture that loads; this is only the
+pause before reading for a failed picture while stepping.
+
+**Why 500 ms:** A judgement, not a measurement. Long enough that stepping
+through images reads nothing, short enough to beat most first edits.
+
+**Trade-off:** Lower reads images only passed by. Higher leaves old details on
+screen longer, and an edit started meanwhile starts from the old value.
+
+### DETAIL_PICTURE_WAIT_MS (1000)
+
+**What it does:** When the first opened image's full picture fails (usually an
+expired link), the space stays empty this long while a new link is read. Then
+the thumbnail shows. A later link still replaces it.
+
+**Why 1 s:** A judgement, not a measurement.
+
+**Trade-off:** Lower flashes the thumbnail before the picture. Higher leaves a
+blank space longer when the read is slow.
+
+### DETAIL_RECHECK_TIMEOUT_MS (5000)
+
+**What it does:** Gives up on the re-read of the open image. What is shown stays.
+
+**Why 5 s:** The same bound as the other single re-reads; not measured.
+
+**Trade-off:** Lower drops slow but good answers. Higher keeps a dead request
+open until the image is left.
 
 ---
 

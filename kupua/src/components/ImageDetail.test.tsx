@@ -11,6 +11,7 @@ import { ApiDataSource } from "@/dal/api-data-source";
 import { useSearchStore } from "@/stores/search-store";
 import { useEnrichmentStore } from "@/stores/enrichment-store";
 import { ImageDetail } from "./ImageDetail";
+import { DETAIL_PICTURE_WAIT_MS, DETAIL_RECHECK_DELAY_MS } from "@/constants/tuning";
 import { ImageCrops } from "./ImageCrops";
 import { SettingsMenu } from "./SettingsMenu";
 import { HiJoshuaProvider } from "./HiJoshua";
@@ -21,8 +22,8 @@ import type { Virtualizer } from "@tanstack/react-virtual";
 import { chooseDetailReturn, type DetailReturnTarget, type DetailEntry } from "@/lib/detail-return";
 import { historySearchContinuity } from "@/lib/search-continuity";
 import { createLabelOperation } from "@/lib/label-test-operation";
-import { createLabelReadback, hasNewerImageCopy, publishImages, publishUnavailableImages, readForStandalonePublication } from "@/lib/image-publication";
-import { captureImageRead, hasImageFence, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { createLabelReadback, hasNewerImageCopy, publishImages, publishUnavailableImages, readForStandalonePublication, resetFailedPictureLinksForTests } from "@/lib/image-publication";
+import { captureImageRead, hasImageFence, recordImageAvailability, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 import { useSelectionStore, _resetMetadataCache } from "@/stores/selection-store";
 import { useImageActionStore } from "@/stores/image-action-store";
 import { applyLegacyCropParams, getCropSettings } from "@/lib/crop/crop-options";
@@ -141,9 +142,10 @@ vi.mock("@/hooks/usePinchZoom", async (importOriginal) => {
   return { usePinchZoom: (options: Parameters<typeof actual.usePinchZoom>[0]) =>
     actual.usePinchZoom({ ...options, enabled: fixture.realPinch && options.enabled }) };
 });
-vi.mock("@/lib/image-urls", () => ({
-  getFullImageUrl: (image: Image) => fixture.relativeMedia ? `/__detail_media/full/${image.id}.gif` : `data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#${image.id}`,
-  getThumbnailUrl: (image: Image) => fixture.relativeMedia ? `/__detail_media/thumb/${image.id}.gif` : undefined,
+vi.mock("@/lib/image-urls", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/image-urls")>(),
+  getFullImageUrl: (image: Image) => image.__mediaLinks?.optimised ?? (fixture.relativeMedia ? `/__detail_media/full/${image.id}.gif` : `data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#${image.id}`),
+  getThumbnailUrl: (image: Image) => image.thumbnail?.secureUrl ?? (fixture.relativeMedia ? `/__detail_media/thumb/${image.id}.gif` : undefined),
   getZoomImageUrl: () => undefined,
 }));
 vi.mock("@/lib/image-prefetch", () => ({
@@ -161,8 +163,8 @@ vi.mock("@/components/ImageMetadata", () => ({ ImageMetadata: ({ image, overlay 
     {image.leases?.leases?.map(lease => <span key={lease.id}>{lease.notes}</span>)}</>
 ) }));
 vi.mock("@/components/UsagesSection", () => ({ UsagesSection: () => null, countDisplayUsages: () => 0 }));
-vi.mock("@/components/crop/CropEditor", () => ({ CropEditor: ({ onClose }: { onClose: () => void }) => (
-  <button onClick={onClose}>Cancel crop</button>
+vi.mock("@/components/crop/CropEditor", () => ({ CropEditor: ({ onClose, previewSrc }: { onClose: () => void; previewSrc?: string }) => (
+  <button onClick={onClose} data-preview={previewSrc}>Cancel crop</button>
 ) }));
 vi.mock("@/components/PanelLayout", () => ({
   AccordionSection: ({ children }: { children: ReactNode }) => <section>{children}</section>,
@@ -1651,6 +1653,254 @@ describe("KUP-004 standalone detail identity", () => {
     for (const imageId of ["B", "C", "B", "A"]) view.rerender(<Detail imageId={imageId} />);
     expect(screen.getByTestId("metadata").textContent).toBe("A: Title A");
     expect(lookup).not.toHaveBeenCalled();
+  });
+  describe("re-reading the open image", () => {
+    const picture = (id: string, signature: string, title = `Title ${id}`): Image => ({ ...makeImage(id), metadata: { title },
+      __mediaLinks: { optimised: `/__detail_media/full/${id}.gif?Signature=${signature}` },
+      thumbnail: { secureUrl: `/__detail_media/thumb/${id}.gif?Signature=${signature}` } } as Image);
+    const full = (id: string, signature: string) => picture(id, signature).__mediaLinks!.optimised!;
+    const thumb = (id: string, signature = "old") => picture(id, signature).thumbnail!.secureUrl!;
+    const shown = () => screen.getByTestId("detail-image-container").querySelector("img")!;
+    const src = () => shown().getAttribute("src");
+    const pass = (ms: number = DETAIL_RECHECK_DELAY_MS) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const answer = (signature = "new") => vi.spyOn(dataSource, "getById")
+      .mockImplementation(async id => ({ image: picture(id, signature, `Outside ${id}`) }));
+    const title = () => screen.getByTestId("metadata").textContent;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubEnv("VITE_USE_MEDIA_API", "true");
+      resetImageFreshnessForTests();
+      resetFailedPictureLinksForTests();
+      fixture.composed = true;
+      const results = ["A", "B", "C"].map(id => picture(id, "old"));
+      useSearchStore.setState({ results, total: 3, bufferOffset: 0, imagePositions: new Map(results.map((image, index) => [image.id, index])) });
+    });
+
+    it("reads once after the pause and keeps the painted picture's link", async () => {
+      const lookup = answer();
+      render(<Detail imageId="A" />);
+      await pass(DETAIL_RECHECK_DELAY_MS - 1);
+      expect(lookup).not.toHaveBeenCalled();
+      await pass(1);
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(title()).toBe("A: Outside A");
+      expect(src()).toBe(full("A", "old"));
+      await pass(10 * DETAIL_RECHECK_DELAY_MS);
+      expect(lookup).toHaveBeenCalledOnce();
+    });
+
+    it("reads only the image stepping stops on", async () => {
+      const lookup = answer();
+      const view = render(<Detail imageId="A" />);
+      for (const next of ["B", "C"]) {
+        await pass(DETAIL_RECHECK_DELAY_MS - 100);
+        view.rerender(<Detail imageId={next} />);
+      }
+      await pass();
+      expect(lookup.mock.calls.map(([id]) => id)).toEqual(["C"]);
+    });
+
+    it.each(["stepping", "closing"])("aborts the read on %s and ignores its late answer", async leaving => {
+      const pending = deferred<ImageByIdResult | undefined>();
+      const lookup = vi.spyOn(dataSource, "getById").mockReturnValueOnce(pending.promise);
+      const view = render(<Detail imageId="A" />);
+      await pass();
+      if (leaving === "stepping") view.rerender(<Detail imageId="B" />);
+      else view.unmount();
+      expect(lookup.mock.calls[0][1]?.aborted).toBe(true);
+      await act(async () => pending.resolve({ image: picture("A", "new", "Too late") }));
+      expect(useSearchStore.getState().results[0]?.metadata.title).toBe("Title A");
+    });
+
+    it("adds no read to a cold by-ID open, even once results supply the image", async () => {
+      const lookup = answer("cold");
+      render(<Detail imageId="Z" />);
+      const hit = picture("Z", "old");
+      await pass(DETAIL_RECHECK_DELAY_MS / 5);
+      act(() => useSearchStore.setState({ results: [hit], total: 1, imagePositions: new Map([["Z", 0]]) }));
+      await pass();
+      expect(lookup).toHaveBeenCalledOnce();
+    });
+
+    it("does not read while cropping or outside media-api mode", async () => {
+      const lookup = answer();
+      fixture.search = { ...fixture.search, cropping: "true" };
+      const view = render(<Detail imageId="A" />);
+      await pass();
+      expect(lookup).not.toHaveBeenCalled();
+      fixture.search = { ...fixture.search, cropping: undefined };
+      view.rerender(<Detail imageId="A" />);
+      await pass();
+      expect(lookup).toHaveBeenCalledOnce();
+      vi.stubEnv("VITE_USE_MEDIA_API", "false");
+      view.rerender(<Detail imageId="B" />);
+      await pass();
+      expect(lookup).toHaveBeenCalledOnce();
+    });
+
+    it("recovers a failed picture on open with one immediate read and no thumbnail", async () => {
+      const lookup = answer();
+      render(<Detail imageId="A" />);
+      await act(async () => {
+        fireEvent.error(shown());
+        expect(src()).toBe(full("A", "old"));
+      });
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(src()).toBe(full("A", "new"));
+      expect(shown().classList).not.toContain("invisible");
+      await pass();
+      expect(lookup).toHaveBeenCalledOnce();
+    });
+
+    it("waits empty, then shows the thumbnail, and still upgrades when the new link arrives", async () => {
+      const pending = deferred<ImageByIdResult | undefined>();
+      vi.spyOn(dataSource, "getById").mockReturnValueOnce(pending.promise);
+      render(<Detail imageId="A" />);
+      fireEvent.error(shown());
+      expect(shown().classList).toContain("invisible");
+      await pass(DETAIL_PICTURE_WAIT_MS - 1);
+      expect(src()).toBe(full("A", "old"));
+      await pass(1);
+      expect(src()).toBe(thumb("A"));
+      expect(shown().classList).not.toContain("invisible");
+      await act(async () => pending.resolve({ image: picture("A", "new") }));
+      expect(src()).toBe(full("A", "new"));
+    });
+
+    it.each(["before", "during"])("shows a stepped image's thumbnail at once and lets the settled read recover it (failing %s the read)", async when => {
+      const pending = deferred<ImageByIdResult | undefined>();
+      const lookup = vi.spyOn(dataSource, "getById").mockReturnValueOnce(pending.promise);
+      const view = render(<Detail imageId="A" />);
+      view.rerender(<Detail imageId="B" />);
+      if (when === "during") await pass();
+      fireEvent.error(shown());
+      expect(src()).toBe(thumb("B"));
+      expect(lookup).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
+      if (when === "before") await pass();
+      await act(async () => pending.resolve({ image: picture("B", "new") }));
+      expect(src()).toBe(full("B", "new"));
+      expect(useSearchStore.getState().results[1]?.__mediaLinks?.optimised).toBe(full("B", "new"));
+      expect(lookup).toHaveBeenCalledOnce();
+    });
+
+    it("uses an already finished read for a picture that fails later", async () => {
+      const lookup = answer();
+      render(<Detail imageId="A" />);
+      await pass();
+      fireEvent.error(shown());
+      expect(src()).toBe(full("A", "new"));
+      expect(lookup).toHaveBeenCalledOnce();
+      // The shown copy kept its older links, so the thumbnail to fall back on is the read's.
+      fireEvent.error(shown());
+      expect(src()).toBe(thumb("A", "new"));
+    });
+
+    it.each([["new link fails too", "new"], ["read fails", "old"], ["no new link", "old"]])("settles on the thumbnail when the %s", async (outcome, signature) => {
+      const lookup = outcome === "new link fails too" ? answer()
+        : outcome === "no new link" ? answer("old") : vi.spyOn(dataSource, "getById").mockRejectedValue(new Error("Synthetic read failure"));
+      render(<Detail imageId="A" />);
+      await act(async () => { fireEvent.error(shown()); });
+      if (outcome === "new link fails too") await act(async () => { fireEvent.error(shown()); });
+      expect(src()).toBe(thumb("A", signature));
+      await pass();
+      expect(lookup).toHaveBeenCalledOnce();
+      fireEvent.error(shown());
+      expect(screen.getByText("Image preview not available")).toBeTruthy();
+    });
+
+    it("uses another link the shown copy comes to carry, and the later read keeps it", async () => {
+      const lookup = answer();
+      const view = render(<Detail imageId="A" />);
+      view.rerender(<Detail imageId="B" />);
+      fireEvent.error(shown());
+      const [first, , last] = useSearchStore.getState().results;
+      act(() => useSearchStore.setState({ results: [first, picture("B", "other"), last] }));
+      expect(src()).toBe(full("B", "other"));
+      expect(lookup).not.toHaveBeenCalled();
+      await pass();
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(title()).toBe("B: Outside B");
+      expect(src()).toBe(full("B", "other"));
+    });
+
+    it("takes a later publication's link for a picture stuck on the thumbnail", async () => {
+      vi.spyOn(dataSource, "getById").mockRejectedValue(new Error("Synthetic read failure"));
+      render(<Detail imageId="A" />);
+      await act(async () => { fireEvent.error(shown()); });
+      expect(src()).toBe(thumb("A"));
+      act(() => publishImages([{ image: picture("A", "edit") }]));
+      expect(src()).toBe(full("A", "edit"));
+    });
+
+    it.each([["a new link", "new"], ["no new link", "old"]])("gives the cropper a picture that works after %s", async (_case, signature) => {
+      answer(signature);
+      const view = render(<Detail imageId="A" />);
+      await pass();
+      fireEvent.error(shown());
+      fixture.search = { ...fixture.search, cropping: "true" };
+      view.rerender(<Detail imageId="A" />);
+      await act(() => vi.dynamicImportSettled());
+      expect(screen.getByRole("button", { name: "Cancel crop" }).dataset.preview)
+        .toBe(signature === "new" ? full("A", "new") : thumb("A"));
+    });
+
+    it("keeps one source for a crop session, and picks again for the next", async () => {
+      const pending = deferred<ImageByIdResult | undefined>();
+      vi.spyOn(dataSource, "getById").mockReturnValueOnce(pending.promise);
+      const view = render(<Detail imageId="A" />);
+      const crop = async (cropping?: string) => {
+        fixture.search = { ...fixture.search, cropping };
+        view.rerender(<Detail imageId="A" />);
+        await act(() => vi.dynamicImportSettled());
+      };
+      const preview = () => screen.getByRole("button", { name: "Cancel crop" }).dataset.preview;
+      fireEvent.error(shown());
+      await crop("true");
+      expect(preview()).toBe(thumb("A"));
+      await act(async () => pending.resolve({ image: picture("A", "new") }));
+      expect(preview()).toBe(thumb("A"));
+      await crop();
+      await crop("true");
+      expect(preview()).toBe(full("A", "new"));
+    });
+
+    it("reads the crop list again only when the crops change, not on every re-read", async () => {
+      const uri = "https://api.example.test/images/A";
+      const crops = "https://crop.example.test/crops/A";
+      const asset = { mimeType: "image/jpeg", dimensions: { width: 1600, height: 900 }, secureUrl: "https://assets.example.test/crop.jpg" };
+      const saved = (id: string) => ({ id, specification: { type: "crop", uri, bounds: { x: 0, y: 0, width: 1600, height: 900 } }, master: asset, assets: [asset] });
+      const cropped = (signature: string, ids: string[]) => {
+        const image = picture("A", signature);
+        image.exports = ids.map(saved);
+        image.__dragResource = { uri, ui: "https://grid.example.test/images/A", crops, data: { ...image } as unknown as NonNullable<Image["__dragResource"]>["data"] };
+        attachEnrichment(image, { resource: { links: [{ rel: "crops", href: crops }] } });
+        return image;
+      };
+      vi.spyOn(await import("@/lib/grid-api-instance"), "serviceLink").mockResolvedValue("https://crop.example.test");
+      const list = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [saved("one")], links: [{ rel: "image", href: uri }] }));
+      vi.spyOn(dataSource, "getById").mockImplementation(async () => ({ image: cropped("new", ["one"]) }));
+      useSearchStore.setState({ results: [cropped("old", ["one"])], total: 1, imagePositions: new Map([["A", 0]]) });
+      render(<Detail imageId="A" />);
+      await pass(0);
+      const before = useSearchStore.getState().results[0];
+      await pass();
+      expect(useSearchStore.getState().results[0]).not.toBe(before);
+      expect(list).toHaveBeenCalledOnce();
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "View 1600 by 900 crop" }).draggable).toBe(true);
+      act(() => publishImages([{ image: cropped("new", ["one", "two"]) }]));
+      await pass(0);
+      expect(list).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(["unavailable", "signed out"])("does not read an image when it is %s", async state => {
+      const lookup = answer();
+      render(<Detail imageId="A" />);
+      if (state === "signed out") fixture.sessionInvalidated = true;
+      else recordImageAvailability(["A"], "deleted");
+      await pass();
+      expect(lookup).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -2,9 +2,10 @@ import type { ImageByIdResult, ImageDataSource } from "@/dal/types";
 import type { Image } from "@/types/image";
 import { acceptEnrichedImage, attachedEnrichment, attachEnrichment } from "@/stores/enrichment-store";
 import { useSelectionStore } from "@/stores/selection-store";
-import { captureImageRead, ensureImageRead, hasImageFence } from "@/lib/image-read-freshness";
+import { acceptImageRead, captureImageRead, ensureImageRead, hasImageFence } from "@/lib/image-read-freshness";
 import { getStandaloneCopy, hasNewerImageCopy, publishImages, tagStandalonePublication } from "@/lib/image-publication";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
+import { useSearchStore } from "@/stores/search-store";
 
 /**
  * Reads these images again by ID and publishes what comes back. The returned bodies are as read, for decisions,
@@ -39,9 +40,21 @@ export async function recheckImages(
     fresh = new Map(found.map(({ image }) => [image.id, image]));
     if (isGridSessionInvalidated()) return fresh;
     const cache = useSelectionStore.getState().metadataCache;
+    const { results, imagePositions, bufferOffset } = useSearchStore.getState();
     publishImages(found.flatMap(({ image }) => {
-      const accepted = hasImageFence(image.id) ? acceptEnrichedImage(image, getStandaloneCopy(image.id) ?? cache.get(image.id)) : image;
-      return accepted && !hasNewerImageCopy(accepted) ? [{ image: accepted, enrichment: attachedEnrichment(accepted) }] : [];
+      // Asked before accepting: accepting raises the freshness floor, and a shown copy left below it loses its actions.
+      // A later Search hit counts too: its own permissions would outrank this read's.
+      if (hasNewerImageCopy(image)) return [];
+      let accepted: Image | undefined = image;
+      if (hasImageFence(image.id)) {
+        const position = imagePositions.get(image.id);
+        const resident = position === undefined ? undefined : results[position - bufferOffset];
+        const current = getStandaloneCopy(image.id) ?? cache.get(image.id) ?? (resident?.id === image.id ? resident : undefined);
+        // A refused body must not bring its permissions either; they would replace those of the shown one.
+        if (current && acceptImageRead(image, current) === current) return [];
+        accepted = acceptEnrichedImage(image, current);
+      }
+      return accepted ? [{ image: accepted, enrichment: attachedEnrichment(accepted) }] : [];
     }));
   } catch { /* a failed read leaves nothing; a failed publication still leaves the bodies */ }
   return fresh;

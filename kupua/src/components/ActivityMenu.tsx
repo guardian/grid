@@ -117,7 +117,7 @@ function useSelectAffected(compact: boolean, onOpened: () => void) {
   const navigate = useNavigate();
   const { history } = useRouter();
   const location = useRouterState({ select: state => state.location });
-  return async (ids: readonly string[], refreshLifecycle: boolean) => {
+  return async (ids: readonly string[], refreshLifecycle: boolean, onSelected?: () => void) => {
     if (ids.length > SELECTION_CAP) { refuseSelectionOverflow(); return; }
     let entryKey = getCurrentKupuaKey();
     let arrival: Promise<void> | undefined;
@@ -133,6 +133,7 @@ function useSelectAffected(compact: boolean, onOpened: () => void) {
       if (allowed !== true && (!await allowed || getCurrentKupuaKey() !== entryKey)) return;
     }
     if (!replaceSelection(ids, refreshLifecycle)) return;
+    onSelected?.();
     const selected = useSelectionStore.getState().selectedIds;
     const ownsSelection = () => getCurrentKupuaKey() === entryKey && useSelectionStore.getState().selectedIds === selected;
     onOpened();
@@ -199,13 +200,15 @@ function NeedsItem({ row, onDismiss, onOpened, onShowProblem }: { row: NeedsRow;
   const canSelect = !row.batchId && (heldIds ? heldIds.length > 0 : row.selectable);
   const changedIds = useMemo(() => (heldIds ? editor.getState().issueLeaseChangedIds(row.entryIds[0]) : row.leaseChangedIds) ?? [], [editor, heldIds, row]);
   const select = (ids: readonly string[]) => {
-    // This page may hold the copy from before the lease changed; a failed re-read just leaves what is shown.
-    if (changedIds.length) void recheckImages(changedIds, useSearchStore.getState().dataSource, { timeoutMs: LEASE_RECHECK_TIMEOUT_MS });
     const entries = activityIssues.getState().entries;
     void selectAffected(ids, row.entryIds.some(id => {
       const entry = entries.get(id);
       return entry?.plane === "image-lifecycle" && entry.outcomeClass === "not-visible";
-    }));
+    }), () => {
+      // This page may hold the copy from before the lease changed; a failed re-read just leaves what is shown.
+      // Read after the selection's own read, or that one counts as newer and this one is dropped.
+      if (changedIds.length) void recheckImages(changedIds, useSearchStore.getState().dataSource, { timeoutMs: LEASE_RECHECK_TIMEOUT_MS });
+    });
   };
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line">

@@ -426,6 +426,13 @@ export const CROP_READ_TIMEOUT_MS = 5_000;
  */
 export const LEASE_RECHECK_TIMEOUT_MS = 5_000;
 
+/** An image must stay open this long in Detail (or fullscreen preview) before it is read again by ID. A judgement, not a measurement. */
+export const DETAIL_RECHECK_DELAY_MS = 500;
+/** How long a just-opened image with a failed picture stays empty before showing the thumbnail. A judgement, not a measurement. */
+export const DETAIL_PICTURE_WAIT_MS = 1_000;
+/** The by-ID re-read of the open image is abandoned after this. */
+export const DETAIL_RECHECK_TIMEOUT_MS = 5_000;
+
 /** How long a manual crop stays in its saving state after acknowledgement waiting for its crop to show; the user needs the crop to appear. */
 export const CROP_OBSERVATION_MS = 120_000;
 

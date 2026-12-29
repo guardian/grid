@@ -7,6 +7,7 @@ import type { ImageByIdResult, ImageDataSource } from "@/dal/types";
 import { copyImageRead, getImageAvailability, getImageReadSequence, getOrderingRevision, isImageAuthorityReadCurrent, isImageMetadataCurrent, isIndexedImageRead, isLabelAuthorityCurrent, recordImageAvailability, resolveImageOverlay, unavailableImage } from "@/lib/image-read-freshness";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { findLink } from "@/dal/grid-api/argo";
+import { isSamePictureLink } from "@/lib/image-urls";
 import type { MetadataEditObservation, MetadataEditStandaloneOwner } from "@/lib/metadata-edit-execution";
 import { mountedResultsFitViewport } from "@/lib/scroll-container-ref";
 
@@ -148,11 +149,59 @@ export function publishUnavailableImages(ids: readonly string[], availability: N
   }
 }
 
+/** The same publication as another object: what is known by object identity goes with it. */
+function replaceBody(image: Image, changes: Partial<Image>): Image {
+  const replaced = { ...image, ...changes };
+  copyImageRead(image, replaced);
+  const enrichment = attachedEnrichment(image);
+  if (enrichment) attachEnrichment(replaced, enrichment);
+  const owner = fullOwners.get(image);
+  if (owner) fullOwners.set(replaced, owner);
+  return replaced;
+}
+
+/** Link templates whose full picture failed to load, oldest first. */
+const failedLinks = new Set<string>();
+const MAX_FAILED_LINKS = 100;
+const fullLinkTemplate = (image: Image) => image.__mediaLinks?.optimisedPng ?? image.__mediaLinks?.optimised;
+
+export function recordFailedPictureLink(image: Image): void {
+  const link = fullLinkTemplate(image);
+  if (!link) return;
+  failedLinks.add(link);
+  if (failedLinks.size > MAX_FAILED_LINKS) failedLinks.delete(failedLinks.values().next().value!);
+}
+
+export function resetFailedPictureLinksForTests(): void { failedLinks.clear(); }
+
+/**
+ * The server signs picture links anew on every read, and publishing a new one makes the browser download the
+ * picture again. Keeps the held links when the signature is all that differs, unless the held picture failed
+ * and this body has another address for it (signed imgproxy's address is fixed).
+ */
+function keepHeldLinks(image: Image, held: Image | undefined): Image {
+  if (!held || held === image) return image;
+  const heldFull = fullLinkTemplate(held);
+  if (heldFull !== fullLinkTemplate(image) && failedLinks.has(heldFull ?? "")) return image;
+  const links = [
+    [held.__mediaLinks?.optimised, image.__mediaLinks?.optimised],
+    [held.__mediaLinks?.optimisedPng, image.__mediaLinks?.optimisedPng],
+    [held.thumbnail?.secureUrl, image.thumbnail?.secureUrl],
+  ];
+  if (links.every(([before, after]) => before === after)
+    || !links.every(([before, after]) => isSamePictureLink(before, after))) return image;
+  return replaceBody(image, {
+    ...(held.__mediaLinks && { __mediaLinks: held.__mediaLinks }),
+    ...(image.thumbnail && { thumbnail: { ...image.thumbnail, secureUrl: held.thumbnail?.secureUrl } }),
+  });
+}
+
 export function publishImages(entries: readonly ImageByIdResult[]): void {
   if (!entries.length) return;
   const state = useSearchStore.getState();
   const { results } = state;
-  const publications = new Map(entries.map(entry => [entry.image.id, entry]));
+  const incoming = new Map(entries.map(entry => [entry.image.id, entry]));
+  const publications = new Map(incoming);
   const retainedEnrichment = useEnrichmentStore.getState().data;
   const overlays = new Map<string, EnrichmentFields>();
   let nextResults: typeof results | undefined;
@@ -161,8 +210,8 @@ export function publishImages(entries: readonly ImageByIdResult[]): void {
     const previous = results[index];
     const entry = previous && publications.get(previous.id);
     if (!entry || !previous) continue;
-    const image = previous.__aiScore === undefined ? entry.image : { ...entry.image, __aiScore: previous.__aiScore };
-    if (image !== entry.image) copyImageRead(entry.image, image);
+    let image = keepHeldLinks(entry.image, previous);
+    if (previous.__aiScore !== undefined) image = replaceBody(image, { __aiScore: previous.__aiScore });
     publications.set(image.id, { ...entry, image });
     if (previous !== image) {
       nextResults ??= results.slice();
@@ -196,7 +245,11 @@ export function publishImages(entries: readonly ImageByIdResult[]): void {
     }) });
   }
   if (standaloneOwner?.isCurrent()) {
-    const image = publications.get(standaloneOwner.imageId)?.image;
-    if (image && fullOwners.get(image) === standaloneOwner.token) standaloneOwner.publish(image);
+    // Standalone Detail compares against its own copy, which may hold other links than the results do.
+    const entry = incoming.get(standaloneOwner.imageId);
+    if (entry && fullOwners.get(entry.image) === standaloneOwner.token) {
+      if (entry.enrichment) attachEnrichment(entry.image, entry.enrichment);
+      standaloneOwner.publish(keepHeldLinks(entry.image, standaloneOwner.current?.()));
+    }
   }
 }

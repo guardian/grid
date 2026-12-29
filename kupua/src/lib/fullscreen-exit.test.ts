@@ -26,8 +26,10 @@ vi.mock("@/hooks/useImageTraversal", () => ({
 vi.mock("@/hooks/useCursorAutoHide", () => ({ useCursorAutoHide: () => ({ cursorHidden: false, navMouseEnter: vi.fn(), navMouseLeave: vi.fn() }) }));
 vi.mock("@/hooks/usePinchZoom", () => ({ usePinchZoom: vi.fn() }));
 vi.mock("@/hooks/useKeyboardShortcut", () => ({ useKeyboardShortcut: vi.fn() }));
-vi.mock("@/lib/image-prefetch", () => ({ prefetchNearbyImages: vi.fn(), getCarouselImageUrl: () => "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" }));
-vi.mock("@/lib/image-urls", () => ({ getZoomImageUrl: () => undefined }));
+vi.mock("@/lib/image-prefetch", () => ({ prefetchNearbyImages: vi.fn(),
+  getCarouselImageUrl: (image: Image) => image.__mediaLinks?.optimised ?? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" }));
+vi.mock("@/lib/image-urls", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/image-urls")>(),
+  getZoomImageUrl: () => undefined, getThumbnailUrl: (image: Image) => image.thumbnail?.secureUrl }));
 vi.mock("@/lib/orchestration/search", () => ({
   registerEnterPreview: (enter: (() => void) | null) => { preview.enter = enter; },
   scrollFocusedIntoView: preview.scroll,
@@ -38,6 +40,9 @@ import { requestFullscreenExit, shouldRecoverFullscreenBack } from "./fullscreen
 import { FullscreenPreview } from "@/components/FullscreenPreview";
 import { useSearchStore } from "@/stores/search-store";
 import type { Image } from "@/types/image";
+import type { ImageDataSource } from "@/dal/types";
+import { DETAIL_RECHECK_DELAY_MS } from "@/constants/tuning";
+import { resetFailedPictureLinksForTests } from "@/lib/image-publication";
 
 describe("requestFullscreenExit", () => {
   it("does not finalize when exitFullscreen rejects", async () => {
@@ -102,7 +107,13 @@ describe("KUP-027 mounted settlement with mocked native lifecycle", () => {
     element: Object.getOwnPropertyDescriptor(document, "fullscreenElement"),
   };
 
+  const originalResults = preview.state.results;
+  const linked = (image: Image, signature: string) => ({ ...image, __mediaLinks: { optimised: `/full/${image.id}?Signature=${signature}` },
+    thumbnail: { mimeType: "image/jpeg", dimensions: { width: 1, height: 1 }, secureUrl: `/thumb/${image.id}?Signature=${signature}` } });
+
   beforeEach(() => {
+    resetFailedPictureLinksForTests();
+    preview.state.results = originalResults;
     vi.useFakeTimers();
     frames.clear();
     nextFrame = 0;
@@ -217,6 +228,90 @@ describe("KUP-027 mounted settlement with mocked native lifecycle", () => {
       expect(preview.scroll).not.toHaveBeenCalled();
     });
   }
+
+  it("recovers an expired picture: at once when opened, after the pause when stepping", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const getById = vi.fn(async (id: string, _signal?: AbortSignal) => ({ image: linked(preview.state.results.find(image => image.id === id)!, "new") }));
+    preview.state.results = preview.state.results.map(image => linked(image, "old"));
+    useSearchStore.setState({ results: preview.state.results,
+      dataSource: { getById, getByIds: vi.fn() } as unknown as ImageDataSource });
+    const view = render(createElement(FullscreenPreview));
+    await act(async () => { preview.enter!(); });
+    const image = () => view.container.querySelector("img")!;
+    const src = () => image().getAttribute("src");
+    act(() => { image().dispatchEvent(new Event("error")); });
+    expect(getById).toHaveBeenCalledOnce();
+    expect(image().classList).toContain("invisible");
+    await act(async () => {});
+    expect(src()).toBe("/full/image-first?Signature=new");
+    expect(image().classList).not.toContain("invisible");
+
+    act(() => vi.advanceTimersByTime(500));
+    act(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    act(() => { image().dispatchEvent(new Event("error")); });
+    expect(src()).toBe("/thumb/image-next?Signature=old");
+    expect(getById).toHaveBeenCalledOnce();
+    await act(() => vi.advanceTimersByTimeAsync(DETAIL_RECHECK_DELAY_MS));
+    expect(src()).toBe("/full/image-next?Signature=new");
+    expect(getById).toHaveBeenCalledTimes(2);
+
+    // The preview's own copy still has the old thumbnail link; the read brought a working one.
+    act(() => { image().dispatchEvent(new Event("error")); });
+    expect(src()).toBe("/thumb/image-next?Signature=new");
+    act(() => { image().dispatchEvent(new Event("error")); });
+    expect(view.container.textContent).toContain("No preview available");
+    expect(getById).toHaveBeenCalledTimes(2);
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps a held link that recovered the picture, without reading", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const getById = vi.fn().mockRejectedValue(new Error("Synthetic read failure"));
+    preview.state.results = preview.state.results.map(image => linked(image, "old"));
+    useSearchStore.setState({ results: preview.state.results,
+      dataSource: { getById, getByIds: vi.fn() } as unknown as ImageDataSource });
+    const view = render(createElement(FullscreenPreview));
+    await act(async () => { preview.enter!(); });
+    const image = () => view.container.querySelector("img")!;
+    act(() => useSearchStore.setState({ results: preview.state.results.map(result => linked(result, "other")) }));
+    act(() => { image().dispatchEvent(new Event("error")); });
+    expect(image().getAttribute("src")).toBe("/full/image-first?Signature=other");
+    await act(() => vi.advanceTimersByTimeAsync(2 * DETAIL_RECHECK_DELAY_MS));
+    expect(image().getAttribute("src")).toBe("/full/image-first?Signature=other");
+    expect(getById).not.toHaveBeenCalled();
+    // If that link fails too and the read fails, the held copy still has the newer thumbnail.
+    await act(async () => { image().dispatchEvent(new Event("error")); });
+    expect(getById).toHaveBeenCalledOnce();
+    expect(image().getAttribute("src")).toBe("/thumb/image-first?Signature=other");
+    vi.unstubAllEnvs();
+  });
+
+  it("reads nothing while its pictures load", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const getById = vi.fn(async () => undefined);
+    useSearchStore.setState({ dataSource: { getById, getByIds: vi.fn() } as unknown as ImageDataSource });
+    const view = render(createElement(FullscreenPreview));
+    await act(async () => { preview.enter!(); });
+    act(() => { view.container.querySelector("img")!.dispatchEvent(new Event("load")); });
+    await act(() => vi.advanceTimersByTimeAsync(2 * DETAIL_RECHECK_DELAY_MS));
+    act(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    await act(() => vi.advanceTimersByTimeAsync(2 * DETAIL_RECHECK_DELAY_MS));
+    expect(getById).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
+  it("aborts its read when the preview closes", async () => {
+    vi.stubEnv("VITE_USE_MEDIA_API", "true");
+    const getById = vi.fn((_id: string, _signal?: AbortSignal) => new Promise<undefined>(() => {}));
+    useSearchStore.setState({ dataSource: { getById, getByIds: vi.fn() } as unknown as ImageDataSource });
+    const view = render(createElement(FullscreenPreview));
+    await act(async () => { preview.enter!(); });
+    act(() => { view.container.querySelector("img")!.dispatchEvent(new Event("error")); });
+    expect(getById.mock.calls[0][1]?.aborted).toBe(false);
+    await act(async () => { await document.exitFullscreen(); });
+    expect(getById.mock.calls[0][1]?.aborted).toBe(true);
+    vi.unstubAllEnvs();
+  });
 
   it("a new preview during resize settling keeps the older exit inert", async () => {
     await exitAfterTraversal();

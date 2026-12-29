@@ -1795,6 +1795,7 @@ test.describe("Browser back/forward — metadata click-to-search", () => {
       contentType: "application/javascript",
       body: `export const thumbnailsEnabled = true;
         const pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        export const isSamePictureLink = (held, next) => held === next;
         export const getThumbnailUrl = image => pixel + "#" + image.id;
         export const getFullImageUrl = getThumbnailUrl;
         export const getZoomImageUrl = getFullImageUrl;`,
