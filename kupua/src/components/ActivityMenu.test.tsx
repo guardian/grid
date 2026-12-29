@@ -485,6 +485,7 @@ it("selects every image a save still names while this page holds it, not just th
   const editor = createMetadataEditorStore();
   const add = vi.fn(), clear = vi.fn();
   const original = useSelectionStore.getState();
+  const { dataSource } = useSearchStore.getState();
   useSelectionStore.setState({ add, clear });
   activityIssues.getState().recordIssue({ id: "batch:x:1", kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds: ["a"], count: 3, payload: { fieldId: "metadata_credit", rejected: 3, notSent: 0, total: 9 } });
   try {
@@ -499,7 +500,24 @@ it("selects every image a save still names while this page holds it, not just th
     });
     fireEvent.click(within(rowOf(screen.getByRole("region", { name: "Activity" }), "batch:x:1")).getByRole("button", { name: "Select them" }));
     expect(add).toHaveBeenCalledWith(["a", "b", "c"]);
-  } finally { useSelectionStore.setState({ add: original.add, clear: original.clear }); editor.getState().dispose(); }
+    const getById = vi.fn(async () => undefined);
+    useSearchStore.setState({ dataSource: { getById } as never });
+    const changed = (ids: string[]) => {
+      act(() => {
+        editor.setState({ issueLeaseChangedIds: () => ids });
+        activityIssues.getState().recordIssue({ id: "batch:x:1", kind: "batch-issue", plane: "metadata", outcomeClass: "rejected", imageIds: ["a"], count: 3, payload: { fieldId: "leases", rejected: 3, notSent: 0, total: 9 } });
+      });
+      return within(rowOf(openActivity(), "batch:x:1"));
+    };
+    const subset = changed(["b"]);
+    expect(subset.getByRole("button", { name: "Select them" })).toBeTruthy();
+    fireEvent.click(subset.getByRole("button", { name: "Select changed" }));
+    expect(add).toHaveBeenLastCalledWith(["b"]);
+    expect(getById.mock.calls.map(call => (call as unknown[])[0])).toEqual(["b"]);
+    const all = changed(["a", "b", "c"]);
+    expect(all.getByRole("button", { name: "Select them" })).toBeTruthy();
+    expect(all.queryByRole("button", { name: "Select changed" })).toBeNull();
+  } finally { useSelectionStore.setState({ add: original.add, clear: original.clear }); useSearchStore.setState({ dataSource }); editor.getState().dispose(); }
 });
 
 it("stamps a finished upload even while no host is mounted", () => {

@@ -395,11 +395,23 @@ A filtered query returning 40k → two-tier mode. **Not corpus-dependent.**
 | Search query debounce | **300ms** | SearchBar.tsx:60 | Debounce CQL input → URL update |
 | Prefetch throttle gate | **150ms** | image-prefetch.ts:60 | Skip prefetch batches at held-key speed |
 | Tooltip flash suppression | **1500ms** | Scrubber.tsx:323 | Tooltip fade after seek |
+| `LEASE_RECHECK_TIMEOUT_MS` | **5000ms** | constants/tuning.ts | Limit on the re-read before a syndication lease save |
 
 **Corpus scaling:** The timing values are UI-feel constants, not
 corpus-dependent. The only exception is `AGG_CIRCUIT_BREAKER_MS` — if
 aggregations on 9M PROD take >2s, the circuit breaker trips and disables
 auto-fetch. **Monitor agg response times on PROD.**
+
+### LEASE_RECHECK_TIMEOUT_MS (5000)
+
+**What it does:** Saving a syndication lease first reads every target image
+again, to decide whether to ask about replacing leases. This is how long it
+waits.
+
+**Why 5 s:** Reading 5,000 images (the selection cap) took about 3.3 s in an earlier measurement, whose conditions are not recorded here.
+
+**Beyond it:** The question is decided from the images already shown. The
+save-time guard still refuses to replace a lease the user did not approve.
 
 ---
 

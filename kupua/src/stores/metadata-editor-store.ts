@@ -8,7 +8,7 @@ import { SELECTION_CAP } from "@/constants/tuning";
 import { createMetadataOperation, createRightsReadback, matchesPhotoshoot, type MetadataIntent, type MetadataReceipt } from "@/lib/metadata-operation";
 import { readConfirmations } from "@/lib/confirmation-read";
 import { NOT_CONFIRMED, NOT_SAVED, TOO_MANY_EDITS, blockedWording } from "@/lib/outcome-wording";
-import { createItemJournal, isNotSaved, isSavedUnseen, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
+import { createItemJournal, isLeaseChanged, isNotSaved, isSavedUnseen, metadataEditTargetCounts, nextEditSequence, restoreJournalItems, sessionStopReason, type MetadataEditItem, type MetadataEditObservation, type MetadataEditTarget } from "@/lib/metadata-edit-execution";
 import { METADATA_JOURNAL_VERSION, openJournal, readJournals, resumeJournal, type JournalItem, type JournalRecord, type WorkJournal } from "@/lib/work-journal";
 import { rightsValueSchema, type MetadataCommand } from "@/lib/grid-commands";
 import { leaseChangeSchema, type LeaseChange } from "@/lib/lease-change";
@@ -20,7 +20,7 @@ import { useMetadataDrafts } from "./metadata-drafts-store";
 import { getLastGridSessionLoss, invalidateGridSession, isGridSessionInvalidated, subscribeGridSessionInvalidation } from "@/lib/grid-api-instance";
 import { sessionCause } from "@/lib/operation-issues";
 import { labelTargetKey } from "@/lib/target-key";
-import { activityIssues, type ActivityEntry } from "@/lib/activity-issues";
+import { activityIssues, ACTIVITY_MAX_PAYLOAD, type ActivityEntry } from "@/lib/activity-issues";
 import { recordAbandonment, recordDiscard } from "@/lib/recovery-issues";
 
 const publisherFields = ["metadata_byline", "metadata_credit", "metadata_imageType"];
@@ -196,6 +196,8 @@ interface BatchIssue { rejected: Set<string>; unsent: Set<string>;
   uncertain: Set<string>;
   /** Rejected images whose Rights save itself went through; only the fields Rights sets did not. */
   derived: Set<string>;
+  /** Images refused because their syndication lease is no longer the approved one. */
+  leaseChanged: Set<string>;
   /** Label and collection steps across the images, when the save was made of steps. */
   steps?: { saved: number; notSaved: number; uncertain: number };
   /** Per image, the scope keys of the failed save it has not yet been confirmed for. */ open: Map<string, Set<string>>;
@@ -210,7 +212,7 @@ export const RETRY_ENTRY_MAX = 10;
  * blocked locally, or with no record at all) is not saved; a deliberate stop or an edit that replaced it is not a problem.
  */
 export function classifyReceipt(save: MetadataSave, userStopped: boolean, supersededIds?: ReadonlySet<string>) {
-  const rejected: string[] = [], unsent: string[] = [], derived: string[] = [];
+  const rejected: string[] = [], unsent: string[] = [], derived: string[] = [], leaseChanged: string[] = [];
   let reload = false;
   let steps: BatchIssue["steps"];
   const seen = new Set<string>();
@@ -224,6 +226,7 @@ export function classifyReceipt(save: MetadataSave, userStopped: boolean, supers
       if (derivedBad && item.state !== "rejected" && item.state !== "partial") derived.push(item.imageId);
     } else if (item.state === "not-started" || item.state === "queued" || item.state === "stopped" && !userStopped) unsent.push(item.imageId);
     else continue;
+    if (isLeaseChanged(item)) leaseChanged.push(item.imageId);
     const status = (item.result as { status?: number } | undefined)?.status;
     reload ||= !!item.reloadRequired || (item.result as { reason?: string } | undefined)?.reason === "reload-required" || status === 401 || status === 419;
     const counts = item.result && "labelSteps" in item.result ? item.result.labelSteps : undefined;
@@ -234,7 +237,7 @@ export function classifyReceipt(save: MetadataSave, userStopped: boolean, supers
   }
   // Targets with no record at all were never reached, unless some were excluded on purpose.
   if (!userStopped && !save.excluded) for (const imageId of save.intent.targetIds) if (!seen.has(imageId) && !supersededIds?.has(imageId)) unsent.push(imageId);
-  return { rejected, unsent, derived, reload, steps };
+  return { rejected, unsent, derived, leaseChanged, reload, steps };
 }
 export const retryEntryId = (need: RetryNeed) => `retry:${need.imageId}:${need.fieldId}${need.fieldId === "location" && typeof need.intent.value === "object" ? ":" + Object.keys(need.intent.value).sort().join(",") : ""}`;
 const safeToRepeat = (intent: MetadataIntent) => intent.action !== "append" && intent.action !== "prepend" && !(intent.fieldId === "leases" && intent.value.kind === "add");
@@ -333,6 +336,8 @@ export function createMetadataEditorStore(
     retryNeeds: () => RetryNeed[];
     /** Every image a recorded batch issue still names, while this page holds it; undefined after a reload. */
     issueImageIds: (entryId: string) => string[] | undefined;
+    /** Those of them refused because their syndication lease changed. */
+    issueLeaseChangedIds: (entryId: string) => string[] | undefined;
     /** Repeats one image's unconfirmed edit as a new explicit edit; undefined while unavailable or when the need is not safe to repeat. */
     retry: (saveId: number, imageId: string) => number | undefined;
     dismissRetry: (saveId: number, imageId: string) => void;
@@ -362,6 +367,10 @@ export function createMetadataEditorStore(
     issueImageIds(entryId) {
       const issue = batchIssues.get(entryId);
       return issue && [...issue.rejected, ...issue.unsent, ...issue.uncertain];
+    },
+    issueLeaseChangedIds(entryId) {
+      const issue = batchIssues.get(entryId);
+      return issue && [...issue.leaseChanged];
     },
     retry(saveId, imageId) {
       const need = get().retries.get(`${saveId}\0${imageId}`);
@@ -842,7 +851,7 @@ export function createMetadataEditorStore(
   function recordBatchIssue(saveId: number) {
     const save = store.getState().saves.get(saveId);
     if (!save || save.state !== "finished" || origins.get(saveId) === "upload") return;
-    const { rejected, unsent, derived, reload, steps } = classifyReceipt(save, stopped.has(saveId), superseded.get(saveId));
+    const { rejected, unsent, derived, leaseChanged, reload, steps } = classifyReceipt(save, stopped.has(saveId), superseded.get(saveId));
     const uncertain = unconfirmedOverflow.get(saveId) ?? [];
     unconfirmedOverflow.delete(saveId);
     if (!rejected.length && !unsent.length && !uncertain.length && !save.excluded) return;
@@ -862,7 +871,7 @@ export function createMetadataEditorStore(
         }
       }
     }
-    const issue: BatchIssue = { rejected: new Set(rejected), unsent: new Set(unsent), uncertain: new Set(uncertain), derived: new Set(derived), ...(steps && { steps }), open: new Map(), excluded: save.excluded,
+    const issue: BatchIssue = { rejected: new Set(rejected), unsent: new Set(unsent), uncertain: new Set(uncertain), derived: new Set(derived), leaseChanged: new Set(leaseChanged), ...(steps && { steps }), open: new Map(), excluded: save.excluded,
       total: save.intent.targetIds.length, createdAt, sequence, fieldId: save.intent.fieldId, action: save.intent.action,
       ...(reload && { cause: "session-lost" as const, ...(getLastGridSessionLoss() && { lostAt: getLastGridSessionLoss()!.lostAt }) }) };
     for (const imageId of [...rejected, ...unsent, ...uncertain]) {
@@ -899,7 +908,7 @@ export function createMetadataEditorStore(
     const open = new Map<string, Set<string>>();
     for (const imageId of ids) if (!confirmedAt.has(`${scope}\0${imageId}`)) open.set(imageId, new Set([scope]));
     const remaining = () => new Set(open.keys());
-    indexBatchIssue(entry.id, { fieldId: payload.fieldId, action: payload.action, total: payload.total, excluded: 0, derived: new Set(),
+    indexBatchIssue(entry.id, { fieldId: payload.fieldId, action: payload.action, total: payload.total, excluded: 0, derived: new Set(), leaseChanged: new Set(),
       rejected: rejected ? remaining() : new Set(), unsent: notSent ? remaining() : new Set(), uncertain: uncertain ? remaining() : new Set(),
       open, sequence: 0, createdAt: entry.createdAt, ...(entry.cause === "session-lost" && { cause: entry.cause, lostAt: entry.lostAt }) }, [scope]);
     if (open.size !== ids.size) writeBatchIssue(entry.id);
@@ -907,6 +916,7 @@ export function createMetadataEditorStore(
 
   function dropFromIssue(issue: BatchIssue, imageId: string) {
     issue.derived.delete(imageId);
+    issue.leaseChanged.delete(imageId);
     return issue.rejected.delete(imageId) || issue.unsent.delete(imageId) || issue.uncertain.delete(imageId);
   }
 
@@ -919,14 +929,18 @@ export function createMetadataEditorStore(
   function writeBatchIssue(id: string) {
     const issue = batchIssues.get(id);
     if (!issue) return;
-    const { rejected, unsent, uncertain, derived, steps, excluded, total, createdAt, cause, lostAt, fieldId, action } = issue;
+    const { rejected, unsent, uncertain, derived, leaseChanged, steps, excluded, total, createdAt, cause, lostAt, fieldId, action } = issue;
     const count = rejected.size + unsent.size + uncertain.size + excluded;
     if (!count) { activity.getState().resolveIssue(id); forgetBatchIssue(id); return; }
     const notSaved = rejected.size + unsent.size + excluded;
+    const payload = { fieldId, action, rejected: rejected.size, notSent: unsent.size, uncertain: uncertain.size, excluded, total, derived: derived.size, ...(steps && { steps }),
+      ...(leaseChanged.size > 0 && { leaseChanged: leaseChanged.size }) };
+    // All the changed ids or none: an oversized payload would be dropped whole after a reload.
+    const named = { ...payload, leaseChangedIds: [...leaseChanged] };
     activity.getState().recordIssue({ id, kind: "batch-issue", plane: "metadata", createdAt, cause, lostAt,
       outcomeClass: !notSaved ? "uncertain" : uncertain.size || (rejected.size && unsent.size) || (excluded && rejected.size) ? "partial" : rejected.size && !unsent.size && !excluded ? "rejected" : "not-sent",
       imageIds: [...rejected, ...unsent, ...uncertain], count,
-      payload: { fieldId, action, rejected: rejected.size, notSent: unsent.size, uncertain: uncertain.size, excluded, total, derived: derived.size, ...(steps && { steps }) } });
+      payload: leaseChanged.size > 0 && JSON.stringify(named).length <= ACTIVITY_MAX_PAYLOAD ? named : payload });
   }
 
   /** A later confirmed save clears the images it confirmed, for the scopes it covers, from earlier receipts. */

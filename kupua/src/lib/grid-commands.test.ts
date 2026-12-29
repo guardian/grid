@@ -297,7 +297,7 @@ describe("Grid command admission", () => {
       if (url === `${authOrigin}/session`) return session();
       if (url === "https://api.example.test/images/fixture") return Response.json({ data: { id: "fixture" },
         links: [...command.resource.links, { rel: "leases", href: origin + path }], actions: [{ name: "add-lease", method: "POST", href: `${origin}/leases` }] });
-      if (url === origin + path) return Response.json({ data: { leases: [{ mediaId: "fixture", id: currentId, access: "allow-syndication" }] } });
+      if (url === origin + path) return Response.json({ data: { leases: currentId ? [{ mediaId: "fixture", id: currentId, access: "allow-syndication" }] : [] } });
       expect(url).toBe(`${origin}/leases`); expect(init?.method).toBe("POST"); writes++;
       if (failure === "network") throw Error("lost response");
       return new Response(null, { status: 429 });
@@ -305,8 +305,11 @@ describe("Grid command admission", () => {
     const { executeGridCommand } = await import("./grid-commands");
     const { leaseSetKey } = await import("./lease-change");
     const edit = (approvedLeaseId?: string) => executeGridCommand({ imageId: "fixture", resource: command.resource, operation: "edit-leases", value: { kind: "add", lease: { access: "deny-syndication" }, approvedLeaseId } });
-    expect(await edit()).toEqual({ outcome: "blocked", reason: "unavailable" });
-    expect(await edit(approvedId)).toEqual({ outcome: "blocked", reason: "unavailable" });
+    const changed = { outcome: "blocked", reason: "syndication-lease-changed" };
+    expect(await edit()).toEqual(changed);
+    expect(await edit(approvedId)).toEqual(changed);
+    currentId = "";
+    expect(await edit(approvedId)).toEqual(changed);
     expect(writes).toBe(0);
     currentId = approvedId;
     let stopped = false;

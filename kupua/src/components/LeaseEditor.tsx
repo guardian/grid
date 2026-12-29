@@ -1,8 +1,13 @@
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { useDeleteConfirmation } from "@/hooks/useDeleteConfirmation";
 import type { Image, Lease, LeaseAccess } from "@/types/image";
 import { leaseTerms } from "@/lib/lease-change";
+import { LEASE_RECHECK_TIMEOUT_MS } from "@/constants/tuning";
+import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
+import { recheckImages } from "@/lib/image-recheck";
+import { labelTargetKey } from "@/lib/target-key";
+import { useSearchStore } from "@/stores/search-store";
 import { useMetadataDrafts } from "@/stores/metadata-drafts-store";
 import { useDetailsDraft } from "./DetailsDrafts";
 import { NOT_SAVED } from "@/lib/outcome-wording";
@@ -61,6 +66,7 @@ export function LeaseEditor({ ids, images, allowed, form = false, canReplace = f
     focus.current = undefined;
   });
   const change = (next: typeof blank | undefined) => {
+    if (check.current) return;
     submitted.track(undefined);
     setDraft(form && next?.access ? undefined : next);
     if (!form) return update("lease", next);
@@ -69,7 +75,20 @@ export function LeaseEditor({ ids, images, allowed, form = false, canReplace = f
     else if (retained) drafts.clearDraft(ids[0], "leases", retained.revision);
   };
   const submitted = useSubmittedField(() => { if (!form) change(undefined); }, retained && tracking?.revision === retained.revision ? tracking.id : undefined);
-  const close = () => { focus.current = "add"; submitted.track(undefined); change(undefined); };
+  const [checking, setChecking] = useState(false);
+  const check = useRef<{ controller: AbortController; key: string } | undefined>(undefined);
+  const stopCheck = () => {
+    check.current?.controller.abort();
+    check.current = undefined;
+    setChecking(false);
+  };
+  const mayCommit = useRef(false);
+  useLayoutEffect(() => {
+    mayCommit.current = allowed && !submitted.locked && submitted.state !== "Not confirmed";
+    if (check.current && check.current.key !== labelTargetKey(ids)) stopCheck();
+  });
+  useEffect(() => () => { check.current?.controller.abort(); check.current = undefined; }, []);
+  const close = () => { focus.current = "add"; stopCheck(); submitted.track(undefined); change(undefined); };
   const records = images[0]?.leases?.leases;
   const ready = allowed && !busy && ids.length > 0 && ids.length === images.length && images.every(image => Array.isArray(image.leases?.leases));
   return <div className="lease-editor"><div className="lease-header flex items-center justify-between gap-1 text-xs font-bold text-grid-text-dim pb-1">
@@ -80,27 +99,42 @@ export function LeaseEditor({ ids, images, allowed, form = false, canReplace = f
       {form && records && (records.length ? canReplace : canClear) && <MetadataBatchArrow imageId={ids[0]} fieldId="leases" label="leases" value={{ kind: "replace", leases: records.map(leaseTerms) }} disabled={busy || !!draft} />}
     </div>}
   </div>{form && !draft && <MetadataSaveFeedback fieldId="leases" targetIds={ids} />}
-  {connected && draft && <form className="usage-rights-form lease-form min-w-0 text-xs" aria-label="New lease" onBlur={event => {
+  {connected && draft && <form className="usage-rights-form lease-form min-w-0 text-xs" aria-label="New lease" aria-busy={checking || undefined} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focus.current = undefined;
   }} onKeyDown={event => {
     if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); if (submitted.state !== "Saving…") close(); }
   }} onSubmit={event => {
     event.preventDefault();
-    if (!ready || submitted.locked || submitted.state === "Not confirmed" || !draft.access) return;
-    const syndication = draft.access.endsWith("-syndication");
-    const replacements = syndication ? images.flatMap(image => {
-      const existing = image.leases?.leases?.find(item => item.access.endsWith("-syndication"));
-      return existing ? [[image.id, existing.id] as const] : [];
-    }) : [];
-    if (replacements.length && !window.confirm(`Replace existing syndication leases on ${replacements.length} ${replacements.length === 1 ? "image" : "images"}?`)) return;
-    const notes = [draft.call && "CALL AGENCY", draft.premium && "PREMIUM", draft.notes.trim()].filter(Boolean).join(", ");
-    const save = commit({ fieldId: "leases", action: "overwrite", targetIds: ids, value: { kind: "add", approvedLeaseIds: Object.fromEntries(replacements), lease: { access: draft.access,
-      ...(draft.start && { startDate: new Date(draft.start).toISOString() }), ...(draft.end && { endDate: new Date(draft.end).toISOString() }), ...(notes && { notes }) } } });
-    if (!save) return;
-    if (event.currentTarget.contains(document.activeElement)) focus.current = "add";
-    if (form && retained) store.getState().trackFormLease(ids[0], save.id, retained.revision);
-    else if (scoped && !form && panelSaveAdmitted(save, NOT_SAVED)) change(undefined);
-    else submitted.track(save.id);
+    if (check.current || !ready || submitted.locked || submitted.state === "Not confirmed" || !draft.access) return;
+    const formElement = event.currentTarget;
+    const access = draft.access;
+    const syndication = access.endsWith("-syndication");
+    const send = (fresh?: Map<string, Image>) => {
+      const replacements = syndication ? images.flatMap(image => {
+        const leases = fresh?.get(image.id)?.leases?.leases ?? image.leases?.leases;
+        const existing = leases?.find(item => item.access.endsWith("-syndication"));
+        return existing ? [[image.id, existing.id] as const] : [];
+      }) : [];
+      if (replacements.length && !window.confirm(`Replace existing syndication leases on ${replacements.length} ${replacements.length === 1 ? "image" : "images"}?`)) return;
+      const notes = [draft.call && "CALL AGENCY", draft.premium && "PREMIUM", draft.notes.trim()].filter(Boolean).join(", ");
+      const save = commit({ fieldId: "leases", action: "overwrite", targetIds: ids, value: { kind: "add", approvedLeaseIds: Object.fromEntries(replacements), lease: { access,
+        ...(draft.start && { startDate: new Date(draft.start).toISOString() }), ...(draft.end && { endDate: new Date(draft.end).toISOString() }), ...(notes && { notes }) } } });
+      if (!save) return;
+      if (formElement.contains(document.activeElement)) focus.current = "add";
+      if (form && retained) store.getState().trackFormLease(ids[0], save.id, retained.revision);
+      else if (scoped && !form && panelSaveAdmitted(save, NOT_SAVED)) change(undefined);
+      else submitted.track(save.id);
+    };
+    if (!syndication) return send();
+    const current = { controller: new AbortController(), key: labelTargetKey(ids) };
+    check.current = current;
+    setChecking(true);
+    void recheckImages(ids, useSearchStore.getState().dataSource, { timeoutMs: LEASE_RECHECK_TIMEOUT_MS, signal: current.controller.signal }).then(fresh => {
+      // Cancel, Escape, unmount and a change of targets all drop the check.
+      if (check.current !== current) return;
+      stopCheck();
+      if (mayCommit.current && !isGridSessionInvalidated() && !ids.some(id => store.getState().hasPendingField(id, "leases"))) send(fresh);
+    });
   }}>
     {submitted.state !== "Saving…" && <FieldSaveNote state={submitted.state} summary={submitted.summary} retry={submitted.retry} />}
     <fieldset className="grid min-w-0 gap-2.5" disabled={submitted.locked || submitted.state === "Not confirmed"}>
@@ -119,6 +153,6 @@ export function LeaseEditor({ ids, images, allowed, form = false, canReplace = f
     {draft.access === "allow-syndication" && <div className="flex flex-wrap gap-x-5"><label className="lease-option"><input type="checkbox" checked={draft.call} onChange={event => change({ ...draft, call: event.target.checked })} /> Call agency</label><label className="lease-option"><input type="checkbox" checked={draft.premium} onChange={event => change({ ...draft, premium: event.target.checked })} /> Premium</label></div>}
     <label>Notes<input type="text" placeholder="Optional notes" value={draft.notes} onChange={event => change({ ...draft, notes: event.target.value })} /></label></>}
     </fieldset>
-    <MetadataFormActions count={ids.length} cancel={close} saving={submitted.state === "Saving…" ? "lease" : undefined} cancelDisabled={submitted.state === "Saving…"} cancelLabel={submitted.state ? "Discard draft" : "Cancel"} saveLabel="Save lease" disabled={!ready || submitted.locked || submitted.state === "Not confirmed" || !draft.access || draft.delay && !draft.start || draft.expires && !draft.end || !!draft.start && !!draft.end && Date.parse(draft.start) >= Date.parse(draft.end)} />
+    <MetadataFormActions count={ids.length} cancel={close} saving={submitted.state === "Saving…" ? "lease" : undefined} checking={checking ? "Checking leases" : undefined} cancelDisabled={submitted.state === "Saving…"} cancelLabel={submitted.state ? "Discard draft" : "Cancel"} saveLabel="Save lease" disabled={!ready || submitted.locked || submitted.state === "Not confirmed" || !draft.access || draft.delay && !draft.start || draft.expires && !draft.end || !!draft.start && !!draft.end && Date.parse(draft.start) >= Date.parse(draft.end)} />
   </form>}{children}</div>;
 }

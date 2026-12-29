@@ -420,6 +420,12 @@ export const CROP_VISIBILITY_MS = 65_000;
 /** One Full frame confirmation read is abandoned after this; the next poll still runs until CROP_VISIBILITY_MS. */
 export const CROP_READ_TIMEOUT_MS = 5_000;
 
+/**
+ * How long saving a syndication lease waits to re-read its targets before asking about replacements.
+ * Beyond it the shown copies decide, and the save-time guard still refuses an unapproved replacement.
+ */
+export const LEASE_RECHECK_TIMEOUT_MS = 5_000;
+
 /** How long a manual crop stays in its saving state after acknowledgement waiting for its crop to show; the user needs the crop to appear. */
 export const CROP_OBSERVATION_MS = 120_000;
 

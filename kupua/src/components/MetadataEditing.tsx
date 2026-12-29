@@ -8,10 +8,10 @@ import { refuseSelectionOverflow } from "@/stores/selection-store";
 import { SELECTION_CAP } from "@/constants/tuning";
 import { useShallow } from "zustand/react/shallow";
 import { editIssue, type EditIssue } from "@/lib/edit-issue";
-import { isSavedUnseen } from "@/lib/metadata-edit-execution";
+import { isLeaseChanged, isSavedUnseen } from "@/lib/metadata-edit-execution";
 import type { LeaseChange } from "@/lib/lease-change";
 import { ProgressGlyph } from "./ProgressGlyph";
-import { MAY_HAVE_SAVED, NOT_SAVED, NO_PERMISSION, SESSION_EXPIRED } from "@/lib/outcome-wording";
+import { MAY_HAVE_SAVED, NOT_SAVED, NO_PERMISSION, SESSION_EXPIRED, SYNDICATION_LEASE_CHANGED, syndicationLeaseChanged } from "@/lib/outcome-wording";
 
 export const MetadataEditorContext = createContext(metadataEditorStore);
 export type FieldSaveState = "Saving…" | "Not saved" | "Not confirmed" | "Not fully saved";
@@ -84,16 +84,18 @@ export function useSubmittedField(onConfirmed: () => void, retainedId?: number) 
     : unknown ? "Not confirmed" : "Not saved";
   // A mixed outcome is counted like the selection disclosure; "may have saved" applies only where an outcome is unknown.
   const ofTotal = `${notSaved.toLocaleString()} of ${total.toLocaleString()}`;
-  const summary = notSaved && notSaved < total && (state === "Not saved" || state === "Not confirmed")
+  const counts = notSaved && notSaved < total && (state === "Not saved" || state === "Not confirmed")
     ? `Not saved on ${ofTotal}${unknown ? ` · not confirmed on ${unknown.toLocaleString()}` : ""}` : undefined;
+  const leaseChanged = state && state !== "Saving…" ? save!.items.filter(item => item.observation !== "superseded" && isLeaseChanged(item)).length : 0;
+  const summary = !leaseChanged ? counts : total === 1 ? `${NOT_SAVED}: ${SYNDICATION_LEASE_CHANGED}` : `${counts ?? state}. ${syndicationLeaseChanged(leaseChanged)}.`;
   useEffect(() => { if (confirmed) { track(undefined); onConfirmed(); } }, [confirmed, onConfirmed]);
   const reload = !!save && (save.settled?.reload || save.items.some(item => editIssue(item.imageId, "", item).reload));
   const retryAction = useRetryAction(save?.id, save?.intent.targetIds.length === 1 ? save.intent.targetIds[0] : undefined, track);
   return { track, state, summary, reload, locked: reload, retry: state === "Not confirmed" ? retryAction : undefined };
 }
-export function FieldSaveNote({ state, label = "changes", retry, summary }: { state?: FieldSaveState; label?: string; retry?: RetryAction; summary?: string }) {
-  const visible = useDelayedBusy(state === "Saving…" ? label : undefined);
-  if (state === "Saving…") return visible ? <span role="status" aria-label={`Saving ${label}`} title={`Saving ${label}`} className="metadata-pending-glyph"><ProgressGlyph size={16}/></span> : null;
+export function FieldSaveNote({ state, label = "changes", busyName = `Saving ${label}`, retry, summary }: { state?: FieldSaveState; label?: string; busyName?: string; retry?: RetryAction; summary?: string }) {
+  const visible = useDelayedBusy(state === "Saving…" ? busyName : undefined);
+  if (state === "Saving…") return visible ? <span role="status" aria-label={busyName} title={busyName} className="metadata-pending-glyph"><ProgressGlyph size={16}/></span> : null;
   return state ? <><span role="status" className="metadata-field-status" data-save-state={state}>{summary ?? state}</span>{state === "Not confirmed" && retry && <RetryButton retry={retry} />}</> : null;
 }
 function useDelayedBusy(key?: number | string) {

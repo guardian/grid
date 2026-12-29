@@ -4,7 +4,7 @@ import type { FullFrameBatch } from "@/stores/image-action-store";
 import { FIELDS_BY_ID } from "./field-registry";
 import { pillDisplayField } from "./metadata-pill-fields";
 import { formatRecentGridDate } from "./format-grid-date";
-import { MAY_HAVE_SAVED, NOT_CONFIRMED, NOT_SAVED, activityState, downloadState } from "./outcome-wording";
+import { MAY_HAVE_SAVED, NOT_CONFIRMED, NOT_SAVED, activityState, downloadState, syndicationLeaseChanged } from "./outcome-wording";
 import { uploadFailureLabel } from "./upload-error";
 import { attentionUploadPhases, availableWithUnconfirmedTransfer, uploadAttention, uploadPending, type UploadAttempt, type UploadBatch } from "@/stores/upload-jobs-store";
 
@@ -30,6 +30,8 @@ export interface NeedsRow {
   openImage?: string;
   /** The crop entries the Retry action may belong to. */
   retryField?: string;
+  /** Images refused for a changed syndication lease, only when every one of them was stored. */
+  leaseChangedIds?: readonly string[];
 }
 
 export interface ProgressRow {
@@ -131,8 +133,10 @@ function entryWording(entry: ActivityEntry, count: number): { what: string; stat
       if (derived && derived === number("rejected") && notSaved === derived && !number("uncertain")) {
         return { what: "Rights", state: `Rights saved · fields set by Rights not saved on ${derived.toLocaleString()}` };
       }
-      return { what, state: [notSaved && activityState("failed", notSaved, total, lost), number("uncertain") && activityState("uncertain", number("uncertain"), total).replace(/^Not/, notSaved ? "not" : "Not")]
-        .filter(Boolean).join(", ") };
+      const changed = number("leaseChanged");
+      const state = [notSaved && activityState("failed", notSaved, total, lost), number("uncertain") && activityState("uncertain", number("uncertain"), total).replace(/^Not/, notSaved ? "not" : "Not")]
+        .filter(Boolean).join(", ");
+      return { what, state: changed ? `${state}. ${syndicationLeaseChanged(changed)}.` : state };
     }
     case "crop": return { what: "Crop", state: single(entry, lost) };
     case "delete": case "undelete": return { what: entry.kind === "delete" ? "Delete" : "Undelete",
@@ -296,6 +300,8 @@ export function projectActivity(batches: readonly UploadBatch[], entries: Readon
   for (const row of grouped.values()) {
     const entry = entries.get(row.entryIds[0])!;
     Object.assign(row, entryWording(entry, row.count));
+    const { leaseChanged, leaseChangedIds } = payloadOf(entry) as { leaseChanged?: number; leaseChangedIds?: string[] };
+    if (Array.isArray(leaseChangedIds) && leaseChangedIds.length === leaseChanged) row.leaseChangedIds = leaseChangedIds;
     needs.push(row);
   }
   needs.sort((left, right) => right.at - left.at);

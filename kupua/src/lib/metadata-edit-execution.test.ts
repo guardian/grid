@@ -653,6 +653,45 @@ describe("metadata edit execution", () => {
       } finally { editor.getState().dispose(); vi.useRealTimers(); }
     });
 
+    it("counts only images refused for a changed syndication lease, and lowers the count once one is saved", async () => {
+      vi.useFakeTimers();
+      const activity = createActivityStore({ storage: () => undefined });
+      const changed = new Set(["0", "1"]);
+      const observation = { readImages: async (requested: string[]) => requested.map(id => { const image = observedImage(id); image.leases = { leases: [] }; attachEnrichment(image, { resource }); return image; }), publishImages: vi.fn() };
+      const execute = async (command: { imageId: string }, ...rest: unknown[]): Promise<GridCommandResult> => {
+        if (changed.has(command.imageId)) return { outcome: "blocked", reason: "syndication-lease-changed" };
+        (rest[3] as (() => boolean) | undefined)?.();
+        return { outcome: "acknowledged", expectedLeases: leaseSetKey([]) };
+      };
+      const editor = createMetadataEditorStore(execute as never, observation, createEditingCoordination({ permits: 1, reserved: 0 }), activity);
+      const entries = () => [...activity.getState().entries.values()].filter(entry => entry.kind === "batch-issue");
+      const submit = async (targetIds: string[]) => {
+        editor.getState().submit({ fieldId: "leases", action: "overwrite", value: { kind: "add", lease: { access: "deny-syndication" }, approvedLeaseIds: {} }, targetIds }, true, undefined, "user");
+        await vi.advanceTimersByTimeAsync(15_000);
+      };
+      try {
+        await submit(["0", "1", "2", "3"]);
+        const [first] = entries();
+        const { leaseChanged, notSent } = first.payload as { leaseChanged: number; notSent: number };
+        expect(leaseChanged).toBe(1);
+        expect(notSent).toBeGreaterThan(1);
+        expect(first.payload).toMatchObject({ leaseChangedIds: ["0"] });
+        expect(editor.getState().issueLeaseChangedIds(first.id)).toEqual(["0"]);
+        changed.clear();
+        await submit(["0"]);
+        expect(entries()).toMatchObject([{ id: first.id, count: first.count - 1 }]);
+        expect(entries()[0].payload).not.toHaveProperty("leaseChanged");
+        // Ids too large for a stored payload are left out whole; the count stays.
+        const long = "long".repeat(600);
+        changed.add(long);
+        await submit([long, "4"]);
+        const oversized = entries().at(-1)!;
+        expect(oversized.payload).toMatchObject({ leaseChanged: 1 });
+        expect(oversized.payload).not.toHaveProperty("leaseChangedIds");
+        expect(editor.getState().issueLeaseChangedIds(oversized.id)).toEqual([long]);
+      } finally { editor.getState().dispose(); vi.useRealTimers(); }
+    });
+
     it("records no activity for an automatic upload edit, but a manual edit is unaffected", async () => {
       vi.useFakeTimers();
       const upload = rig("upload");

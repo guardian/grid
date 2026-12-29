@@ -31,13 +31,17 @@ export function ownsStandalonePublication(imageId: string): boolean {
   return standaloneOwner?.imageId === imageId && standaloneOwner.isCurrent();
 }
 
+/** The image standalone Detail currently shows for this ID, if any. */
+export function getStandaloneCopy(imageId: string): Image | undefined {
+  return standaloneOwner?.imageId === imageId && standaloneOwner.isCurrent() ? standaloneOwner.current?.() : undefined;
+}
+
 /** True when results, selection or standalone Detail already hold a later read of this image; `realtimeOnly` ignores lagging Search copies that are not newer versions. */
 export function hasNewerImageCopy(image: Image, realtimeOnly = false): boolean {
   const search = useSearchStore.getState();
   const position = search.imagePositions.get(image.id);
   const resident = position === undefined ? undefined : search.results[position - search.bufferOffset];
-  const standalone = standaloneOwner?.imageId === image.id && standaloneOwner.isCurrent() ? standaloneOwner.current?.() : undefined;
-  return [resident, useSelectionStore.getState().metadataCache.get(image.id), standalone]
+  return [resident, useSelectionStore.getState().metadataCache.get(image.id), getStandaloneCopy(image.id)]
     .some(copy => copy?.id === image.id && getImageReadSequence(copy) > getImageReadSequence(image)
       && !(realtimeOnly && isIndexedImageRead(copy) && !(Date.parse(copy.lastModified ?? "") > Date.parse(image.lastModified ?? ""))));
 }

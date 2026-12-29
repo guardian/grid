@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ImageDataSource } from "@/dal/types";
+import type { Image, Lease } from "@/types/image";
 
 vi.stubGlobal("matchMedia", vi.fn(() => ({
   matches: false,
@@ -22,6 +24,7 @@ const { MetadataPillEditor } = await import("./MetadataPillEditor");
 const { createMetadataEditorStore } = await import("@/stores/metadata-editor-store");
 const { attachEnrichment } = await import("@/stores/enrichment-store");
 const { leaseSetKey } = await import("@/lib/lease-change");
+const { useSearchStore } = await import("@/stores/search-store");
 
 function countedMembers<T>(members: T[]) {
   let reads = 0;
@@ -177,9 +180,116 @@ describe("Lease editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledOnce();
     fireEvent.submit(screen.getByRole("form", { name: "New lease" }));
+    const changed = { imageId: ids[0], state: "not-started" as const, result: { outcome: "blocked" as const, reason: "syndication-lease-changed" as const } };
+    act(() => store.setState({ saves: new Map([[1, { ...save, state: "finished", items: [changed, { imageId: ids[1], state: "accepted-awaiting-visibility", observation: "observed" }] }]]) }));
+    const note = () => within(screen.getByRole("form", { name: "New lease" })).getByRole("status").textContent;
+    expect(note()).toBe("Not saved on 1 of 2. Syndication lease changed on 1 image.");
+    act(() => store.setState({ saves: new Map([[1, { ...save, intent: { ...save.intent, targetIds: [ids[0]] }, state: "finished", items: [changed] }]]) }));
+    expect(note()).toBe("Not saved: syndication lease changed");
     fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
     expect(submit).toHaveBeenCalledTimes(1);
     store.getState().dispose();
+  });
+
+  describe("syndication re-check", () => {
+    const original = useSearchStore.getState().dataSource;
+    afterEach(() => { useSearchStore.setState({ dataSource: original }); vi.restoreAllMocks(); });
+
+    const deny = (id: string): Lease => ({ id, access: "deny-syndication" });
+    const OUTSIDE = "00000000-0000-4000-8000-000000000001", SHOWN = "00000000-0000-4000-8000-000000000002";
+    async function open(...shown: Lease[][]) {
+      const samples = await new MockDataSource(shown.length).getByIds(shown.map((_, index) => `img-${index}`));
+      const images: Image[] = samples.map((image, index) => ({ ...image, id: `recheck-${index}`, leases: { leases: shown[index] } }));
+      const ids = images.map(image => image.id);
+      const getById = vi.fn<ImageDataSource["getById"]>();
+      const getByIds = vi.fn<ImageDataSource["getByIds"]>();
+      useSearchStore.setState({ dataSource: { getById, getByIds } as unknown as ImageDataSource });
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      const store = createMetadataEditorStore();
+      const submit = vi.fn<ReturnType<typeof store.getState>["submit"]>();
+      store.setState({ connected: true, submit });
+      const element = (targets: Image[]) => <MetadataEditorContext.Provider value={store}>
+        <LeaseEditor ids={targets.map(image => image.id)} images={targets} allowed />
+      </MetadataEditorContext.Provider>;
+      const { rerender, unmount } = render(element(images));
+      const choose = (access: string) => {
+        if (!screen.queryByLabelText("Access")) fireEvent.click(screen.getByRole("button", { name: "Add lease" }));
+        fireEvent.change(screen.getByLabelText("Access"), { target: { value: access } });
+      };
+      const save = () => fireEvent.click(screen.getByRole("button", { name: "Save lease" }));
+      const approved = () => (submit.mock.lastCall![0].value as { approvedLeaseIds: Record<string, string> }).approvedLeaseIds;
+      return { images, ids, getById, getByIds, confirm, submit, store, choose, save, approved, unmount, show: (targets: Image[]) => rerender(element(targets)) };
+    }
+
+    it("asks from freshly read leases and approves the fresh ID", async () => {
+      const { images, ids, getByIds, confirm, submit, store, choose, save, approved } = await open([], []);
+      choose("allow-use");
+      save();
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(getByIds).not.toHaveBeenCalled();
+      getByIds.mockResolvedValue([{ ...images[0], leases: { leases: [deny(OUTSIDE)] } }, { ...images[1] }]);
+      confirm.mockReturnValueOnce(false);
+      choose("allow-syndication");
+      save();
+      await waitFor(() => expect(confirm).toHaveBeenCalledWith("Replace existing syndication leases on 1 image?"));
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect((screen.getByLabelText("Access") as HTMLSelectElement).value).toBe("allow-syndication");
+      save();
+      await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+      expect(getByIds.mock.lastCall![0]).toEqual(ids);
+      expect(approved()).toEqual({ [ids[0]]: OUTSIDE });
+      store.getState().dispose();
+    });
+
+    it("uses the shown leases when the read fails, and does not ask about a removed one", async () => {
+      const { images, ids, getById, confirm, submit, store, choose, save, approved } = await open([deny(SHOWN)]);
+      getById.mockRejectedValueOnce(new Error("Synthetic read failure"))
+        .mockResolvedValueOnce({ image: { ...images[0], leases: { leases: [] } } });
+      choose("allow-syndication");
+      save();
+      await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+      expect(approved()).toEqual({ [ids[0]]: SHOWN });
+      save();
+      await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+      expect(approved()).toEqual({});
+      expect(confirm).toHaveBeenCalledTimes(1);
+      store.getState().dispose();
+    });
+
+    it("checks once with the draft held, and drops the check on cancel, Escape, a target change or unmount", async () => {
+      const { images, getByIds, confirm, submit, store, choose, save, show, unmount } = await open([], []);
+      let answer!: () => void;
+      getByIds.mockImplementation(() => new Promise(resolve => {
+        answer = () => resolve(images.map(image => ({ ...image, leases: { leases: [deny(OUTSIDE)] } })));
+      }));
+      const form = () => screen.getByRole("form", { name: "New lease" });
+      choose("allow-syndication");
+      save();
+      save();
+      expect(getByIds).toHaveBeenCalledTimes(1);
+      expect(form().getAttribute("aria-busy")).toBe("true");
+      await screen.findByRole("status", { name: "Checking leases" });
+      fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "too late" } });
+      expect((screen.getByLabelText("Notes") as HTMLInputElement).value).toBe("");
+      await act(async () => answer());
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(form().getAttribute("aria-busy")).toBeNull();
+
+      for (const leave of [() => fireEvent.click(screen.getByRole("button", { name: "Cancel" })),
+        () => fireEvent.keyDown(screen.getByLabelText("Access"), { key: "Escape" }), () => show([images[0]]), () => unmount()]) {
+        show(images);
+        choose("allow-syndication");
+        save();
+        const signal = getByIds.mock.lastCall![1]!;
+        leave();
+        expect(signal.aborted).toBe(true);
+        expect(screen.queryByRole("form", { name: "New lease" })?.getAttribute("aria-busy") ?? null).toBeNull();
+        await act(async () => answer());
+      }
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      store.getState().dispose();
+    });
   });
 
   it.each([false, true])("clears a confirmed Upload draft and respects focus moved elsewhere: %s", async moved => {

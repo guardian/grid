@@ -5,6 +5,11 @@ export const NO_PERMISSION = "Not saved: no permission";
 export const SESSION_EXPIRED = "Not saved: session expired";
 export const TOO_MANY_EDITS = "Not saved: too many edits in this tab. Reload to continue.";
 export const MAY_HAVE_SAVED = "It may have saved.";
+export const SYNDICATION_LEASE_CHANGED = "syndication lease changed";
+
+export function syndicationLeaseChanged(count: number) {
+  return `Syndication lease changed on ${count.toLocaleString()} ${count === 1 ? "image" : "images"}`;
+}
 
 /** Plain wording for an edit refused before anything was sent. */
 export function blockedWording(blocked?: string) {

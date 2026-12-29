@@ -104,7 +104,7 @@ export type MetadataExpected = Readonly<Record<string, string | string[]>>;
 
 type LabelSteps = Readonly<{ acknowledged: number; rejected: number; notSent: number; uncertain: number }>;
 export type GridCommandResult =
-  | { outcome: "blocked"; reason: "disabled" | "invalid-command" | "unavailable" | "reload-required" | "unaddressable-label" | "stopped"; labelSteps?: LabelSteps; status?: 429 }
+  | { outcome: "blocked"; reason: "disabled" | "invalid-command" | "unavailable" | "reload-required" | "unaddressable-label" | "stopped" | "syndication-lease-changed"; labelSteps?: LabelSteps; status?: 429 }
   | { outcome: "acknowledged"; expectedLeases?: string; expected?: MetadataExpected; metadataWitness?: string; metadataFromRights?: "acknowledged" | "rejected" | "unknown" | "not-sent"; reloadRequired?: true; status?: number; crop?: z.infer<typeof cropReceiptSchema> }
   | { outcome: "unchanged"; expectedLeases?: string; expected?: MetadataExpected; metadataWitness?: string }
   | { outcome: "partial"; expected: MetadataExpected; labelSteps: LabelSteps; status?: number; errorKey?: string; reason?: "reload-required" | "unavailable" }
@@ -394,7 +394,8 @@ async function executeLeaseChange(command: LeaseCommand, canSend?: () => boolean
       const syndication = value.lease.access.endsWith("-syndication");
       if (syndication) {
         const existing = before.filter(item => item.access.endsWith("-syndication"));
-        if (existing.length > 1 || existing[0]?.id !== value.approvedLeaseId) return blocked;
+        if (existing.length > 1) return blocked;
+        if (existing[0]?.id !== value.approvedLeaseId) return { outcome: "blocked", reason: "syndication-lease-changed" };
       }
       expectedLeases = leaseSetKey([...before.filter(item => !syndication || !item.access.endsWith("-syndication")), value.lease]);
       body = forImage(value.lease);

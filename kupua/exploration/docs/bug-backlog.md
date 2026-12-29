@@ -84,6 +84,9 @@ The detailed entries below remain authoritative for evidence, permissions and li
 | [KUP-076](#kup-076) | Complete upload denial and example-label prompt affordances | Open; denial/prompt states runtime-verified, email and upload behavior untested | Upload UX only; preserve authorization behavior |
 
 | [KUP-079](#kup-079) | Unsupported upload lacks actionable format guidance | Reproduced with a GIF on disposable Grid using direct upload | Upload failure guidance; transport and production incidence unverified |
+| [KUP-080](#kup-080) | A page left open does not notice other users' changes | Partly fixed; lease warning and refusal reason fixed, stale Detail display open | Freshness follow-up; save-time guards stay authoritative |
+| [KUP-081](#kup-081) | Expired picture links leave Detail showing a thumbnail | Open; mechanism read from code, operator sightings not reproduced | Fix with the next freshness change |
+| [KUP-082](#kup-082) | After this tab changes leases, another user's lease change can block edits until reload | Open; reproduced in memory only, predates the lease warning fix | Shared freshness rule; needs its own design |
 
 KUP-011 has no closure evidence from continuity work and remains separately scoped.
 
@@ -290,6 +293,36 @@ An image can be both a parent and a child. The generic legacy `original-media-id
 - **Limits:** Both observations used a synthetic GIF and direct upload. Signed upload, other rejection types and production incidence were not checked. The Kahuna scenario remains untried pending repair and revalidation.
 - **Disposition:** OPEN, reproduced on disposable Grid. No product change was made.
 
+#### KUP-080
+
+**A page left open does not notice other users' changes.**
+
+- **Evidence:** [Fixture probes](../experiments/freshness/README.md), 28 December. A syndication lease added elsewhere after selection produced no overwrite warning; the save-time guard refused the write and Activity gave no reason. A warm result opened after an outside Description and Byline change showed the old values. A Detail already open kept the old label.
+- **Fixed:** Saving a syndication lease reads the selected images again before deciding whether to ask. A later change is still refused at save time, and Activity and the form now say that the syndication lease changed.
+- **Open:** A warm or already-open Detail can still show old values until something reloads the image.
+- **Next step:** Re-read the opened image by ID once the user pauses on it, never on every arrow-key step, without disturbing a draft or reloading a picture already shown. This does not cover an image left open; re-reading when the user returns to the tab is a separate decision.
+- **Limits:** Local fixtures only. Production incidence was not measured. After this tab has changed an image's leases, the new refusal reason may not be shown at all: see [KUP-082](#kup-082).
+- **Disposition:** PARTLY FIXED. The lease warning and refusal reason are fixed; stale display in Detail remains open.
+
+#### KUP-081
+
+**Expired picture links leave Detail showing a thumbnail.**
+
+- **Facts from code:** Full-image imgops links contain a signed source URL that expires after roughly 15-25 minutes ([RoundedExpiration](../../../common-lib/src/main/scala/com/gu/mediaservice/lib/aws/RoundedExpiration.scala), [`makeImgopsUri`](../../../media-api/app/lib/ImageResponse.scala#L325), [Media delivery](00%20Architecture%20and%20philosophy/09-deployed-via-Kahuna.md)). When Detail's picture fails to load, it switches to the thumbnail and requests no new link. Prefetch failures are silent. A page reload recovers.
+- **Observed:** The operator has seen thumbnails in place of full images. An expired link is the likely cause of those sightings, but this is **not reproduced**.
+- **Intended direction:** When the full picture fails, read that one image by ID again, once, for a fresh link. Do not drop to the thumbnail first: wait briefly for the new link, and show the thumbnail only if the read or the new link fails, or the wait passes a short limit (then still upgrade when the picture arrives). Never replace a full picture that is already showing. Bound it so a broken picture cannot loop.
+- **Keep separate:** Mobile swiping deliberately shows the next image's thumbnail while its full picture loads ([swipe carousel](../../src/hooks/useSwipeCarousel.ts)). That is not this failure fallback and must not change. The fix should document both uses.
+- **Disposition:** OPEN, to be fixed with the next freshness change. No product change was made.
+
+#### KUP-082
+
+**After this tab changes an image's leases, another user's lease change can block further edits until reload.**
+
+- **Mechanism:** Once this tab's confirmed lease set is recorded, a different set is accepted only if its leases timestamp is newer than a recorded one ([`leaseCurrent`](../../src/lib/image-read-freshness.ts#L76)). If this tab removed the only lease, there is no recorded timestamp, so a colleague's new lease is never accepted. If a colleague removes this tab's lease, the timestamp drops or disappears, so that is not accepted either.
+- **Effect:** Later saves to that image are excluded before the save-time guard. They report "Not saved" with no reason, and the panel keeps the old leases. If the other user's change also altered the image's links or actions, the lease editor's re-read can withdraw edit permission instead: Save is then disabled and nothing is sent, with no message. That second outcome was read from code and an in-memory probe.
+- **Evidence:** Reproduced only in memory by review, with the real modules. Not reproduced in a browser or against Grid. It predates the KUP-080 lease fix.
+- **Disposition:** OPEN, not fixed. It needs its own design, because it changes a shared freshness rule.
+
 ### Open Grid Work
 
 | ID | Topic | Current status | Migration relevance |
@@ -421,7 +454,7 @@ an accepted cost, not an open repair requirement.
 - **Ordinary local timing:** Five real UI saves with normal refresh yielded first-observed by-ID-to-selection-read gaps of approximately 169–737 ms, using paired polling with a 50 ms delay between attempts. In all five, the reloaded second page showed the lease after selecting; no naturally timed missing warning was observed. These are coarse local samples, not exact refresh durations or production incidence estimates. The first sample used a separate run (`run-sHDQql`); the other four used `run-NLEKDv`.
 - **Mechanism and scope:** [Kupua's lease editor](../../src/components/LeaseEditor.tsx#L73) decides whether to ask from the selected images it has; the [selection read](../../../media-api/app/lib/elasticsearch/ElasticSearch.scala#L1271) was search-backed. [Kahuna](../../../kahuna/public/js/leases/leases.js#L299) re-reads selected images by ID. Kupua's [per-image preflight](../../src/lib/grid-commands.ts#L377) blocked replacement of the existing unapproved syndication lease in these runs, but did not make the two-image batch atomic. This is not a demonstrated silent overwrite or a server-side atomicity guarantee.
 - **Disposition:** FIXED locally: commit `7fd93e1a3b` makes `POST /images/mget` a realtime multi-get; `3e4d5dc08e` holds the Kupua-side changes. In disposable-stack rerun `run-RtJFMD`, Kupua showed the deny lease and warned while search remained stale, both stored leases remained unchanged after dismissal, and the fresh-index warning control passed. The existing Kahuna scenario starts with an established lease and may still need search-ready fixture setup.
-- **Residual:** Source reading indicates images already held by an open page are not automatically re-read when another user changes them, so a later change can remain unseen until something reloads them; this is not reproduced and is not fixed. Per-image preflight still blocks replacing an unapproved syndication lease; whole-batch atomicity is not claimed.
+- **Residual:** Staleness in a page left open is tracked as [KUP-080](#kup-080). Per-image preflight still blocks replacing an unapproved syndication lease; whole-batch atomicity is not claimed.
 
 <a id="dependency-unresolved"></a>
 

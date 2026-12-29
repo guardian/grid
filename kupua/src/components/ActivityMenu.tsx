@@ -9,7 +9,8 @@ import { dismissJustUploaded, hasUploadReceipt, uploadBatchFacts, uploadDuplicat
 import { formatRecentGridDate } from "@/lib/format-grid-date";
 import { Chevron } from "./Chevron";
 import { uploadBatchMembership } from "@/lib/browsing-context";
-import { SELECTION_CAP } from "@/constants/tuning";
+import { LEASE_RECHECK_TIMEOUT_MS, SELECTION_CAP } from "@/constants/tuning";
+import { recheckImages } from "@/lib/image-recheck";
 import { redactUploadError } from "@/lib/upload-error";
 import { pushNavigate, pushNavigateAsPopstate, scrollFocusedIntoView } from "@/lib/orchestration/search";
 import { returnToBrowsing } from "@/lib/browsing-navigation";
@@ -196,6 +197,16 @@ function NeedsItem({ row, onDismiss, onOpened, onShowProblem }: { row: NeedsRow;
   const heldIds = useMemo(() => row.entryIds.length === 1 && row.retryField === undefined ? editor.getState().issueImageIds(row.entryIds[0]) : undefined, [editor, row]);
   const selectIds = useMemo(() => [...new Set(heldIds ?? row.imageIds)], [heldIds, row]);
   const canSelect = !row.batchId && (heldIds ? heldIds.length > 0 : row.selectable);
+  const changedIds = useMemo(() => (heldIds ? editor.getState().issueLeaseChangedIds(row.entryIds[0]) : row.leaseChangedIds) ?? [], [editor, heldIds, row]);
+  const select = (ids: readonly string[]) => {
+    // This page may hold the copy from before the lease changed; a failed re-read just leaves what is shown.
+    if (changedIds.length) void recheckImages(changedIds, useSearchStore.getState().dataSource, { timeoutMs: LEASE_RECHECK_TIMEOUT_MS });
+    const entries = activityIssues.getState().entries;
+    void selectAffected(ids, row.entryIds.some(id => {
+      const entry = entries.get(id);
+      return entry?.plane === "image-lifecycle" && entry.outcomeClass === "not-visible";
+    }));
+  };
   return <li className="activity-row" data-activity-row={row.id}>
     <div className="activity-line">
       <span className="activity-glyph"><OutlineWarningGlyph size={16} /></span>
@@ -203,13 +214,8 @@ function NeedsItem({ row, onDismiss, onOpened, onShowProblem }: { row: NeedsRow;
       <span className="activity-state">{row.state}</span>
       {canRetry && <button type="button" className="upload-link" disabled={!ready.length} title={ready.length ? undefined : "Available shortly"}
         onClick={() => { for (const need of ready) editor.getState().retry(need.saveId, need.imageId); }}>Retry</button>}
-      {canSelect && <button type="button" className="upload-link" onClick={() => {
-        const entries = activityIssues.getState().entries;
-        void selectAffected(selectIds, row.entryIds.some(id => {
-          const entry = entries.get(id);
-          return entry?.plane === "image-lifecycle" && entry.outcomeClass === "not-visible";
-        }));
-      }}>{selectIds.length === 1 ? "Select it" : "Select them"}</button>}
+      {canSelect && <button type="button" className="upload-link" onClick={() => select(selectIds)}>{selectIds.length === 1 ? "Select it" : "Select them"}</button>}
+      {changedIds.length > 0 && changedIds.length < (heldIds ? heldIds.length : row.count) && <button type="button" className="upload-link" onClick={() => select(changedIds)}>Select changed</button>}
       {row.batchId && row.files[0] && <button type="button" className="upload-link" onClick={() => onShowProblem(row.batchId!, row.files[0].id)}>Show problem</button>}
       {row.openImage && <button type="button" className="upload-link" onClick={() => { openImage(row.openImage!); onOpened(); }}>Open</button>}
       <button type="button" className="upload-dismiss" title="Dismiss" aria-label={`Dismiss ${row.what}`} onClick={() => onDismiss([row])}><CloseGlyph /></button>

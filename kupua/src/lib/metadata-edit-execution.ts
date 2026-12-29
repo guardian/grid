@@ -22,6 +22,9 @@ export function nextEditSequence() { return ++editSequence; }
 
 export const isNotSaved = (item: { state: string; result?: { outcome: string } }) => ["not-started", "queued", "stopped", "rejected"].includes(item.state) || item.result?.outcome === "blocked";
 
+/** Refused before sending: the image's syndication lease is no longer the one the user approved replacing. */
+export const isLeaseChanged = ({ result }: { result?: GridCommandResult }) => result?.outcome === "blocked" && result.reason === "syndication-lease-changed";
+
 export function labelStepStatus(result?: GridCommandResult): string | undefined {
   if (!result || !("labelSteps" in result) || !result.labelSteps) return;
   const { rejected, notSent, uncertain } = result.labelSteps;

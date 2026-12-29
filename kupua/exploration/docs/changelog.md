@@ -24,6 +24,14 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 December 2026 - Warn about syndication leases from fresh reads
+
+The lease editor decided whether to ask "Replace existing syndication leases" from images already held by the page. A lease added by another user was missed, the save-time guard refused the write, and the user saw only "Not saved". Saving a syndication lease now reads every target again by ID first, for up to 5 seconds, and takes both the count and the approved lease IDs from that read. A failed read falls back to the shown images. Cancel, Escape, closing the form or a change of targets drops the check.
+
+The guard reports a changed syndication lease as its own reason. Activity and the field note say so, and count only the images refused for that reason. When they are only some of a row's images, Activity offers "Select changed". Selecting them reads those images again, so the panel shows the current lease.
+
+The re-read offers the standalone Detail copy to the freshness rules first, so a rejected body does not withdraw that Detail's edit permissions.
+
 ### 28 December 2026 - Kahuna E2E parity: 196 scenarios passing on Kupua
 
 Adapted Kahuna's Location, Photoshoot, upload and label scenarios to Kupua's controls. The Location adapter uses the labelled input and Commit Location control in the combined editor. Photoshoot and label edits retain stored and indexed readback assertions.

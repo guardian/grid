@@ -287,6 +287,38 @@ test.describe("U3 isolated uploads", () => {
     const lease = page.getByRole("form", { name: "New lease" });
     await lease.getByLabel("Access").selectOption("allow-syndication");
     await lease.getByLabel("Premium").check();
+    // Another user adds, then changes, a syndication lease after this selection was loaded.
+    const leaseWrites: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/grid-leases/leases") leaseWrites.push(request.postDataJSON().mediaId);
+    });
+    const outsideDeny = async (notes: string) => expect((await page.request.post(`${origin}/grid-leases/leases`,
+      { data: { mediaId: "local-0", access: "deny-syndication", notes, createdAt: new Date().toISOString() } })).ok()).toBe(true);
+    const saveAndAnswer = (answer: (dialog: Dialog) => Promise<void>) => Promise.all([
+      page.waitForEvent("dialog", { timeout: 5000 }).then(async prompt => {
+        const observed = prompt.message();
+        await answer(prompt);
+        expect(observed).toBe("Replace existing syndication leases on 1 image?");
+      }),
+      lease.getByRole("button", { name: "Save lease" }).click(),
+    ]);
+    await outsideDeny("Added elsewhere");
+    await saveAndAnswer(dialog => dialog.dismiss());
+    await expect(lease.getByLabel("Access")).toHaveValue("allow-syndication");
+    expect(leaseWrites).toEqual([]);
+    await saveAndAnswer(async dialog => { await outsideDeny("Changed elsewhere"); await dialog.accept(); });
+    const activity = await openActivity(page);
+    const refused = activity.locator("[data-activity-row]").filter({ hasText: "Syndication lease changed on 1 image." });
+    // The other image may or may not have saved, so the row covers one image or two.
+    await refused.getByRole("button", { name: /^Select (changed|it)$/ }).click();
+    await expect.poll(selected).toEqual(["local-0"]);
+    await expect(page.getByText("Changed elsewhere", { exact: true })).toBeVisible();
+    expect(leaseWrites).not.toContain("local-0");
+    for (const id of ["local-0", "local-1"]) expect((await page.request.delete(`${origin}/grid-leases/leases/media/${id}`)).ok()).toBe(true);
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-0", "local-1"]));
+    await page.getByRole("button", { name: "Add lease", exact: true }).click();
+    await lease.getByLabel("Access").selectOption("allow-syndication");
+    await lease.getByLabel("Premium").check();
     await lease.getByRole("button", { name: "Save lease" }).click();
     await expect(page.getByText("Allow syndication", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Delete Allow syndication lease" })).toHaveCount(0);

@@ -188,6 +188,17 @@ the [legacy inventory](../01%20Research/01-kahuna-editing-inventory.md) maps
 Kahuna's corresponding operations. These safeguards reduce reachable client
 errors; they do not make server read-modify-write atomic across users/tabs.
 
+#### Replacing a syndication lease
+
+Before asking "Replace existing syndication leases", the lease editor reads
+every target again by ID ([recheck](../../../src/lib/image-recheck.ts)) and
+publishes what it read. The question and the approved lease IDs both come from
+those reads. A failed or timed-out read falls back to the images shown.
+
+The save-time guard reads each image's leases again. If the syndication lease is
+not the approved one, nothing is sent for that image. Activity and the form say
+that the syndication lease changed, and Activity can select those images.
+
 #### Why an ordinary metadata save reads first
 
 Grid has no "change only this field" request: a save replaces the image's whole
