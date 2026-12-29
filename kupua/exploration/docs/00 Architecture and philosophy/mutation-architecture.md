@@ -197,7 +197,8 @@ those reads. A failed or timed-out read falls back to the images shown.
 
 The save-time guard reads each image's leases again. If the syndication lease is
 not the approved one, nothing is sent for that image. Activity and the form say
-that the syndication lease changed, and Activity can select those images.
+that the syndication lease changed. Activity can select those images; selecting
+from that row reads them again after the selection's own read.
 
 #### Why an ordinary metadata save reads first
 

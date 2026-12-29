@@ -11,7 +11,9 @@ import { ApiDataSource } from "@/dal/api-data-source";
 import { useSearchStore } from "@/stores/search-store";
 import { useEnrichmentStore } from "@/stores/enrichment-store";
 import { ImageDetail } from "./ImageDetail";
-import { DETAIL_PICTURE_WAIT_MS, DETAIL_RECHECK_DELAY_MS } from "@/constants/tuning";
+import { DETAIL_PICTURE_WAIT_MS, DETAIL_RECHECK_DELAY_MS, TAB_RETURN_MIN_AWAY_MS } from "@/constants/tuning";
+import { registerDetailsGuard } from "@/lib/details-departure";
+import { useSessionRenewalStore } from "@/lib/session-renewal";
 import { ImageCrops } from "./ImageCrops";
 import { SettingsMenu } from "./SettingsMenu";
 import { HiJoshuaProvider } from "./HiJoshua";
@@ -23,7 +25,7 @@ import { chooseDetailReturn, type DetailReturnTarget, type DetailEntry } from "@
 import { historySearchContinuity } from "@/lib/search-continuity";
 import { createLabelOperation } from "@/lib/label-test-operation";
 import { createLabelReadback, hasNewerImageCopy, publishImages, publishUnavailableImages, readForStandalonePublication, resetFailedPictureLinksForTests } from "@/lib/image-publication";
-import { captureImageRead, hasImageFence, recordImageAvailability, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
+import { captureImageRead, admitLabelObservation, hasImageFence, recordImageAvailability, releaseLabelObservation, resetImageFreshnessForTests, stampImageRead } from "@/lib/image-read-freshness";
 import { useSelectionStore, _resetMetadataCache } from "@/stores/selection-store";
 import { useImageActionStore } from "@/stores/image-action-store";
 import { applyLegacyCropParams, getCropSettings } from "@/lib/crop/crop-options";
@@ -1847,7 +1849,7 @@ describe("KUP-004 standalone detail identity", () => {
 
     it("keeps one source for a crop session, and picks again for the next", async () => {
       const pending = deferred<ImageByIdResult | undefined>();
-      vi.spyOn(dataSource, "getById").mockReturnValueOnce(pending.promise);
+      answer().mockReturnValueOnce(pending.promise);
       const view = render(<Detail imageId="A" />);
       const crop = async (cropping?: string) => {
         fixture.search = { ...fixture.search, cropping };
@@ -1860,7 +1862,9 @@ describe("KUP-004 standalone detail identity", () => {
       expect(preview()).toBe(thumb("A"));
       await act(async () => pending.resolve({ image: picture("A", "new") }));
       expect(preview()).toBe(thumb("A"));
+      // Cropping aborted that read; it starts over once the crop closes.
       await crop();
+      await pass();
       await crop("true");
       expect(preview()).toBe(full("A", "new"));
     });
@@ -1900,6 +1904,294 @@ describe("KUP-004 standalone detail identity", () => {
       else recordImageAvailability(["A"], "deleted");
       await pass();
       expect(lookup).not.toHaveBeenCalled();
+    });
+
+    describe("on returning to the tab", () => {
+      let visibility: DocumentVisibilityState;
+      let focused: boolean;
+      const turn = (next: DocumentVisibilityState) => act(async () => {
+        visibility = next;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const windowEvent = (type: "focus" | "blur") => act(async () => {
+        focused = type === "focus";
+        fireEvent[type](window);
+      });
+      const away = async (ms = TAB_RETURN_MIN_AWAY_MS) => {
+        await turn("hidden");
+        await pass(ms);
+        await turn("visible");
+      };
+      const settle = () => pass(10 * DETAIL_RECHECK_DELAY_MS);
+      /** Each answer is a new body with its own title, so publications keep creating new objects. */
+      const counted = () => {
+        let reads = 0;
+        return vi.spyOn(dataSource, "getById")
+          .mockImplementation(async id => ({ image: picture(id, `new${++reads}`, `Read ${reads}`) }));
+      };
+
+      beforeEach(() => {
+        visibility = "visible";
+        focused = true;
+        vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+        vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
+      });
+      afterEach(() => useSessionRenewalStore.setState({ phase: "idle" }));
+
+      it("counts time away from the window while the tab stays visible", async () => {
+        const lookup = counted();
+        render(<Detail imageId="A" />);
+        await pass();
+        await windowEvent("blur");
+        await pass(TAB_RETURN_MIN_AWAY_MS - 1);
+        await windowEvent("focus");
+        fireEvent.blur(shown());
+        await pass(TAB_RETURN_MIN_AWAY_MS);
+        fireEvent.focus(shown());
+        await settle();
+        expect(lookup).toHaveBeenCalledOnce();
+
+        await windowEvent("blur");
+        await pass(TAB_RETURN_MIN_AWAY_MS);
+        await windowEvent("focus");
+        await windowEvent("focus");
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+      });
+
+      it.each(["focus first", "visible first"])("reads once after a tab switch, %s", async order => {
+        const lookup = counted();
+        render(<Detail imageId="A" />);
+        await pass();
+        await windowEvent("blur");
+        await turn("hidden");
+        await pass(TAB_RETURN_MIN_AWAY_MS);
+        if (order === "focus first") {
+          // While hidden, as after restoring a minimised window: not yet a return.
+          await windowEvent("focus");
+          await settle();
+          expect(lookup).toHaveBeenCalledOnce();
+          await turn("visible");
+        } else {
+          await turn("visible");
+          await pass(5);
+          await windowEvent("focus");
+        }
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([[5, 2], [TAB_RETURN_MIN_AWAY_MS, 3]])("reads when shown without focus, and counts again from then: focus %i ms later", async (later, total) => {
+        const lookup = counted();
+        render(<Detail imageId="A" />);
+        await pass();
+        await windowEvent("blur");
+        await turn("hidden");
+        await pass(TAB_RETURN_MIN_AWAY_MS);
+        await turn("visible");
+        await pass(later);
+        await windowEvent("focus");
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(total);
+      });
+
+      it("counts from the start when the window did not have focus", async () => {
+        const lookup = counted();
+        focused = false;
+        render(<Detail imageId="A" />);
+        await pass(TAB_RETURN_MIN_AWAY_MS);
+        await windowEvent("focus");
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+      });
+
+      it("reads once for each real return, however many events it sends, and not after a quick flick", async () => {
+        const lookup = counted();
+        render(<Detail imageId="A" />);
+        await pass();
+        await away(TAB_RETURN_MIN_AWAY_MS - 1);
+        await settle();
+        expect(lookup).toHaveBeenCalledOnce();
+
+        await turn("hidden");
+        await pass(TAB_RETURN_MIN_AWAY_MS / 2);
+        await turn("hidden");
+        await pass(TAB_RETURN_MIN_AWAY_MS / 2);
+        await turn("visible");
+        await turn("visible");
+        fireEvent.focus(window);
+        await pass(DETAIL_RECHECK_DELAY_MS - 1);
+        expect(lookup).toHaveBeenCalledOnce();
+        await pass(1);
+        expect(lookup).toHaveBeenCalledTimes(2);
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+        expect(title()).toBe("A: Read 2");
+        expect(src()).toBe(full("A", "old"));
+      });
+
+      it("counts from the start when the image was opened in a hidden tab", async () => {
+        const lookup = counted();
+        visibility = "hidden";
+        render(<Detail imageId="A" />);
+        await pass(TAB_RETURN_MIN_AWAY_MS);
+        expect(lookup).toHaveBeenCalledOnce();
+        await turn("visible");
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+      });
+
+      it("replaces a read still pending from before the user left, ignoring its late answer", async () => {
+        const lookup = counted();
+        const pending = deferred<ImageByIdResult | undefined>();
+        lookup.mockReturnValueOnce(pending.promise);
+        render(<Detail imageId="A" />);
+        await pass();
+        await away();
+        await turn("visible");
+        expect(lookup.mock.calls[0][1]?.aborted).toBe(true);
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+        await act(async () => pending.resolve({ image: picture("A", "late", "Too late") }));
+        expect(title()).toBe("A: Read 1");
+      });
+
+      it.each(["released", "the image changes", "Detail closes"])("reads nothing while a save is being read back, until %s", async end => {
+        const lookup = counted();
+        const reads = () => lookup.mock.calls.filter(([id]) => id === "A").length;
+        const operation = admitLabelObservation(["A"]) as number;
+        const view = render(<Detail imageId="A" />);
+        await settle();
+        expect(reads()).toBe(0);
+        if (end === "the image changes") view.rerender(<Detail imageId="B" />);
+        if (end === "Detail closes") view.unmount();
+        await act(async () => releaseLabelObservation(operation));
+        await settle();
+        expect(reads()).toBe(end === "released" ? 1 : 0);
+        if (end !== "released") return;
+
+        const next = admitLabelObservation(["A"]) as number;
+        await away();
+        await settle();
+        expect(reads()).toBe(1);
+        await act(async () => releaseLabelObservation(next));
+        await settle();
+        expect(reads()).toBe(2);
+      });
+
+      it("drops the late answer of a return read after the image changes", async () => {
+        const lookup = counted();
+        const view = render(<Detail imageId="A" />);
+        await pass();
+        const pending = deferred<ImageByIdResult | undefined>();
+        lookup.mockReturnValueOnce(pending.promise);
+        await away();
+        await pass();
+        view.rerender(<Detail imageId="B" />);
+        expect(lookup.mock.calls[1][1]?.aborted).toBe(true);
+        await act(async () => pending.resolve({ image: picture("A", "late", "Too late") }));
+        expect(useSearchStore.getState().results[0]?.metadata.title).toBe("Read 1");
+      });
+
+      it.each(["cropping", "the session is renewed"])("aborts a pending read while %s, then reads exactly once", async hold => {
+        const lookup = counted();
+        const view = render(<Detail imageId="A" />);
+        const setHeld = async (held: boolean) => {
+          if (hold === "cropping") {
+            fixture.search = { ...fixture.search, cropping: held ? "true" : undefined };
+            view.rerender(<Detail imageId="A" />);
+            await act(() => vi.dynamicImportSettled());
+          } else act(() => useSessionRenewalStore.setState({ phase: held ? "renewing" : "idle" }));
+        };
+        await pass();
+        const pending = deferred<ImageByIdResult | undefined>();
+        lookup.mockReturnValueOnce(pending.promise);
+        await away();
+        await pass();
+        await setHeld(true);
+        expect(lookup.mock.calls[1][1]?.aborted).toBe(true);
+        await act(async () => pending.resolve(undefined));
+        if (hold !== "cropping") await act(async () => { fireEvent.error(shown()); });
+        await away();
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+        await setHeld(false);
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(3);
+      });
+
+      it("waits for an unsaved edit before a return read, but not before the opening one", async () => {
+        const lookup = counted();
+        let release = registerDetailsGuard(async () => true);
+        try {
+          render(<Detail imageId="A" />);
+          await pass();
+          expect(lookup).toHaveBeenCalledOnce();
+          await away();
+          await settle();
+          expect(lookup).toHaveBeenCalledOnce();
+          act(() => release());
+          await pass(DETAIL_RECHECK_DELAY_MS - 1);
+          expect(lookup).toHaveBeenCalledOnce();
+          await pass(1);
+          expect(lookup).toHaveBeenCalledTimes(2);
+
+          const pending = deferred<ImageByIdResult | undefined>();
+          lookup.mockReturnValueOnce(pending.promise);
+          await away();
+          await pass();
+          act(() => { release = registerDetailsGuard(async () => true); });
+          expect(lookup.mock.calls[2][1]?.aborted).toBe(false);
+          await act(async () => pending.resolve({ image: picture("A", "later", "During draft") }));
+          expect(title()).toBe("A: During draft");
+          act(() => release());
+          await settle();
+          expect(lookup).toHaveBeenCalledTimes(3);
+        } finally { release(); }
+      });
+
+      it("keeps what is shown when a return read fails, and does not retry", async () => {
+        const lookup = counted();
+        render(<Detail imageId="A" />);
+        await pass();
+        lookup.mockRejectedValue(new Error("Synthetic read failure"));
+        await away();
+        await settle();
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+        expect(title()).toBe("A: Read 1");
+        expect(src()).toBe(full("A", "old"));
+      });
+
+      it("gives a failed picture one new read", async () => {
+        const lookup = vi.spyOn(dataSource, "getById").mockRejectedValueOnce(new Error("Synthetic read failure"));
+        render(<Detail imageId="A" />);
+        await act(async () => { fireEvent.error(shown()); });
+        expect(src()).toBe(thumb("A"));
+        lookup.mockImplementation(async id => ({ image: picture(id, "new") }));
+        await away();
+        await pass();
+        expect(lookup).toHaveBeenCalledTimes(2);
+        expect(src()).toBe(full("A", "new"));
+      });
+
+      it.each(["during", "after"])("refreshes a standalone image, which opens with one read even when it arrives %s a return's pause", async when => {
+        const lookup = counted();
+        const pending = deferred<ImageByIdResult | undefined>();
+        lookup.mockReturnValueOnce(pending.promise);
+        render(<Detail imageId="Z" />);
+        await away();
+        if (when === "after") await settle();
+        expect(lookup).toHaveBeenCalledOnce();
+        await act(async () => pending.resolve({ image: picture("Z", "old") }));
+        await settle();
+        expect(lookup).toHaveBeenCalledOnce();
+        await away();
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(2);
+        expect(title()).toBe("Z: Read 1");
+        expect(src()).toBe(full("Z", "old"));
+      });
     });
   });
 });

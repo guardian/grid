@@ -352,7 +352,9 @@ buffer copy, one grouped enrichment update and one selected-metadata action.
 cursors, placement signals and list-owned AI relevance are preserved. Empty resource
 links replace older grants; offscreen targets do not create arbitrary shared entries.
 Freshness is staged before sequential store notifications; stale presentation cannot
-admit editing while the applicable body/authority owners catch up.
+admit editing while the applicable body/authority owners catch up. Publication can keep the
+held picture links ([held links](#image-detail-componentsimagedetailtsx)); which re-read bodies
+are published is in [state management](state-management.md#reading-images-again).
 
 Equal effective aspect ratios retain a weak, body-free result-geometry identity.
 Justified packing and velocity continuity use that identity independently of content
@@ -1214,6 +1216,24 @@ higher-resolution rendition; `useCursorAutoHide` coordinates fullscreen controls
 **Re-read and link expiry.** In media-api mode, `useImageRecheck` reads the open image by ID once
 per visit, after it has stayed open for a moment, and publishes it everywhere. A cold by-ID open
 counts as that read. The fullscreen preview reads only when the link it shows has failed.
+
+**Return to Kupua.** A return counts after the tab has been hidden, or its window without focus,
+for `TAB_RETURN_MIN_AWAY_MS` or more, so a window left visible beside another is covered. A tab
+shown again without focus reads then, and counts again from then. Each return allows one more
+read, after the same pause: of the image open in Detail, resident or not. With Detail closed,
+`PanelImageRecheck` does the same for the one image the Search results panel shows: the single
+selected image, else the focused one; not phantom focus, several selections or a hidden panel.
+A panel return not yet read passes to the next image shown, so a returning click on another
+result reads that one; each return completes at most one read. Otherwise the panel reads nothing
+on a focus or selection change. Detail passes nothing on, as opening an image reads it. Kupua
+that is only looked at, without being clicked into, does not refresh.
+
+The read after the pause waits while cropping or while the [session phase](reauth.md) is not
+`idle`; one already pending is dropped and redone afterwards. It also waits for the image's saves
+to be read back, so it cannot overtake that readback with an older body. After a return, reads
+also wait for unsaved edits, because publishing withdrawn permission can remove a new-lease form.
+A read that a failed picture starts directly does not wait for saves.
+
 Full-picture links are signed and expire. When the full picture fails (original only, not crops),
 Detail uses another link the copy already carries, else this visit's read: at once for the first
 image opened (empty, then thumbnail), or after the pause while stepping (thumbnail at once). The

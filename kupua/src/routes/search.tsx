@@ -47,6 +47,7 @@ import { ImageMetadata } from "@/components/ImageMetadata";
 import { MultiImageMetadata } from "@/components/MultiImageMetadata";
 import { UsagesSection, MultiUsagesSummary } from "@/components/UsagesSection";
 import { FullscreenPreview } from "@/components/FullscreenPreview";
+import { PanelImageRecheck } from "@/components/PanelImageRecheck";
 import { getDisplayEnd, useSearchStore } from "@/stores/search-store";
 import { useSelectionStore, useSelectionMetadataRevision } from "@/stores/selection-store";
 import { SELECTION_CAP } from "@/constants/tuning";
@@ -449,6 +450,8 @@ function SearchPage() {
           }
           rightPanel={!upload &&
             <RetainHiddenPanelSections hidden={showImageDetail}>
+              {/* Not while Detail is open: it reads its own image. */}
+              {!showImageDetail && <PanelImageRecheck />}
               <AccordionSection sectionId="right-metadata" title="Details">
                 <DetailsDrafts routed selection><FocusedImageMetadata /></DetailsDrafts>
               </AccordionSection>

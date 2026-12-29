@@ -26,9 +26,10 @@ These probes record behaviour from before the fixes of 29 December. Most are now
 | `freshness.probe.ts`, lease | Fails | Saving a lease reads again before asking. |
 | `freshness.probe.ts`, warm Detail | Fails | The open image is read again after 500 ms, so the outside change shows. |
 | `freshness.probe.ts`, open label | Fails | The probe changes the label within those 500 ms. A change made later is still missed. |
-| `tab-return.probe.ts` | Fails | Same timing. Tab return itself still reads nothing. |
+| `tab-return.probe.ts` | Passes (updated) | Witnesses one read on return after a long enough absence (tabs, minimise, separate windows), none after a quick flick or while a draft is unsaved, and a returning click reading the clicked result. See [After the fix](return-and-082.md#after-the-fix). |
 | `expired-links.probe.ts` A, B, D, E | Fail | A failed picture now gets a new link. |
 | `expired-links.probe.ts` C | Passes | Its `sig` parameter is not a signature parameter, so the new link is still taken. |
+| `detail-publication.probe.ts` | Passes; crop frame skipped | Records what a published change does to open editors, an armed lease delete and fullscreen zoom. See [After the fix](return-and-082.md#after-the-fix). |
 
 From the repository root:
 

@@ -16,9 +16,10 @@ afterEach(() => {
   release = undefined;
   resetFailedPictureLinksForTests();
   resetImageFreshnessForTests();
-  _resetMetadataCache();
   useSearchStore.setState(search, true);
   useSelectionStore.setState(selection, true);
+  // After the restore, which brings the first cache back.
+  _resetMetadataCache();
 });
 
 const lease: Lease = { id: "00000000-0000-4000-8000-000000000001", access: "deny-syndication" };
@@ -218,6 +219,49 @@ describe("recheckImages", () => {
 
     expect(fresh?.get("first")).toBe(read);
     expect(useSelectionStore.getState().metadataCache.get("first")).toBe(newer);
+  });
+
+  it.each([
+    ["only the selection read it since", false, false],
+    ["only the selection read it since, with a fence", false, true],
+    ["Search brought a newer copy too", true, false],
+  ])("passes the selection's copy to the results when %s", async (_case, searchToo, fenced) => {
+    const held = image("first");
+    const show = (copy: Image) => useSearchStore.setState({ results: [copy], bufferOffset: 0, imagePositions: new Map([["first", 0]]) });
+    show(held);
+    if (fenced) admitLabelObservation([held.id]);
+    useSelectionStore.setState({ selectedIds: new Set(["first"]) });
+    useSelectionStore.getState().metadataCache.set("first", held);
+    const hit = image("first");
+    // Search brings its own permissions.
+    const found = { ...overlay("first"), actions: [{ name: "delete-lease", method: "DELETE" as const, href: "https://leases.example.test/leases" }] };
+    const selected = image("first", { leases: [lease] });
+    const getById: ImageDataSource["getById"] = async () => {
+      if (searchToo) {
+        stampImageRead(hit, found, captureImageRead(), "lean");
+        attachEnrichment(hit, found);
+        useEnrichmentStore.getState().upsertEnrichment(new Map([["first", found]]));
+        show(hit);
+      }
+      const own = overlay("first");
+      stampImageRead(selected, own, captureImageRead(), "lean");
+      attachEnrichment(selected, own);
+      useSelectionStore.getState().metadataCache.set("first", selected);
+      return { image: image("first"), enrichment: overlay("first") };
+    };
+
+    await recheckImages(["first"], { getById, getByIds: vi.fn() }, options);
+
+    const shown = useSearchStore.getState().results[0]!;
+    if (searchToo) {
+      expect(shown).toBe(hit);
+      const resolved = resolveImageOverlay(shown, useEnrichmentStore.getState().data.get("first"), attachedEnrichment(shown));
+      expect(resolved?.actions?.map(action => action.name)).toEqual(["delete-lease"]);
+      expect(useEnrichmentStore.getState().data.get("first")?.actions?.map(action => action.name)).toEqual(["delete-lease"]);
+    } else {
+      expect(shown.leases?.leases).toEqual([lease]);
+      expect(attachedEnrichment(shown)?.actions?.map(action => action.name)).toEqual(["add-lease"]);
+    }
   });
 
   it("publishes nothing and returns undefined once aborted or timed out", async () => {

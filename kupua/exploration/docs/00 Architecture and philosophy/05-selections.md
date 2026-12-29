@@ -438,8 +438,10 @@ When the user clears selection, the panel reverts to focused-image metadata.
 
 Selection edits capture specific recipient IDs; changing selection does not retarget
 an admitted operation. Cached metadata can become stale after external edits, and
-client-side ordering does not make writes atomic across clients. See the
-[mutation guide](mutation-architecture.md) for admission, authority and recovery.
+client-side ordering does not make writes atomic across clients. A cached image is not
+re-read just because it is selected. With Detail closed, a return to Kupua reads a single
+selected image again, not several ([component detail](component-detail.md#image-detail-componentsimagedetailtsx)).
+See the [mutation guide](mutation-architecture.md) for admission, authority and recovery.
 
 ## 14. Deviations from Grid/kahuna
 

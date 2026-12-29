@@ -37,6 +37,28 @@ const uploadsSettled = (page: Page) => page.evaluate(async () => {
   return attempts.length > 0 && attempts.every((attempt: any) => attempt.phase === "complete" && !attempt.followups?.some((followup: any) => followup.pending));
 });
 
+/** A headless page is never really hidden: fake the two events, with the clock moved on while "away". */
+const leaveAndReturn = (page: Page) => page.evaluate(() => {
+  let state = "hidden";
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+  document.dispatchEvent(new Event("visibilitychange"));
+  const now = Date.now;
+  Date.now = () => now() + 60_000;
+  state = "visible";
+  document.dispatchEvent(new Event("visibilitychange"));
+  Date.now = now;
+  delete (document as { visibilityState?: string }).visibilityState;
+});
+
+/** Another window takes focus and gives it back; the tab stays visible throughout. */
+const leaveAndReturnToWindow = (page: Page) => page.evaluate(() => {
+  window.dispatchEvent(new Event("blur"));
+  const now = Date.now;
+  Date.now = () => now() + 60_000;
+  window.dispatchEvent(new Event("focus"));
+  Date.now = now;
+});
+
 /** The toolbar trigger, or on a compact shell the Settings menu's Activity item (which opens a sheet). */
 async function openActivity(page: Page) {
   const trigger = page.getByRole("button", { name: /^Activity:/ });
@@ -180,13 +202,17 @@ test.describe("U3 isolated uploads", () => {
     await page.addInitScript(() => localStorage.setItem("kupua-allow-editing", "true"));
     await page.request.post(`${origin}/__upload-control`, { data: { reset: true, editing: true } });
     await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 10 } });
-    // local-1 carries signed picture links: results hand out an expired one, a by-ID read a working one.
+    // local-1 carries signed picture links: results hand out an expired one, a by-ID read a working one, signed anew each time.
+    let signed = 0;
+    let savedLabel: string | undefined;
     await page.route(/\/api\/images\/(?:search-after|window|mget|local-1)$/, async route => {
       const response = await route.fetch();
       const body = await response.json();
-      const signature = route.request().method() === "GET" ? "new" : "old";
+      const signature = route.request().method() === "GET" ? `new${++signed}` : "old";
       for (const entity of Array.isArray(body.data) ? body.data : [body]) {
         if (entity.data.id !== "local-1") continue;
+        // The fixture's entities do not carry saved labels themselves.
+        if (savedLabel) entity.data.userMetadata.data.labels.data.push({ data: savedLabel });
         for (const link of entity.links) if (link.rel === "optimised") link.href += `?X-Amz-Signature=${signature}`;
       }
       await route.fulfill({ response, json: body });
@@ -276,7 +302,90 @@ test.describe("U3 isolated uploads", () => {
     expect(seen.some(src => src.includes("X-Amz-Signature=old"))).toBe(true);
     expect(seen.filter(src => !src.includes("X-Amz-Signature="))).toEqual([]);
     expect(reads).toHaveLength(1);
+
+    // Coming back to the tab reads the open image again once no edit is unsaved, and leaves the painted picture alone.
+    const outside = async (imageId: string, description: string) => expect((await page.request.put(
+      `${origin}/grid-metadata/metadata/${imageId}/metadata`, { data: { data: { description } } })).ok()).toBe(true);
+    const open = page.locator('[data-detail-image-id="local-1"]');
+    const painted = (await picture.getAttribute("src"))!;
+    const repaints: string[] = [];
+    page.on("request", request => { if (request.url() === new URL(painted, origin).href) repaints.push(request.url()); });
+    await open.getByRole("button", { name: "Edit Special instructions", exact: true }).click();
+    const instructions = open.getByRole("textbox", { name: "Special instructions", exact: true });
+    await instructions.fill("Still typing");
+    await instructions.evaluate((input: HTMLInputElement) => input.setSelectionRange(3, 3));
+    await outside("local-1", "Changed while away");
+    await leaveAndReturn(page);
+    // Nothing may happen while the edit is open, so there is nothing to wait for: allow well over the settle pause.
+    await page.waitForTimeout(1_500);
+    expect(reads).toHaveLength(1);
+    await expect(instructions).toBeFocused();
+    await expect(instructions).toHaveValue("Still typing");
+    expect(await instructions.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(3);
+    await open.getByRole("button", { name: "Cancel Special instructions", exact: true }).click();
+    await expect(open.getByText("Changed while away", { exact: true })).toBeVisible();
+    expect(reads).toHaveLength(2);
+    await expect(picture).toHaveAttribute("src", painted);
+    expect(repaints).toEqual([]);
+
+    // A save still being read back holds the return read, so it cannot overtake the readback with the old body.
+    const addLabel = open.getByRole("button", { name: "Add label", exact: true });
+    await addLabel.click();
+    await open.getByRole("combobox", { name: "Add label", exact: true }).fill("Held label");
+    await leaveAndReturn(page);
+    let releaseReadback!: () => void;
+    const readback = new Promise<void>(resolve => { releaseReadback = resolve; });
+    await page.route(`${origin}/api/images/local-1`, async route => { await readback; await route.fallback(); });
+    savedLabel = "Held label";
+    await open.getByRole("combobox", { name: "Add label", exact: true }).press("Enter");
+    await expect.poll(() => reads.length).toBe(3);
+    // Again nothing may happen: allow well over the settle pause.
+    await page.waitForTimeout(1_500);
+    expect(reads).toHaveLength(3);
+    releaseReadback();
+    await expect.poll(() => reads.length).toBe(4);
+    await expect(open.getByText("Held label", { exact: true })).toBeVisible();
+    await expect(addLabel).toBeEnabled();
+    await page.unroute(`${origin}/api/images/local-1`);
+    // The results panel does the same for the one image it shows, also when only its window was left.
+    await page.getByRole("button", { name: /Back to search/ }).click();
+    await expect(open).toHaveCount(0);
+    await page.evaluate(() => (window as CommandWindow).editorFixture.select(["local-2"]));
+    await expect(page.getByText("Original local-2", { exact: true }).first()).toBeVisible();
+    expect((await page.request.post(`${origin}/grid-leases/leases`,
+      { data: { mediaId: "local-2", access: "allow-use", createdAt: new Date().toISOString() } })).ok()).toBe(true);
+    await outside("local-2", "Changed behind the panel");
+    await leaveAndReturnToWindow(page);
+    await expect(page.getByText("Changed behind the panel", { exact: true }).first()).toBeVisible();
+
+    // A lease delete armed before the return read publishes stays armed.
+    await outside("local-2", "Changed again");
+    let releaseRead!: () => void;
+    const panelRead = new Promise<void>(resolve => { releaseRead = resolve; });
+    await page.route(`${origin}/api/images/local-2`, async route => { await panelRead; await route.continue(); });
+    const issued = page.waitForRequest(`${origin}/api/images/local-2`);
+    await leaveAndReturnToWindow(page);
+    await issued;
+    await page.getByRole("button", { name: "Delete Allow use lease", exact: true }).click();
+    releaseRead();
+    await expect(page.getByText("Changed again", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Confirm delete Allow use lease", exact: true })).toBeFocused();
     await page.unrouteAll({ behavior: "wait" });
+
+    // So does an image opened from a link, far outside the loaded results.
+    await page.request.post(`${origin}/__readback-control`, { data: { action: "reset", total: 2000 } });
+    const linkedReads: string[] = [];
+    page.on("request", request => { if (request.url() === `${origin}/api/images/local-1500`) linkedReads.push(request.url()); });
+    await page.goto(`${origin}/__readback?density=grid&image=local-1500`);
+    const linked = page.locator('[data-detail-image-id="local-1500"]');
+    await expect(linked.getByText("Original local-1500", { exact: true })).toBeVisible();
+    await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+    // Dev StrictMode starts the opening read twice and aborts one, so count from here.
+    const opened = linkedReads.length;
+    await outside("local-1500", "Changed since the link opened");
+    await leaveAndReturn(page);
+    await expect(linked.getByText("Changed since the link opened", { exact: true })).toBeVisible();
+    expect(linkedReads).toHaveLength(opened + 1);
   });
 
   test("selection draft follows the open panel and protects the last selected body double-click", async ({ page }) => {

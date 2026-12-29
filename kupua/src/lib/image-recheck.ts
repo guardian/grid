@@ -2,7 +2,7 @@ import type { ImageByIdResult, ImageDataSource } from "@/dal/types";
 import type { Image } from "@/types/image";
 import { acceptEnrichedImage, attachedEnrichment, attachEnrichment } from "@/stores/enrichment-store";
 import { useSelectionStore } from "@/stores/selection-store";
-import { acceptImageRead, captureImageRead, ensureImageRead, hasImageFence } from "@/lib/image-read-freshness";
+import { acceptImageRead, captureImageRead, ensureImageRead, getImageReadSequence, hasImageFence } from "@/lib/image-read-freshness";
 import { getStandaloneCopy, hasNewerImageCopy, publishImages, tagStandalonePublication } from "@/lib/image-publication";
 import { isGridSessionInvalidated } from "@/lib/grid-api-instance";
 import { useSearchStore } from "@/stores/search-store";
@@ -42,17 +42,23 @@ export async function recheckImages(
     const cache = useSelectionStore.getState().metadataCache;
     const { results, imagePositions, bufferOffset } = useSearchStore.getState();
     publishImages(found.flatMap(({ image }) => {
+      const position = imagePositions.get(image.id);
+      const atPosition = position === undefined ? undefined : results[position - bufferOffset];
+      const resident = atPosition?.id === image.id ? atPosition : undefined;
+      let body = image;
       // Asked before accepting: accepting raises the freshness floor, and a shown copy left below it loses its actions.
       // A later Search hit counts too: its own permissions would outrank this read's.
-      if (hasNewerImageCopy(image)) return [];
-      let accepted: Image | undefined = image;
+      if (hasNewerImageCopy(image)) {
+        // If only the selection read it since, pass that copy on so the results catch up. Never a newer results copy: Search can lag.
+        if ([resident, getStandaloneCopy(image.id)].some(copy => getImageReadSequence(copy) > getImageReadSequence(image))) return [];
+        body = cache.get(image.id)!;
+      }
+      let accepted: Image | undefined = body;
       if (hasImageFence(image.id)) {
-        const position = imagePositions.get(image.id);
-        const resident = position === undefined ? undefined : results[position - bufferOffset];
-        const current = getStandaloneCopy(image.id) ?? cache.get(image.id) ?? (resident?.id === image.id ? resident : undefined);
+        const current = getStandaloneCopy(image.id) ?? (body === image ? cache.get(image.id) : undefined) ?? resident;
         // A refused body must not bring its permissions either; they would replace those of the shown one.
-        if (current && acceptImageRead(image, current) === current) return [];
-        accepted = acceptEnrichedImage(image, current);
+        if (current && acceptImageRead(body, current) === current) return [];
+        accepted = acceptEnrichedImage(body, current);
       }
       return accepted ? [{ image: accepted, enrichment: attachedEnrichment(accepted) }] : [];
     }));

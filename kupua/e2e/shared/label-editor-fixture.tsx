@@ -124,9 +124,11 @@ export const labelEditorFixture = {
     const density = new URLSearchParams(location.search).get("density");
     if (density === "grid" || density === "table" || density === "justified") useUiPrefsStore.getState().setDensity(density);
     useUiPrefsStore.setState({ blurGraphicImages: false, focusMode: "explicit" });
+    // A linked image stays in the address.
+    const image = new URLSearchParams(location.search).get("image");
     if (location.pathname !== "/upload") history.replaceState(history.state, "", continuation
       ? new URLSearchParams(location.search).has("tail") ? "/search?nonFree=true&query=label%3Areviewed" : "/search?nonFree=true&query=-label%3Areviewed"
-      : "/search?nonFree=true");
+      : `/search?nonFree=true${image ? `&image=${image}` : ""}`);
     useSelectionStore.getState().clear();
     store = makeStore(async command => {
       if (command.operation !== "add-labels") throw new Error("Continuation fixture supports addition only");

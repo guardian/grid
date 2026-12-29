@@ -24,6 +24,32 @@ match ^[ \t]+. Check the source, not just whether the preview looks acceptable.
 Keep test counts, pass reports, timings and session workflow out of entries.
 DO NOT delete or reorder existing entries. -->
 
+### 29 December 2026 - Read the shown image again on return to Kupua
+
+A page left open did not notice changes made elsewhere. When the tab has been hidden, or the
+window without focus, for 10 s or more, coming back reads the image open in Detail by ID once,
+after the usual 500 ms pause, including one opened from a link that is not among the loaded
+results. Window focus counts because Kupua left visible beside another window never becomes
+hidden. A tab switch sends both signals and still gives one read. A tab shown again without focus
+reads then, and counts again from then.
+
+With Detail closed, the one image the results panel shows gets the same read: the single selected
+image, else the focused one. A return not yet read passes to the next image shown, so that a
+returning click on another result refreshes that one. Otherwise the panel does not read on focus
+or selection change.
+
+The read waits while cropping and while the session is being renewed; one already pending is
+dropped and redone. A return read also waits for unsaved edits. Drafts, focus and text selection
+survive publication, but a new-lease form on an image without leases disappears if permission is
+withdrawn. Every read after the pause, opening ones included, waits for the image's saves to be read back:
+otherwise it can overtake the readback with the old body and leave edit controls disabled.
+
+A recheck that finds only the selection cache holding a newer copy publishes that copy to the
+results, never a newer Search copy.
+
+Kupua only looked at, without being clicked into, does not refresh, nor do several selected
+images.
+
 ### 29 December 2026 - Re-read the opened image and renew expired picture links
 
 An image opened from results showed the copy the page held, without other users' later changes.

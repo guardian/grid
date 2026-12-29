@@ -638,13 +638,15 @@ export function ImageDetail({ imageId, gridContainerRef }: ImageDetailProps) {
     image,
     fullUrlOf: fresh => getFullImageUrl(fresh, imgproxyOpts),
     whenSettled: true,
+    onReturn: true,
     paused: cropping,
-    canRead: () => import.meta.env.VITE_USE_MEDIA_API === "true" && !cropping && !useStandalone && !!image
+    canRead: () => import.meta.env.VITE_USE_MEDIA_API === "true" && !cropping && !!image
       && !getImageAvailability(imageId) && !isGridSessionInvalidated(),
   });
-  // The by-ID path reads the image itself; that is this visit's read.
+  // A standalone image is read by ID as it opens; that is this visit's opening read.
+  // Marked again when it arrives, in case a return cleared the mark while it was still on its way.
   const { markRead } = picture;
-  useEffect(() => { if (useStandalone) markRead(); }, [useStandalone, markRead]);
+  useEffect(() => { if (useStandalone) markRead(); }, [useStandalone, markRead, !!image]);
   // The shown copy may still hold an older, expired thumbnail link than the read brought.
   const thumbUrl = image ? getThumbnailUrl(picture.phase === "failed" && picture.other || image) : undefined;
   const shownOriginalUrl = picture.phase === "failed" ? thumbUrl : picture.src;

@@ -399,6 +399,7 @@ A filtered query returning 40k → two-tier mode. **Not corpus-dependent.**
 | `DETAIL_RECHECK_DELAY_MS` | **500ms** | constants/tuning.ts | How long an image must stay open before it is read again |
 | `DETAIL_PICTURE_WAIT_MS` | **1000ms** | constants/tuning.ts | Empty wait for a new link before showing the thumbnail |
 | `DETAIL_RECHECK_TIMEOUT_MS` | **5000ms** | constants/tuning.ts | Limit on that re-read of the open image |
+| `TAB_RETURN_MIN_AWAY_MS` | **10000ms** | constants/tuning.ts | How long the tab must be hidden, or the window without focus, before a return reads the shown image again |
 
 **Corpus scaling:** The timing values are UI-feel constants, not
 corpus-dependent. The only exception is `AGG_CIRCUIT_BREAKER_MS` — if
@@ -421,7 +422,8 @@ save-time guard still refuses to replace a lease the user did not approve.
 **What it does:** An image opened from results is read again by ID once it has
 been the open image this long. This picks up other users' changes. In the
 fullscreen preview nothing is read for a picture that loads; this is only the
-pause before reading for a failed picture while stepping.
+pause before reading for a failed picture while stepping. The same pause comes
+before the read on return to Kupua, in Detail and in the results panel.
 
 **Why 500 ms:** A judgement, not a measurement. Long enough that stepping
 through images reads nothing, short enough to beat most first edits.
@@ -448,6 +450,21 @@ blank space longer when the read is slow.
 
 **Trade-off:** Lower drops slow but good answers. Higher keeps a dead request
 open until the image is left.
+
+### TAB_RETURN_MIN_AWAY_MS (10000)
+
+**What it does:** When the tab was hidden, or the window without focus, at
+least this long, a return to Kupua reads the image open in Detail, or the one
+image shown in the results panel, again by ID once. A shorter absence reads
+nothing.
+
+**Why 10 s:** A judgement, not a measurement. Quick flicks between tabs or
+windows cost nothing, while an absence long enough for someone to change the
+image counts.
+
+**Trade-off:** Lower sends a read for quick flicks. Higher leaves old details
+on screen after short absences. A dialog or another app that holds focus this
+long causes one extra read, which is harmless.
 
 ---
 

@@ -291,6 +291,22 @@ destination continues. Selection-range work has its own membership/anchor owner.
 Unlike [Kahuna's loaded-image range selection](../../../../kahuna/public/js/search/results.js#L759), Kupua can walk IDs between unloaded
 endpoints; fetching metadata and accepting membership are separate operations.
 
+## Reading images again
+
+Kupua does not poll shown images for changes; the arrival poll only counts new ones.
+In media-api mode [`recheckImages`](../../../src/lib/image-recheck.ts) reads images
+again by ID and publishes them. [Component detail](component-detail.md#image-detail-componentsimagedetailtsx)
+owns when a shown image is read: staying open in Detail, a failed full picture, and
+return to Kupua. [Mutation architecture](mutation-architecture.md#replacing-a-syndication-lease)
+owns the reads for syndication leases.
+
+A read is not published over a later-issued copy already held. This is checked before
+accepting it, because acceptance raises the freshness floor and could leave the shown
+copy without its actions. If only the selection cache holds the later copy, that copy is
+published so the results catch up. A later copy in the results, even from a lagging
+Search, or in standalone Detail is left alone. A body the freshness rules refuse brings
+no permissions with it.
+
 ## Identity and Persistence
 
 Three identities must not be conflated:

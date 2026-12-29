@@ -4,6 +4,8 @@
 
 ## Result
 
+These observations are from **before the fix**. The [probe](tab-return.probe.ts) now witnesses the new behaviour: an open image is read again on return, after any unsaved edit ends. A window that loses focus and gets it back counts too, even while it stays visible. See [After the fix](return-and-082.md#after-the-fix).
+
 Stock Chrome emitted actual `visibilitychange` transitions **hidden → visible** in both cases. While the first tab was hidden, the probe used separate fixture HTTP requests to change the Description and add a Deny syndication lease. An independent by-ID read verified both changes before returning. The second tab was only the foreground target, not a second authenticated editor; it did not perform the writes through the UI.
 
 | State when switching away | Seen after returning |

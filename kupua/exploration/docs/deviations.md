@@ -316,8 +316,9 @@ Kahuna's image page reads the image each time it opens. Kupua opens from results
 then reads the image by ID after 500 ms of it staying open. Stepping through images reads
 nothing. An expired picture link is renewed in place. A refreshed image keeps its held
 links while only their signature differs, unless that picture failed and a different link arrives. The trade-off: details can be old for a moment,
-and an edit started in that moment starts from the old value. A page left open is not
-re-read ([KUP-080](bug-backlog.md#kup-080)).
+and an edit started in that moment starts from the old value. A return to Kupua after a while
+away reads the shown image once more, but Kupua only looked at, without being clicked into, is
+not re-read ([KUP-080](bug-backlog.md#kup-080)).
 
 ### Ordinary Metadata Saves Read Before Writing (28 December 2026)
 

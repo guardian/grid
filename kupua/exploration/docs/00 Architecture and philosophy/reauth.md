@@ -44,6 +44,8 @@ Work halted before sending on session loss (queued edits not yet sent) is not re
 
 **Phases** (`useSessionRenewalStore`): `idle`, `renewing`, `needs-signin`, `signing-in`, `reload`. Actionable states (`needs-signin`, `reload`) cannot be dismissed.
 
+**Image re-reads.** The by-ID re-reads of shown images ([component detail](component-detail.md#image-detail-componentsimagedetailtsx)) do not start outside `idle`; one pending when the phase leaves `idle` is dropped and redone afterwards. A refused re-read leaves the shown image as it was.
+
 ## Subscriptions
 
 | Subscription | Fires | Consumers |
