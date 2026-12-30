@@ -27,6 +27,12 @@ lazy val jacksonVersion = "2.21.7"
 lazy val jacksonAnnotationsVersion = "2.21"
 lazy val guavaVersion = "33.7.2-jre"
 lazy val snappyJavaVersion = "1.1.10.9"
+lazy val jjwtVersion = "0.13.0"
+lazy val jjwtOverrides = Seq(
+  "io.jsonwebtoken" % "jjwt-api",
+  "io.jsonwebtoken" % "jjwt-impl",
+  "io.jsonwebtoken" % "jjwt-jackson"
+).map(_ % jjwtVersion)
 lazy val jacksonOverrides = Seq(
   "com.fasterxml.jackson.core" % "jackson-core",
   "com.fasterxml.jackson.core" % "jackson-databind",
@@ -59,7 +65,7 @@ val commonSettings = Seq(
     "org.mockito" % "mockito-core" % "2.18.0" % Test,
     "org.scalamock" %% "scalamock" % "5.1.0" % Test,
   ),
-  dependencyOverrides ++= jacksonOverrides ++ Seq(
+  dependencyOverrides ++= jacksonOverrides ++ jjwtOverrides ++ Seq(
     "com.google.guava" % "guava" % guavaVersion,
     "org.xerial.snappy" % "snappy-java" % snappyJavaVersion,
   ),
