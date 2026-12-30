@@ -40,11 +40,12 @@ import scala.concurrent.{ExecutionContext, Future, blocking}
 import scala.util.Try
 
 object MediaApi {
-  val InDesignIdentity = "InDesign (testing)"
+  val InDesignOldIdentity = "InDesign (testing)"
+  val InDesignIdentity = "InDesign"
 
   def shouldSkipUsageRecording(uri: String, user: String): Boolean =
     // We don't want to record usages for InDesign downloads for now
-    uri.contains("download") && user == InDesignIdentity
+    uri.contains("download") && (user == InDesignIdentity || user == InDesignOldIdentity)
 
   def deletedImageUploaderScope(
     conditions: List[Condition],
