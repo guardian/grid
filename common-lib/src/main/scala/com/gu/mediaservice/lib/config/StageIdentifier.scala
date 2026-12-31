@@ -6,7 +6,10 @@ import scala.io.Source.fromFile
 
 class StageIdentifier {
   final val stage: String =
-    loadStageFile("/etc/grid/stage") orElse loadStageFile("/etc/gu/stage") getOrElse "DEV"
+    sys.env.get("GRID_STAGE").map(_.trim).filter(_.nonEmpty) orElse
+      loadStageFile("/etc/grid/stage") orElse
+      loadStageFile("/etc/gu/stage") getOrElse
+      "DEV"
 
   val isProd: Boolean = stage == "PROD"
   val isDev: Boolean = stage == "DEV"

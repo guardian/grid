@@ -17,10 +17,15 @@ object ImageOperations extends GridLogging {
   private val MagickOption = "magick"
 
   def apply(config: CommonConfig, playPath: String): ImageOperations = {
-    val implementation = config.stringDefault(ImplementationConfigKey, MagickOption)
+    // Env override lets ECS run vips while EC2 keeps sharing s3://grid-conf/<stage>/image-loader/image-loader.conf.
+    val implementation = sys.env
+      .get("IMAGE_OPERATIONS_IMPLEMENTATION")
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .getOrElse(config.stringDefault(ImplementationConfigKey, MagickOption))
     logger.info(s"Using $implementation image operations")
     implementation match {
-      case VipsOption => new VipsImageOperations()
+      case VipsOption => new VipsImageOperations(playPath)
       case MagickOption => new MagickImageOperations(playPath)
       case other => throw new IllegalArgumentException(
         s"Unknown $ImplementationConfigKey '$other'; expected one of: $VipsOption, $MagickOption")

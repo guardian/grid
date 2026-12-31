@@ -34,7 +34,7 @@ object SecretsManager extends GridLogging {
     .credentialsProvider(
       AwsCredentialsProviderChain.of(
         ProfileCredentialsProvider.create("media-service"),
-        InstanceProfileCredentialsProvider.create()
+        DefaultCredentialsProvider.builder().build()
       ))
     .build()
 

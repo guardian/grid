@@ -166,19 +166,16 @@ lazy val collections = playProject("collections", 9010)
     libraryDependencies += "com.github.blemale" %% "scaffeine" % "5.3.0"
   )
 
-lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages)
+lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages).settings(
+  Docker / mappings ++= iccProfileMappings("cropper")
+)
 
 lazy val imageLoader = playProject("image-loader", 9003, extraApkPackages = imageToolingPackages).settings(
   libraryDependencies ++= Seq(
     "org.apache.tika" % "tika-core" % "3.2.3",
     "com.drewnoakes" % "metadata-extractor" % "2.19.0"
   ),
-  Universal / mappings ++= Seq(
-    file("image-loader/cmyk.icc") -> "cmyk.icc",
-    file("image-loader/facebook-TINYsRGB_c2.icc") -> "facebook-TINYsRGB_c2.icc",
-    file("image-loader/grayscale.icc") -> "grayscale.icc",
-    file("image-loader/srgb.icc") -> "srgb.icc"
-  )
+  Docker / mappings ++= iccProfileMappings("image-loader")
 )
 
 lazy val imageCachePurger = project("image-cache-purger").settings(
@@ -290,6 +287,14 @@ val buildInfo = Seq(
   )
 )
 
+// Shared ICC profiles required by MagickImageOperations and VipsImageOperations in Docker images.
+def iccProfileMappings(projectName: String) = Seq(
+  file("image-loader/cmyk.icc") -> s"/usr/share/$projectName/cmyk.icc",
+  file("image-loader/facebook-TINYsRGB_c2.icc") -> s"/usr/share/$projectName/facebook-TINYsRGB_c2.icc",
+  file("image-loader/grayscale.icc") -> s"/usr/share/$projectName/grayscale.icc",
+  file("image-loader/srgb.icc") -> s"/usr/share/$projectName/srgb.icc"
+)
+
 // im4java calls identify and convert directly for TIFFs; GraphicsMagick does not supply them.
 val imageToolingPackages = Seq("graphicsmagick", "imagemagick", "exiftool", "vips", "pngquant")
 
@@ -301,9 +306,20 @@ def dockerSettings(projectName: String, extraApkPackages: Seq[String]) = Seq(
   dockerCommands := {
     // Patch vulnerabilities in the amazoncorretto image, see https://github.com/corretto/corretto-docker#security
     val apkInstall = (s"apk -U upgrade --no-cache" +: (if (extraApkPackages.nonEmpty) Seq(s"apk add --no-cache ${extraApkPackages.mkString(" ")}") else Nil)).mkString(" && ")
+    // Pre-create /data owned by sbt-native-packager (1001:0) and point libvips/GM temp dirs at it.
+    val imageTempSetup =
+      if (extraApkPackages.nonEmpty) {
+        Seq(
+          Cmd("RUN", "mkdir -p /data/gm_tmp && chown -R 1001:0 /data"),
+          Cmd("ENV", "TMPDIR=/data MAGICK_TMPDIR=/data/gm_tmp")
+        )
+      } else {
+        Nil
+      }
 
     dockerCommands.value.flatMap {
-      case from @ Cmd("FROM", args @ _*) if args.last.equalsIgnoreCase("mainstage") => Seq(from, Cmd("RUN", apkInstall))
+      case from @ Cmd("FROM", args @ _*) if args.last.equalsIgnoreCase("mainstage") =>
+        Seq(from, Cmd("RUN", apkInstall)) ++ imageTempSetup
       case command => Seq(command)
     }
   }
