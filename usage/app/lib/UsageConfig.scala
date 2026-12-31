@@ -71,7 +71,7 @@ class UsageConfig(resources: GridConfigResources) extends CommonConfig(resources
     previewArn <- crierPreviewArn
   } yield KinesisReaderConfig(previewStream, previewArn, previewAppName)
 
-  val apiOnly: Boolean = stringOpt("app.name").orElse(stringOpt(GridConfigLoader.APP_KEY)) match {
+  val apiOnly: Boolean = sys.env.get("GRID_APP_NAME").orElse(stringOpt("app.name")).orElse(stringOpt(GridConfigLoader.APP_KEY)) match {
     case Some("usage-stream") =>
       logger.info(s"Starting as Stream Reader Usage.")
       false
