@@ -4,7 +4,7 @@ import com.gu.mediaservice.lib.argo.model._
 import com.gu.mediaservice.lib.auth.{Internal, Tier}
 import com.gu.mediaservice.lib.aws.S3
 import com.gu.mediaservice.lib.collections.CollectionsManager
-import com.gu.mediaservice.lib.imgproxy.{ImgProxyUrlBuilder, SignedImgProxyUrl}
+import com.gu.mediaservice.lib.imgproxy.{ImgProxyUrlBuilder, ImgProxyWatermark, SignedImgProxyUrl}
 import com.gu.mediaservice.lib.logging.{GridLogging, LogMarker}
 import com.gu.mediaservice.model._
 import com.gu.mediaservice.model.leases.{LeasesByMedia, MediaLease}
@@ -293,6 +293,18 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3, usageQuota: UsageQuota
   private def imgproxyExpiry: Option[Long] =
     config.imgproxySignedUrlTtlSeconds.map(ImgProxyUrlBuilder.roundedExpiry(System.currentTimeMillis / 1000, _))
 
+  private def imgproxyWatermark(image: Image): Option[ImgProxyWatermark] =
+    Some(config.imgproxyWatermark).filter(_ => config.imgproxyWatermarkEnabled && shouldWatermark(image))
+
+  private def shouldWatermark(image: Image): Boolean = {
+    val restrictions = checkDownloadRestrictions(
+      Json.obj("usageRights" -> image.usageRights),
+      ImageExtras.downloadableMap(image, withWritePermission = false),
+      writePermissions = false
+    )
+    config.imgproxyWatermarkRestrictions.exists(id => !restrictions(id).isValid)
+  }
+
   private def imgproxySignedUrls(image: Image, assetType: ImageFileType): Option[Seq[SignedImgProxyUrl]] =
     config.imgproxySigning.map { signing =>
       ImgProxyUrlBuilder.signedUrlsForSizes(
@@ -301,7 +313,8 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3, usageQuota: UsageQuota
         config.imgproxySignedSizes,
         signing,
         imgproxyRotation(image),
-        imgproxyExpiry
+        imgproxyExpiry,
+        watermark = imgproxyWatermark(image)
       )
     }
 
@@ -318,7 +331,8 @@ class ImageResponse(config: MediaApiConfig, s3Client: S3, usageQuota: UsageQuota
       quality,
       imgproxyRotation(image),
       config.imgproxySigning,
-      config.imgproxySigning.flatMap(_ => imgproxyExpiry)
+      config.imgproxySigning.flatMap(_ => imgproxyExpiry),
+      watermark = imgproxyWatermark(image)
     )
 
   def makeImgopsUri(id: String, image: Image, assetType: ImageFileType, secureUrl: String): String = {

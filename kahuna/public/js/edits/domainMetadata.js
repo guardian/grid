@@ -65,6 +65,18 @@ export const supportsEditOptions = (field) =>
   field.fieldType === 'string' && field.allowEditOptions === true;
 
 /**
+ * Removes explicitly hidden fields and omits specifications with no visible fields.
+ * Fields without `hidden: true` remain visible.
+ */
+export const filterVisibleDomainMetadataSpecs = (specifications) =>
+  specifications
+    .map(specification => ({
+      ...specification,
+      fields: specification.fields.filter(field => field.hidden !== true)
+    }))
+    .filter(specification => specification.fields.length > 0);
+
+/**
  * Combines the entered value with an image's current value according to the chosen
  * edit option. An image holding no value takes the entered value as-is, rather than
  * being given a leading / trailing separator.

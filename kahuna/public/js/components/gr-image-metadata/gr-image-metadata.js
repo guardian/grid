@@ -10,6 +10,7 @@ import '../gr-description-warning/gr-description-warning';
 import '../../util/storage';
 import { editOptions, overwrite } from '../../util/constants/editOptions';
 import {
+  filterVisibleDomainMetadataSpecs,
   findDomainMetadataFieldAlias,
   getDistinctDomainMetadataValues,
   supportsEditOptions
@@ -346,14 +347,19 @@ module.controller('grImageMetadataCtrl', [
         'domainMetadata', 'usageInstructions', 'imageType'
       ];
 
+      const hiddenIdentifiers = window._clientConfig.hiddenIdentifiers || [];
+
       function updateSingleImage() {
         // Alias for convenience in view
-        ctrl.identifiers = ctrl.singleImage.data.identifiers;
+        ctrl.identifiers = Object.fromEntries(
+          Object.entries(ctrl.singleImage.data.identifiers)
+            .filter(([key]) => !hiddenIdentifiers.includes(key))
+        );
 
         ctrl.additionalMetadata = Object.fromEntries(
           Object.entries(ctrl.singleImage.data.aliases)
             .map(([key, value]) => {
-              let fieldAlias = ctrl.fieldAliases.find(_ => _.alias === key);
+              const fieldAlias = ctrl.fieldAliases.find(_ => _.alias === key);
               if (fieldAlias && fieldAlias.displayInAdditionalMetadata === true) {
                 return [fieldAlias.label, {value, alias: fieldAlias.alias}];
               }
@@ -366,18 +372,12 @@ module.controller('grImageMetadataCtrl', [
       function updateDomainMetadata() {
         const selectedImages = ctrl.selectedImages ? Array.from(ctrl.selectedImages) : [];
 
-        ctrl.domainMetadata = ctrl.domainMetadataSpecs
-          .filter(domainMetadataSpec => domainMetadataSpec.fields.length > 0)
-          .reduce((acc, domainMetadataSpec) => {
-            let domainMetadata = {...domainMetadataSpec};
-
-            domainMetadata.fields = domainMetadataSpec.fields
-              .map(field => setDomainMetadataFieldValueOrDefault(selectedImages, field, domainMetadataSpec));
-
-            acc.push(domainMetadata);
-
-            return acc;
-          }, []);
+        ctrl.domainMetadata = filterVisibleDomainMetadataSpecs(ctrl.domainMetadataSpecs)
+          .map(domainMetadataSpec => ({
+            ...domainMetadataSpec,
+            fields: domainMetadataSpec.fields
+              .map(field => setDomainMetadataFieldValueOrDefault(selectedImages, field, domainMetadataSpec))
+          }));
 
         ctrl.domainMetadata.forEach(domainMetadata => registerSectionStore(domainMetadata.name));
       }

@@ -15,6 +15,9 @@ object ImageExtras {
 
   type ValidMap = Map[String, ValidityCheck]
 
+  val downloadCheckIds: Set[String] =
+    Set("paid_image", "conditional_paid", "no_rights", "current_deny_lease", "over_quota", "tass_agency_image")
+
   val validityDescription = Map(
     "no_rights"                   -> "No rights to use this image",
     "missing_credit"              -> "Missing credit information *",
