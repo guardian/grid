@@ -167,7 +167,7 @@ lazy val collections = playProject("collections", 9010)
   )
 
 lazy val cropper = playProject("cropper", 9006, extraApkPackages = imageToolingPackages).settings(
-  Docker / mappings ++= iccProfileMappings("cropper")
+  Universal / mappings ++= iccProfileMappings
 )
 
 lazy val imageLoader = playProject("image-loader", 9003, extraApkPackages = imageToolingPackages).settings(
@@ -175,7 +175,7 @@ lazy val imageLoader = playProject("image-loader", 9003, extraApkPackages = imag
     "org.apache.tika" % "tika-core" % "3.2.3",
     "com.drewnoakes" % "metadata-extractor" % "2.19.0"
   ),
-  Docker / mappings ++= iccProfileMappings("image-loader")
+  Universal / mappings ++= iccProfileMappings
 )
 
 lazy val imageCachePurger = project("image-cache-purger").settings(
@@ -288,11 +288,11 @@ val buildInfo = Seq(
 )
 
 // Shared ICC profiles required by MagickImageOperations and VipsImageOperations in Docker images.
-def iccProfileMappings(projectName: String) = Seq(
-  file("image-loader/cmyk.icc") -> s"/usr/share/$projectName/cmyk.icc",
-  file("image-loader/facebook-TINYsRGB_c2.icc") -> s"/usr/share/$projectName/facebook-TINYsRGB_c2.icc",
-  file("image-loader/grayscale.icc") -> s"/usr/share/$projectName/grayscale.icc",
-  file("image-loader/srgb.icc") -> s"/usr/share/$projectName/srgb.icc"
+val iccProfileMappings = Seq(
+  file("image-loader/cmyk.icc") -> "cmyk.icc",
+  file("image-loader/facebook-TINYsRGB_c2.icc") -> "facebook-TINYsRGB_c2.icc",
+  file("image-loader/grayscale.icc") -> "grayscale.icc",
+  file("image-loader/srgb.icc") -> "srgb.icc"
 )
 
 // im4java calls identify and convert directly for TIFFs; GraphicsMagick does not supply them.
