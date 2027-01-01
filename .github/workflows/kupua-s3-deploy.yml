@@ -1,0 +1,75 @@
+name: Kupua S3 deploy
+on:
+  pull_request:
+    paths:
+      - "kupua/**"
+      - ".github/workflows/kupua-s3-deploy.yml"
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "kupua/**"
+      - ".github/workflows/kupua-s3-deploy.yml"
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: kupua/package-lock.json
+
+      - name: Build Kupua
+        working-directory: kupua
+        env:
+          VITE_USE_MEDIA_API: 'true'
+          VITE_MEDIA_DELIVERY: canonical
+          VITE_MEDIA_API_BASE_URL: https://api.media.test.dev-gutools.co.uk
+          VITE_MAX_RESULT_WINDOW: '100000'
+          VITE_DEEP_SEEK_THRESHOLD: '10000'
+        run: |
+          npm ci
+          npm run build
+
+      - uses: guardian/actions-riff-raff@v4
+        with:
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          commentingStage: TEST
+          projectName: media-service::grid::kupua-static-site
+          roleArn: ${{ secrets.GU_RIFF_RAFF_ROLE_ARN }}
+          config: |
+            stacks:
+              - media-service
+            regions:
+              - eu-west-1
+            allowedStages:
+              - TEST
+            deployments:
+              kupua-static-site:
+                type: aws-s3
+                app: kupua
+                parameters:
+                  cacheControl:
+                    - pattern: "^index\\.html$"
+                      value: "no-cache"
+                    - pattern: "^assets/"
+                      value: "public, max-age=31536000, immutable"
+                  publicReadAcl: false
+                  prefixApp: false
+                  prefixPackage: false
+                  prefixStack: false
+                  prefixStage: false
+                  bucketSsmKeyStageParam:
+                    TEST: /TEST/media-service/kupua/bucket-name
+          contentDirectories: |
+            kupua-static-site:
+              - kupua/dist

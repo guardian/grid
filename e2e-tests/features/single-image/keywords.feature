@@ -91,6 +91,40 @@ Feature: Viewing and editing an image's keywords
     # Evidence: kahuna/public/js/edits/service.js lines 254-292, 345-352
     # Evidence: kahuna/public/js/edits/list-editor.js lines 40-56
 
+    Scenario: Keyword provenance through a label save - the standard seed keeps its keyword
+      Given an image has the keyword "Harbour"
+      Then media-api reports original keywords "Harbour" and indexed keywords "Harbour" for the image
+      And the metadata editor has no saved keyword override for the image
+      When I open the single image view of that image
+      Then the keywords are listed as "Harbour"
+      When I add the label "keyword provenance"
+      Then the image's labels are saved as "keyword provenance"
+      And media-api reports original keywords "Harbour" and indexed keywords "Harbour" for the image
+      And the metadata editor has no saved keyword override for the image
+      When I reload the page
+      Then the keywords are listed as "Harbour"
+
+    Scenario: Keyword provenance through a label save - adding a keyword keeps the image's existing keywords
+      Given an image has the original and indexed keywords "Harbour"
+      And I have opened the single image view of that image
+      Then media-api reports original keywords "Harbour" and indexed keywords "Harbour" for the image
+      And the metadata editor has no saved keyword override for the image
+      When I add the keyword "Coastline"
+      Then the keywords are listed as "Harbour" and "Coastline"
+      And the image's keywords are saved as "Harbour" and "Coastline"
+      And media-api reports original keywords "Harbour" and indexed keywords "Harbour" and "Coastline" for the image
+      And the metadata editor has saved the image's keyword override as "Harbour" and "Coastline"
+      When I add the label "keyword provenance"
+      Then the image's labels are saved as "keyword provenance"
+      And media-api reports original keywords "Harbour" and indexed keywords "Harbour" and "Coastline" for the image
+      And the metadata editor has saved the image's keyword override as "Harbour" and "Coastline"
+      When I reload the page
+      Then the keywords are listed as "Harbour" and "Coastline"
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.html lines 1162-1170
+    # Evidence: kahuna/public/js/components/gr-image-metadata/gr-image-metadata.js lines 229-241, 301-310, 318-326, 334
+    # Evidence: kahuna/public/js/edits/service.js lines 254-292, 345-352
+    # Evidence: kahuna/public/js/edits/list-editor.js lines 40-56
+
     Scenario: Adding comma-separated keywords adds each one, trimmed
       Given an image has no keywords
       And I have opened the single image view of that image

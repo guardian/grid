@@ -1,0 +1,13 @@
+# Kahuna comparison: the same disposable image
+
+29 December 2026. Switched both existing browser tabs to Kahuna via `/kupua/off` on the [same disposable Grid](disposable-grid.md). One image, no shared writes or product changes. Fresh API reads were independent of the stale tab. This is a comparison, not a recommendation to copy Kahuna's behavior.
+
+| Scenario | Kahuna observation | Kupua comparison |
+| --- | --- | --- |
+| Deny syndication added while Detail was already open | The old tab did not show the new Deny lease. Saving Allow syndication there produced **no confirmation** and actually **replaced Deny with Allow**, verified by ID. After reloading, the same editor did warn about replacing the now-visible Allow lease; cancel was selected. | The [Kupua fixture](README.md) also missed the stale warning, but its save-time guard refused to overwrite the conflicting lease. Preserve that difference. |
+| Description and rights/cost changed after opening Detail | After by-ID confirmed a new Description and GNM Photography (`cost: free`), the old tab still showed Pay to use, its paid warning, and no new Description. Reload issued a by-ID request and showed GNM Photography and the new Description without the paid warning. [Kahuna's Detail route](../../../../kahuna/public/js/image/index.js#L36) resolves the image by ID on opening. | The [Kupua warm-open probe](README.md) showed that opening from an already-loaded result can instead make no by-ID read. Neither old open view followed the outside update in these runs. |
+| Image soft-deleted while Detail was open | The old view still offered toolbar Delete and Download. Fresh Detail showed **Undelete**, but **still offered a Download link** with an `href` and no disabled state. No download was attempted, so server delivery was not tested. | Fresh Kupua disabled Download and offered Undelete. Keep Kupua's stricter UI; don't treat Kahuna parity as a reason to expose the link. |
+
+Browser foreground selection during the Description change did **not** produce a hidden-to-visible transition in the Kahuna tab, so this is **not** a native tab-return result. Draft preservation, Byline/labels, and multi-selection were not rerun. Kahuna's [lease code](../../../../kahuna/public/js/leases/leases.js#L185) refreshes on selection changes when not editing, but its [save handler](../../../../kahuna/public/js/leases/leases.js#L59) checks the leases already loaded for that warning. The test covers a kept-open single-image Detail, not a newly changed selection.
+
+The disposable image was restored after soft deletion; the test metadata and leases remain.

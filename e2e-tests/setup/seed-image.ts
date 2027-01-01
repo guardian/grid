@@ -23,6 +23,8 @@ const documentUrl = (id: string) =>
  * Fields to replace on a copy, or a function of the copy's id that returns them. `metadata` is
  * the exception: its fields are merged into the copy's metadata, and a field set to
  * `undefined` is removed, e.g. `{ metadata: { byline: undefined } }` for an image with no byline.
+ * Unless explicitly overridden, `originalMetadata` is the copy's final effective metadata:
+ * no owning edits are copied that could reconstruct a different effective value.
  */
 export type ImageOverrides = Partial<ImageSource> | ((id: string) => Partial<ImageSource>);
 
@@ -51,6 +53,9 @@ export async function indexImageCopy(
   delete image.userMetadata;
   delete image.userMetadataLastModified;
   if (metadata) mergeMetadata(image, metadata);
+  if (!Object.hasOwn(fields, 'originalMetadata')) {
+    image.originalMetadata = structuredClone(image.metadata);
+  }
 
   const response = await fetch(`${documentUrl(id)}?op_type=create&refresh=wait_for`, {
     method: 'PUT',
