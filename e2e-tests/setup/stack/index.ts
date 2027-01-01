@@ -8,12 +8,12 @@ import {
 import { GenericContainer, Network } from 'testcontainers';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import {
-  assertGridS3Hosts, CHEKOV_HOSTS, GRID_S3_HOSTS, prepareChekov, registerChekovAliases, registerLocalstackAliases,
+  assertGridS3Hosts, CHEKOV_HOSTS, GRID_S3_HOSTS, prepareChekov, waitForChekovRoutes, waitForLocalstackRoutes,
 } from './chekov.ts';
 import { generateServiceConfig, PLAY_HTTP_SECRET } from '../config.ts';
 import {
   ADMIN_API_KEY, CONFIG_DIR, DOMAIN, ELASTICSEARCH_URL, GRID_READY_FILE, IMGOPS_CONTEXT, IMGOPS_IMAGE, KAHUNA_URL,
-  MEDIA_API_URL, OIDC_CONTEXT, OIDC_IMAGE, SERVICE_CONFIGS, getOidcIssuer,
+  LOCALSTACK_PORT, MEDIA_API_URL, OIDC_ISSUER, SERVICE_CONFIGS,
 } from '../constants.ts';
 import { buildImage, resolveDockerBuildEnv } from '../docker-build.ts';
 import {
@@ -29,8 +29,6 @@ import {
 import type { GridEnvironment } from '../state.ts';
 
 export interface StartStackOptions {
-  /** Start the bundled Chekov proxy. Defaults to true unless GRID_PROXY=false. */
-  proxy?: boolean;
   /** Load Elasticsearch, S3 image and collection fixtures. Defaults to true. */
   seed?: boolean;
 }
@@ -42,9 +40,8 @@ interface StartupContext {
   aws: ReturnType<typeof provisioningClients>;
   core: StackProps;
   auth: StackProps;
-  /** Only set when the Chekov proxy is enabled. */
-  caRoot?: string;
-  chekov?: StartedTestContainer;
+  caRoot: string;
+  chekov: StartedTestContainer;
 }
 
 export async function startStack(
@@ -52,7 +49,7 @@ export async function startStack(
   diagnostics: StackDiagnostics,
   shutdownSignal?: AbortSignal,
 ): Promise<GridEnvironment> {
-  const { proxy = process.env.GRID_PROXY !== 'false', seed = true } = options;
+  const { seed = true } = options;
   const timeoutMs = Number(process.env.GRID_STARTUP_TIMEOUT_MS ?? 300_000);
   const startup = new AbortController();
   const { signal } = startup;
@@ -176,14 +173,14 @@ export async function startStack(
           // The container builds Kahuna and stages the services while LocalStack and
           // Elasticsearch start, then waits for release:grid before launching them.
           step('start:grid', async ({ network }) => {
-            const proxyHosts = proxy ? [...CHEKOV_HOSTS, ...GRID_S3_HOSTS] : [];
+            const proxyHosts = [...CHEKOV_HOSTS, ...GRID_S3_HOSTS];
             const grid = await startContainer('grid', gridContainer(network, CONFIG_DIR, proxyHosts));
             gridExitWatch = watchGridExit(grid);
           }),
           sequence('LocalStack', [
             step('start:localstack', async (ctx) => {
               const localstack = await startContainer('localstack', localstackContainer(ctx.network));
-              ctx.aws = provisioningClients(localstack.getConnectionUri());
+              ctx.aws = provisioningClients(`http://${localstack.getHost()}:${localstack.getMappedPort(LOCALSTACK_PORT)}`);
             }),
             step('provision:core', async (ctx) => {
               ctx.core = await createCoreStack(ctx.aws.cfn, signal);
@@ -193,7 +190,7 @@ export async function startStack(
             }),
             step('seed:config', ({ aws, core }) => seedBuckets(aws.s3, core, signal)),
             step('seed:auth', ({ aws, auth }) => seedAuthBuckets(aws.s3, auth, {
-              oidcIssuer: getOidcIssuer(proxy),
+              oidcIssuer: OIDC_ISSUER,
               addSecrets: diagnostics.addSecrets,
               signal,
             })),
@@ -203,9 +200,9 @@ export async function startStack(
               createKclSeedTask('ThrallLowPriorityMessageStream'),
             ]),
             step('generate:config', async (ctx) => {
-              if (proxy) assertGridS3Hosts(ctx.core);
-              generateServiceConfig(CONFIG_DIR, ctx.core, ctx.auth, proxy);
-              ctx.caRoot = proxy ? prepareChekov(CONFIG_DIR) : undefined;
+              assertGridS3Hosts(ctx.core);
+              generateServiceConfig(CONFIG_DIR, ctx.core, ctx.auth);
+              ctx.caRoot = prepareChekov(CONFIG_DIR);
             }),
           ]),
           step('start:elasticsearch', ({ network }) => startContainer('elasticsearch', elasticsearchContainer(network))),
@@ -223,30 +220,20 @@ export async function startStack(
               ...step('seed:elasticsearch', () => seedElasticsearch(ELASTICSEARCH_URL, timeoutMs, signal)),
               enabled: seed,
             },
-            {
-              ...sequence('Chekov', [
-                step('start:chekov', async (ctx) => {
-                  let logsDir: string | undefined;
-                  try {
-                    logsDir = diagnostics.createExtraLogDirectory('chekov');
-                  } catch (error) {
-                    diagnostics.error('chekov:log-directory', error);
-                  }
-                  ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot!, logsDir));
-                }),
-                step('check:localstack-routes', ({ chekov, core }) => registerLocalstackAliases(chekov!, core, signal)),
-              ]),
-              enabled: proxy,
-            },
+            sequence('Chekov', [
+              step('start:chekov', async (ctx) => {
+                const logsDir = diagnostics.createExtraLogDirectory('chekov');
+                ctx.chekov = await startContainer('chekov', chekovContainer(ctx.network, ctx.caRoot, logsDir));
+              }),
+              step('check:localstack-routes', ({ chekov }) => waitForLocalstackRoutes(chekov, signal)),
+            ]),
           ]),
         ]),
       ]),
-      createBuildAndStartTask('imgops', IMGOPS_CONTEXT, IMGOPS_IMAGE,
-        (image, network) => imgopsContainer(image, network, proxy)),
-      createBuildAndStartTask('oidc', OIDC_CONTEXT, OIDC_IMAGE,
-        (image, network) => oidcContainer(image, network, proxy), 'OIDC provider'),
+      createBuildAndStartTask('imgops', IMGOPS_CONTEXT, IMGOPS_IMAGE, imgopsContainer),
+      step('start:oidc', ({ network }) => startContainer('oidc', oidcContainer(network))),
     ]),
-    { ...step('check:routes', ({ chekov }) => registerChekovAliases(chekov!, signal)), enabled: proxy },
+    step('check:routes', ({ chekov }) => waitForChekovRoutes(chekov, signal)),
   ];
 
   try {

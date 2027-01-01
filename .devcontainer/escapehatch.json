@@ -1,5 +1,6 @@
 {
   "portsAttributes": {
+    "80": { "label": "chekov.media" },
     "9001": { "label": "api.media" },
     "9002": { "label": "thrall.media" },
     "9003": { "label": "loader.media" },
@@ -14,6 +15,7 @@
     "9014": { "label": "oidc" },
     "9016": { "label": "media-imgproxy" },
     "4566": { "label": "grid-localstack" },
+    "9324": { "label": "playwright-report.media" },
     "playwright.test.*--ui": { "label": "playwright-ui", "onAutoForward": "silent" },
     "playwright.show-report": { "label": "playwright-report", "onAutoForward": "notify" },
     "feature-library/serve\\.ts": { "label": "feature-library", "onAutoForward": "notify" }

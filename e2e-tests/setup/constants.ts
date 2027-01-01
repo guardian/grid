@@ -16,14 +16,8 @@ export const AUTH_STACK_NAME = 'grid-dev-auth';
 export const OIDC_CLIENT_ID = 'grid-local-id';
 export const OIDC_CLIENT_SECRET = 'grid-local-secret';
 export const OIDC_PORT = 9014;
-export const OIDC_HOST = `oidc.${DOMAIN}`;
-export const OIDC_LOCAL_HOST = 'oidc.localhost';
-export function getOidcIssuer(proxy: boolean): string {
-  return proxy ? `https://${OIDC_HOST}` : `http://${OIDC_LOCAL_HOST}:${OIDC_PORT}`;
-}
-export const OIDC_ISSUER = getOidcIssuer(process.env.GRID_PROXY !== 'false');
-export const OIDC_CONTEXT = path.join(REPO_ROOT, 'dev', 'oidc-provider');
-export const OIDC_IMAGE = 'grid-e2e-oidc-provider';
+export const OIDC_HOST = `oidc.media.${DOMAIN}`;
+export const OIDC_ISSUER = `https://${OIDC_HOST}`;
 export const TEST_ACCOUNTS = {
   fullAccess: `grid-e2e-account@${EMAIL_DOMAIN}`,
   restricted: `grid-e2e-restricted-account@${EMAIL_DOMAIN}`,
@@ -45,9 +39,7 @@ export const LOCALSTACK_IMAGE = 'localstack/localstack:4.5.0';
 /**
  * imgops: standalone nginx on-the-fly image resizer, built from dev/imgops at setup time.
  * Its nginx.conf proxies to the `localstack` alias on 4566, so it shares the stack network.
- * Published on IMGOPS_PORT, the fixed host port dev-nginx maps `media-imgops` to.
  */
-export const IMGOPS_ALIAS = 'imgops';
 export const IMGOPS_HOST = `media-imgops.${DOMAIN}`;
 export const IMGOPS_PORT = 9008;
 export const IMGOPS_CONTEXT = path.join(REPO_ROOT, 'dev', 'imgops');
@@ -61,6 +53,9 @@ export const ELASTICSEARCH_ALIAS = 'elasticsearch';
 export const ELASTICSEARCH_PORT = 9200;
 export const LOCALSTACK_ALIAS = 'localstack';
 export const LOCALSTACK_PORT = 4566;
+/** Chekov serves this and `*.s3.<it>` from the LocalStack container's labels. */
+export const LOCALSTACK_HOST = `localstack.media.${DOMAIN}`;
+export const s3BucketHost = (bucket: string) => `${bucket}.s3.${LOCALSTACK_HOST}`;
 
 export type ServiceConfig = {
   port: number;

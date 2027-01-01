@@ -3,30 +3,18 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { StartedTestContainer } from 'testcontainers';
-import { DOMAIN, IMGOPS_HOST, OIDC_HOST, SERVICE_CONFIGS } from '../constants.ts';
+import {
+  DOMAIN, IMGOPS_HOST, LOCALSTACK_HOST, OIDC_HOST, SERVICE_CONFIGS, s3BucketHost,
+} from '../constants.ts';
 
-export const CHEKOV_IMAGE = 'ghcr.io/guardian/chekov/nginx:sha-4841ed355fb10451dc697ef164a59fba01f7dfbc';
-
-const LOCALSTACK_ROUTE = {
-  sourceHostname: `grid-localstack.${DOMAIN}`,
-  alias: `localstack.media.${DOMAIN}`,
-  healthPath: '/_localstack/health',
-};
-
-export const CHEKOV_ALIASES = [
-  ...Object.values(SERVICE_CONFIGS).flatMap(({ primaryHostname, additionalHostnames }) =>
-    additionalHostnames.map((host) => ({
-      sourceHostname: `${primaryHostname}.${DOMAIN}`,
-      alias: `${host}.${DOMAIN}`,
-      healthPath: '/management/healthcheck',
-    })),
-  ),
-  LOCALSTACK_ROUTE,
-];
+const SERVICE_ALIAS_HOSTS = Object.values(SERVICE_CONFIGS).flatMap(({ additionalHostnames }) =>
+  additionalHostnames.map((host) => `${host}.${DOMAIN}`),
+);
 
 export const CHEKOV_HOSTS = [
   ...Object.values(SERVICE_CONFIGS).map(({ primaryHostname }) => `${primaryHostname}.${DOMAIN}`),
-  ...CHEKOV_ALIASES.map(({ alias }) => alias),
+  ...SERVICE_ALIAS_HOSTS,
+  LOCALSTACK_HOST,
   IMGOPS_HOST,
   OIDC_HOST,
   `chekov.${DOMAIN}`,
@@ -38,41 +26,16 @@ export const CHEKOV_HOSTS = [
  * other bucket by hostname. Hard-coded so the Grid container can start before LocalStack
  * has created the buckets; `assertGridS3Hosts` checks them once it has.
  */
-export const GRID_S3_HOSTS = [
-  `grid-dev-imagebucket.s3.${DOMAIN}`,
-  `grid-dev-imageoriginbucket.s3.${DOMAIN}`,
-];
+export const GRID_S3_HOSTS = ['grid-dev-imagebucket', 'grid-dev-imageoriginbucket'].map(s3BucketHost);
 
 /** Fails if the provisioned image buckets are not the ones the Grid container was started with. */
 export function assertGridS3Hosts({ ImageBucket, ImageOriginBucket }: Record<string, string>): void {
   const missing = [ImageBucket, ImageOriginBucket]
-    .map((bucket) => `${bucket}.s3.${DOMAIN}`)
+    .map(s3BucketHost)
     .filter((host) => !GRID_S3_HOSTS.includes(host));
   if (missing.length) {
     throw new Error(`Update GRID_S3_HOSTS in e2e-tests/setup/chekov.ts: it is missing ${missing.join(', ')}`);
   }
-}
-
-export function gridRouteLabels(): Record<string, string> {
-  return {
-    'devcontainer.metadata': JSON.stringify({
-      forwardPorts: Object.values(SERVICE_CONFIGS).map(({ port }) => port),
-      portsAttributes: Object.fromEntries(
-        Object.values(SERVICE_CONFIGS).map(({ port, primaryHostname }) => [port, { label: primaryHostname }]),
-      ),
-    }),
-  };
-}
-
-export function s3BucketHosts(coreStackProps: Record<string, string>): string[] {
-  return Object.entries(coreStackProps)
-    .filter(([resource]) => resource.endsWith('Bucket'))
-    .map(([resource, bucket]) => {
-      if (!bucket || !/^[a-z0-9][a-z0-9.-]+$/.test(bucket)) {
-        throw new Error(`Invalid S3 bucket for ${resource}: ${bucket}`);
-      }
-      return `${bucket}.s3.${DOMAIN}`;
-    });
 }
 
 export function prepareChekov(configDir: string): string {
@@ -86,55 +49,43 @@ export function prepareChekov(configDir: string): string {
   return path.resolve(caRoot);
 }
 
-export async function registerLocalstackAliases(
-  container: StartedTestContainer,
-  coreStackProps: Record<string, string>,
-  signal: AbortSignal,
-): Promise<void> {
-  await registerRoutes(container, [
-    LOCALSTACK_ROUTE,
-    ...s3BucketHosts(coreStackProps).map((alias) => ({
-      ...LOCALSTACK_ROUTE,
-      alias,
-    })),
+/** Chekov discovers LocalStack and its bucket hosts from the container's labels. */
+export async function waitForLocalstackRoutes(container: StartedTestContainer, signal: AbortSignal): Promise<void> {
+  await waitForRoutes(container, [
+    { host: LOCALSTACK_HOST, healthPath: '/_localstack/health' },
+    ...GRID_S3_HOSTS.map((host) => ({ host, healthPath: '/' })),
   ], signal);
 }
 
-export async function registerChekovAliases(container: StartedTestContainer, signal: AbortSignal): Promise<void> {
-  await registerRoutes(container, [
-    ...CHEKOV_ALIASES.filter(({ alias }) => alias !== LOCALSTACK_ROUTE.alias),
-    { sourceHostname: undefined, alias: IMGOPS_HOST, healthPath: '/_' },
-    { sourceHostname: undefined, alias: OIDC_HOST, healthPath: '/.well-known/openid-configuration' },
+/** Chekov discovers these from container labels; wait until each serves over verified HTTPS. */
+export async function waitForChekovRoutes(container: StartedTestContainer, signal: AbortSignal): Promise<void> {
+  await waitForRoutes(container, [
+    ...SERVICE_ALIAS_HOSTS.map((host) => ({ host, healthPath: '/management/healthcheck' })),
+    { host: IMGOPS_HOST, healthPath: '/_' },
+    { host: OIDC_HOST, healthPath: '/.well-known/openid-configuration' },
   ], signal);
 }
 
-async function registerRoutes(
+async function waitForRoutes(
   container: StartedTestContainer,
-  routes: { sourceHostname?: string; alias: string; healthPath: string }[],
+  routes: { host: string; healthPath: string }[],
   signal: AbortSignal,
 ): Promise<void> {
-  for (const { healthPath, alias, sourceHostname } of routes) {
+  for (const { healthPath, host } of routes) {
     const deadline = Date.now() + 30_000;
     for (;;) {
       signal.throwIfAborted();
-      let result = sourceHostname ? await container.exec([
+      const result = await container.exec([
         'curl', '--fail-with-body', '--silent', '--show-error', '--max-time', '10',
-        '--data', new URLSearchParams({ sourceHostname, alias }).toString(),
-        'http://127.0.0.1:18080/api/aliases',
-      ]) : { exitCode: 0, output: '' };
-      if (result.exitCode === 0) {
-        result = await container.exec([
-          'curl', '--fail-with-body', '--silent', '--show-error', '--max-time', '10',
-          '--cacert', '/etc/nginx/mkcert/rootCA.pem',
-          '--resolve', `${alias}:443:127.0.0.1`,
-          `https://${alias}${healthPath}`,
-        ]);
-        if (result.exitCode === 0) break;
-      }
+        '--cacert', '/etc/nginx/mkcert/rootCA.pem',
+        '--resolve', `${host}:443:127.0.0.1`,
+        `https://${host}${healthPath}`,
+      ]);
+      if (result.exitCode === 0) break;
       if (Date.now() >= deadline) {
         const nginx = await container.exec(['nginx', '-t']);
         const diagnostics = await container.exec(['sh', '-c', 'tail -n 100 /var/log/chekov/*.log /var/log/devcontainer-nginx/*.log 2>/dev/null']);
-        throw new Error(`Could not configure Chekov route ${alias}: ${result.output}\n${nginx.output}\n${diagnostics.output}`);
+        throw new Error(`Chekov route ${host} is not serving: ${result.output}\n${nginx.output}\n${diagnostics.output}`);
       }
       await delay(500, undefined, { signal });
     }

@@ -1,21 +1,21 @@
 [
   {
-    "id": "grid-e2e-account",
+    "email": "grid-e2e-account@guardian.co.uk",
     "firstName": "E2E",
     "lastName": "Account"
   },
   {
-    "id": "grid-e2e-restricted-account",
+    "email": "grid-e2e-restricted-account@guardian.co.uk",
     "firstName": "Restricted E2E",
     "lastName": "Account"
   },
   {
-    "id": "grid-e2e-no-upload-account",
+    "email": "grid-e2e-no-upload-account@guardian.co.uk",
     "firstName": "No Upload E2E",
     "lastName": "Account"
   },
   {
-    "id": "grid-e2e-no-history-account",
+    "email": "grid-e2e-no-history-account@guardian.co.uk",
     "firstName": "No History E2E",
     "lastName": "Account"
   }
